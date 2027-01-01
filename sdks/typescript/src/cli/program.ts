@@ -17,11 +17,13 @@ import {
 } from "../internal/generated/redaction/sessionReport";
 import { withQuotedNameHint } from "./commands/agents/quoted-name-hint.js";
 import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
+import type { EvaluatorTestFlags } from "./commands/evaluators/testFlags";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
 import type { CreateModelProviderOptions } from "./commands/model-providers/create";
 import type { ListModelProvidersOptions } from "./commands/model-providers/list";
 import type { SetModelProviderOptions } from "./commands/model-providers/set";
 import type { TryModelOptions } from "./commands/models/models";
+import type { MonitorTestFlags } from "./commands/monitors/testFlags";
 import { parsePromptSpec } from "./types";
 import { parseDatasetVersionFlag } from "./utils/datasetVersionFlag";
 import { SOURCE_TYPE_BY_TOOL } from "./utils/governance/otel-env-block";
@@ -1648,6 +1650,33 @@ function registerEvaluatorCommands(program: Command): void {
     async (reference: string) => {
       const { evaluatorVersionsCommand: impl } = await import("./commands/evaluators/versions.js");
       return impl(reference);
+    },
+  );
+
+  emitsResult(
+    evaluatorCmd
+      .command("test [idSlugOrName]")
+      .description(
+        "Run an evaluator on rows you pass and compare with the answers you expect. Name a saved one, or pass --type. Stores no result. The judge calls are paid, and running the command again pays again",
+      )
+      .option(
+        "--row <json>",
+        'A row to judge, e.g. {"variables":{"input":"Where is my order?"},"expected":"true"} (repeatable)',
+        collectParam,
+      )
+      .option("--rows-file <path>", "Read the rows from a file: a JSON array, or one row a line")
+      .option("--label <label>", "Run the version this deploy label points at")
+      .option("--version <number>", "Run a specific version instead of the latest")
+      .option("--type <evaluatorType>", "Run a built-in evaluator that is not saved")
+      .option("--settings <json>", "The settings of --type as JSON, e.g. model and prompt")
+      .option(
+        "--limit-usd <usd>",
+        "The spending limit of this run, in USD. Needed when the evaluator can cost money. A call can cost more than its estimate, so the total can end above it. It cannot stop calls that answer no cost, such as a workflow's, custom code's, your own decision model's or a model's with no known price: there only the number of rows caps the run",
+      )
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (reference: string | undefined, options: EvaluatorTestFlags) => {
+      const { testEvaluatorCommand: impl } = await import("./commands/evaluators/test.js");
+      return impl(reference, options);
     },
   );
 
@@ -4935,6 +4964,25 @@ function registerTriggerCommands(program: Command): void {
 
   emitsResult(
     triggerCmd
+      .command("check-query")
+      .description(
+        "Check a query before saving a trigger with it: the issues, or the newest traces it matched in the last 7 days. Saves nothing and fires nothing",
+      )
+      .option("--query <sql>", "The LangWatchQL statement, as `trigger create --query` takes it")
+      .option("--query-file <path>", "Read the query from a file")
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation the trigger follows up on; the query must read its results",
+      )
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (options: { query?: string; queryFile?: string; monitorId?: string }) => {
+      const { checkTriggerQueryCommand: impl } = await import("./commands/triggers/checkQuery.js");
+      return impl(options);
+    },
+  );
+
+  emitsResult(
+    triggerCmd
       .command("fires <id>")
       .description("What the trigger has done, newest first")
       .option("--limit <n>", "How many fires to read")
@@ -5135,6 +5183,83 @@ function registerMonitorResultCommands(monitorCmd: Command): void {
   );
 }
 
+const MONITOR_LIMIT_USD_HELP =
+  "The spending limit of this run, in USD. Needed when the evaluator can cost money. A call can cost more than its estimate, so the total can end above it. It cannot stop calls that answer no cost, such as a workflow's, custom code's, your own decision model's or a model's with no known price: there only the number of rows caps the run";
+
+/** The flags that name what is tested in place of, or beside, a saved online evaluation. */
+function withMonitorSubjectOptions(command: Command): Command {
+  return command
+    .option("--query <sql>", MONITOR_QUERY_HELP)
+    .option("--query-file <path>", "Read the query from a file")
+    .option("--level <level>", MONITOR_LEVEL_HELP)
+    .option("--schedule <cron>", MONITOR_SCHEDULE_HELP)
+    .option("--timezone <zone>", "The schedule's IANA time zone (default: UTC)")
+    .option("--window-days <days>", "Days each batch looks back, 1 to 90")
+    .option("--only-when <json>", MONITOR_ONLY_WHEN_HELP)
+    .option("--evaluator-id <id>", "Run this saved evaluator (see `langwatch evaluator list`)")
+    .option("--evaluator-label <label>", "Run the version this deploy label points at")
+    .option("--evaluator-version <version>", "Run this version of the evaluator")
+    .option("--evaluator-type <type>", "Run a built-in evaluator that is not saved")
+    .option("--settings <json>", "The settings of --evaluator-type as JSON, e.g. model and prompt")
+    .option("--days <days>", "The last days to read, 1 to 90 (default: 7)");
+}
+
+/** The flags of a run that judges: what it may spend, and which rows it judges. */
+function withMonitorJudgingOptions(command: Command): Command {
+  return withMonitorSubjectOptions(command)
+    .option("--limit-usd <usd>", MONITOR_LIMIT_USD_HELP)
+    .option(
+      "--limit <count>",
+      "How many to judge, 1 to 50 (default: 5, or 20 with --dataset). A topic evaluation groups up to 100 texts, whatever the limit",
+    )
+    .option(
+      "--trace-ids <ids>",
+      "Judge all of these traces of the preview, whatever --limit says, separated by commas",
+    )
+    .option("--conversation-ids <ids>", "At level conversation, the conversations of --trace-ids")
+    .option("-f, --format <format>", "Output format: table (default) or json", "table");
+}
+
+/** Which traces an online evaluation picks, and its judge on them before it is saved. */
+function registerMonitorTestCommands(monitorCmd: Command): void {
+  emitsResult(
+    withMonitorSubjectOptions(
+      monitorCmd
+        .command("preview [idOrSlugOrName]")
+        .description(
+          "List the newest traces an online evaluation picks, with the variables its evaluator would read. Name a saved one, or pass --query. Runs no judge and costs nothing",
+        ),
+    )
+      .option("--limit <count>", "How many traces, 1 to 50 (default: 5)")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (reference: string | undefined, options: MonitorTestFlags) => {
+      const { previewMonitorCommand: impl } = await import("./commands/monitors/preview.js");
+      return impl(reference, options);
+    },
+  );
+
+  emitsResult(
+    withMonitorJudgingOptions(
+      monitorCmd
+        .command("test [idOrSlugOrName]")
+        .description(
+          "Judge the newest of your traces an online evaluation picks and show the verdicts and the cost. A saved one is compared with the results it stored. Change it with flags, or pass --query and an evaluator. With --dataset, judge a dataset and compare with its expected answers. Stores no result. The judge calls are paid, and running the command again pays again",
+        ),
+    )
+      .option("--dataset <idOrSlug>", "Judge this dataset's rows in place of traces")
+      .option(
+        "--column <variable=column>",
+        "The dataset column a variable of the evaluator reads. Repeat it for each variable",
+        collectParam,
+      )
+      .option("--expected <column>", "The dataset column with the expected answer"),
+    async (reference: string | undefined, options: MonitorTestFlags) => {
+      const { testMonitorCommand: impl } = await import("./commands/monitors/test.js");
+      return impl(reference, options);
+    },
+  );
+}
+
 function registerMonitorCommands(program: Command): void {
   // Add monitor (online evaluation) command group
   const monitorCmd = program
@@ -5154,6 +5279,7 @@ function registerMonitorCommands(program: Command): void {
   );
 
   registerMonitorResultCommands(monitorCmd);
+  registerMonitorTestCommands(monitorCmd);
 
   emitsResult(
     monitorCmd

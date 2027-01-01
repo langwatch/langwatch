@@ -24,6 +24,7 @@ const CHAIN_STARTS = new Set([...ROUTE_VERBS, "procedure"]);
 const PRODUCED_BY_DECLARATION = new Map([
   ["withRawBody", ["raw"]],
   ["withMultipart", ["files"]],
+  ["confirmsSpending", ["assertSpendingCovered"]],
 ]);
 const REQUEST_READING_KINDS = new Set(["protocol", "forwarded"]);
 const HANDLER_ARGUMENT = new Map([

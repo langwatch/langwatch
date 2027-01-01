@@ -1,3 +1,4 @@
+import type { MonitorDatasetTest } from "./langwatch-api-monitors.ts";
 import { makeRequest } from "./langwatch-api.ts";
 
 // --- Evaluator types ---
@@ -150,4 +151,23 @@ export async function deleteEvaluator(idOrSlug: string): Promise<{ success: bool
   return makeRequest("DELETE", `/api/v1/evaluators/${encodeURIComponent(idOrSlug)}`) as Promise<{
     success: boolean;
   }>;
+}
+
+export interface EvaluatorTestBody {
+  evaluatorId?: string;
+  evaluatorLabel?: string;
+  evaluatorVersion?: number;
+  evaluator?: { evaluatorType: string; settings?: Record<string, unknown> };
+  rows: { id?: string; variables: Record<string, unknown>; expected?: string }[];
+  limitUsd?: number;
+}
+
+/** Judges the rows. Paid: sent once, because a request sent again is judged and paid again. */
+export async function testEvaluator(
+  body: EvaluatorTestBody,
+  signal?: AbortSignal,
+): Promise<MonitorDatasetTest> {
+  return makeRequest("POST", "/api/v1/evaluators/test", body, {
+    signal,
+  }) as Promise<MonitorDatasetTest>;
 }

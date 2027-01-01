@@ -10,5 +10,8 @@ export type {
   EvaluatorVersionsResponse,
   EvaluatorLabelResponse,
   EvaluatorRestoreResponse,
+  TestEvaluatorBody,
+  EvaluatorTestRow,
+  EvaluatorTestResult,
 } from "./types";
 export { EvaluatorsApiError } from "./errors";

@@ -80,7 +80,12 @@ export const resultsLines = (results: MonitorResults): string[] => {
 };
 
 /** What one result answered: fail, pass, error or skipped, then its score and label. */
-export const verdictLabel = ({ status, passed, score, label }: MonitorLatestResult): string => {
+export const verdictLabel = ({
+  status,
+  passed,
+  score,
+  label,
+}: Pick<MonitorLatestResult, "status" | "passed" | "score" | "label">): string => {
   if (status !== "processed") return status;
   const verdict = passed === null ? [] : [passed ? "pass" : "fail"];
   const scored = score === null ? [] : [String(Number(score.toFixed(2)))];

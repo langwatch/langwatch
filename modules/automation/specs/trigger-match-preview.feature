@@ -61,6 +61,78 @@ Feature: The statement editor previews what an automation matches, before it is 
       When the member previews a query's matches
       Then the preview is refused before any query runs
 
+  Rule: An API key checks a query the same way
+
+    POST /api/v1/triggers/check-query answers what a save would say of the query and the ids of the
+    traces it recently matched, read as the key. It needs triggers:view and traces:view. Listing the
+    traces also needs analytics:view, and evaluations:view for a query on evaluations.
+
+    @unit
+    Scenario: A key checks a query and reads the traces it matched
+      Given a query on traces that matches 6 traces in the last 7 days
+      When a key checks it
+      Then the answer is valid with 5 trace ids and says there are more
+      And the query ran as the key and counted against the project's limit
+
+    @unit
+    Scenario: A query a save would refuse is answered with its issues
+      When a key checks a query that names another evaluation than the one it follows up on
+      Then the answer is not valid and has the issue a save would give
+      And no query runs
+
+    @unit
+    Scenario: A query about an evaluation that does not exist is not valid
+      When a key checks a query that names an evaluation the project does not have
+      Then the answer is not valid and says the evaluation does not exist
+      And no query runs
+
+    @unit
+    Scenario: Another column named TraceId is not listed
+      Given a query that selects captured text under the name TraceId
+      When a key checks it
+      Then no matches are listed, so the text is not returned as an id
+
+    @unit
+    Scenario: A query that gives TraceId another meaning is not listed
+      Given a query that names captured text TraceId in a WITH or inside an expression
+      When a key checks it
+      Then no matches are listed, so the text is not returned as an id
+
+    @unit
+    Scenario: A TraceId written with its name is listed
+      Given a query that selects any(TraceId) AS TraceId, or TraceId AS TraceId
+      When a key checks it
+      Then the traces it matched are listed, as for a query that selects TraceId
+
+    @unit
+    Scenario: A key that may not read what the query reads is told so
+      Given a query on evaluations that a save accepts
+      When a key without analytics:view or evaluations:view checks it
+      Then the answer is valid, lists no traces and says the key lacks the permission
+      And the CLI and the MCP tool name the permissions
+
+    @unit
+    Scenario: A value alert checked over a key lists no traces
+      When a key checks a query that reads one value
+      Then the answer is valid, its kind is ALERT and it says why no traces are listed
+
+    @unit
+    Scenario: A checked query is answered over REST
+      When a key sends a query to POST /api/v1/triggers/check-query
+      Then the answer has what it reads, the time looked at and the trace ids
+      And an empty query is refused with 422
+
+    @unit
+    Scenario: The CLI checks an automation's query before it is saved
+      When I run "langwatch trigger check-query --query <sql> --monitor-id <id>"
+      Then I see the newest traces the query matched in the last 7 days
+      And nothing is saved and no trigger fires
+
+    @unit
+    Scenario: The CLI fails the check of a query a save would refuse
+      When I run "langwatch trigger check-query" with a query about another evaluation
+      Then the command fails and shows the issue a save would give
+
   Rule: The editor shows the matched traces before saving
 
     @integration

@@ -22,6 +22,8 @@ import {
   automationRestFiresQuerySchema,
   automationRestIdParamsSchema,
   automationRestNoBodySchema,
+  automationRestQueryCheckInputSchema,
+  automationRestQueryCheckSchema,
   automationRestResponseSchema,
   automationRestStoredSlackTemplateTypeSchema,
   automationRestTestFireSchema,
@@ -32,13 +34,17 @@ import {
   graphAlertActionParamsSchema,
   reportActionParamsSchema,
   type AutomationRestFirePage,
+  type AutomationRestQueryCheck,
   type AutomationRestResponse,
   type Trigger,
   type TriggerFirePage,
+  triggerKindForShape,
+  type TriggerQueryCheck,
   TriggerNotFoundError,
   parseValueAlertRule,
 } from "@langwatch/automation-contract";
 import { createLogger } from "@langwatch/observability";
+import { Temporal } from "@langwatch/time";
 import { z } from "zod";
 
 import {
@@ -145,6 +151,36 @@ function firePageWire(page: TriggerFirePage): AutomationRestFirePage {
       resolvedAt: fire.resolvedAt ? fire.resolvedAt.toISOString() : null,
     })),
     nextCursor: page.nextCursor ? encodeTriggerFireCursor(page.nextCursor) : null,
+  };
+}
+
+const isoOf = (epochMs: number): string =>
+  Temporal.Instant.fromEpochMilliseconds(epochMs).toString();
+
+/** A checked query on the wire: its issues, or what it reads and the traces it matched. */
+function queryCheckWire(check: TriggerQueryCheck): AutomationRestQueryCheck {
+  if (!check.valid) return check;
+  const { plan, selections, matches } = check;
+  const { subject } = plan;
+  const checked = {
+    valid: true as const,
+    kind: triggerKindForShape(plan.shape),
+    subject,
+    selections,
+  };
+  if (matches.status === "ready") {
+    const { window, traceIds, hasMore } = matches;
+    return {
+      ...checked,
+      matches: { from: isoOf(window.from), to: isoOf(window.to), traceIds, hasMore },
+      matchesUnavailable: null,
+    };
+  }
+  const { reason } = matches;
+  return {
+    ...checked,
+    matches: null,
+    matchesUnavailable: reason === "invalid" ? null : reason,
   };
 }
 
@@ -284,6 +320,37 @@ export function createAutomationRest(): Readonly<{
           trigger,
         });
       })
+
+      .post("/check-query", "postApiTriggersCheckQuery")
+      .keepsRecords()
+      .withoutAudit("read sent as a POST")
+      .withInput(automationRestQueryCheckInputSchema)
+      .withPermission(["triggers:view", "traces:view"])
+      .withOutput(automationRestQueryCheckSchema)
+      .withDocs({
+        tags: ["Triggers"],
+        summary: "Check an automation's query",
+        description:
+          "Check a query before an automation is saved with it: whether a save would accept it, " +
+          "what it reads, and the ids of the newest 5 traces it matched in the last 7 days. A " +
+          "query a save would refuse answers 200 with `valid: false` and its issues. Listing the " +
+          "traces also needs `analytics:view`, and `evaluations:view` for a query on evaluations: " +
+          "without them `matches` is null and `matchesUnavailable` is `permission`. How many " +
+          "automations the project may have is asked only at the save. No trace content is " +
+          "returned, nothing is saved and no automation fires. It runs as the API key and " +
+          "counts against the project's LangWatchQL rate limit.",
+      })
+      .withMiddlewareContext(automationRestCredential)
+      .handle(async ({ app, input, scope }, credential) =>
+        queryCheckWire(
+          await app.checkTriggerQueryForKey({
+            projectId: scope.id,
+            query: input.query,
+            monitorId: input.monitorId ?? null,
+            by: { credential },
+          }),
+        ),
+      )
 
       .patch("/:triggerId", "patchApiTriggersById")
       .withAudit("automation.upsert")

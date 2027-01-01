@@ -246,8 +246,8 @@ const READERS: Record<string, Treatment> = {
   "modules/evaluation/process/src/app/evaluation.app.ts": "folds evaluation runs on the worker",
   "modules/evaluation/process/src/features/execution/services/evaluation-trace-loading.service.ts":
     "a monitor or a queued run, which holds a project and no person",
-  "modules/evaluation/process/src/features/execution/services/evaluation-trace-backtest.service.ts":
-    "past verdicts behind the backtest route, whose door asks traces:view and records",
+  "modules/evaluation/process/src/features/execution/services/evaluation-stored-verdict.service.ts":
+    "past verdicts behind Test it, the backtest tab and the test route, whose doors ask traces:view and record",
   "modules/evaluation/process/src/features/review/services/evaluation-daily-check.service.ts":
     "a worker's daily check with no person behind it, which keeps only counts",
   "modules/evaluation/process/src/services/evaluation.service.ts":

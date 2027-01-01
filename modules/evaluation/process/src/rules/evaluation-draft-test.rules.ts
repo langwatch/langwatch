@@ -16,7 +16,7 @@ import {
   type OnlineEvaluationTestTrace,
   type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { isLlmJudgeEvaluator, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
   monitorScheduleSchema,
   readsConversationsView,
@@ -41,6 +41,21 @@ export const DRAFT_TOPIC_TEST_TRACES = 100;
 export const DRAFT_TEST_KEY_PAGES = 3;
 
 const TRACE_ID_COLUMN = "TraceId";
+
+/** The saved evaluator a run names: a judge keeps its required fields, a workflow its own pin. */
+export function draftSavedEvaluatorOf({
+  evaluatorId,
+  evaluatorType,
+  workflowId,
+}: {
+  evaluatorId?: string | undefined;
+  evaluatorType: string;
+  workflowId?: string | null | undefined;
+}): { evaluatorId?: string } {
+  const runsWorkflow = workflowId != null || evaluatorType.startsWith("custom/");
+  const isRead = runsWorkflow || isLlmJudgeEvaluator(evaluatorType);
+  return evaluatorId !== undefined && isRead ? { evaluatorId } : {};
+}
 
 /** The issues that keep a described statement from being tested, none when it can be. */
 export function draftTestIssues({

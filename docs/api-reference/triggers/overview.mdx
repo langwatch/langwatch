@@ -174,6 +174,10 @@ The CLI and the MCP server page the same way: `langwatch trigger fires <id> --cu
 
 ## CLI and MCP
 
+<Note>
+  `trigger check-query` needs `langwatch` 3.6.0 or later. `platform_check_trigger_query` needs a local `@langwatch/mcp-server` 3.6.0 or later.
+</Note>
+
 | Task | CLI | MCP tool |
 |------|-----|----------|
 | List, read | `langwatch trigger list`, `langwatch trigger get <id>` | `platform_list_triggers`, `platform_get_trigger` |
@@ -182,6 +186,7 @@ The CLI and the MCP server page the same way: `langwatch trigger fires <id> --cu
 | Create a report | `langwatch trigger create <name> --action SEND_EMAIL --action-params '{"members":["team@example.com"]}' --report '<json>'` | `platform_create_trigger` with `report` |
 | Update | `langwatch trigger update <id> …` | `platform_update_trigger` |
 | Pause, resume | `langwatch trigger disable <id>`, `langwatch trigger enable <id>` | `platform_update_trigger` with `active` |
+| Check a query before saving | `langwatch trigger check-query --query '<sql>' [--monitor-id <id>]` | `platform_check_trigger_query` |
 | Test fire | `langwatch trigger test-fire <id>` | `platform_test_fire_trigger` |
 | Fire history | `langwatch trigger fires <id> [--limit <n>] [--cursor <cursor>]` | `platform_list_trigger_fires` |
 | Delete | `langwatch trigger delete <id>` | `platform_delete_trigger` |

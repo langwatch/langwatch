@@ -53,6 +53,7 @@ import {
 import {
   assertCardWords,
   assertConfirmationMark,
+  type AssertSpendingCovered,
   type RestConfirmation,
   type RestSpendingConfirmation,
 } from "./confirmation.ts";
@@ -338,6 +339,11 @@ type ScopedHandlerArguments<
      * `askedBy: "handler"`; throws the door's own refusal, and on a field not declared that way.
      */
     readonly askFieldPermission: AskFieldPermission;
+    /**
+     * For a route that declares `confirmsSpending`: called with what the handler is about to start,
+     * before it spends, it refuses what the key was not asked about.
+     */
+    readonly assertSpendingCovered: AssertSpendingCovered;
   };
 /** A public route resolves no credential, so it knows neither actor nor scope. */
 type PublicHandlerArguments<Input, App> = Omit<
@@ -416,6 +422,8 @@ export type StoredHandlerArguments<Api> = Readonly<{
   request: Request;
   /** Asks a permission the route left to its handler; undefined where no caller is known. */
   askFieldPermission?: AskFieldPermission | undefined;
+  /** Refuses a start the key was not asked about; undefined where no key was resolved. */
+  assertSpendingCovered?: AssertSpendingCovered | undefined;
   /** A public route's handler names the key it resolved; undefined on every other route. */
   recordKey?: ((key: RestKeyCredential) => void) | undefined;
 }>;

@@ -428,6 +428,27 @@ export const testFireResultSchema = z
   })
   .passthrough();
 
+/** A checked query: the issues a save would refuse it for, or the traces it recently matched. */
+export const triggerQueryCheckSchema = z.discriminatedUnion("valid", [
+  z.object({
+    valid: z.literal(true),
+    kind: z.string(),
+    subject: z.string(),
+    matches: z.object({ traceIds: z.array(z.string()), hasMore: z.boolean() }).nullable(),
+    matchesUnavailable: z.string().nullable(),
+  }),
+  z.object({
+    valid: z.literal(false),
+    issues: z.array(
+      z.object({
+        message: z.string(),
+        at: z.object({ line: z.number(), column: z.number() }).optional(),
+      }),
+    ),
+  }),
+]);
+export type TriggerQueryCheck = z.infer<typeof triggerQueryCheckSchema>;
+
 export const deletedTriggerSchema = z.object({
   id: z.string(),
   deleted: z.boolean(),

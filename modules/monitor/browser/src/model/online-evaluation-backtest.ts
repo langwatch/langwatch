@@ -234,13 +234,13 @@ export function backtestFailureWordsOf(error: unknown): string {
   if (message === "online_evaluation_test_unavailable") {
     return "Backtest is not on for this project.";
   }
-  if (message === "online_evaluation_backtest_dataset_not_found") {
+  if (message === "online_evaluation_test_dataset_not_found") {
     return "The dataset was not found. It may have been archived; pick another one.";
   }
-  if (message === "online_evaluation_backtest_column_missing") {
+  if (message === "online_evaluation_test_column_missing") {
     return "The dataset no longer has one of the picked columns. Pick them again.";
   }
-  if (message === "online_evaluation_backtest_topics_unsupported") {
+  if (message === "online_evaluation_test_topics_unsupported") {
     return "Topic clustering finds topics over a whole window, so it has no verdict for a single trace or row.";
   }
   if (message === "validation_error") {

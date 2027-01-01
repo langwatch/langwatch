@@ -169,7 +169,7 @@ function unreachable(what: string): () => never {
 
 export function createEvaluationTestDoorInfrastructure(): Pick<
   EvaluationInfrastructure,
-  "slugs" | "savedEvaluators" | "models" | "ledger" | "runner" | "draftTests"
+  "slugs" | "savedEvaluators" | "models" | "ledger" | "runner" | "draftTests" | "keyTests"
 > {
   return {
     slugs: {
@@ -190,6 +190,13 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
       preview: unreachable("online evaluation test runtime"),
       backtest: unreachable("online evaluation test runtime"),
       backtestOnTraces: unreachable("online evaluation test runtime"),
+    },
+    keyTests: {
+      preview: unreachable("online evaluation test runtime"),
+      test: unreachable("online evaluation test runtime"),
+      testOnDataset: unreachable("online evaluation test runtime"),
+      testEvaluator: unreachable("online evaluation test runtime"),
+      startOf: unreachable("online evaluation test runtime"),
     },
   };
 }

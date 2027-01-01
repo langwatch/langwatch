@@ -1,7 +1,9 @@
+import type { LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import type { NotificationCadence } from "./cadences.ts";
+import type { TriggerQueryDescription } from "./follow-up-actions.ts";
 import type { TriggerMatchPlan } from "./trigger-match-plan.ts";
 import type { TriggerQueryMigration } from "./trigger-query-migration.ts";
 import type { AlertType, TriggerAction, TriggerKind, TriggerTemplate } from "./trigger.ts";
@@ -126,3 +128,20 @@ export interface TriggerMatchPreviewSchema extends Named<
 export const triggerMatchPreviewSchema: TriggerMatchPreviewSchema =
   triggerMatchPreviewSchemaDefinition;
 export type TriggerMatchPreview = z.infer<typeof triggerMatchPreviewSchema>;
+
+/** A query to check, and the API key it is read as. */
+export type TriggerQueryCheckRequest = Readonly<{
+  projectId: string;
+  query: string;
+  /** The online evaluation it follows up on, if any. */
+  monitorId: string | null;
+  by: Extract<LangWatchQLStatementSaver, { credential: unknown }>;
+}>;
+
+/** A query checked over an API key: why a save would refuse it, or what it recently matched. */
+export type TriggerQueryCheck =
+  | Extract<TriggerQueryDescription, { valid: false }>
+  | (Extract<TriggerQueryDescription, { valid: true }> & {
+      /** The key may lack a permission the read needs, though a save accepts the query. */
+      matches: TriggerMatchPreview | Readonly<{ status: "unavailable"; reason: "permission" }>;
+    });

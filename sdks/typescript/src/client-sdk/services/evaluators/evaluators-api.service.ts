@@ -15,8 +15,10 @@ import type {
   EvaluatorResponse,
   EvaluatorRestoreResponse,
   EvaluatorTemplate,
+  EvaluatorTestResult,
   EvaluatorVersionSelector,
   EvaluatorVersionsResponse,
+  TestEvaluatorBody,
   UpdateEvaluatorBody,
 } from "./types";
 
@@ -145,6 +147,23 @@ export class EvaluatorsApiService {
     );
     return unwrapApiResult({
       operation: `list versions of evaluator "${id}"`,
+      data,
+      error,
+      response,
+      onError: this.handleApiError.bind(this),
+    });
+  }
+
+  /**
+   * Judges up to 50 rows and stores no evaluation result. The judge calls are paid, up to
+   * `limitUsd`. A second call is a new paid run, so do not retry one blindly.
+   */
+  async test(body: TestEvaluatorBody): Promise<EvaluatorTestResult> {
+    const { data, error, response } = await this.apiClient.POST("/api/v1/evaluators/test", {
+      body,
+    });
+    return unwrapApiResult({
+      operation: "test the evaluator",
       data,
       error,
       response,

@@ -27,10 +27,16 @@ import {
   priceEstimateCall,
   type UnpricedDecision,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
-import type { EstimateMedia } from "../rules/online-evaluation-estimate.rules.ts";
+import {
+  ESTIMATE_DEFAULT_TEXT_BYTES,
+  type EstimateMedia,
+} from "../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateRatesService } from "./online-evaluation-estimate-rates.service.ts";
 
 const logger = createLogger("langwatch:evaluation:online-estimate");
+
+/** What a call's price is read from: the project and the engine that judges. */
+type PricedDraft = Pick<OnlineEvaluationEstimateInput, "projectId" | "engine">;
 
 export type OnlineEvaluationEstimatePricingDeps = Readonly<{
   modelProviders: Pick<
@@ -57,13 +63,43 @@ export class OnlineEvaluationEstimatePricingService {
     this.#rates = OnlineEvaluationEstimateRatesService.create(deps);
   }
 
+  /**
+   * Whether LangWatch learns what a call of this engine costs. Not on the organization's own
+   * decision model, whose provider bills it, nor on a judge model with no known price. A lookup
+   * that fails counts as not known, so no limit is promised on it.
+   */
+  async isCallCostKnown({ projectId, engine }: PricedDraft): Promise<boolean> {
+    if (engine.kind === "decision") return !(await this.#mayRunOnOwnModel({ projectId, engine }));
+    if (engine.kind !== "llm_judge") return true;
+    const { costPerCallUsd } = await this.priceCall({
+      input: { projectId, engine },
+      textBytes: ESTIMATE_DEFAULT_TEXT_BYTES,
+      media: { images: 0, clips: 0 },
+    });
+    return costPerCallUsd !== null;
+  }
+
+  async #mayRunOnOwnModel({ projectId, engine: { model } }: PricedDraft): Promise<boolean> {
+    const { decisionModel } = model === undefined ? {} : instantEvalJudgePickOf(model);
+    try {
+      const resolved = await this.deps.modelProviders.resolveDecisionModel({
+        projectId,
+        ...(decisionModel === undefined ? {} : { model: decisionModel }),
+      });
+      return resolved.kind === "own";
+    } catch (error) {
+      logger.warn({ projectId, error }, "Could not read which decision model judges a test");
+      return true;
+    }
+  }
+
   /** One call of the draft's engine over `textBytes` of text and the files beside it. */
   async priceCall({
     input,
     textBytes,
     media,
   }: {
-    input: OnlineEvaluationEstimateInput;
+    input: PricedDraft;
     textBytes: number;
     media: EstimateMedia;
   }): Promise<ReturnType<typeof priceEstimateCall>> {
@@ -92,7 +128,7 @@ export class OnlineEvaluationEstimatePricingService {
     input: { projectId, engine },
     textBytes,
   }: {
-    input: OnlineEvaluationEstimateInput;
+    input: PricedDraft;
     textBytes: number;
   }): Promise<
     UnpricedDecision | Readonly<{ priceUsd: number | null; judgedTokens: number }> | undefined

@@ -11,6 +11,7 @@ import type {
   MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
+import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import {
   capChange,
@@ -36,6 +37,7 @@ type MonitorSpendingServiceOptions = Readonly<{
   featureFlags: Pick<FeatureFlagApi, "resolveEnabledState">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   switches: Pick<MonitorParametersService, "readRecoveryDisabled">;
+  workflows: Pick<WorkflowApi, "findWorkflowFlags">;
 }>;
 
 /** What no estimate reads, so after a change of it the last estimate is no longer the price. */
@@ -165,7 +167,22 @@ export class MonitorSpendingService {
     if (!newest) return {};
     const { type, config, engine, workflowId, workflowVersionId } =
       await this.options.evaluators.atLabelOrLatest({ evaluator: newest, label: evaluatorLabel });
-    return { evaluator: { type, config, engine, workflowId, workflowVersionId } };
+    const runsVersion =
+      workflowVersionId ?? (await this.publishedVersionOf({ projectId, workflowId }));
+    return { evaluator: { type, config, engine, workflowId, workflowVersionId: runsVersion } };
+  }
+
+  /** The version a workflow evaluator that follows its workflow runs now; null for any other. */
+  private async publishedVersionOf({
+    projectId,
+    workflowId,
+  }: {
+    projectId: string;
+    workflowId: string | null | undefined;
+  }): Promise<string | null> {
+    if (!workflowId) return null;
+    const flags = await this.options.workflows.findWorkflowFlags({ workflowId, projectId });
+    return flags?.publishedId ?? null;
   }
 
   /**

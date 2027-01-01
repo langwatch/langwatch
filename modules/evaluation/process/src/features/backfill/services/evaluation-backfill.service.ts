@@ -16,13 +16,8 @@ import {
   type OnlineEvaluationBackfillStopInput,
   OnlineEvaluationsEditorNotEnabledError,
 } from "@langwatch/evaluation-contract";
-import {
-  type EvaluatorEngine,
-  judgeEngineOnSettings,
-  PII_DETECTION_EVALUATOR,
-} from "@langwatch/evaluator-contract";
+import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import {
   type MonitorApi,
   type MonitorWithEvaluator,
@@ -54,12 +49,12 @@ import {
   backfillToJudgeOf,
   shareOfStored,
 } from "../../../rules/evaluation-backfill.rules.ts";
+import { resolvedVersionOf } from "../../../rules/evaluation-resolved-version.rules.ts";
 import {
-  type ResolvedEvaluatorVersion,
-  resolvedVersionOf,
-} from "../../../rules/evaluation-resolved-version.rules.ts";
+  type ConfiguredJudge,
+  EvaluationConfiguredJudgeService,
+} from "../../../services/evaluation-configured-judge.service.ts";
 import type { OnlineEvaluationEstimateService } from "../../estimate/services/online-evaluation-estimate.service.ts";
-import { EvaluatorSettingsService } from "../../evaluators/services/evaluator-settings.service.ts";
 import {
   DRAFT_PRECONDITION_SCAN,
   type EvaluationDraftPreconditionService,
@@ -76,13 +71,6 @@ const PREVIEW_PAGES_AT_ONCE = 3;
 const BACKFILL_KSUID_RESOURCE = "backfill";
 
 type Member = Readonly<{ id: string }>;
-
-/** How the evaluation judges: its version, engine and settings, as the judge call resolves them. */
-type Judge = Readonly<{
-  resolved: ResolvedEvaluatorVersion;
-  engine: EvaluatorEngine | null;
-  settings: Record<string, unknown> | null | undefined;
-}>;
 
 type EvaluationBackfillDeps = Readonly<{
   backfills: Pick<EvaluationBackfillRepository, "create" | "find" | "findLatest" | "end">;
@@ -110,12 +98,12 @@ type EvaluationBackfillDeps = Readonly<{
  */
 export class EvaluationBackfillService {
   static create(deps: EvaluationBackfillDeps): EvaluationBackfillService {
-    return new EvaluationBackfillService(deps, EvaluatorSettingsService.create());
+    return new EvaluationBackfillService(deps, EvaluationConfiguredJudgeService.create(deps));
   }
 
   private constructor(
     private readonly deps: EvaluationBackfillDeps,
-    private readonly settings: EvaluatorSettingsService,
+    private readonly judges: EvaluationConfiguredJudgeService,
   ) {}
 
   /** The evaluation's newest backfill, and why it cannot be backfilled when it cannot. */
@@ -149,7 +137,7 @@ export class EvaluationBackfillService {
       sampled: traces.length,
       storedTraces,
     });
-    const judge = await this.judgeOf(target);
+    const judge = await this.judges.judgeOf(target.monitor);
     const pays = paysJudge(judge.engine);
     const costPerCallUsd = pays ? await this.costPerCall({ target, judge, by }) : 0;
     return {
@@ -180,7 +168,7 @@ export class EvaluationBackfillService {
     if (input.revision !== backfillRevisionOf(target.monitor)) {
       throw new OnlineEvaluationBackfillChangedError();
     }
-    const pays = paysJudge((await this.judgeOf(target)).engine);
+    const pays = paysJudge((await this.judges.judgeOf(target.monitor)).engine);
     if (pays && input.limitUsd === null) throw new OnlineEvaluationBackfillAmountRequiredError();
     const id = generate(BACKFILL_KSUID_RESOURCE).toString();
     const isStarted = await this.deps.backfills.create({
@@ -358,24 +346,6 @@ export class EvaluationBackfillService {
     };
   }
 
-  private async judgeOf({ monitor }: BackfillTarget): Promise<Judge> {
-    const resolved = resolvedVersionOf(monitor);
-    const { settings } = this.settings.resolve({
-      config: monitor.evaluator?.config as Record<string, unknown> | null,
-      parameters: monitor.parameters as Record<string, unknown> | null,
-      evaluatorRecordType: monitor.evaluator?.type,
-      recoveryDisabled: await this.deps.settingsRecovery.isDisabled(),
-    });
-    const engine = resolved.engine
-      ? judgeEngineOnSettings({
-          engine: resolved.engine,
-          settings,
-          isDecisionModel: isDecisionModelId,
-        })
-      : null;
-    return { resolved, settings, engine };
-  }
-
   /** The version's average over its recent results, else the draft estimate of one call. */
   private async costPerCall({
     target,
@@ -383,7 +353,7 @@ export class EvaluationBackfillService {
     by,
   }: {
     target: BackfillTarget;
-    judge: Judge;
+    judge: ConfiguredJudge;
     by: Member;
   }): Promise<number | null> {
     const { monitor } = target;

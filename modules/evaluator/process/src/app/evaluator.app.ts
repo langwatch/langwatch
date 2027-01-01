@@ -274,6 +274,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         versions,
         engines,
         monitors: channels.monitors,
+        workflows: dependencies.workflows,
       }),
       labels,
       creationCaps,

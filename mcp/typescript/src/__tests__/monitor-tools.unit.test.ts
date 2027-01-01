@@ -688,6 +688,275 @@ describe("platform_get_monitor_results", () => {
   });
 });
 
+const SPENT = {
+  limitUsd: 0.5,
+  totalCostUsd: 0.0008,
+  judgeCalls: 2,
+  unknownCostCalls: 0,
+  stoppedAtLimit: false,
+  hasLateCosts: false,
+};
+const VERDICT = {
+  traceId: "trace_1",
+  status: "processed",
+  passed: false,
+  score: null,
+  label: null,
+  details: "The customer is angry.",
+  costUsd: 0.0004,
+};
+
+describe("platform_preview_monitor", () => {
+  /** @scenario Agent previews the traces an online evaluation picks */
+  it("lists each trace with its variables and names the test to run next", async () => {
+    answers["POST /api/v1/monitors/preview-traces"] = () => ({
+      traces: [{ traceId: "trace_1", variables: { input: "Where is my order?" } }],
+      hasMore: true,
+      cutToDays: null,
+    });
+
+    const { text } = await call("platform_preview_monitor", { monitorId: "monitor_1", days: 3 });
+
+    expect(bodyOf("POST /api/v1/monitors/preview-traces")).toEqual({
+      monitorId: "monitor_1",
+      window: { days: 3 },
+    });
+    expect(text).toContain("trace trace_1");
+    expect(text).toContain("input: Where is my order?");
+    expect(text).toContain("More traces match");
+    expect(text).toContain("platform_test_monitor");
+  });
+
+  /** @scenario Agent previews with conditions no checked match meets */
+  it("says how many matches were checked, not that the query matched nothing", async () => {
+    answers["POST /api/v1/monitors/preview-traces"] = () => ({
+      traces: [],
+      hasMore: true,
+      checkedMatches: 200,
+      cutToDays: null,
+    });
+
+    const { text } = await call("platform_preview_monitor", { monitorId: "monitor_1" });
+
+    expect(text).toContain("None of the newest 200 traces the query matches met the conditions");
+    expect(text).not.toContain("No traces met");
+  });
+});
+
+describe("platform_test_monitor", () => {
+  const TEST = "POST /api/v1/monitors/test";
+
+  /** @scenario Agent tests an online evaluation under a spending limit */
+  it("sends the limit and answers the verdicts and the cost", async () => {
+    answers[TEST] = () => ({ traces: [VERDICT], ...SPENT });
+
+    const { text } = await call("platform_test_monitor", {
+      query: OWN_QUERY,
+      level: "conversation",
+      evaluatorId: "evaluator_1",
+      limitUsd: 0.5,
+    });
+
+    expect(bodyOf(TEST)).toEqual({
+      query: OWN_QUERY,
+      level: "conversation",
+      evaluatorId: "evaluator_1",
+      limitUsd: 0.5,
+    });
+    expect(text).toContain("fail, trace trace_1: The customer is angry.");
+    expect(text).toContain("Cost: 0.0008 USD (2 judge calls, limit 0.5 USD)");
+    expect(text).not.toContain("Agreement");
+  });
+
+  /** @scenario Agent tests an evaluator whose cost cannot be read */
+  it("says the cost is unknown, not zero, and what the limit cannot stop", async () => {
+    answers[TEST] = () => ({
+      traces: [{ ...VERDICT, costUsd: null }],
+      ...SPENT,
+      totalCostUsd: null,
+      unknownCostCalls: 2,
+    });
+
+    const { text } = await call("platform_test_monitor", { monitorId: "monitor_1", limitUsd: 0.5 });
+
+    expect(text).toContain("Cost: unknown");
+    expect(text).toContain("2 of 2 calls answered no cost");
+    expect(text).toContain("limitUsd cannot stop such calls");
+  });
+
+  /** @scenario Agent tests an online evaluation whose last call was still running */
+  it("shows the total as a lower bound while a cost is still to come", async () => {
+    answers[TEST] = () => ({ traces: [VERDICT], ...SPENT, hasLateCosts: true });
+
+    const { text } = await call("platform_test_monitor", { monitorId: "monitor_1", limitUsd: 0.5 });
+
+    expect(text).toContain("Cost: at least 0.0008 USD");
+    expect(text).toContain("Its cost is recorded later");
+  });
+
+  /** @scenario Agent tests traces the query no longer matches */
+  it("answers what grouping the topics cost when no row came back", async () => {
+    answers[TEST] = () => ({ traces: [], ...SPENT });
+
+    const { text } = await call("platform_test_monitor", { monitorId: "monitor_1", limitUsd: 0.5 });
+
+    expect(text).not.toContain("nothing was judged");
+    expect(text).toContain("Cost: 0.0008 USD");
+  });
+
+  /** @scenario "Agent tests with a key that hides content" */
+  it("says the variables hide text, and that the judge did not read it", async () => {
+    const hidden = "the variables show no hidden text";
+    const trace = { traceId: "trace_1", variables: {} };
+    answers["POST /api/v1/monitors/preview-traces"] = () => ({
+      traces: [trace],
+      hasMore: false,
+      cutToDays: null,
+      contentHidden: true,
+    });
+    answers[TEST] = () => ({ traces: [VERDICT], ...SPENT, contentHidden: true });
+    answers["POST /api/v1/monitors/test/dataset"] = () => ({
+      rows: [],
+      agreement: { matched: 0, compared: 0 },
+      ...SPENT,
+      contentHidden: true,
+    });
+    const paid = { monitorId: "monitor_1", limitUsd: 0.5 };
+
+    const previewed = await call("platform_preview_monitor", { monitorId: "monitor_1" });
+    const tested = await call("platform_test_monitor", paid);
+    const onDataset = await call("platform_test_monitor", {
+      ...paid,
+      datasetId: "dataset_1",
+      columns: { input: "question" },
+    });
+
+    expect(previewed.text).toContain(hidden);
+    expect(previewed.text).not.toContain("the judge did not read it");
+    expect(tested.text).toContain(`${hidden} and the judge did not read it`);
+    expect(onDataset.text).not.toContain("hides captured content");
+  });
+
+  /** @scenario "Agent previews a query that matches nothing" */
+  it("says nothing was judged, and what to change", async () => {
+    answers["POST /api/v1/monitors/preview-traces"] = () => ({
+      traces: [],
+      hasMore: false,
+      cutToDays: null,
+    });
+    answers[TEST] = () => ({ traces: [], ...SPENT, judgeCalls: 0, totalCostUsd: 0 });
+
+    for (const tool of ["platform_preview_monitor", "platform_test_monitor"]) {
+      const { text } = await call(tool, { monitorId: "monitor_1" });
+      expect(text).toContain("No traces met the query and the conditions in this window");
+      expect(text).toContain("Raise days");
+    }
+  });
+
+  /** @scenario Agent stops a paid run */
+  it.each([
+    ["platform_test_monitor", {}],
+    ["platform_test_monitor", { datasetId: "dataset_1", columns: { input: "question" } }],
+    ["platform_test_evaluator", { evaluatorId: "evaluator_1", rows: [{ variables: {} }] }],
+  ])("closes the request of %s when the call is cancelled", async (name, fields) => {
+    const stop = new AbortController();
+    let closed: Promise<unknown> | undefined;
+    vi.mocked(makeRequest).mockImplementation(async (_method, _path, _body, options) => {
+      const signal = options?.signal;
+      closed = new Promise((resolve) => signal?.addEventListener("abort", resolve));
+      stop.abort();
+      await closed;
+      throw new Error("aborted");
+    });
+
+    const args = { monitorId: "monitor_1", limitUsd: 0.5, ...fields };
+    const called = client.callTool({ name, arguments: args }, undefined, { signal: stop.signal });
+
+    await expect(called).rejects.toThrow(/abort/i);
+    await expect(closed).resolves.toBeDefined();
+  });
+
+  /** @scenario The paid tools tell the agent not to repeat a call that was lost */
+  it("says a second call is a new paid run", async () => {
+    const { tools } = await client.listTools();
+    const described = (name: string) => tools.find((tool) => tool.name === name)?.description;
+
+    for (const name of ["platform_test_monitor", "platform_test_evaluator"]) {
+      expect(described(name)).toContain("do not call it again on your own");
+      expect(described(name)).toContain("a second call is a new paid run");
+    }
+    expect(described("platform_preview_monitor")).toContain("Runs no judge");
+  });
+});
+
+describe("platform_test_monitor beside earlier answers", () => {
+  /** @scenario Agent tests a saved online evaluation beside its stored results */
+  it("sets each verdict beside the stored one", async () => {
+    answers["POST /api/v1/monitors/test"] = () => ({
+      traces: [
+        {
+          ...VERDICT,
+          previous: { status: "processed", passed: true, score: null, label: null },
+          agrees: false,
+        },
+      ],
+      agreement: { matched: 0, compared: 1 },
+      ...SPENT,
+    });
+
+    const { text } = await call("platform_test_monitor", {
+      monitorId: "monitor_1",
+      limitUsd: 0.5,
+    });
+
+    expect(text).toContain("fail (stored: pass), trace trace_1");
+    expect(text).toContain("0 of 1 match the stored results");
+  });
+
+  /** @scenario Agent tests a judge on a dataset */
+  it("sends the columns and sets each verdict beside the expected answer", async () => {
+    answers["POST /api/v1/monitors/test/dataset"] = () => ({
+      rows: [{ ...VERDICT, rowId: "row_1", expected: "false", agrees: true }],
+      agreement: { matched: 1, compared: 1 },
+      ...SPENT,
+    });
+    const dataset = {
+      evaluatorId: "evaluator_1",
+      datasetId: "dataset_1",
+      columns: { input: "question" },
+      expectedColumn: "verdict",
+      limitUsd: 0.5,
+    };
+
+    const { text } = await call("platform_test_monitor", dataset);
+
+    expect(bodyOf("POST /api/v1/monitors/test/dataset")).toEqual(dataset);
+    expect(text).toContain("fail (expected: false), row row_1");
+    expect(text).toContain("1 of 1 match the expected answers");
+  });
+
+  /** @scenario Agent mixes trace and dataset fields in a test */
+  it.each([
+    [{ datasetId: "dataset_1", columns: { input: "question" }, days: 7 }, "days chooses traces"],
+    [
+      { datasetId: "dataset_1", columns: { input: "question" }, preconditions: [VIP] },
+      "preconditions chooses traces",
+    ],
+    [{ datasetId: "dataset_1" }, "datasetId needs columns"],
+    [{ columns: { input: "question" } }, "need datasetId"],
+    [{ conversationIds: ["thread_1"] }, "conversationIds needs traceIds"],
+  ])("refuses %o before any judge call", async (args, message) => {
+    const { text, isError } = await call("platform_test_monitor", {
+      monitorId: "monitor_1",
+      ...args,
+    });
+
+    expect(isError).toBe(true);
+    expect(text).toContain(message);
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("platform_list_monitors", () => {
   /** @scenario Agent lists the online evaluations with their results */
   it("adds the last 7 days to each line when asked", async () => {
@@ -701,6 +970,82 @@ describe("platform_list_monitors", () => {
 
     expect(plain.text).not.toContain("last 7 days");
     expect(week.text).toContain("last 7 days: 60% passed (6 of 10), 10 runs, cost 0.42 USD");
+  });
+});
+
+describe("platform_test_evaluator", () => {
+  /** @scenario Agent tests an evaluator on rows it sends */
+  it("sends the rows and answers each verdict, the matches and the cost", async () => {
+    answers["POST /api/v1/evaluators/test"] = () => ({
+      rows: [{ ...VERDICT, rowId: "1", expected: "true", agrees: false }],
+      agreement: { matched: 0, compared: 1 },
+      ...SPENT,
+    });
+    const body = {
+      evaluatorId: "evaluator_1",
+      rows: [{ variables: { input: "Where is my order?" }, expected: "true" }],
+      limitUsd: 0.5,
+    };
+
+    const { text } = await call("platform_test_evaluator", body);
+
+    expect(bodyOf("POST /api/v1/evaluators/test")).toEqual(body);
+    expect(text).toContain("fail (expected: true), row 1: The customer is angry.");
+    expect(text).toContain("0 of 1 match the expected answers");
+    expect(text).toContain("Cost: 0.0008 USD (2 judge calls, limit 0.5 USD)");
+  });
+});
+
+describe("platform_check_trigger_query", () => {
+  const CHECK = "POST /api/v1/triggers/check-query";
+  const query = "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0";
+
+  /** @scenario Agent checks a follow-up query before saving it */
+  it("answers the newest traces the query matched", async () => {
+    answers[CHECK] = () => ({
+      valid: true,
+      kind: "AUTOMATION",
+      subject: "evaluations",
+      selections: [],
+      matches: { traceIds: ["trace_1", "trace_2"], hasMore: true },
+      matchesUnavailable: null,
+    });
+
+    const { text } = await call("platform_check_trigger_query", { query, monitorId: "monitor_1" });
+
+    expect(bodyOf(CHECK)).toEqual({ query, monitorId: "monitor_1" });
+    expect(text).toContain("The query can be saved.");
+    expect(text).toContain("newest 2 it matched in the last 7 days, of more: trace_1, trace_2");
+  });
+
+  /** @scenario Agent checks a query its key may not read */
+  it("names the permissions the key lacks", async () => {
+    answers[CHECK] = () => ({
+      valid: true,
+      kind: "AUTOMATION",
+      subject: "evaluations",
+      selections: [],
+      matches: null,
+      matchesUnavailable: "permission",
+    });
+
+    const { text, isError } = await call("platform_check_trigger_query", { query });
+
+    expect(isError).toBeFalsy();
+    expect(text).toContain("needs analytics:view, and evaluations:view");
+  });
+
+  /** @scenario Agent checks a follow-up query that cannot be saved */
+  it("answers the issues as an error", async () => {
+    answers[CHECK] = () => ({
+      valid: false,
+      issues: [{ code: "PARSE", message: "Expected FROM", at: { line: 1, column: 8 } }],
+    });
+
+    const { text, isError } = await call("platform_check_trigger_query", { query });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("Expected FROM (line 1, column 8)");
   });
 });
 
@@ -721,6 +1066,28 @@ describe("preconditions", () => {
     expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual({ preconditions: [] });
     expect(text).toContain('- Only when: metadata.labels contains "vip"');
     expect(read.text).toContain('- Only when: metadata.labels contains "vip"');
+  });
+
+  /** @scenario "Agent tests with the conditions a match must also meet" */
+  it("sends them with a preview and a test, and refuses them at batch level", async () => {
+    const tools = [
+      { tool: "platform_preview_monitor", path: "preview-traces" },
+      { tool: "platform_test_monitor", path: "test" },
+    ];
+    for (const { path } of tools) {
+      answers[`POST /api/v1/monitors/${path}`] = () => ({ traces: [], ...SPENT });
+    }
+
+    for (const { tool, path } of tools) {
+      await call(tool, { monitorId: "monitor_1", preconditions: [VIP] });
+      expect(bodyOf(`POST /api/v1/monitors/${path}`)).toMatchObject({ preconditions: [VIP] });
+
+      sent.length = 0;
+      const refused = await call(tool, { query: "SELECT", level: "batch", preconditions: [VIP] });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("Put the condition in the query");
+      expect(sent).toEqual([]);
+    }
   });
 
   /** @scenario Agent sets the conditions a match must also meet */

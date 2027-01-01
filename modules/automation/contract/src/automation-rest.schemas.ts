@@ -14,6 +14,7 @@ import { graphAlertActionParamsSchema } from "./graph-alert.ts";
 import { slackTemplateTypeSchema } from "./providers/slack.ts";
 import { reportActionParamsSchema } from "./report.ts";
 import { testFireResultSchema } from "./test-fire.ts";
+import { triggerQuerySubjectSchema, triggerQueryStatementSchema } from "./trigger-match-plan.ts";
 import { valueAlertRuleWireSchema } from "./value-alert.ts";
 
 /** Every channel the REST family can create an automation on. */
@@ -600,6 +601,72 @@ export interface AutomationRestTestFireSchema extends Named<
 > {}
 export const automationRestTestFireSchema: AutomationRestTestFireSchema =
   automationRestTestFireSchemaDefinition;
+
+const automationRestQueryCheckInputSchemaDefinition = z
+  .object({
+    query: triggerQueryStatementSchema.describe(
+      "The LangWatchQL statement to check, as `query` takes it when an automation is created.",
+    ),
+    monitorId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("The online evaluation it follows up on: the query must name it by EvaluatorId."),
+  })
+  .strict();
+export interface AutomationRestQueryCheckInputSchema extends Named<
+  typeof automationRestQueryCheckInputSchemaDefinition
+> {}
+export const automationRestQueryCheckInputSchema: AutomationRestQueryCheckInputSchema =
+  automationRestQueryCheckInputSchemaDefinition;
+
+/** What a checked query matched lately; ids only, never the text of a trace. */
+const automationRestQueryMatchesSchema = z.object({
+  from: z.string().describe("The start of the time read, 7 days back, in ISO 8601."),
+  to: z.string().describe("The end of the time read, in ISO 8601."),
+  traceIds: z.array(z.string()).describe("The newest matched traces, 5 at most."),
+  hasMore: z.boolean().describe("Whether more traces matched."),
+});
+
+const automationRestQueryCheckSchemaDefinition = z.discriminatedUnion("valid", [
+  z.object({
+    valid: z.literal(true),
+    kind: z
+      .enum(["AUTOMATION", "ALERT"])
+      .describe("AUTOMATION fires for each match; ALERT compares the one value the query reads."),
+    subject: triggerQuerySubjectSchema.describe("What the query reads."),
+    selections: z
+      .array(z.object({ text: z.string(), alias: z.string().nullable() }))
+      .describe("What the query selects."),
+    matches: automationRestQueryMatchesSchema
+      .nullable()
+      .describe("What it matched in the last 7 days; null when it lists no traces."),
+    matchesUnavailable: z
+      .enum(["value", "trace_id", "permission"])
+      .nullable()
+      .describe(
+        "Why it lists no traces: `value` for an alert on one value, `trace_id` when it does not select TraceId as it stands, `permission` when this API key may not read what the query reads.",
+      ),
+  }),
+  z.object({
+    valid: z.literal(false),
+    issues: z
+      .array(
+        z.object({
+          code: z.string(),
+          message: z.string(),
+          at: z.object({ line: z.number(), column: z.number() }).optional(),
+        }),
+      )
+      .describe("Why a save would refuse it."),
+  }),
+]);
+export interface AutomationRestQueryCheckSchema extends Named<
+  typeof automationRestQueryCheckSchemaDefinition
+> {}
+export const automationRestQueryCheckSchema: AutomationRestQueryCheckSchema =
+  automationRestQueryCheckSchemaDefinition;
+export type AutomationRestQueryCheck = z.infer<typeof automationRestQueryCheckSchema>;
 
 /** An action that takes no body. */
 const automationRestNoBodySchemaDefinition = z.object({});

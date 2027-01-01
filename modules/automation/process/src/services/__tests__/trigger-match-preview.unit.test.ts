@@ -3,11 +3,13 @@
  * The recent traces an unsaved trigger query matched: run once as the member, ids only.
  * @see specs/trigger-match-preview.feature
  */
-import type {
-  AnalyticsApi,
-  LangWatchQLPassInput,
-  LangWatchQLQueryResult,
-  LangWatchQLRunCaller,
+import {
+  type AnalyticsApi,
+  LangWatchQLNotPermittedError,
+  type LangWatchQLPassInput,
+  type LangWatchQLQueryResult,
+  type LangWatchQLRunCaller,
+  type LangWatchQLViolation,
 } from "@langwatch/analytics-contract";
 import {
   TRIGGER_EVALUATION_ORIGIN_GUARD,
@@ -31,6 +33,16 @@ import {
 const NOW = Date.UTC(2026, 11, 24, 12);
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const TRACES_QUERY = "SELECT TraceId FROM traces WHERE TotalCost > 1";
+const KEY = {
+  credential: {
+    kind: "apiKey",
+    apiKeyId: "key-1",
+    userId: null,
+    organizationId: "organization-1",
+    projectId: PROJECT,
+    teamId: "team-1",
+  },
+} as const;
 const MEMBER: LangWatchQLRunCaller = {
   project: { id: PROJECT, lwqlKey: "key" },
   protections: { catalogue: { permissions: [] }, canSeeCapturedOutput: false },
@@ -71,6 +83,11 @@ function rig({
       calls.push(`caller:${userId}`);
       return MEMBER;
     },
+    resolveApiKeyRunCaller: async () => MEMBER.project,
+    resolveApiKeyProtections: async ({ credential }) => {
+      calls.push(`caller:${credential.kind === "apiKey" ? credential.apiKeyId : credential.kind}`);
+      return MEMBER.protections;
+    },
     assertLangWatchQLWithinBounds: async () => void calls.push("bounds"),
     executeLangWatchQLPass: async (input) => {
       calls.push("pass");
@@ -79,9 +96,11 @@ function rig({
       return resultOf((rows ?? []).map((TraceId) => ({ TraceId })));
     },
   });
+  const { queries } = followUpRig();
   const service = TriggerMatchPreviewService.create({
     queries: {
-      describe: describeQuery ?? followUpRig().queries.describe.bind(followUpRig().queries),
+      describe: describeQuery ?? queries.describe.bind(queries),
+      check: describeQuery ?? queries.check.bind(queries),
     },
     analytics,
     traces: { hideRestrictedContent: contentRestriction({ restricted }) },
@@ -90,7 +109,9 @@ function rig({
   });
   const preview = (query: string) =>
     service.preview({ projectId: PROJECT, query, userId: "user-1" });
-  return { preview, passes, calls };
+  const check = (query: string, monitorId: string | null = null) =>
+    service.check({ projectId: PROJECT, query, monitorId, reader: KEY });
+  return { preview, check, passes, calls };
 }
 
 /** A description of a rows statement on traces, as the planner answers it. */
@@ -204,6 +225,171 @@ describe("TriggerMatchPreviewService", () => {
       const { preview, calls } = rig(described ? { describe: described } : {});
 
       expect(await preview(query)).toEqual({ status: "unavailable", reason });
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe("given an API key that checks a query", () => {
+    /** @scenario "A key checks a query and reads the traces it matched" */
+    it("answers five ids beside the plan, and runs as the key", async () => {
+      const describeQuery = vi.fn(describedAs());
+      const { check, calls } = rig({
+        describe: describeQuery,
+        rows: ["t1", "t2", "t3", "t4", "t5", "t6"],
+      });
+
+      expect(await check(TRACES_QUERY)).toMatchObject({
+        valid: true,
+        plan: { subject: "traces" },
+        matches: { status: "ready", traceIds: ["t1", "t2", "t3", "t4", "t5"], hasMore: true },
+      });
+      expect(describeQuery).toHaveBeenCalledWith(expect.objectContaining({ saver: KEY }));
+      expect(calls).toEqual(["caller:key-1", "bounds", "pass"]);
+    });
+
+    /** @scenario "A query a save would refuse is answered with its issues" */
+    it("answers the issues and runs nothing", async () => {
+      const { check, calls } = rig();
+
+      expect(await check(rowsQuery("mon-1"), "mon-2")).toMatchObject({
+        valid: false,
+        issues: [{ code: "monitor_mismatch" }],
+      });
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "A query about an evaluation that does not exist is not valid" */
+    it("answers that the evaluation does not exist and runs nothing", async () => {
+      const { check, calls } = rig();
+
+      expect(await check(rowsQuery("gone"), "gone")).toMatchObject({
+        valid: false,
+        issues: [{ code: "monitor_not_found" }],
+      });
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "Another column named TraceId is not listed" */
+    it.each([
+      "CapturedOutput AS TraceId",
+      "concat(TraceId, CapturedOutput) AS TraceId",
+      "argMax(CapturedOutput, TraceId) AS TraceId",
+    ])("does not list %s", async (text) => {
+      const { check, calls } = rig({
+        describe: describedAs({ selections: [{ text, alias: "TraceId" }] }),
+        rows: ["t1"],
+      });
+
+      expect(await check(TRACES_QUERY)).toMatchObject({
+        matches: { status: "unavailable", reason: "trace_id" },
+      });
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "Another column named TraceId is not listed" */
+    it("does not list captured text named TraceId behind the trace's own id", async () => {
+      const selections = [
+        { text: "TraceId", alias: null },
+        { text: "CapturedOutput AS TraceId", alias: "TraceId" },
+      ];
+      const { check, calls } = rig({ describe: describedAs({ selections }), rows: ["t1"] });
+
+      expect(await check(TRACES_QUERY)).toMatchObject({
+        matches: { status: "unavailable", reason: "trace_id" },
+      });
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "A query that gives TraceId another meaning is not listed" */
+    it.each([
+      "WITH CapturedOutput AS TraceId SELECT TraceId FROM traces",
+      "/* x */ WITH traces AS (SELECT CapturedOutput AS TraceId FROM traces) SELECT TraceId FROM traces",
+      'SELECT TraceId, length(CapturedOutput AS "TraceId") FROM traces',
+      "SELECT TraceId FROM traces WHERE (CapturedOutput AS TraceId) != ''",
+    ])("does not list %s", async (query) => {
+      const { check, calls } = rig({ describe: describedAs(), rows: ["t1"] });
+
+      expect(await check(query)).toMatchObject({
+        matches: { status: "unavailable", reason: "trace_id" },
+      });
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "A query that gives TraceId another meaning is not listed" */
+    it("does not list an id named without AS beside text named TraceId inside an expression", async () => {
+      const selections = [{ text: "any(TraceId) TraceId", alias: "TraceId" }];
+      const { check, calls } = rig({ describe: describedAs({ selections }), rows: ["t1"] });
+      const query = "SELECT any(TraceId) TraceId, length(CapturedOutput AS TraceId) FROM traces";
+
+      expect(await check(query)).toMatchObject({
+        matches: { status: "unavailable", reason: "trace_id" },
+      });
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "A TraceId written with its name is listed" */
+    it("lists the matches of a query behind a comment", async () => {
+      const { check } = rig({ describe: describedAs(), rows: ["t1"] });
+
+      expect(await check(`-- costly\n/* ones */ ${TRACES_QUERY}`)).toMatchObject({
+        matches: { status: "ready", traceIds: ["t1"] },
+      });
+    });
+
+    // As analytics describes a selection: its text keeps the alias the statement writes.
+    /** @scenario "A TraceId written with its name is listed" */
+    it.each([
+      "TraceId AS TraceId",
+      "any(TraceId) AS TraceId",
+      "MAX(t.TraceId) as TraceId",
+      "argMax(TraceId, OccurredAt) TraceId",
+      'anyLast(TraceId) AS "TraceId"',
+    ])("lists the matches of %s", async (text) => {
+      const { check } = rig({
+        describe: describedAs({ selections: [{ text, alias: "TraceId" }] }),
+        rows: ["t1"],
+      });
+
+      expect(await check(TRACES_QUERY)).toMatchObject({
+        matches: { status: "ready", traceIds: ["t1"] },
+      });
+    });
+
+    const refusedFor = (code: LangWatchQLViolation["code"]) =>
+      new LangWatchQLNotPermittedError([{ code, clause: "from", message: "No.", hint: "No." }]);
+
+    /** @scenario "A key that may not read what the query reads is told so" */
+    it.each(["TABLE_NOT_ALLOWED", "GATED_COLUMN"] as const)(
+      "answers valid with no matches when the read is refused with %s",
+      async (code) => {
+        const { check } = rig({
+          describe: describedAs(),
+          run: () => Promise.reject(refusedFor(code)),
+        });
+
+        expect(await check(TRACES_QUERY)).toMatchObject({
+          valid: true,
+          matches: { status: "unavailable", reason: "permission" },
+        });
+      },
+    );
+
+    it("hands on a refusal that is not about the key's permissions", async () => {
+      const refusal = refusedFor("FUNCTION_NOT_ALLOWED");
+      const { check } = rig({ describe: describedAs(), run: () => Promise.reject(refusal) });
+
+      await expect(check(TRACES_QUERY)).rejects.toBe(refusal);
+    });
+
+    /** @scenario "A value alert checked over a key lists no traces" */
+    it("says a value lists no traces", async () => {
+      const { check, calls } = rig();
+
+      expect(await check(valueQuery("mon-1"), "mon-1")).toMatchObject({
+        valid: true,
+        plan: { shape: "value" },
+        matches: { status: "unavailable", reason: "value" },
+      });
       expect(calls).toEqual([]);
     });
   });

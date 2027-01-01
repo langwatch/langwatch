@@ -83,6 +83,39 @@ export function selectsTraceId(selections: readonly SelectionName[]): boolean {
   return selectsColumn(selections, TRACE_ID_COLUMN);
 }
 
+const OWN_TRACE_ID =
+  /^(?:(?:\w+\.)?TraceId|(?:[Aa][Nn][Yy]|anyLast|[Mm][Ii][Nn]|[Mm][Aa][Xx])\(\s*(?:\w+\.)?TraceId\s*\)|arg(?:Min|Max)\(\s*(?:\w+\.)?TraceId\s*,[^()]*\))$/;
+/** The alias a statement writes behind an expression, which a selection's text keeps. */
+const WRITTEN_ALIAS = /\s+(?:as\s+)?TraceId$/i;
+
+/** Whether every `TraceId` the statement outputs is the row's own id, not a column named so. */
+export function selectsOwnTraceId(selections: readonly SelectionName[]): boolean {
+  const named = selections
+    .map(({ text, alias }) => ({ written: text.replaceAll(/["`]/g, "").trim(), alias }))
+    .filter(({ written, alias }) => (alias || written) === TRACE_ID_COLUMN);
+  return (
+    named.length > 0 &&
+    named.every(({ written }) => OWN_TRACE_ID.test(written.replace(WRITTEN_ALIAS, "")))
+  );
+}
+
+/** Opens with SELECT, past comments and brackets: a WITH can give any name another meaning. */
+const OPENS_WITH_SELECT = /^(?:\s|\(|--[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*SELECT\b/i;
+
+/** Whether a WITH, or an alias inside an expression, can make `TraceId` another value. */
+export function rebindsTraceId({
+  sql,
+  selections,
+}: {
+  sql: string;
+  selections: readonly SelectionName[];
+}): boolean {
+  const plain = (text: string) => text.replaceAll(/["`]/g, "").trim();
+  const named = plain(sql).match(/\bas\s+TraceId\b/gi)?.length ?? 0;
+  const outputs = selections.filter(({ text }) => /\bas\s+TraceId$/i.test(plain(text)));
+  return !OPENS_WITH_SELECT.test(sql) || named > outputs.length;
+}
+
 /** A result is matched by its own id, so a statement over evaluations outputs `EvaluationId`. */
 export function selectsEvaluationId(selections: readonly SelectionName[]): boolean {
   return selectsColumn(selections, EVALUATION_ID_COLUMN);

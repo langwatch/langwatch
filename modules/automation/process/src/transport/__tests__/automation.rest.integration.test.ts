@@ -31,6 +31,7 @@ describe("the /api/triggers declaration", () => {
       "GET /:triggerId getApiTriggersById",
       "GET /:triggerId/fires getApiTriggersByIdFires",
       "POST / postApiTriggers",
+      "POST /check-query postApiTriggersCheckQuery",
       "PATCH /:triggerId patchApiTriggersById",
       "POST /:triggerId/enable postApiTriggersByIdEnable",
       "POST /:triggerId/disable postApiTriggersByIdDisable",
@@ -43,7 +44,7 @@ describe("the /api/triggers declaration", () => {
     const permissions = Object.fromEntries(
       createAutomationRest()
         .router()
-        .routes.map((route) => [route.operation, route.permission]),
+        .routes.map((route) => [route.operation, route.permissions ?? route.permission]),
     );
 
     expect(permissions).toEqual({
@@ -51,6 +52,7 @@ describe("the /api/triggers declaration", () => {
       getApiTriggersById: "triggers:view",
       getApiTriggersByIdFires: "triggers:view",
       postApiTriggers: "triggers:create",
+      postApiTriggersCheckQuery: ["triggers:view", "traces:view"],
       patchApiTriggersById: "triggers:update",
       postApiTriggersByIdEnable: "triggers:update",
       postApiTriggersByIdDisable: "triggers:update",

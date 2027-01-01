@@ -80,6 +80,8 @@ langwatch trigger create "Request not solved" --monitor-id <id> \
   --action SEND_EMAIL --action-params '{"members":["me@example.com"]}'
 ```
 
+Check such a query first: `langwatch trigger check-query --query "<sql>" --monitor-id <id> --format json` names each issue, or lists the newest traces it matched in the last 7 days. It saves and fires nothing. It needs `langwatch` 3.6.0 or later; when the command is unknown, go on without it.
+
 A thumbs-down from an end user is a `thumbs_up_down` event, not an annotation: `--filters '{"events.metrics.value":{"thumbs_up_down":{"vote":["-1"]}}}'`. A reviewer's thumbs-down is an annotation; when the user could mean either, ask which. Never guess a filter key: a refused key means read the reference above, not try another spelling.
 
 For an alert, find the graph that plots the metric with `langwatch graph list --format json`; when none does, create one with `langwatch graph create`. `--graph-alert` names the series as `<index>/<metric>/<aggregation>` (for example `0/performance.completion_time/p95`), a comparison `gt`, `gte`, `lt`, `lte` or `eq`, a threshold in the metric's own unit and a window in minutes (1, 5, 15, 30, 60 or 1440). A percentage written as "5%" is the threshold `5` on a percentage series and `0.05` on a rate series: read the graph to tell which.

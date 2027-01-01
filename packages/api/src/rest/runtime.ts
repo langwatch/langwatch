@@ -82,9 +82,11 @@ import {
   type VersionStatus,
 } from "./addressing.ts";
 import {
+  type AssertSpendingCovered,
   confirmMarkedRequest,
   type RestConfirmationGate,
   type RestConfirmationReceipt,
+  spendingCoverageOf,
 } from "./confirmation.ts";
 import { doorCredentialOf } from "./credential-census.ts";
 import {
@@ -1912,6 +1914,10 @@ async function servedAnswer<Api>({
                   ports,
                   context,
                 }),
+                assertSpendingCovered: spendingCoverageOf({
+                  spending: route.spendingConfirmation,
+                  request: context.req.raw,
+                }),
               }),
               ...resolvedContexts,
             ),
@@ -2375,6 +2381,7 @@ function handlerArguments<Api>({
   key,
   recordKey,
   askFieldPermission,
+  assertSpendingCovered,
 }: {
   context: Context;
   route: RestTransportRoute<Api>;
@@ -2389,6 +2396,7 @@ function handlerArguments<Api>({
   key?: RestKeyCredential | undefined;
   recordKey?: ((key: RestKeyCredential) => void) | undefined;
   askFieldPermission?: AskFieldPermission | undefined;
+  assertSpendingCovered?: AssertSpendingCovered | undefined;
 }): StoredHandlerArguments<Api> {
   return {
     app: options.app(),
@@ -2413,6 +2421,7 @@ function handlerArguments<Api>({
       : undefined,
     ...(recordKey ? { recordKey } : {}),
     ...(askFieldPermission ? { askFieldPermission } : {}),
+    ...(assertSpendingCovered ? { assertSpendingCovered } : {}),
   };
 }
 

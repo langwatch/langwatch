@@ -1,15 +1,22 @@
-import { type AnalyticsApi, QueryTimeoutError } from "@langwatch/analytics-contract";
+import {
+  type AnalyticsApi,
+  type LangWatchQLRunCaller,
+  type LangWatchQLStatementSaver,
+  QueryTimeoutError,
+} from "@langwatch/analytics-contract";
 import {
   TRIGGER_EVALUATION_ORIGIN_GUARD,
   TRIGGER_MATCH_PREVIEW_LIMIT,
   type TriggerMatchPlan,
   type TriggerMatchPreview,
   type TriggerMatchPreviewGap,
+  type TriggerQueryCheck,
   type TriggerQueryDescription,
 } from "@langwatch/automation-contract";
 import { PRIVACY_SETTING_MARKER, type TraceApi } from "@langwatch/trace-contract";
+import { z } from "zod";
 
-import { selectsTraceId } from "../rules/automation-microbatch.rules.ts";
+import { rebindsTraceId, selectsOwnTraceId } from "../rules/automation-microbatch.rules.ts";
 import { withAddedConditions, withRowTime } from "../rules/trigger-statement.rules.ts";
 import type { TriggerQueryService } from "./trigger-query.service.ts";
 
@@ -19,18 +26,24 @@ const PREVIEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const PREVIEW_DEADLINE_MS = 15_000;
 
 type TriggerMatchPreviewDeps = Readonly<{
-  queries: Pick<TriggerQueryService, "describe">;
+  queries: Pick<TriggerQueryService, "check" | "describe">;
   analytics: Pick<
     AnalyticsApi,
-    "resolveRunCaller" | "assertLangWatchQLWithinBounds" | "executeLangWatchQLPass"
+    | "resolveRunCaller"
+    | "resolveApiKeyRunCaller"
+    | "resolveApiKeyProtections"
+    | "assertLangWatchQLWithinBounds"
+    | "executeLangWatchQLPass"
   >;
   traces: Pick<TraceApi, "hideRestrictedContent">;
   now: () => number;
   deadlineMs?: number;
 }>;
 
+type AcceptedQuery = Extract<TriggerQueryDescription, { valid: true }>;
+
 /**
- * The recent traces an unsaved trigger query matched, run as the member with the bounds the
+ * The recent traces an unsaved trigger query matched, run as the reader with the bounds the
  * online evaluation editor's Test it has (ADR-244). Ids only, never a trace's text.
  * Spec: modules/automation/specs/trigger-match-preview.feature
  */
@@ -41,34 +54,85 @@ export class TriggerMatchPreviewService {
 
   private constructor(private readonly deps: TriggerMatchPreviewDeps) {}
 
-  async preview(input: {
+  async preview({
+    projectId,
+    query,
+    userId,
+  }: {
     projectId: string;
     query: string;
     userId: string;
   }): Promise<TriggerMatchPreview> {
-    const deadlineMs = this.deps.deadlineMs ?? PREVIEW_DEADLINE_MS;
-    const signal = AbortSignal.timeout(deadlineMs);
-    return beforeDeadline({ read: this.readMatches({ ...input, signal }), signal, deadlineMs });
+    return this.withinDeadline(async (signal) => {
+      const reader = { userId };
+      const description = await this.deps.queries.describe({
+        projectId,
+        query: query.trim(),
+        saver: reader,
+      });
+      if (!description.valid) return { status: "unavailable", reason: "invalid" };
+      return this.readMatches({ projectId, query, reader, description, signal });
+    });
   }
 
-  private async readMatches(input: {
+  /** What a save would refuse the query for, else what it reads and its recent matches. */
+  async check({
+    projectId,
+    query,
+    monitorId,
+    reader,
+  }: {
     projectId: string;
     query: string;
-    userId: string;
+    monitorId: string | null;
+    reader: LangWatchQLStatementSaver;
+  }): Promise<TriggerQueryCheck> {
+    return this.withinDeadline(async (signal) => {
+      const description = await this.deps.queries.check({
+        projectId,
+        query: query.trim(),
+        monitorId,
+        saver: reader,
+      });
+      if (!description.valid) return description;
+      const matches = this.readMatches({ projectId, query, reader, description, signal });
+      return {
+        ...description,
+        matches: await matches.catch((error: unknown) => {
+          if (!lacksPermission(error)) throw error;
+          return { status: "unavailable", reason: "permission" } as const;
+        }),
+      };
+    });
+  }
+
+  private withinDeadline<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const deadlineMs = this.deps.deadlineMs ?? PREVIEW_DEADLINE_MS;
+    const signal = AbortSignal.timeout(deadlineMs);
+    return beforeDeadline({ read: read(signal), signal, deadlineMs });
+  }
+
+  private async readMatches({
+    projectId,
+    query,
+    reader,
+    description,
+    signal,
+  }: {
+    projectId: string;
+    query: string;
+    reader: LangWatchQLStatementSaver;
+    description: AcceptedQuery;
     signal: AbortSignal;
   }): Promise<TriggerMatchPreview> {
-    const { projectId, userId, signal } = input;
-    const query = input.query.trim();
-    const description = await this.deps.queries.describe({ projectId, query, saver: { userId } });
-    if (!description.valid) return { status: "unavailable", reason: "invalid" };
-    const [reason] = findPreviewGaps(description);
+    const [reason] = findPreviewGaps({ sql: query, description });
     if (reason) return { status: "unavailable", reason };
     const to = this.deps.now();
     const window = { from: to - PREVIEW_WINDOW_MS, to };
-    const sql = statementAsRun({ sql: query, plan: description.plan });
+    const sql = statementAsRun({ sql: query.trim(), plan: description.plan });
     const fromMs = window.from;
     const [traceIds, hidesText] = await Promise.all([
-      this.findMatchedTraceIds({ projectId, userId, sql, fromMs, signal }),
+      this.findMatchedTraceIds({ projectId, reader, sql, fromMs, signal }),
       this.isTextHidden(projectId),
     ]);
     return {
@@ -90,17 +154,36 @@ export class TriggerMatchPreviewService {
     return readable?.input !== "text";
   }
 
+  /** The member, or the key of a REST request, as LangWatchQL runs a statement for them. */
+  private async callerOf({
+    projectId,
+    reader,
+  }: {
+    projectId: string;
+    reader: LangWatchQLStatementSaver;
+  }): Promise<LangWatchQLRunCaller> {
+    const { analytics } = this.deps;
+    if ("userId" in reader) {
+      return analytics.resolveRunCaller({ userId: reader.userId, projectId });
+    }
+    const [project, protections] = await Promise.all([
+      analytics.resolveApiKeyRunCaller({ projectId }),
+      analytics.resolveApiKeyProtections({ projectId, credential: reader.credential }),
+    ]);
+    return { project, protections };
+  }
+
   /** The newest matched ids, one past the limit so the answer can say there are more. */
   private async findMatchedTraceIds(input: {
     projectId: string;
-    userId: string;
+    reader: LangWatchQLStatementSaver;
     sql: string;
     fromMs: number;
     signal: AbortSignal;
   }): Promise<string[]> {
     const { analytics } = this.deps;
-    const { projectId, userId, sql, fromMs, signal } = input;
-    const { project, protections } = await analytics.resolveRunCaller({ userId, projectId });
+    const { projectId, reader, sql, fromMs, signal } = input;
+    const { project, protections } = await this.callerOf({ projectId, reader });
     await analytics.assertLangWatchQLWithinBounds({ projectId });
     signal.throwIfAborted();
     const { rows } = await analytics.executeLangWatchQLPass({
@@ -115,13 +198,36 @@ export class TriggerMatchPreviewService {
   }
 }
 
+/** The refusals that turn on who reads: a save accepted the query, so its shape is right. */
+const READER_REFUSALS: ReadonlySet<string> = new Set([
+  "TABLE_NOT_ALLOWED",
+  "GATED_COLUMN",
+  "APP_FUNCTION_GATED",
+]);
+
+const refusalSchema = z.object({
+  code: z.literal("lwql_not_permitted"),
+  meta: z.object({ violations: z.array(z.object({ code: z.string() })).min(1) }),
+});
+
+/** Whether analytics refused the read for what this key may not read, and for nothing else. */
+function lacksPermission(error: unknown): boolean {
+  const refusal = refusalSchema.safeParse(error);
+  return (
+    refusal.success && refusal.data.meta.violations.every(({ code }) => READER_REFUSALS.has(code))
+  );
+}
+
 /** What keeps an accepted query from listing traces; empty when it can. */
 function findPreviewGaps({
-  plan,
-  selections,
-}: Extract<TriggerQueryDescription, { valid: true }>): TriggerMatchPreviewGap[] {
+  sql,
+  description: { plan, selections },
+}: {
+  sql: string;
+  description: AcceptedQuery;
+}): TriggerMatchPreviewGap[] {
   if (plan.shape === "value") return ["value"];
-  if (!selectsTraceId(selections)) return ["trace_id"];
+  if (!selectsOwnTraceId(selections) || rebindsTraceId({ sql, selections })) return ["trace_id"];
   return [];
 }
 

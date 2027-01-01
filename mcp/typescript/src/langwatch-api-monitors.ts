@@ -213,6 +213,109 @@ export interface MonitorTopics {
   outcomes: { monitorId: string; name: string }[];
 }
 
+/** The evaluator a test runs, in place of the saved online evaluation's own. */
+interface MonitorTestJudge {
+  monitorId?: string;
+  evaluatorId?: string;
+  evaluatorLabel?: string;
+  evaluatorVersion?: number;
+  evaluator?: { evaluatorType: string; settings?: Record<string, unknown> };
+}
+
+export interface MonitorPreviewBody extends MonitorTestJudge {
+  query?: string;
+  level?: string;
+  schedule?: MonitorSchedule;
+  preconditions?: MonitorPrecondition[];
+  limit?: number;
+  window?: { days: number };
+}
+
+export interface MonitorTestBody extends MonitorPreviewBody {
+  limitUsd?: number;
+  traceIds?: string[];
+  conversationIds?: string[];
+}
+
+export interface MonitorDatasetTestBody extends MonitorTestJudge {
+  datasetId: string;
+  columns: Record<string, string>;
+  expectedColumn?: string;
+  limitUsd?: number;
+  limit?: number;
+}
+
+export interface MonitorPreview {
+  traces: { traceId: string; conversationId?: string; variables: Record<string, unknown> }[];
+  hasMore: boolean;
+  cutToDays: number | null;
+  /** How many matches the conditions were checked on, when not on all of them. */
+  checkedMatches?: number;
+  contentHidden?: true;
+}
+
+export type MonitorVerdict = Pick<MonitorLatestResult, "status" | "passed" | "score" | "label">;
+
+type MonitorTestVerdict = MonitorVerdict & { details: string | null; costUsd: number | null };
+
+/** What a test spent; a cost that could not be read is unknown, never zero. */
+export interface MonitorTestSpending {
+  limitUsd: number | null;
+  totalCostUsd: number | null;
+  judgeCalls: number;
+  unknownCostCalls: number;
+  stoppedAtLimit: boolean;
+  hasLateCosts: boolean;
+  contentHidden?: true;
+}
+
+export interface MonitorTestResult extends MonitorTestSpending {
+  traces: (MonitorTestVerdict & {
+    traceId: string;
+    /** What the saved evaluation stored for the trace; absent without `monitorId`. */
+    previous?: MonitorVerdict | null;
+    agrees?: boolean | null;
+  })[];
+  /** Absent without `monitorId`, for topics, and when the stored results could not be read. */
+  agreement?: { matched: number; compared: number };
+}
+
+export interface MonitorDatasetTest extends MonitorTestSpending {
+  rows: (MonitorTestVerdict & {
+    rowId: string;
+    expected: string | null;
+    agrees: boolean | null;
+  })[];
+  agreement: { matched: number; compared: number };
+}
+
+export async function previewMonitor(body: MonitorPreviewBody): Promise<MonitorPreview> {
+  return makeRequest("POST", "/api/v1/monitors/preview-traces", body) as Promise<MonitorPreview>;
+}
+
+/**
+ * Paid: sent once, because a request sent again is judged and paid again. A paid run ends its new
+ * judge calls once `signal` closes the request.
+ */
+export async function testMonitor(
+  body: MonitorTestBody,
+  signal?: AbortSignal,
+): Promise<MonitorTestResult> {
+  return makeRequest("POST", "/api/v1/monitors/test", body, {
+    signal,
+  }) as Promise<MonitorTestResult>;
+}
+
+/** Paid, as `testMonitor` is. */
+export async function testMonitorOnDataset(
+  body: MonitorDatasetTestBody,
+  signal?: AbortSignal,
+): Promise<MonitorDatasetTest> {
+  return makeRequest("POST", "/api/v1/monitors/test/dataset", body, {
+    signal,
+  }) as Promise<MonitorDatasetTest>;
+}
+
 /** One read of an online evaluation, with the query parameters that are set. */
 function readOfMonitor({
   id,

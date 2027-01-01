@@ -281,6 +281,7 @@
 /api-reference/evaluators-config/list-evaluators
 /api-reference/evaluators-config/overview
 /api-reference/evaluators-config/restore-an-evaluator-version
+/api-reference/evaluators-config/test-an-evaluator-on-rows-you-send
 /api-reference/evaluators-config/update-evaluators
 /api-reference/evaluators-config/update-labels
 /api-reference/evaluators/azure-content-safety
@@ -470,9 +471,12 @@
 /api-reference/monitors/list-monitors
 /api-reference/monitors/list-template-span-names
 /api-reference/monitors/overview
+/api-reference/monitors/preview-the-traces-an-online-evaluation-picks
 /api-reference/monitors/read-a-topic-evaluation-s-topics
 /api-reference/monitors/read-an-online-evaluation-s-results
 /api-reference/monitors/read-every-online-evaluation-s-week
+/api-reference/monitors/test-an-online-evaluation-on-a-dataset
+/api-reference/monitors/test-an-online-evaluation-on-your-traces
 /api-reference/monitors/turn-on-templates
 /api-reference/monitors/update-monitors
 /api-reference/organization
@@ -649,6 +653,7 @@
 /api-reference/triggers/action-disable
 /api-reference/triggers/action-enable
 /api-reference/triggers/action-test-fire
+/api-reference/triggers/check-an-automation-s-query
 /api-reference/triggers/create-a-slack-alert-trigger
 /api-reference/triggers/create-triggers
 /api-reference/triggers/delete-triggers

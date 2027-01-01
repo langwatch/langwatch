@@ -11,16 +11,20 @@ import {
 } from "./documentation-fetch.ts";
 import { createDatasetSchema, datasetColumnDefinitionSchema } from "./schemas/create-dataset.ts";
 import {
+  evaluatorTestFields,
   MONITOR_DAILY_CAP_DESCRIPTION,
   MONITOR_EVALUATOR_LABEL_DESCRIPTION,
+  MONITOR_PAID_RUN_DESCRIPTION,
   MONITOR_PRECONDITIONS_DESCRIPTION,
   MONITOR_QUERY_DESCRIPTION,
   MONITOR_UPDATE_END_RULE_DESCRIPTION,
   MONITOR_UPDATE_SCHEDULE_DESCRIPTION,
   monitorEndRuleInputSchema,
   monitorLevelSchema,
+  monitorPreviewFields,
   monitorPreconditionsInputSchema,
   monitorScheduleInputSchema,
+  monitorTestFields,
 } from "./schemas/monitors.ts";
 import { runExperimentSchema } from "./schemas/run-experiment.ts";
 import {
@@ -1333,6 +1337,19 @@ function registerEvaluatorTools(server: McpServer): void {
   );
 
   server.tool(
+    "platform_test_evaluator",
+    `Run an evaluator, saved or not, on rows you send, and compare each answer with the one you expect. Stores no result. ${MONITOR_PAID_RUN_DESCRIPTION}`,
+    evaluatorTestFields,
+    withToolLogging("platform_test_evaluator", async (params, extra) => {
+      requireApiKey();
+      const { handleTestEvaluator } = await import("./tools/test-evaluator.ts");
+      return {
+        content: [{ type: "text", text: await handleTestEvaluator(params, extra.signal) }],
+      };
+    }),
+  );
+
+  server.tool(
     "platform_update_evaluator",
     "Update an existing evaluator on the LangWatch platform. The evaluatorType in config cannot be changed after creation.",
     {
@@ -2248,6 +2265,20 @@ function registerTriggerTools(server: McpServer): void {
   );
 
   server.tool(
+    "platform_check_trigger_query",
+    "Check a query before saving an automation with it: the issues a save would refuse it for, or the ids of the newest traces it matched in the last 7 days. Saves nothing and fires nothing.",
+    {
+      query: z.string().describe(TRIGGER_QUERY_DESCRIPTION),
+      monitorId: z.string().optional().describe(TRIGGER_MONITOR_ID_DESCRIPTION),
+    },
+    withToolLogging("platform_check_trigger_query", async (params) => {
+      requireApiKey();
+      const { handleCheckTriggerQuery } = await import("./tools/check-trigger-query.ts");
+      return handleCheckTriggerQuery(params);
+    }),
+  );
+
+  server.tool(
     "platform_list_trigger_fires",
     "What an automation has done, newest first. Metadata only — no message content. Answers with `nextCursor`; pass it back as `cursor` for the next page (null means there is none).",
     {
@@ -2526,6 +2557,28 @@ function registerMonitorTools(server: McpServer): void {
       requireApiKey();
       const { handleGetMonitorResults } = await import("./tools/get-monitor-results.ts");
       return handleGetMonitorResults(params);
+    }),
+  );
+
+  server.tool(
+    "platform_preview_monitor",
+    "List the newest traces an online evaluation picks, with the variables its evaluator would read: a saved one, a saved one with changes, or a query that is not saved. Runs no judge, costs nothing and saves nothing.",
+    monitorPreviewFields,
+    withToolLogging("platform_preview_monitor", async (params) => {
+      requireApiKey();
+      const { handlePreviewMonitor } = await import("./tools/test-monitor.ts");
+      return handlePreviewMonitor(params);
+    }),
+  );
+
+  server.tool(
+    "platform_test_monitor",
+    `Judge the newest of your traces an online evaluation picks, before it is saved or turned on, and answer each verdict and what it cost. With monitorId, each verdict is compared with the result that evaluation stored. With datasetId, judge a dataset and compare with its expected answers. Preview your traces first with platform_preview_monitor. Stores no result. ${MONITOR_PAID_RUN_DESCRIPTION}`,
+    monitorTestFields,
+    withToolLogging("platform_test_monitor", async (params, extra) => {
+      requireApiKey();
+      const { handleTestMonitor } = await import("./tools/test-monitor.ts");
+      return handleTestMonitor(params, extra.signal);
     }),
   );
 

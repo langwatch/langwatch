@@ -328,6 +328,137 @@ Feature: Online Evaluation Monitor CLI Commands
     Then I see each topic's items, share and how many the other evaluation passed
 
   @unit
+  Scenario: Preview the traces an online evaluation picks
+    When I run "langwatch monitor preview <id>"
+    Then I see the newest traces it picks with the variables its evaluator would read
+    And the next command tests it, leaving the spending limit for me to choose
+
+  @unit
+  Scenario: A preview that lists its most traces says how to see others
+    Given an online evaluation that picks more than 50 traces
+    When I run "langwatch monitor preview <id> --limit 50"
+    Then I am told to narrow the query or the period, not to raise the limit
+
+  @unit
+  Scenario: A preview whose conditions left out every match it checked says so
+    Given conditions that none of the newest 200 matches meets, and older matches
+    When I preview the online evaluation
+    Then I see how many matches were checked, and not that the query matched nothing
+    And the next command does not widen the period
+
+  @unit
+  Scenario: Preview a query that is not saved
+    When I run "langwatch monitor preview --query <sql> --evaluator-id <id> --days 3"
+    Then the traces that query picks are shown
+    And the next command keeps the period, the limit and the evaluator, or asks for one
+    And the next command carries the same flags
+
+  @unit
+  Scenario: Test an online evaluation before saving a change to it
+    When I run "langwatch monitor test <id> --query <sql> --limit-usd 0.5"
+    Then I see each trace with its verdict and cost, and the total beside the limit
+    And nothing is saved
+
+  @unit
+  Scenario: A test without a spending limit is left to the platform to refuse
+    When I run "langwatch monitor test <id>"
+    Then the request has no limit, and the command fills none in
+
+  @unit
+  Scenario: A test whose cost cannot be read says so
+    Given a workflow evaluator that answers no cost
+    When I run "langwatch monitor test <id> --limit-usd 0.5"
+    Then I see that the cost is unknown and that the limit cannot stop such calls
+
+  @unit
+  Scenario: A test whose last call was still running shows a lower bound
+    Given a test whose request ended before one call answered
+    When I read what it cost
+    Then the total is shown as "at least", because that call's cost is recorded later
+
+  @unit
+  Scenario: A test that stopped at its limit says what was not judged
+    When the judge calls of a test reach its limit
+    Then I see that the skipped rows were not judged
+
+  @unit
+  Scenario: A test of a check that calls no model shows no cost
+    Given a rule-based evaluator, whose answer has no limit
+    When I run "langwatch monitor test <id>"
+    Then each trace costs 0.00 USD, as the total does
+
+  @unit
+  Scenario: The next command after a test is one that can run
+    When I test a query that is not saved, a topic evaluation or an evaluator that is not saved
+    Then the next command creates the query's evaluation, reads the topics or is left out
+
+  @unit
+  Scenario: Nothing matched
+    When a preview or a test finds no trace
+    Then the next command previews the last 30 days
+    And after 30 days or more it reads the saved evaluation, or the help of check-query
+
+  @unit
+  Scenario: No row came back from a paid run
+    Given a topic evaluation tested on traces its query no longer matches
+    When I run "langwatch monitor test <id> --trace-ids <ids> --limit-usd 1"
+    Then I see what grouping the traces cost, and not that nothing was judged
+
+  @unit
+  Scenario: Text the project hides from the key is named in a test
+    Given an API key that may not read captured content
+    When I preview or test an online evaluation
+    Then I see that the variables show no hidden text and that the judge did not read it
+    And a test on a dataset says neither
+
+  @unit
+  Scenario: Conditions of a test
+    When I preview or test with "--only-when"
+    Then the conditions are sent, and the next command keeps them
+    And they are refused at batch level and with a dataset
+
+  @unit
+  Scenario: An id with control characters is cleaned before it is shown
+    When a test answers an id with a terminal control sequence
+    Then the table and the next command show it without the sequence
+
+  @unit
+  Scenario: A flag of a test that cannot be right is refused before any request
+    When I run "langwatch monitor test <id> --limit-usd 0"
+    Then the command fails with validation_error and names the flag
+    And nothing is requested
+
+  @unit
+  Scenario: A test sets each verdict beside the stored one
+    When I run "langwatch monitor test <id> --days 14 --limit-usd 0.5"
+    Then I see each verdict beside the stored one, and how many match
+    And the next command opens the first trace that differs
+
+  @unit
+  Scenario: A test whose stored results could not be read shows the verdicts alone
+    Given an answer of a test that compares nothing
+    When I read it
+    Then I see each verdict, and no stored result or agreement
+
+  @unit
+  Scenario: A paid test that failed on the server is not simply retried
+    Given a paid test that failed with a server error after it was sent
+    When I read the suggestions
+    Then I am told that it may have run and that running it again is a new paid run
+    And I am not told to retry the command
+
+  @unit
+  Scenario: Test a judge on a dataset
+    When I run "langwatch monitor test --evaluator-id <id> --dataset answers --column input=question --expected verdict"
+    Then I see each row's verdict beside its expected answer, and how many match
+
+  @unit
+  Scenario: Trace flags and dataset flags are not mixed
+    When I run "langwatch monitor test <id> --dataset answers --days 7"
+    Then the command fails with validation_error and names the flag to leave out
+    And nothing is requested
+
+  @unit
   Scenario: An outcome that judged none of the items is refused
     When I run "langwatch monitor topics <id> --outcome <an id that judged none of them>"
     Then the command is refused and names the evaluations that can be used
