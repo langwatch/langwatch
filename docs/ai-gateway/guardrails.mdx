@@ -175,9 +175,11 @@ An evaluator that skips the call has not judged it, so the failure mode decides 
 
 An evaluator that returns only a category lets the call through. To block on a category, set the failing categories of the evaluator, or return `passed` from its code.
 
-PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+PII Detection that is not paid for is the exception. When your plan does not include it, or when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
 
-Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
+A guardrail whose evaluator detected PII before 12 January 2027, an older guardrail moved to a newer PII evaluator, and any PII guardrail on a self-hosted server without the PII model, runs the [simple check](/evaluations/evaluators/built-in-evaluators) instead. When that check can look for none of what the guardrail asks for, for example only names in a Hebrew text, it has no verdict and the guardrail's failure mode decides.
+
+On LangWatch Cloud without the paid plan, and on a self-hosted server that has the PII model but no Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is. A self-hosted server without the PII model needs neither.
 
 Moving a label changes which version runs on the next request. You do not need to save the guardrail again. Guardrails created before this setup keep running the settings of their monitor.
 

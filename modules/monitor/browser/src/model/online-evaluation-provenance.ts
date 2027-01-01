@@ -4,7 +4,7 @@
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
-import { format, formatDistanceStrict } from "@langwatch/time";
+import { format } from "@langwatch/time";
 
 /** "Created by Ana on 3 Dec 2026", "Created 3 Dec 2026", or null; the day in the project's zone. */
 export function createdWordsOf({
@@ -31,18 +31,6 @@ export function createdOnOf({
   timeZone: string;
 }): string | null {
   return createdAt === null ? null : format(createdAt, "d MMM yyyy", { timeZone });
-}
-
-/** "2 hours ago"; null when it has not run in the window or the server did not say. */
-export function lastRunAgoOf({
-  lastRunAt,
-  now,
-}: {
-  lastRunAt: number | null | undefined;
-  now: number;
-}): string | null {
-  if (lastRunAt === null || lastRunAt === undefined) return null;
-  return formatDistanceStrict(lastRunAt, now, { addSuffix: true });
 }
 
 /** An evaluation that judges arriving traces is quiet after two days without a run. */

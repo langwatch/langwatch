@@ -40,6 +40,7 @@ export type SavedMonitor = Pick<
   | "dailyCapUsd"
   | "evaluatorLabel"
   | "parameters"
+  | "ranPiiBeforePrice"
 > & {
   /** The read's ISO timestamp, sent back so a save made elsewhere since is not written over. */
   updatedAt: string;

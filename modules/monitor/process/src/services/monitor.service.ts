@@ -38,12 +38,14 @@ import {
   type MonitorsOfEvaluatorInput,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
+import { nowInstant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { monitorReadOf, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
+import { monitorWriteMarksOf } from "../rules/monitor-write-marks.rules.ts";
 import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
 import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
 import { MonitorNameService } from "./monitor-name.service.ts";
@@ -62,7 +64,10 @@ type Planned<T> = T & { matchPlan?: MonitorMatchPlan | null | undefined };
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
-  evaluators: Pick<EvaluatorApi, "getById" | "findById" | "findByIdWithFields" | "atLabelOrLatest">;
+  evaluators: Pick<
+    EvaluatorApi,
+    "getById" | "findById" | "findByIdWithFields" | "atLabelOrLatest" | "detectedPiiBeforePayer"
+  >;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   users: Pick<UserApi, "getProfiles">;
   /** Whether the project's plan or licence includes paid PII detection. */
@@ -101,6 +106,13 @@ export class MonitorService {
       ),
     );
     return this.withPeople(read);
+  }
+
+  /** The same, each told whether its PII detection is older than the price. */
+  withPiiAge(
+    input: Parameters<MonitorPiiSwitchService["withPiiAge"]>[0],
+  ): Promise<MonitorWithEvaluator[]> {
+    return this.piiSwitch.withPiiAge(input);
   }
 
   async findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]> {
@@ -276,11 +288,10 @@ export class MonitorService {
     await this.checkUpdate(input);
   }
 
-  private async checkUpdate({
-    keepsCheckType,
-    read,
-    ...input
-  }: MonitorUpdateChecked): Promise<MonitorUpdateInput> {
+  private async checkUpdate({ keepsCheckType, read, ...input }: MonitorUpdateChecked): Promise<{
+    parsed: MonitorUpdateInput;
+    piiAge: Awaited<ReturnType<MonitorPiiSwitchService["onUpdate"]>>;
+  }> {
     const parsed = monitorUpdateInputSchema.parse(input);
     const { evaluatorId, projectId } = parsed;
     if (evaluatorId === null) throw new MonitorEvaluatorRequiredError();
@@ -288,12 +299,12 @@ export class MonitorService {
       await this.options.evaluators.getById({ id: evaluatorId, projectId });
     }
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
-    await this.piiSwitch.onUpdate({
+    const piiAge = await this.piiSwitch.onUpdate({
       ...parsed,
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
       ...(read === undefined ? {} : { read }),
     });
-    return parsed;
+    return { parsed, piiAge };
   }
 
   async update({
@@ -306,7 +317,7 @@ export class MonitorService {
     read,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
-    const parsed = await this.checkUpdate({
+    const { parsed, piiAge } = await this.checkUpdate({
       ...input,
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
       ...(read === undefined ? {} : { read }),
@@ -319,6 +330,7 @@ export class MonitorService {
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
       ...(evaluatorSince === undefined ? {} : { evaluatorSince }),
+      ...piiAge,
       ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
       ...(read === undefined ? {} : { read }),
@@ -385,7 +397,7 @@ export class MonitorService {
       experimentId: given.experimentId,
     });
     const parsed = wasOn && !existing?.enabled ? { ...given, enabled: false } : given;
-    await this.piiSwitch.onPublish({ input: parsed, existing });
+    const piiAge = await this.piiSwitch.onPublish({ input: parsed, existing });
 
     try {
       return await this.options.repository.upsertForExperiment({
@@ -403,6 +415,8 @@ export class MonitorService {
           columns: {},
           existing,
         }),
+        ...monitorWriteMarksOf({ existing, write: parsed, now: nowInstant() }),
+        ...piiAge,
         ...(existing ? { read: monitorReadOf(existing) } : {}),
       });
     } catch (error) {

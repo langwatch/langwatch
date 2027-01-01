@@ -3,110 +3,29 @@
  * answer shaped as the Presidio evaluator's result, its failure as an error, never langevals.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
-import { PII_CHECK_REFUSAL_TEXTS } from "@langwatch/data-privacy-contract";
-import { dataPrivacyOverMemory } from "@langwatch/data-privacy-process/testing";
-import {
-  EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
-  EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
-} from "@langwatch/evaluation-contract";
-import type {
-  EvaluatorApi,
-  EvaluatorResultAugmentationInput,
-  SingleEvaluationResult,
-} from "@langwatch/evaluator-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it } from "vitest";
+import { PII_CHECK_REFUSAL_TEXTS, PII_CHECKS_PAYER_SINCE } from "@langwatch/data-privacy-contract";
+import { EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON } from "@langwatch/evaluation-contract";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
-import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
-import { UNJUDGED_SKIP_REASONS } from "../../../../rules/evaluation-backfill.rules.ts";
-import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
-import {
-  EvaluationExecutionService,
-  type EvaluationExecutionDeps,
-} from "../evaluation-execution.service.ts";
 import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.service.ts";
+import {
+  DATA,
+  executionOver,
+  PII,
+  PROJECT_ID,
+  UNPAID,
+} from "./evaluation-execution.pii-on-model.fixture.ts";
 
-const PII = "presidio/pii_detection";
-const PROJECT_ID = "project-1";
-
-const PRESIDIO_RESULT: SingleEvaluationResult = {
-  status: "processed",
-  score: 1,
-  passed: false,
-  details: "PII detected: [PHONE_NUMBER] (likelihood: 0.75)",
-  raw_response: { results: [], anonymized: "call <PHONE_NUMBER>" },
-};
-
-function unused(member: string) {
-  return (): never => {
-    throw new Error(`${member} is not reached by a PII check`);
-  };
+/** Before the price every call counts as an older one, so a refusal is only seen after it. */
+function oncePriced(): void {
+  beforeEach(() => {
+    const now = Date.parse(PII_CHECKS_PAYER_SINCE) + 3_600_000;
+    vi.useFakeTimers({ toFake: ["Date"], now });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 }
-
-/** The execution over the real data-privacy module, a fake model and a recording langevals. */
-async function executionOver({
-  augment = (input) => input.result,
-  ...organization
-}: Parameters<typeof dataPrivacyOverMemory>[0] & {
-  augment?: (input: EvaluatorResultAugmentationInput) => SingleEvaluationResult;
-} = {}) {
-  const { app: privacy, modelCalls, priced } = await dataPrivacyOverMemory(organization);
-  const langevalsCalls: Parameters<LangevalsEvaluatorService["evaluate"]>[0][] = [];
-  const augmented: EvaluatorResultAugmentationInput[] = [];
-  const deps: EvaluationExecutionDeps = {
-    isSaas: true,
-    runs: { findTraceEvaluations: async () => [] },
-    authz: { authorizeInternal: unused("authz.authorizeInternal") },
-    traces: {
-      readTracesWithSpans: unused("traces.readTracesWithSpans"),
-      readThreadsTraces: unused("traces.readThreadsTraces"),
-    },
-    spanDigest: { format: unused("spanDigest.format"), formatThread: unused("spanDigest.thread") },
-    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
-    langevalsClient: {
-      evaluate: async (input) => {
-        langevalsCalls.push(input);
-        return PRESIDIO_RESULT;
-      },
-    },
-    evaluators: createApiFixture<EvaluatorApi>({
-      augmentResult: (input) => {
-        augmented.push(input);
-        return augment(input);
-      },
-    }),
-    workflowExecutor: { run: unused("workflowExecutor.run") },
-    judges: {
-      judge: unused("judges.judge"),
-      routedSearchCall: async () => ({ outcome: "unrouted" }),
-    },
-    projectModels: { findModelToCall: async () => null },
-    decisionModels: {
-      resolveDecisionModel: async () => ({ kind: "langwatch" }),
-      listDecisionModelsForProject: async () => [],
-    },
-    judgeRouting: {
-      isRouted: async () => false,
-      isInstantRouted: async () => false,
-      isHostedOff: async () => false,
-    },
-    monitorJudgments: notKeptMonitorJudgments(),
-    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    comparisons: createApiFixture(),
-    privacy,
-    media: judgeFiles(),
-  };
-  const service = EvaluationExecutionService.create(deps);
-  const usage = () => privacy.findPiiRedactionUsage({ since: 0, until: Date.now() + 1 });
-  return { service, modelCalls, priced, langevalsCalls, augmented, usage };
-}
-
-/** LangWatch pays for its traces only, and its PII checks need a payer. */
-const UNPAID = { freeListed: true, flags: ["release_pii_checks_need_payer"] };
-
-const DATA = { input: "call me +31612345678", output: "or mail ana@example.com" };
 
 describe("given the PII evaluator on the PII model", () => {
   describe("when an online evaluation runs it", () => {
@@ -453,34 +372,15 @@ describe("given the PII evaluator on the PII model", () => {
     { licence: "without a licence", paid: false },
   ])("when the self-hosted server has no PII model, $licence", ({ paid }) => {
     const NO_MODEL = { selfHosted: true, modelConfigured: false, paid };
-    const SKIPPED = {
-      status: "skipped",
-      reason: EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
-      details: "PII detection did not check this text: the PII model is not set up on this server.",
-    };
-
-    /** @scenario "An online PII evaluation on a deployment without the model is skipped, not failed" */
-    it("skips an online evaluation with the reason, and leaves its trace to a backfill", async () => {
-      const run = await executionOver(NO_MODEL);
-
-      const result = await run.service.executeForData({
-        projectId: PROJECT_ID,
-        evaluatorType: PII,
-        data: { type: "default", data: DATA },
-        settings: {},
-        onlineEvaluation: { id: "monitor-1", name: "No PII" },
-      });
-
-      expect(result).toEqual(SKIPPED);
-      expect(UNJUDGED_SKIP_REASONS).toContain(SKIPPED.reason);
-      expect(run.langevalsCalls).toEqual([]);
-    });
-
-    /** @scenario "A PII guardrail on a deployment without the model lets text through" */
+    /** @scenario "A PII check on a deployment without the model is answered by the simple check" */
     it.each([
+      {
+        door: "an online evaluation",
+        as: { onlineEvaluation: { id: "monitor-1", name: "No PII" } },
+      },
       { door: "the guardrails API", as: { isGuardrail: true } },
       { door: "the gateway", as: { guardrailDirection: "request" as const } },
-    ])("skips a guardrail called through $door, never an error", async ({ as }) => {
+    ])("answers a check of $door with the simple check, free", async ({ as }) => {
       const run = await executionOver(NO_MODEL);
 
       const result = await run.service.executeForData({
@@ -491,11 +391,19 @@ describe("given the PII evaluator on the PII model", () => {
         ...as,
       });
 
-      expect(result).toEqual(SKIPPED);
+      expect(result).toMatchObject({
+        status: "processed",
+        passed: false,
+        details: "PII detected: [PHONE_NUMBER], [EMAIL_ADDRESS]",
+        cost: { currency: "USD", amount: 0 },
+      });
+      expect(run.langevalsCalls).toEqual([]);
     });
   });
 
   describe("when the check has no payer", () => {
+    oncePriced();
+
     /** @scenario "A check with no payer is skipped with the reason" */
     it("skips it with how to turn it on, never an error and never a pass", async () => {
       const run = await executionOver(UNPAID);
@@ -591,6 +499,8 @@ describe("given the PII evaluator on the PII model", () => {
   });
 
   describe("when data-privacy refuses the check for the organization's plan", () => {
+    oncePriced();
+
     /** @scenario "The refusal reaches the caller instead of a Presidio result" */
     it("fails with pii_model_plan_required and never calls langevals", async () => {
       const run = await executionOver({ paid: false });

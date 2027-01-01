@@ -209,7 +209,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Runs an organization's PII evaluators, PII guardrails and /v1/pii calls on the PII redaction model only when an admin accepted its price and its bill or credits can be charged (spec: modules/data-privacy/specs/pii-checks-need-a-payer.feature). Without a payer an evaluation is skipped, a guardrail allows the traffic and /v1/pii answers 402 pii_checks_not_paid. Off by default, and then every check runs as before: free for an organization on release_pii_redaction_model_free, priced for any other. Enable per organization, or for everyone once the organizations that use these checks unpaid have been told. While it is on, LangWatch pays only for the traces of the organizations on the free list. LangWatch Cloud only; a self-hosted install never reads it.",
+      "Runs an organization's PII evaluators, PII guardrails and /v1/pii calls on the PII redaction model only when an admin accepted its price and its bill or credits can be charged (spec: modules/data-privacy/specs/pii-checks-need-a-payer.feature). Without a payer an evaluator or guardrail from before checks needed one runs the simple check inside LangWatch, a new evaluation is skipped, a new guardrail allows the traffic and /v1/pii answers 402 pii_checks_not_paid. Off by default, and then every check runs as before: free for an organization on release_pii_redaction_model_free, priced for any other. Enable per organization, or for everyone once the organizations that use these checks unpaid have been told. While it is on, LangWatch pays only for the traces of the organizations on the free list. LangWatch Cloud only; a self-hosted install never reads it.",
   },
   {
     key: "release_pii_checks_unpaid",
@@ -217,6 +217,13 @@ export const FEATURE_FLAGS = [
     defaultValue: false,
     description:
       "Lets an organization run PII evaluators, PII guardrails and /v1/pii calls without a payer, for LangWatch's own organizations (spec: modules/data-privacy/specs/pii-checks-need-a-payer.feature). It wins over release_pii_checks_need_payer, and an organization on release_pii_redaction_model_free runs them at no price. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
+  },
+  {
+    key: "release_pii_checks_existing",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Counts an organization among those that ran PII evaluators or guardrails before they needed a payer (spec: modules/data-privacy/specs/pii-existing-checks-keep-running.feature). A check that names no saved evaluator then keeps the simple check inside LangWatch when the organization has no payer. For organizations whose calls are older than the daily usage table, and for those whose calls were refused before refusals were counted there (January 2027); any other is found from its own usage. Read once a minute per organization, and only when a check is refused. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
   },
   {
     key: "release_pii_financing_cap_lifted",

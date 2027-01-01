@@ -3,8 +3,13 @@
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
  */
 import type { EvaluatorEngine, SingleEvaluationResult } from "@langwatch/evaluator-contract";
-import { describe, expect, it } from "vitest";
+import type { MonitorApi } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it, vi } from "vitest";
 
+import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { EvaluationMonitorLookupService } from "../../../monitors/services/evaluation-monitor-lookup.service.ts";
+import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import {
   DRAFT_MONITOR_ID,
   EvaluationVerdictRunService,
@@ -56,6 +61,48 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         },
       });
       expect(handed[0]).not.toHaveProperty("traceId");
+    });
+  });
+
+  describe("given a draft of a saved online evaluation that runs PII detection", () => {
+    const readers: Readonly<Record<string, MonitorApi["getForReaders"]>> = {
+      older: async () => buildMonitor({ ranPiiBeforePrice: true }),
+      newer: async () => buildMonitor({ ranPiiBeforePrice: false }),
+      unreadable: () => Promise.reject(new Error("the store is down")),
+    };
+    const PII = "presidio/pii_detection";
+
+    /** @scenario "A test of a moved check is dated by its online evaluation" */
+    it.each([
+      { monitor: "older", evaluatorType: PII, datedAt: 0 },
+      { monitor: "newer", evaluatorType: PII, datedAt: undefined },
+      { monitor: "unreadable", evaluatorType: PII, datedAt: undefined },
+      { monitor: "older", evaluatorType: "langevals/llm_boolean", datedAt: undefined },
+    ])("dates $evaluatorType of the $monitor one as $datedAt", async (given) => {
+      const executeForData = vi.fn<EvaluationExecutionService["executeForData"]>(
+        async () => ANSWERED_TRUE,
+      );
+      const runner = EvaluationVerdictRunService.create({
+        execution: { executeForData },
+        monitors: EvaluationMonitorLookupService.create({
+          monitors: createApiFixture<MonitorApi>({ getForReaders: readers[given.monitor] }),
+          settingsRecovery: { isDisabled: async () => false },
+        }),
+      });
+
+      await runner.runDraft({
+        projectId: "project-1",
+        evaluatorType: given.evaluatorType,
+        evaluatorId: "evaluator-new",
+        data: { type: "default", data: { output: "jane@example.com" } },
+        settings: {},
+        engine: null,
+        monitorId: "monitor-1",
+      });
+
+      const run = executeForData.mock.calls[0]?.[0];
+      expect(run?.piiDatedAt).toBe(given.datedAt);
+      expect(run).not.toHaveProperty("monitorId");
     });
   });
 });

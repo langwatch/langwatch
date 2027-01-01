@@ -49,6 +49,7 @@ import {
   usePiiModelUnavailability,
   usePiiRedaction,
 } from "../../behavior/use-pii-redaction.ts";
+import { usePlanUpgrade } from "../../behavior/use-plan-upgrade.ts";
 import { decisionModelRowsOf, decisionModelsListedOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
@@ -322,13 +323,16 @@ function PiiBody({
   judge,
   onChange,
   error,
+  runsSimpleCheck,
 }: {
+  runsSimpleCheck: boolean | undefined;
   projectId: string;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   error?: string | undefined;
 }) {
   const unavailable = usePiiModelUnavailability({ projectId, enabled: true });
+  const upgrade = usePlanUpgrade();
   const redaction = usePiiRedaction({ projectId, enabled: true });
   return (
     <PiiJudgeBody
@@ -336,6 +340,8 @@ function PiiBody({
       onChange={(pii) => onChange({ ...judge, pii })}
       error={error}
       unavailable={unavailable}
+      runsSimpleCheck={runsSimpleCheck}
+      upgrade={upgrade}
       redaction={redaction}
       dataPrivacyHref={DATA_PRIVACY_SETTINGS_PATH}
     />
@@ -440,6 +446,7 @@ export function HowToJudgeSection({
   modelPrice,
   defaultModel,
   ownInputs,
+  runsSimplePiiCheck,
   isBatch = false,
   standalone,
 }: {
@@ -464,6 +471,8 @@ export function HowToJudgeSection({
   variables: readonly string[];
   /** What the judge reads while the query of a saved evaluation selects no variable. */
   ownInputs?: OwnInputs | undefined;
+  /** Whether it is PII detection older than its price that runs without the PII model. */
+  runsSimplePiiCheck?: boolean | undefined;
   /** Whether the evaluation runs at batch level, where Topic clustering is offered. */
   isBatch?: boolean;
   /** Shown once Save was pressed. */
@@ -536,6 +545,7 @@ export function HowToJudgeSection({
             judge={judge}
             onChange={onChange}
             error={issueOf(issues, "pii")}
+            runsSimpleCheck={runsSimplePiiCheck}
           />
         )}
         {judge.engine === "specialised" && uses && (

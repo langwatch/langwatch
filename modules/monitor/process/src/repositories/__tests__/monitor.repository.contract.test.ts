@@ -1146,6 +1146,28 @@ function contractCases(backend: Backend): void {
       expect(read?.evaluatorSince).toEqual(toDate(evaluatorSince));
     });
 
+    /** @scenario "Older PII detection moved to a newer PII evaluator stays older" */
+    it("stores that PII detection keeps its age until told otherwise, and gives a copy none", async () => {
+      const written = await backend.repository().create({ ...creation(), ...query });
+      const { id: monitorId, slug: _slug, ...rest } = creation({ id: written.id });
+      const at = { id: monitorId, projectId: backend.projectId() };
+      const keeps = async () => (await backend.repository().findById(at))?.keepsPiiAge;
+
+      expect(written.keepsPiiAge ?? false).toBe(false);
+      await backend.repository().update({ ...rest, id: monitorId, keepsPiiAge: true });
+      const updated = await backend.repository().update({ ...rest, id: monitorId });
+      expect(await keeps()).toBe(true);
+
+      const copyId = id("monitor");
+      const copy = await backend
+        .repository()
+        .createReplica({ ...updated, id: copyId, name: copyId, slug: copyId });
+      expect(copy.keepsPiiAge).toBe(false);
+
+      await backend.repository().update({ ...rest, id: monitorId, keepsPiiAge: false });
+      expect(await keeps()).toBe(false);
+    });
+
     /** @scenario "A batch online evaluation never runs on an arriving trace" */
     it("leaves a batch monitor out of the monitors run on each message", async () => {
       const batch = await backend.repository().create({ ...creation(), level: "batch" as const });

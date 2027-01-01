@@ -8924,6 +8924,15 @@
           "documentation": ""
         },
         {
+          "name": "keepsPiiAge",
+          "columnName": "keepsPiiAge",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
           "name": "preconditionsAfterQuery",
           "columnName": "preconditionsAfterQuery",
           "type": "Boolean",
@@ -26224,6 +26233,15 @@
           "isList": false,
           "isOptional": false,
           "documentation": "Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-285."
+        },
+        {
+          "name": "keepsPiiAge",
+          "columnName": "keepsPiiAge",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Moved from PII detection older than its price to another PII evaluator, so still older (ADR-213)."
         },
         {
           "name": "direction",

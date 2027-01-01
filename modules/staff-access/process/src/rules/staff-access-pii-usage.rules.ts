@@ -3,6 +3,8 @@
  * rows summed per day and organization (ADR-202 platform functions).
  * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
  */
+import { PII_SIMPLE_CHECK_OUTCOME } from "@langwatch/data-privacy-contract";
+
 import { plainWordOf } from "./staff-access-platform-function.rules.ts";
 
 const NANO_USD_PER_USD = 1_000_000_000;
@@ -54,6 +56,8 @@ type TalliedSums = {
   batchesByOutcome: Record<string, number>;
   presidioBatches: number;
   presidioCharacters: number;
+  simpleChecks: number;
+  simpleCheckCharacters: number;
 };
 
 /** Which figures each tallied use adds to. */
@@ -97,6 +101,8 @@ function emptyTallied(): TalliedSums {
     batchesByOutcome: {},
     presidioBatches: 0,
     presidioCharacters: 0,
+    simpleChecks: 0,
+    simpleCheckCharacters: 0,
   };
 }
 
@@ -143,6 +149,12 @@ function addUsage({
 }): void {
   if (!isKnownUse(row.use)) return;
   const tallied = sums[FIGURES_OF_USE[row.use]];
+  // Its refusal by the model is a row of its own already, so it adds to no other figure.
+  if (row.outcome === PII_SIMPLE_CHECK_OUTCOME) {
+    tallied.simpleChecks += row.batches;
+    tallied.simpleCheckCharacters += row.characters;
+    return;
+  }
   tallied.batches += row.batches;
   tallied.strings += row.texts;
   tallied.characters += row.characters;

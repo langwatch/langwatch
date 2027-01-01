@@ -6,8 +6,8 @@
 import { evaluatorFailureHintOf, evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import { MONITOR_QUERY_REFUSED_CAUSE } from "@langwatch/monitor-contract";
 
-/** Plan & billing, where a free organization upgrades to keep judging with Instant Evals. */
-const PLAN_AND_BILLING_HREF = "/settings/subscription";
+/** Plan & billing, where a free organization upgrades. */
+export const PLAN_AND_BILLING_HREF = "/settings/subscription";
 
 const TOP_ERROR_LABEL = "Most common error:";
 

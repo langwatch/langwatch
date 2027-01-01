@@ -8035,6 +8035,9 @@ importers:
       '@langwatch/redaction':
         specifier: workspace:*
         version: link:../../../packages/redaction
+      '@langwatch/time':
+        specifier: workspace:*
+        version: link:../../../packages/time
       zod:
         specifier: 'catalog:'
         version: 4.6.7

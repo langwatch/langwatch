@@ -172,9 +172,7 @@ export class PiiEvaluationModelService {
     });
     if (routing === "aborted")
       return this.#evaluationFailed({ input, call: { projectId }, reason: "timeout" });
-    if (routing.kind === "plan_required") {
-      throw new PiiModelPlanRequiredError({ selfHosted: this.selfHosted });
-    }
+    if (routing.kind === "plan_required") throw this.#planRequired({ input, routing });
     if (routing.kind === "not_paid") return this.#notPaid({ input, routing });
     if (routing.kind !== "model") {
       return this.#evaluationFailed({ input, call: { projectId }, reason: routing.kind });
@@ -377,10 +375,34 @@ export class PiiEvaluationModelService {
     input: PiiEvaluationOnModelInput;
     routing: Extract<EvaluationRouting, { kind: "not_paid" }>;
   }): Extract<PiiEvaluationOnModel, { kind: "not_paid" }> {
-    const line = { texts: 1, characters: batchCharactersOf([input.text]) };
-    const sizes = usageSizesOf({ line, outcome: reason });
-    this.metrics.evaluationTallied({ organizationId, use: useOf(input), outcome: reason, sizes });
+    this.#tallyRefusal({ input, organizationId, outcome: reason });
     return { kind: "not_paid", reason };
+  }
+
+  /** Counted too: the use of an organization whose checks were only ever refused. */
+  #planRequired({
+    input,
+    routing: { kind: outcome, organizationId },
+  }: {
+    input: PiiEvaluationOnModelInput;
+    routing: Extract<EvaluationRouting, { kind: "plan_required" }>;
+  }): PiiModelPlanRequiredError {
+    this.#tallyRefusal({ input, organizationId, outcome });
+    return new PiiModelPlanRequiredError({ selfHosted: this.selfHosted });
+  }
+
+  #tallyRefusal({
+    input,
+    organizationId,
+    outcome,
+  }: {
+    input: PiiEvaluationOnModelInput;
+    organizationId: string;
+    outcome: string;
+  }): void {
+    const line = { texts: 1, characters: batchCharactersOf([input.text]) };
+    const sizes = usageSizesOf({ line, outcome });
+    this.metrics.evaluationTallied({ organizationId, use: useOf(input), outcome, sizes });
   }
 
   /** A check the model did not answer: counted and logged by reason, never sent to Presidio. */

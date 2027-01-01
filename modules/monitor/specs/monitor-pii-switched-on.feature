@@ -2,6 +2,9 @@ Feature: PII detection is switched on only with its plan and its price known
   PII detection runs on a paid model. Switching it on needs the paid plan, or the Enterprise licence
   on a self-hosted server. The upgrade's move leaves it on or off as it was.
 
+  PII detection older than its price can be switched on again without a payer: the free simple check
+  answers it then (modules/data-privacy/specs/pii-existing-checks-keep-running.feature).
+
   # --- The move ---
 
   @unit
@@ -54,6 +57,65 @@ Feature: PII detection is switched on only with its plan and its price known
     When a member, an API key, the MCP server or the CLI switches PII detection on, creates it on or asks what that would start
     Then the write is refused with "pii_checks_price_admin_only" and nothing is written
     And it can be saved switched off, and an LLM judge is still switched on
+
+  @unit
+  Scenario: PII detection older than its price is switched on again without a payer
+    Given PII detection made before PII checks needed a payer, that is off, with an evaluator of that time or none
+    And an organization without the paid plan, or where no admin has accepted the price
+    When a member switches it on, saves it on, or publishes it again from its experiment
+    Then it is on
+    And so it is when its evaluator's age cannot be read, as its run checks the text then
+
+  @unit
+  Scenario: PII detection that is newer than its price is not switched on without a payer
+    Given an evaluation that is off, in an organization without the paid plan
+    When it was made once the price began, or becomes PII detection only now
+    Then switching it on is refused with "pii_model_plan_required"
+
+  @unit
+  Scenario: Older PII detection moved to a newer PII evaluator stays older
+    Given PII detection older than its price, on or off, in an organization without a payer
+    When it is saved with a PII evaluator made after the price began, and its old evaluator is archived or not
+    Then the save asks no price, and the simple check goes on answering it
+    And it keeps its age through later moves and edits, but a copy of it does not
+
+  @unit
+  Scenario: Moving PII detection made since the price does not make it older
+    Given PII detection made after the price began, in an organization without a payer
+    When it runs an older PII evaluator and is moved to a newer one
+    Then the move of one that is on is refused with "pii_model_plan_required"
+    And nothing marks it as older, so it cannot be switched on without a payer either
+
+  @unit
+  Scenario: PII detection turned into another judge no longer keeps its age
+    Given PII detection that kept its age when it was moved
+    When it is saved with an evaluator that does not detect PII, and later with a newer one that does
+    Or its own evaluator is saved as another judge, and later as PII detection again
+    Then it counts as new, and the price is asked
+
+  @unit
+  Scenario: PII detection moved before the price by a version without the mark stays older
+    Given PII detection that a version without the mark moved to an evaluator that detected PII before the price
+    When it is switched on once the price began, in an organization without a payer
+    Then it is on, as its evaluator is older than the price
+
+  @unit
+  Scenario: Older PII detection that gets its evaluator by an edit stays older
+    Given PII detection made before its price with no saved evaluator, in an organization without the paid plan
+    When a member renames it or changes its sample rate after the price began, and the save gives it an evaluator
+    Then it is still older than the price, and it can be switched on without a payer
+
+  @unit
+  Scenario: An LLM judge that became PII detection while it was off is not older
+    Given an LLM judge from before the price that is off and has no saved evaluator
+    When a member or its experiment turns it into PII detection while it is off, and it is switched on
+    Then switching it on is refused with "pii_model_plan_required"
+
+  @unit
+  Scenario: PII detection that the model would answer is not switched on before its price
+    Given PII detection older than its price that is off
+    When the model would answer and charge for it, or a self-hosted server has the model and no licence
+    Then switching it on without an accepted price or the licence is refused
 
   @unit
   Scenario: Switching on PII detection that is on already asks nothing
@@ -148,8 +210,32 @@ Feature: PII detection is switched on only with its plan and its price known
     Given PII detection on LangWatch Cloud that is on, where no admin has accepted the price
     When a member opens the list or its page
     Then it offers to confirm the price, in the same dialog
+    And the page of one older than the price says it runs the free simple check, and that the PII model also finds names and places it misses
+    And the page of a newer one says it checks nothing until the PII model is switched on
+    And both name the price, with "Use the PII model" for an organization admin and whom to ask for anyone else
     And an admin's yes accepts the price for the organization and writes nothing to the evaluation
     And nothing is offered once the price is accepted
+
+  @integration
+  Scenario: The list offers the plan where PII detection needs one
+    Given PII detection that is on in an organization whose plan does not include it
+    When a member who may edit opens the list
+    Then its row says "Upgrade plan" instead of "Confirm price", and opens the same dialog
+    And the dialog's title says to upgrade the plan, not to confirm a price
+    And it offers the plan also where the price was accepted before the plan ended
+    And until the list knows whether the plan includes it, the row offers neither
+
+  @integration
+  Scenario: The list offers the licence on a self-hosted server without one
+    Given PII detection that is on, on a self-hosted server that has the PII model and no Enterprise licence
+    When a member who may edit opens the list
+    Then its row and the dialog's title say to activate a license, not to upgrade a plan
+
+  @integration
+  Scenario: The list offers to contact us where no bill can charge for PII detection
+    Given PII detection that is on in an organization that accepted the price and that we cannot charge yet
+    When a member who may edit opens the list
+    Then its row says "Contact us", as the dialog it opens does, in its title and on its button
 
   @integration
   Scenario: An admin accepts the price for the organization where a check is switched on
@@ -189,17 +275,35 @@ Feature: PII detection is switched on only with its plan and its price known
     Then the list says "Monthly maximum reached" and the page says how much of the maximum is used and on which day checks start again
     And both amounts are in the currency the organization pays in, and while that is not known the page names no amount
     And a member who may not see the organization's plan reads no amount, never one in the currency detected for them
-    And an evaluation's page says traces until then are not checked
+    And an evaluation's page says that until then, traces are not checked
     And a guardrail's page says it lets everything through until then
 
   @integration
   Scenario: PII detection that is on says why it cannot run
-    Given PII detection on a server with no PII model, or an organization whose plan does not include it
+    Given PII detection on a self-hosted server without the licence, or an organization whose plan does not include it
     When a member opens its page
-    Then the page of one that is on says why it cannot run and what to set up
-    And an evaluation's page says traces until then are not checked
+    Then the page of one that is on says why it cannot run, with a button to the plan or licence page
+    And a member who may not change the plan or licence is told whom to ask instead
+    And an evaluation's page says that until then, traces are not checked
     And a guardrail's page says it lets everything through until then
+    And where it is older than the price, on LangWatch Cloud, both say instead that it runs the free simple check, and that the PII model also finds names and places it misses
     And the page of one that is off says none of it
+
+  @integration
+  Scenario: PII detection that is on and checks nothing says so in its status
+    Given PII detection made after its price that is on in an organization without a payer, or any at the monthly maximum
+    When a member opens the list or its page
+    Then its status reads "Not checking" in the warning colour instead of "Active", and its switch still works
+    And one older than the price, which runs the simple check, reads "Active"
+
+  @unit
+  Scenario: A page is told whether PII detection is older than its price
+    Given PII detection made before its price, whose evaluator was an LLM judge until after it
+    When a member opens the list or its page
+    Then the answer says it is not older than the price, so its status reads "Not checking"
+    And one that detected PII before the price is said to be older
+    And so is a newer one that is on and runs an evaluator that did, as its checks run the simple check
+    And that newer one is not while it is off, as it needs a payer to be switched on
 
   @unit
   Scenario: The page is told what the organization used of its maximum
@@ -215,10 +319,10 @@ Feature: PII detection is switched on only with its plan and its price known
     Then nothing says PII detection cannot run here, and it is saved
 
   @integration
-  Scenario: A missing PII model is said also at the monthly maximum
-    Given an organization at its monthly maximum, on a server with no PII model
+  Scenario: A PII model that cannot run is said also at the monthly maximum
+    Given an organization at its monthly maximum, where the PII model cannot run for another reason
     When a member picks PII detection in the editor
-    Then the page says the server has no PII model
+    Then the page says that reason
 
   @unit
   Scenario: A page left open reads the terms again when the checks start again
@@ -250,7 +354,18 @@ Feature: PII detection is switched on only with its plan and its price known
   Scenario: The dialog says why PII detection cannot be switched on
     Given PII detection that is off and an organization without the paid plan
     When a member switches it on
-    Then the dialog says it needs a paid plan and offers no button to switch it on
+    Then the dialog says it needs a paid plan, offers "Upgrade plan" and has no button to switch it on
+    And a member who may not change the plan is told whom to ask instead
+
+  @integration
+  Scenario: The dialog offers the simple check to PII detection older than its price
+    Given PII detection made before its price that is off, in an organization without a payer
+    When a member switches it on from the list or its page, or saves it on in the editor
+    Then the dialog offers the free simple check, and beside it the plan page or the price of the PII model
+    And it says that the PII model also finds names and places the simple check misses
+    And choosing it switches it on without accepting the price
+    And where the terms or the price cannot be read, a button reads them again
+    And it is not offered for a newer one, on a self-hosted server without the licence, or where the model would answer
 
   @integration
   Scenario: The dialog waits until the server says whether PII detection can run
@@ -347,6 +462,13 @@ Feature: PII detection is switched on only with its plan and its price known
     Given an admin accepted the price while saving a version of PII detection that also moves a label
     When the version is saved, the label is not, and a later save moves it
     Then the price is not asked again, as the yes counts for the whole organization
+
+  @integration
+  Scenario: The evaluator page saves PII detection older than its price without the plan
+    Given a saved evaluator that detected PII before its price, in an organization without the plan
+    When a member changes it on its own page and saves the version
+    Then the version is written, and the page says the free simple check runs
+    And for a newer evaluator the page says PII detection needs the plan, and writes nothing
 
   @integration
   Scenario: The evaluator page writes nothing when the price is declined

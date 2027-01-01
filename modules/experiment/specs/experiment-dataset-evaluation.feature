@@ -20,6 +20,13 @@ Feature: Experiment runs the SDK's dataset evaluation
     And a slug the project does not hold is refused as not found after the run
 
   @unit
+  Scenario: A dataset evaluation names the saved PII evaluator it runs, so its age is known
+    Given a monitor with a saved evaluator
+    When a dataset evaluation runs it
+    Then a run of PII detection names that evaluator
+    And a run of any other check does not
+
+  @unit
   Scenario: A dataset evaluation refuses what it cannot run with main's status and body
     Given the dataset evaluation door
     When the body is not JSON, names no evaluator, lacks a required field, carries invalid data or names no dataset

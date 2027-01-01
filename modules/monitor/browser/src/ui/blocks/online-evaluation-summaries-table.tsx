@@ -4,6 +4,7 @@
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
+import { FormattedDate } from "@langwatch/design-system/formatted-date";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Menu } from "@langwatch/design-system/menu";
 import { MeterBar } from "@langwatch/design-system/meter-bar";
@@ -18,9 +19,9 @@ import {
 } from "@langwatch/design-system/primitives";
 import { Switch } from "@langwatch/design-system/switch";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { nowEpochMs } from "@langwatch/time";
 import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 
+import { useNowUntil } from "../../behavior/use-now-until.ts";
 import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import {
   idleWordsOf,
@@ -32,7 +33,6 @@ import {
 import {
   createdOnOf,
   createdWordsOf,
-  lastRunAgoOf,
   quietSinceWordsOf,
 } from "../../model/online-evaluation-provenance.ts";
 import {
@@ -47,7 +47,7 @@ import {
   type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
-import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
+import { monitorStatusOf, PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
 import { ModelNotice } from "../elements/model-notice.tsx";
 import {
   LabelDistribution,
@@ -75,6 +75,8 @@ export type OnlineEvaluationSummariesTableProps = {
   projectSlug: string;
   rows: readonly OnlineEvaluationSummaryRow[];
   summariesState: SummariesState;
+  /** When the seven days were read, which decides what is over; not the time of a render. */
+  readAt: number;
   canManage: boolean;
   canViewCost: boolean;
   timeZone: string;
@@ -148,6 +150,7 @@ function WeekCell({
   timeZone: string;
   now: number;
 }) {
+  const clock = useNowUntil({ until: row.summary?.cappedUntil });
   if (summariesState === "loading") {
     return (
       <Skeleton height="32px" width="200px" data-testid={`monitor-result-loading-${row.id}`} />
@@ -165,7 +168,7 @@ function WeekCell({
     ? cappedWordsOf({
         cappedUntil: summary.cappedUntil,
         executionMode: row.executionMode,
-        now,
+        now: clock,
         timeZone,
       })
     : null;
@@ -257,16 +260,14 @@ function CreatedCell({ row, timeZone }: { row: OnlineEvaluationSummaryRow; timeZ
 /** When it last ran; a read that failed does not say it ran no more this week. */
 function LastRunCell({
   row,
-  now,
   summariesState,
 }: {
   row: OnlineEvaluationSummaryRow;
-  now: number;
   summariesState: SummariesState;
 }) {
   if (summariesState === "loading") return <Skeleton height="14px" width="64px" />;
-  const ago =
-    summariesState === "ready" ? lastRunAgoOf({ lastRunAt: row.summary?.lastRunAt, now }) : null;
+  const lastRunAt = summariesState === "ready" ? row.summary?.lastRunAt : null;
+  const ago = lastRunAt ? <FormattedDate value={lastRunAt} display="relative" past /> : null;
   return (
     <Text
       textStyle="bodySm"
@@ -300,6 +301,17 @@ function StatusCell({
       onCheckedChange={() => onToggle(row.id)}
     />
   );
+  if (row.checksNothing) {
+    const { label, palette } = monitorStatusOf(row);
+    return (
+      <VStack align="start" gap={1}>
+        {toggle}
+        <Badge colorPalette={palette} variant="subtle" size="sm" whiteSpace="nowrap">
+          {label}
+        </Badge>
+      </VStack>
+    );
+  }
   if (!row.autoPausedReason) {
     if (row.piiStatus !== "off_guardrail") return toggle;
     return (
@@ -380,7 +392,7 @@ function SummaryRow({
   canViewCost,
   timeZone,
   plan,
-  now,
+  readAt,
   onOpen,
   onEdit,
   onReplicate,
@@ -389,7 +401,6 @@ function SummaryRow({
   onDelete,
 }: Omit<OnlineEvaluationSummariesTableProps, "rows"> & {
   row: OnlineEvaluationSummaryRow;
-  now: number;
 }) {
   const href = detailsHref(projectSlug, row.id);
   return (
@@ -425,7 +436,7 @@ function SummaryRow({
         <LevelWords level={row.level} testId={`monitor-level-${row.id}`} />
       </ListTable.Cell>
       <ListTable.Cell>
-        <WeekCell row={row} summariesState={summariesState} timeZone={timeZone} now={now} />
+        <WeekCell row={row} summariesState={summariesState} timeZone={timeZone} now={readAt} />
       </ListTable.Cell>
       <ListTable.Cell>
         {summariesState === "loading" && <Skeleton height="14px" width="48px" />}
@@ -446,7 +457,7 @@ function SummaryRow({
         <CreatedCell row={row} timeZone={timeZone} />
       </ListTable.Cell>
       <ListTable.Cell>
-        <LastRunCell row={row} now={now} summariesState={summariesState} />
+        <LastRunCell row={row} summariesState={summariesState} />
       </ListTable.Cell>
       <ListTable.Cell>
         <StatusCell row={row} canManage={canManage} plan={plan} onToggle={onToggle} />
@@ -464,31 +475,30 @@ export const OnlineEvaluationSummariesTable = ({
   rows,
   ...shared
 }: OnlineEvaluationSummariesTableProps) => {
-  const now = nowEpochMs();
   return (
     <ListTable
       tableLayout="fixed"
       headerCase="sentence"
       scroll="x"
       scrollLabel="Online evaluations"
-      minWidth="72rem"
+      minWidth="75rem"
     >
       <ListTable.Header>
         <ListTable.Row>
-          <ListTable.ColumnHeader width="16%">Online evaluation</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="18.5%">Engine</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="10%">Level</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="21.5%">Last 7 days</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="7%">Cost a day</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="8.5%">Created</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="9.5%">Last ran</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="5.5%">Status</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="3.5%" label="Actions" />
+          <ListTable.ColumnHeader width="15.4%">Online evaluation</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="17.8%">Engine</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="9.6%">Level</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="20.6%">Last 7 days</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="6.7%">Cost a day</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="8.2%">Created</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="9.1%">Last ran</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="9.2%">Status</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="3.4%" label="Actions" />
         </ListTable.Row>
       </ListTable.Header>
       <ListTable.Body>
         {rows.map((row) => (
-          <SummaryRow key={row.id} row={row} now={now} {...shared} />
+          <SummaryRow key={row.id} row={row} {...shared} />
         ))}
       </ListTable.Body>
     </ListTable>

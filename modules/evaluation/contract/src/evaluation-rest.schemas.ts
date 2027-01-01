@@ -31,6 +31,8 @@ export type EvaluationMonitorSummary = Readonly<{
   level?: string | undefined;
   /** The saved evaluator the monitor runs; absent when it runs a bare check type. */
   evaluatorId?: string | null | undefined;
+  /** What its PII check is dated by, epoch ms; absent where its evaluator's versions date it. */
+  piiDatedAt?: number | undefined;
   /** The evaluator version the monitor resolves; null when it has no evaluator or no versions. */
   evaluatorVersion: number | null;
   /** The judge engine whose failing answers decide `passed`; null when it marks none. */
@@ -73,6 +75,8 @@ export type RunEvaluatorInput = Readonly<{
   evaluatorId?: string | null;
   /** The version a code evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
+  /** What a PII check of an online evaluation is dated by, as the monitor resolved it. */
+  piiDatedAt?: number | undefined;
   /** Aborts the downstream judge once the caller's deadline passes or its answer is moot. */
   signal?: AbortSignal | undefined;
   /** How long the caller waits for the answer; absent, as long as the engine call can take. */
@@ -103,6 +107,8 @@ export type GuardrailCheckInput = Readonly<{
   workflowId?: string | null | undefined;
   /** The saved evaluator the guardrail runs, so a workflow evaluator runs its pinned version. */
   evaluatorId?: string | null | undefined;
+  /** What a PII check is dated by, in epoch ms, when its evaluator does not date it (ADR-213). */
+  piiDatedAt?: number | undefined;
   direction: GuardrailCheckDirection;
   /** The version a code evaluator runs, as the monitor resolved it; absent, the latest. */
   evaluatorVersion?: number | null;

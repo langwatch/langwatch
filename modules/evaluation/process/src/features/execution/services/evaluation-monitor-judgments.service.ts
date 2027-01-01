@@ -42,6 +42,8 @@ export type EvaluationMonitorPromptCache = Readonly<{
 export type EvaluationMonitorReference = Readonly<{
   id: string;
   isGuardrail: boolean;
+  /** What a PII check is dated by, epoch ms; absent where its evaluator's versions date it. */
+  piiDatedAt?: number | undefined;
   engine?: EvaluatorEngine | null | undefined;
   /** The version stores no engine, so `engine` is read from its legacy fields (ADR-234). */
   isEngineDerived?: boolean | undefined;

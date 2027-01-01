@@ -88,6 +88,12 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       (await app.evaluators().findBySlug({ slug: input.slug, projectId: input.projectId })) ?? null,
   )
 
+  .procedure("detectedPiiBeforePrice")
+  .withPermission("evaluations:view")
+  .handle(({ app, input }) =>
+    app.evaluators().detectedPiiBeforePayer({ evaluatorId: input.id, projectId: input.projectId }),
+  )
+
   .procedure("listTemplates")
   .withPermission("evaluations:view")
   .handle(({ app, input }) => app.evaluators().listTemplates({ projectId: input.projectId }))

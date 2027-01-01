@@ -205,6 +205,8 @@ export interface FormattedDateProps {
   locale?: string;
   /** Adds seconds to the label's time, for a log read to the second. */
   seconds?: boolean;
+  /** For a time that has passed: one ahead of this clock reads "now", never as still to come. */
+  past?: boolean;
   /** Replaces the label; the hover still lists every form. */
   children?: ReactNode;
 }
@@ -221,12 +223,14 @@ export function FormattedDate({
   sourceTimeZone,
   locale,
   seconds,
+  past,
   children,
 }: FormattedDateProps) {
   const [open, setOpen] = useState(false);
   const epochMs = toEpochMs(value);
-  const nowMs = useNowMs({ epochMs, live: open || display === "relative" || display === "auto" });
+  const clockMs = useNowMs({ epochMs, live: open || display === "relative" || display === "auto" });
   if (epochMs === null) return children ? <Text as="span">{children}</Text> : <EmptyValue />;
+  const nowMs = past ? Math.max(clockMs, epochMs) : clockMs;
   return (
     <Tooltip
       interactive

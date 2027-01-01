@@ -97,6 +97,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
       evaluatorLabel: input.evaluatorLabel,
       variables: input.variables,
       usesMonitor: input.usesMonitor,
+      keepsPiiAge: false,
       direction: input.direction,
       failureMode: input.failureMode ?? "FAIL_CLOSED",
       createdById: input.actorUserId,
@@ -123,6 +124,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
       ...(input.variables === undefined ? {} : { variables: input.variables }),
       ...(input.direction === undefined ? {} : { direction: input.direction }),
       ...(input.failureMode === undefined ? {} : { failureMode: input.failureMode }),
+      ...(input.keepsPiiAge === undefined ? {} : { keepsPiiAge: input.keepsPiiAge }),
       updatedById: input.actorUserId,
     });
   }
@@ -152,6 +154,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
         evaluatorLabel: row.evaluatorLabel,
         variables: row.variables,
         usesMonitor: row.usesMonitor,
+        keepsPiiAge: row.keepsPiiAge,
         failureMode: row.failureMode,
       }));
   }

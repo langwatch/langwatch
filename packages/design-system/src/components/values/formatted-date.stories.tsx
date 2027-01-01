@@ -35,6 +35,13 @@ export const WithSourceZone: Story = { args: { sourceTimeZone: "America/New_York
 
 export const CustomLabel: Story = { args: { children: "2 days ago" } };
 
+/** A time from a server clock ahead of the viewer's reads "now" instead of "in 5 seconds". */
+export const PastAheadOfTheClock: Story = {
+  render: () => (
+    <FormattedDate value={nowInstant().epochMilliseconds + 5_000} display="relative" past />
+  ),
+};
+
 /** An unreadable value draws a dash rather than "Invalid Date". */
 export const Unreadable: Story = { args: { value: "not a date" } };
 

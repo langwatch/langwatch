@@ -15,6 +15,9 @@ export const PII_CHECKS_NEED_PAYER_FLAG = "release_pii_checks_need_payer";
 /** The organizations whose PII evaluators, guardrails and /v1/pii calls skip the payer rules. */
 export const PII_CHECKS_UNPAID_FLAG = "release_pii_checks_unpaid";
 
+/** Counts an organization among those that ran PII checks before they needed a payer. */
+export const PII_CHECKS_EXISTING_FLAG = "release_pii_checks_existing";
+
 /** The financed organizations whose Strict check runs past the month's cap. */
 export const PII_FINANCING_CAP_LIFTED_FLAG = "release_pii_financing_cap_lifted";
 

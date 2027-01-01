@@ -107,6 +107,7 @@ type MonitorTableProps = {
   summaries: {
     rows: readonly OnlineEvaluationSummaryRow[];
     state: SummariesState;
+    readAt: number;
     canViewCost: boolean;
     timeZone: string;
   };
@@ -131,6 +132,7 @@ function MonitorTable({ editorOn, summaries, legacy, onOpen, ...shared }: Monito
         onOpen={onOpen}
         rows={summaries.rows}
         summariesState={summaries.state}
+        readAt={summaries.readAt}
         canViewCost={summaries.canViewCost}
         timeZone={summaries.timeZone}
       />
@@ -290,6 +292,7 @@ export default function OnlineEvaluationsScreen() {
               summaries={{
                 rows: summaryRows,
                 state: summariesStateOf(summaries),
+                readAt: summaries.dataUpdatedAt,
                 canViewCost,
                 timeZone,
               }}

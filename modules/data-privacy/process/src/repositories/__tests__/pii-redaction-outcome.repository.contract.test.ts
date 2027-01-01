@@ -221,13 +221,55 @@ function contractCases(backend: Backend): void {
       const range = { since: day(20), until: day(22) };
       await expect(
         repository.sumCheckCharacters({ organizationId: acme, ...range }),
-      ).resolves.toEqual({ characters: 1_234, guardrailCharacters: 200 });
+      ).resolves.toEqual({
+        characters: 1_234,
+        evaluatorCharacters: 1_000,
+        guardrailCharacters: 200,
+      });
       await expect(
         repository.sumCheckCharacters({
           organizationId: backend.organization("initech"),
           ...range,
         }),
-      ).resolves.toEqual({ characters: 0, guardrailCharacters: 0 });
+      ).resolves.toEqual({ characters: 0, evaluatorCharacters: 0, guardrailCharacters: 0 });
+    });
+  });
+
+  describe("when an organization is asked whether its checks were used before a day", () => {
+    /** @scenario "An organization whose PII checks were refused before the price is known by them" */
+    it.each(["ok", "simple_check", "plan_required", "timeout"])(
+      "knows an evaluator or a guardrail that ended as %s",
+      async (outcome) => {
+        const repository = backend.repository();
+        for (const use of ["evaluator", "guardrail"]) {
+          const organizationId = backend.organization(use);
+          await repository.addTallies([
+            { ...tally({ day: day(20), organizationId, outcome, batches: 1 }), use },
+          ]);
+
+          await expect(repository.hasCheckUse({ organizationId, until: day(21) })).resolves.toBe(
+            true,
+          );
+          await expect(repository.hasCheckUse({ organizationId, until: day(20) })).resolves.toBe(
+            false,
+          );
+        }
+      },
+    );
+
+    it("does not count traces, calls to the API or another organization", async () => {
+      const repository = backend.repository();
+      const [acme, globex] = [backend.organization("acme"), backend.organization("globex")];
+      const row = tally({ day: day(20), organizationId: acme, outcome: "ok", batches: 1 });
+      await repository.addTallies([
+        { ...row, use: "trace_masking" },
+        { ...row, use: "gateway" },
+        { ...row, use: "evaluator", organizationId: globex },
+      ]);
+
+      await expect(repository.hasCheckUse({ organizationId: acme, until: day(21) })).resolves.toBe(
+        false,
+      );
     });
   });
 

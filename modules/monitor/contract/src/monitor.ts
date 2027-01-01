@@ -165,6 +165,8 @@ const monitorSchemaDefinition = z
     batchStartsAt: z.date().nullish(),
     /** Since when it runs the evaluator it runs now; null since it was made. */
     evaluatorSince: z.date().nullish(),
+    /** Moved from PII detection older than its price to another PII evaluator: it stays older. */
+    keepsPiiAge: z.boolean().optional(),
     /**
      * Whether a query match still answers to the preconditions (ADR-274): set by the move and by a
      * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.
@@ -178,6 +180,8 @@ export type Monitor = z.infer<typeof monitorSchema>;
 
 const monitorWithEvaluatorSchemaDefinition = monitorSchema.safeExtend({
   evaluator: evaluatorSchema.nullable(),
+  /** Set by a reader's read of PII detection: it is older than the price (ADR-213). */
+  ranPiiBeforePrice: z.boolean().optional(),
   /** Read for one shown on its own: its judge still asks the question the upgrade wrote. */
   asksMovedQuestion: z.literal(true).optional(),
 });

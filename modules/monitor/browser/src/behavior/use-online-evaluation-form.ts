@@ -80,6 +80,7 @@ import { savedLabelOf } from "../model/online-evaluation-opened-draft.ts";
 import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
 import { keptConditionsIssueOf } from "../model/online-evaluation-preconditions.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
+import { isOlderThanPiiPrice } from "../model/pii-older-checks.ts";
 import { piiChecksHavePrice } from "../model/pii-price-words.ts";
 import type { DraftStep } from "./langy/langy-marks.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -89,8 +90,7 @@ import { useDefaultJudgeModel, type DefaultJudgeModel } from "./use-default-judg
 import { useEvaluatorVersions } from "./use-evaluator-versions.ts";
 import { refreshEvaluatorsLeft } from "./use-evaluators-left.ts";
 import { useLatestPastLabel } from "./use-latest-past-label.ts";
-import { usePiiCheckTerms } from "./use-pii-check-terms.ts";
-import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
+import { usePiiCheckTerms, usePiiSimpleCheck } from "./use-pii-check-terms.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
 /** Where Save stands. */
@@ -152,6 +152,10 @@ export type OnlineEvaluationForm = Readonly<{
   canSave: boolean;
   /** Whether a save switches PII detection on, which has a price to say yes to first. */
   asksPiiPrice: boolean;
+  /** Whether it is PII detection older than its price that runs without the PII model. */
+  runsSimplePiiCheck: boolean;
+  /** Whether saving keeps PII detection older than its price, so it can run without a payer. */
+  isOlderThanPiiPrice: boolean;
   /** Whether Save was pressed, so issues show from then on. */
   hasAttempted: boolean;
   /** Whether a save writes a version of the evaluator it runs; always true for a new evaluation. */
@@ -714,9 +718,10 @@ export function useOnlineEvaluationForm({
     endRuleKey: JSON.stringify(what.sent.endRule),
     onFailed,
   });
-  const piiUnavailable = usePiiModelUnavailability({
+  const { piiUnavailable, runsSimplePiiCheck } = usePiiSimpleCheck({
     projectId,
     enabled: judgeRunOf(judge).engine === "pii",
+    isOlder: isOlderThanPiiPrice(origin?.monitor),
   });
   const formIssues = issuesOf({
     piiUnavailableReason: piiUnavailable?.reason,
@@ -854,6 +859,8 @@ export function useOnlineEvaluationForm({
     issues,
     canSave: !isBlocked,
     asksPiiPrice,
+    isOlderThanPiiPrice: isOlderThanPiiPrice(origin?.monitor),
+    runsSimplePiiCheck,
     isSaving: isBusy,
     hasAttempted,
     isJudgeChanged,

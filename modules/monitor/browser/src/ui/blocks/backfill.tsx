@@ -4,7 +4,6 @@
  */
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { HandledErrorAlert } from "@langwatch/error-views";
-import { nowEpochMs } from "@langwatch/time";
 import { useState } from "react";
 import { LuHistory } from "react-icons/lu";
 
@@ -75,7 +74,7 @@ export function BackfillProgress({
       />
     );
   }
-  const words = backfillCardOf({ backfill: current, nowMs: nowEpochMs(), timeZone });
+  const words = backfillCardOf({ backfill: current, nowMs: state.dataUpdatedAt, timeZone });
   if (!current || !words) return null;
   return (
     <BackfillCard

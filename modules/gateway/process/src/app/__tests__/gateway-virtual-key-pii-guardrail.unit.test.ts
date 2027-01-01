@@ -4,7 +4,11 @@
  * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataPrivacyApi, PiiCheckTerms } from "@langwatch/data-privacy-contract";
+import type {
+  DataPrivacyApi,
+  PiiCheckTerms,
+  PiiEvaluationAccess,
+} from "@langwatch/data-privacy-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -34,8 +38,13 @@ type Terms = PiiCheckTerms["terms"];
 const CHARGED: Terms = { kind: "charged", by: "checks_price", since: 0 };
 const NOT_ACCEPTED: Terms = { kind: "not_accepted" };
 
+const accessUnder = (terms: Terms): PiiEvaluationAccess =>
+  terms.kind === "not_accepted"
+    ? { kind: "not_paid", reason: "price_not_accepted" }
+    : { kind: "available" };
+
 /** A key without guardrails in "demo", which has one that detects PII and one that does not. */
-async function gatewayUnder(terms: Terms) {
+async function gatewayUnder(terms: Terms, access?: PiiEvaluationAccess) {
   const plan = { terms };
   const store = MemoryGatewayStore.create({
     teams: [{ id: "team_1", organizationId: ORGANIZATION_ID, name: "Platform", slug: "platform" }],
@@ -58,6 +67,8 @@ async function gatewayUnder(terms: Terms) {
       direction: "PRE",
     });
   const pii = await guardrailOn("pii");
+  const older = await guardrailOn("older-pii");
+  const unread = await guardrailOn("unread-pii");
   const judge = await guardrailOn("judge");
   const watched = await guardrailOn("judge", true);
   const app = await GatewayModule.create({
@@ -86,6 +97,14 @@ async function gatewayUnder(terms: Terms) {
       }),
       evaluators: evaluatorsOf({
         pii: { versions: [builtIn("presidio/pii_detection")] },
+        "older-pii": {
+          versions: [builtIn("presidio/pii_detection")],
+          detectedPiiBeforePayer: true,
+        },
+        "unread-pii": {
+          versions: [builtIn("presidio/pii_detection")],
+          detectedPiiBeforePayer: "unreadable",
+        },
         judge: { versions: [decisionJudge] },
       }),
       evaluations: createApiFixture({}),
@@ -107,10 +126,7 @@ async function gatewayUnder(terms: Terms) {
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture<DataPrivacyApi>({
-        getPiiEvaluationAccess: async () =>
-          plan.terms.kind === "not_accepted"
-            ? { kind: "not_paid", reason: "price_not_accepted" }
-            : { kind: "available" },
+        getPiiEvaluationAccess: async () => access ?? accessUnder(plan.terms),
         getPiiCheckTerms: async () => ({
           terms: plan.terms,
           monthlyMaximumNanoUsd: null,
@@ -165,7 +181,13 @@ async function gatewayUnder(terms: Terms) {
         config: configOf(...guardrailIds),
       });
   const create = createIn({ traceProjectId: "demo" });
-  const guardrails = { pii: pii.id, judge: judge.id, onMonitor: watched.id };
+  const guardrails = {
+    pii: pii.id,
+    older: older.id,
+    unread: unread.id,
+    judge: judge.id,
+    onMonitor: watched.id,
+  };
   return { app, plan, keys, update, create, createIn, ...guardrails };
 }
 
@@ -240,6 +262,62 @@ describe("given an organization where no admin has accepted the price of PII che
     await expect(app.updateVirtualKey({ ...rename, name: "renamed" })).resolves.toMatchObject({
       name: "renamed",
     });
+  });
+});
+
+describe("given a guardrail whose evaluator detected PII before the price", () => {
+  /** @scenario "A guardrail whose evaluator is older than the price is attached to a key without a payer" */
+  it.each<{ payer: string; access: PiiEvaluationAccess }>([
+    { payer: "on the free plan", access: { kind: "plan_required", selfHosted: false } },
+    {
+      payer: "whose traces LangWatch pays for",
+      access: { kind: "not_paid", reason: "plan_required" },
+    },
+    {
+      payer: "where no admin accepted the price",
+      access: { kind: "not_paid", reason: "price_not_accepted" },
+    },
+  ])("is attached to a key in an organization $payer", async ({ access }) => {
+    const { create, update, keys, older } = await gatewayUnder(NOT_ACCEPTED, access);
+
+    await create(older);
+    await update(older);
+    await update();
+    await update(older);
+
+    const attached = (await keys()).map(({ config }) => JSON.stringify(config).includes(older));
+    expect(attached).toEqual([true, true]);
+  });
+
+  /** @scenario "A guardrail whose evaluator is older than the price is attached to a key without a payer" */
+  it("is attached when its evaluator cannot be read", async () => {
+    const { update, unread, pii } = await gatewayUnder(NOT_ACCEPTED);
+
+    await expect(update(unread)).resolves.toBeDefined();
+    await expect(update(unread, pii)).rejects.toMatchObject(ADMIN_ONLY);
+  });
+
+  /** @scenario "A guardrail whose evaluator is older than the price is attached to a key without a payer" */
+  it("is refused together with a newer one", async () => {
+    const { create, update, older, pii } = await gatewayUnder(NOT_ACCEPTED);
+
+    await expect(create(older, pii)).rejects.toMatchObject(ADMIN_ONLY);
+    await expect(update(older, pii)).rejects.toMatchObject(ADMIN_ONLY);
+  });
+
+  /** @scenario "A guardrail whose evaluator is older than the price is attached to a key without a payer" */
+  it("is refused while the model would answer it and no admin accepted the price", async () => {
+    const { update, older } = await gatewayUnder(NOT_ACCEPTED, { kind: "available" });
+
+    await expect(update(older)).rejects.toMatchObject(ADMIN_ONLY);
+  });
+
+  /** @scenario "A guardrail whose evaluator is older than the price is attached to a key without a payer" */
+  it("is refused on a self-hosted server without the licence", async () => {
+    const access: PiiEvaluationAccess = { kind: "plan_required", selfHosted: true };
+    const { update, older } = await gatewayUnder(NOT_ACCEPTED, access);
+
+    await expect(update(older)).rejects.toMatchObject({ code: "pii_model_plan_required" });
   });
 });
 

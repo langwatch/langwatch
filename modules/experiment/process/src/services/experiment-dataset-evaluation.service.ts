@@ -13,12 +13,14 @@ import {
   paidBeforeFailureOf,
   type EvaluationApi,
   type EvaluationDispatchData,
+  type EvaluationMonitorSummary,
   type EvaluatorIncludingCustom,
 } from "@langwatch/evaluation-contract";
 import {
   type EvaluationResult,
   type EvaluatorTypes,
   isLlmJudgeEvaluator,
+  PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type {
@@ -55,6 +57,23 @@ type ExperimentDatasetEvaluationDeps = Readonly<{
     | "recordDatasetEvaluationRow"
   >;
 }>;
+
+/** The saved evaluator a run names: the check a judge came from, or what dates a PII check. */
+function savedEvaluatorOf({
+  monitor,
+  checkType,
+}: {
+  monitor: EvaluationMonitorSummary | null | undefined;
+  checkType: string;
+}): Pick<
+  Parameters<EvaluationApi["runEvaluator"]>[0],
+  "evaluatorId" | "evaluatorVersion" | "piiDatedAt"
+> {
+  if (!monitor) return {};
+  const { evaluatorId, evaluatorVersion, piiDatedAt } = monitor;
+  if (checkType === PII_DETECTION_EVALUATOR) return { evaluatorId, piiDatedAt };
+  return evaluatorId && isLlmJudgeEvaluator(checkType) ? { evaluatorId, evaluatorVersion } : {};
+}
 
 export class ExperimentDatasetEvaluationService {
   static create(deps: ExperimentDatasetEvaluationDeps): ExperimentDatasetEvaluationService {
@@ -100,9 +119,7 @@ export class ExperimentDatasetEvaluationService {
         data,
         evaluatorType: checkType,
         settings: (monitor?.parameters as Record<string, unknown> | undefined) ?? {},
-        ...(monitor?.evaluatorId && isLlmJudgeEvaluator(checkType)
-          ? { evaluatorId: monitor.evaluatorId, evaluatorVersion: monitor.evaluatorVersion }
-          : {}),
+        ...savedEvaluatorOf({ monitor, checkType }),
         verdictEngine: monitor?.verdictEngine ?? null,
       }),
     );

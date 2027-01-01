@@ -77,6 +77,10 @@ class RecordingOutcomeRepository extends PiiRedactionOutcomeRepository {
     return this.rows.sumCheckCharacters(range);
   }
 
+  hasCheckUse(input: { organizationId: string; until: number }) {
+    return this.rows.hasCheckUse(input);
+  }
+
   findModelDays(
     input: Parameters<PiiRedactionOutcomeRepository["findModelDays"]>[0],
   ): ReturnType<PiiRedactionOutcomeRepository["findModelDays"]> {

@@ -465,6 +465,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.versions.listVersions(input);
   }
 
+  detectedPiiBeforePayer(input: { evaluatorId: string; projectId: string }): Promise<boolean> {
+    return this.#dependencies.piiStart.detectedPiiBeforePayer(input);
+  }
+
   findRetiredTypes(
     input: EvaluatorLineageScope & {
       version?: number | null | undefined;

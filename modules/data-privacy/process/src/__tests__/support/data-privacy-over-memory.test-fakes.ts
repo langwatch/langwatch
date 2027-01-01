@@ -28,7 +28,7 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { OrganizationApi, PiiPriceAcceptances } from "@langwatch/organization-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { nowInstant } from "@langwatch/time";
+import { nowInstant, Temporal } from "@langwatch/time";
 
 import { DataPrivacyModule } from "../../app/data-privacy.app.ts";
 import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
@@ -90,6 +90,10 @@ type DataPrivacyOverMemoryOrganization = {
   checksUsedUsd?: number;
   guardrailsUsedUsd?: number;
   tracesUsedUsd?: number;
+  /** The moments it ran a check at, in any month. */
+  checkedAt?: readonly string[];
+  /** What ran at those moments; an evaluator unless the case says so. */
+  checkedBy?: "evaluator" | "guardrail" | "gateway";
   /** Runs before its use is read. */
   usageRead?: () => Promise<void>;
   /** Runs before its accepted prices are read. */
@@ -196,6 +200,10 @@ function peersOf({
         flagReads.push(key);
         return (freeListed && key === FREE_FLAG) || flags.includes(key);
       },
+      resolveEnabledState: async (key) => {
+        flagReads.push(key);
+        return flags.includes(key) ? "on" : "off";
+      },
     }),
     permissions: createApiFixture<AuthzApi>({
       checkScopeLineage: async () => ({ kind: "consistent" }),
@@ -294,6 +302,8 @@ async function outcomesOf({
   checksUsedUsd = 0,
   guardrailsUsedUsd = 0,
   tracesUsedUsd = 0,
+  checkedAt = [],
+  checkedBy = "evaluator",
   usageRead = async () => undefined,
 }: DataPrivacyOverMemoryOrganization) {
   const outcomes = MemoryPiiRedactionOutcomeRepository.create();
@@ -302,6 +312,10 @@ async function outcomesOf({
     checksUsing({ organizationId, usd: checksUsedUsd, use: "evaluator" }),
     checksUsing({ organizationId, usd: guardrailsUsedUsd, use: "guardrail" }),
     tracesUsing({ organizationId, usd: tracesUsedUsd }),
+    ...checkedAt.map((moment) => ({
+      ...checksUsing({ organizationId, usd: 1, use: checkedBy }),
+      day: utcDayStartOf(Temporal.Instant.from(moment).epochMilliseconds),
+    })),
   ]);
   const sum = outcomes.sumCheckCharacters.bind(outcomes);
   outcomes.sumCheckCharacters = async (input) => {

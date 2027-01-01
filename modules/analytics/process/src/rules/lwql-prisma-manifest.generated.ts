@@ -824,6 +824,7 @@ export interface LwqlPrismaRows {
     readonly evaluatorSince: "DateTime?";
     readonly piiEnabledAt: "DateTime?";
     readonly piiPriceConfirmedAt: "DateTime?";
+    readonly keepsPiiAge: "Boolean";
     readonly preconditionsAfterQuery: "Boolean";
   };
   readonly OnlineEvaluationBatchWindow: {
@@ -2560,6 +2561,7 @@ export interface LwqlPrismaRows {
     readonly evaluatorLabel: "String?";
     readonly variables: "Json?";
     readonly usesMonitor: "Boolean";
+    readonly keepsPiiAge: "Boolean";
     readonly direction: "GatewayGuardrailDirection";
     readonly failureMode: "GatewayGuardrailFailureMode";
     readonly archivedAt: "DateTime?";

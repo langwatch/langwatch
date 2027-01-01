@@ -41,6 +41,7 @@ describe("given an organization without a paid plan", () => {
         howToEnable: "Upgrade your plan to use it.",
         upgrade: true,
       });
+      expect(catalogue["presidio/pii_detection"]?.runsSimpleCheck).toBeUndefined();
       expect(catalogue["langevals/exact_match"]?.unavailable).toBeUndefined();
     });
   });
@@ -48,17 +49,16 @@ describe("given an organization without a paid plan", () => {
 
 describe("given a deployment without the PII model", () => {
   describe("when the client lists the evaluators", () => {
-    it("marks PII detection as not set up on this server, with no upgrade link", async () => {
+    /** @scenario "A PII check on a deployment without the model is answered by the simple check" */
+    it("offers PII detection, and says the simple check runs it", async () => {
       const { app: privacy } = await dataPrivacyOverMemory({ modelConfigured: false });
       const catalogue = await createEvaluationTestApp({
         dependencies: { privacy },
       }).listEvaluators({ projectId: "project-1" });
 
-      expect(catalogue["presidio/pii_detection"]?.unavailable).toMatchObject({
-        reason:
-          "PII detection runs on the LangWatch PII model, which is not set up on this server.",
-      });
-      expect(catalogue["presidio/pii_detection"]?.unavailable?.upgrade).toBeUndefined();
+      expect(catalogue["presidio/pii_detection"]?.runsSimpleCheck).toBe(true);
+      expect(catalogue["presidio/pii_detection"]?.unavailable).toBeUndefined();
+      expect(catalogue["langevals/exact_match"]?.runsSimpleCheck).toBeUndefined();
     });
   });
 });

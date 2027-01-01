@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
     usedNanoUsd: 0 as number | null,
     pausedUntil: null as number | null,
   },
-  unavailable: undefined as { reason: string; howToEnable: string } | undefined,
+  unavailable: undefined as Record<string, unknown> | undefined,
   plan: {} as { data?: { type: string }; isLoading?: boolean },
   billed: {} as { data?: { currency: string | null } },
 }));
@@ -60,6 +60,9 @@ const show = ({ mayReadPlan = true } = {}) =>
     }),
   );
 
+const OLDER_RUN_SIMPLE_CHECK =
+  "Older guardrails run the free simple check. Our PII model also finds names and places it misses. Newer ones check nothing and let everything through, also those that fail closed.";
+
 const CHARGED = {
   kind: "charged",
   monthlyMaximumNanoUsd: 100_000_000_000,
@@ -95,18 +98,52 @@ describe("given guardrails that detect PII", () => {
     show();
 
     expect(screen.getByTestId("pii-guardrails-notice")).toHaveTextContent(
-      `Your organization ${says} for PII checks. They start again on 1 January. Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.`,
+      `Your organization ${says} for PII checks. They start again on 1 January. Until then, guardrails that detect PII check nothing and let everything through, also those that fail closed.`,
     );
   });
 
   /** @scenario "The guardrail list says why PII detection cannot run on this server" */
-  it("says the server has no PII model and that everything goes through", () => {
-    state.terms = { ...CHARGED, kind: "licensed" };
-    state.unavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
+  it.each([
+    {
+      where: "on a self-hosted server without the licence",
+      kind: "licensed",
+      says: "Something is missing. Add it. Until then, guardrails that detect PII check nothing and let everything through, also those that fail closed.",
+    },
+    {
+      where: "in an organization without the plan",
+      kind: "charged",
+      says: OLDER_RUN_SIMPLE_CHECK,
+    },
+  ])("says what guardrails do $where", ({ kind, says }) => {
+    state.terms = { ...CHARGED, kind };
+    state.unavailable = { reason: "Something is missing.", howToEnable: "Add it." };
     show();
 
-    expect(screen.getByTestId("pii-guardrails-notice")).toHaveTextContent(
-      "The model is not set up. Set its address. Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.",
+    expect(screen.getByTestId("pii-guardrails-notice").textContent).toBe(says);
+  });
+
+  /** @scenario "The guardrail list says why PII detection cannot run on this server" */
+  it("tells a member who may not upgrade whom to ask", () => {
+    state.unavailable = { reason: "It needs a plan.", howToEnable: "Upgrade.", upgrade: true };
+    show();
+
+    expect(screen.getByTestId("pii-guardrails-notice").textContent).toBe(
+      `${OLDER_RUN_SIMPLE_CHECK} Ask an organization admin about upgrading your plan.`,
+    );
+  });
+
+  /** @scenario "The guardrail list says when PII checks need a price or are paused" */
+  it("names the price where older guardrails run the simple check until it is accepted", () => {
+    state.terms = { ...CHARGED, kind: "not_accepted" };
+    state.unavailable = {
+      reason: "The price is not accepted.",
+      howToEnable: "Accept it.",
+      link: { label: "Data privacy", href: "/settings/data-privacy" },
+    };
+    show();
+
+    expect(screen.getByTestId("pii-guardrails-notice").textContent).toBe(
+      `${OLDER_RUN_SIMPLE_CHECK} PII detection costs $0.50 per 1M characters it reads. Ask an organization admin to switch it on.`,
     );
   });
 

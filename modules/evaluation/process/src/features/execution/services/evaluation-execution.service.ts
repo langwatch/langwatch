@@ -1,5 +1,4 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { mappingStateSchema } from "@langwatch/dataset-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
 import {
@@ -22,6 +21,7 @@ import {
   isLlmJudgeEvaluator,
   isNativeEvaluatorType,
   judgeTextOf,
+  runsAsSavedEvaluator,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
@@ -73,7 +73,10 @@ import type {
 } from "./evaluation-monitor-judgments.service.ts";
 import { EvaluationMovedJudgeService } from "./evaluation-moved-judge.service.ts";
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
-import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
+import {
+  type EvaluationPiiModelDeps,
+  EvaluationPiiModelService,
+} from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
 import { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationRetiredEvaluatorDeps } from "./evaluation-retired-evaluator.service.ts";
@@ -94,15 +97,12 @@ export interface EvaluationExecutionDeps {
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
   judges: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   /** Checks a PII evaluator's text on the PII redaction model where routed (ADR-213). */
-  privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
+  privacy: EvaluationPiiModelDeps["privacy"];
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** The project's normal evaluator model, asked where no decision model can answer. */
   projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
-  /**
-   * The hosted product, where a project with no model of its own for Instant Evals has
-   * LangWatch Instant.
-   */
+  /** The hosted product: LangWatch Instant answers where the project has no Instant Evals model. */
   isSaas: boolean;
   /** Whether an organization's Instant Evals judges go through the judge router (ADR-190). */
   judgeRouting: EvaluationJudgeRouting;
@@ -126,10 +126,6 @@ export interface EvaluationExecutionDeps {
   /** Reads the images and audio a judge is asked about. */
   media: Pick<EvaluationJudgeMediaService, "read">;
 }
-
-// ---------------------------------------------------------------------------
-// Internal types
-// ---------------------------------------------------------------------------
 
 /** A queued command, and the monitor it runs for when a monitor queued it (ADR-189 section 5). */
 export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
@@ -182,11 +178,7 @@ type ScoredTrace =
       inputs: Record<string, unknown>;
     };
 
-// ---------------------------------------------------------------------------
-// Service
-// ---------------------------------------------------------------------------
-
-export type RunEvaluationParams = {
+export type RunEvaluationParams = Pick<EvaluationMonitorReference, "piiDatedAt"> & {
   projectId: string;
   evaluatorType: string;
   data: DataForEvaluation;
@@ -280,7 +272,10 @@ export class EvaluationExecutionService {
     protections: ReadProtections;
   }): Promise<EvaluationRunOutcome> {
     const { evaluatorId, evaluatorVersion, ...run } = input;
-    const saved = isLlmJudgeEvaluator(run.evaluatorType) ? { evaluatorId, evaluatorVersion } : {};
+    const saved = {
+      ...(runsAsSavedEvaluator(run.evaluatorType) ? { evaluatorId } : {}),
+      ...(isLlmJudgeEvaluator(run.evaluatorType) ? { evaluatorVersion } : {}),
+    };
     const scored = await this.scoreTrace({
       ...run,
       ...saved,
@@ -488,7 +483,10 @@ export class EvaluationExecutionService {
       return this.deps.comparisons.run({ ...run, evaluatorType: builtInType, isQueued });
     }
     const guardrail = isGuardrail === true || guardrailDirection !== undefined;
-    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
+    if (builtInType === PII_DETECTION_EVALUATOR) {
+      const { evaluatorId, monitor, piiDatedAt = monitor?.piiDatedAt } = params;
+      return this.piiModel.run({ ...run, guardrail, evaluatorId, piiDatedAt });
+    }
     if (isExactCheckType(builtInType)) {
       const exactCheck = { ...run, evaluatorType: builtInType, evaluator, isQueued };
       return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail, guardrailDirection });

@@ -6,6 +6,7 @@ export * from "./data-privacy.content-drop.ts";
 export * from "./data-privacy.errors.ts";
 export * from "./data-privacy.markers.ts";
 export * from "./data-privacy.pii-evaluation.ts";
+export * from "./data-privacy.pii-existing-checks.ts";
 export * from "./data-privacy.resolution.ts";
 export * from "./data-privacy.api.ts";
 export * from "./data-privacy.snapshot.ts";

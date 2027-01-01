@@ -30,7 +30,13 @@ import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
 
 /** What the page says beside the status of PII detection; null when nothing. */
-export type PiiStatus = "off_guardrail" | "price_unconfirmed" | "maximum_reached" | null;
+export type PiiStatus =
+  | "off_guardrail"
+  | "price_unconfirmed"
+  | "plan_required"
+  | "contact_required"
+  | "maximum_reached"
+  | null;
 
 /** One row of the list: the monitor as stored and its last seven days, when it ran. */
 export type OnlineEvaluationSummaryRow = {
@@ -46,6 +52,8 @@ export type OnlineEvaluationSummaryRow = {
   executionMode: string;
   /** What to say beside the status of PII detection; absent for any other engine. */
   piiStatus?: PiiStatus;
+  /** On, and still checks nothing: PII detection without a payer or past its maximum. */
+  checksNothing?: boolean;
   createdByName: string | null;
   /** Epoch milliseconds; null when the list did not carry it. */
   createdAt: number | null;

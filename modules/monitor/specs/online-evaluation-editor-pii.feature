@@ -1,6 +1,6 @@
 Feature: PII detection in the online evaluation editor points at Data privacy
-  How to judge offers PII detection as an engine of its own. It runs on the LangWatch PII model
-  (ADR-213), never on Presidio or langevals, and saves the "presidio/pii_detection" evaluator with
+  How to judge offers PII detection as an engine of its own. It runs on our PII
+  Redaction Model or the simple check inside LangWatch (ADR-213), and saves the "presidio/pii_detection" evaluator with
   the specialised engine naming it, which every supported release reads (ADR-234). Finding personal data after it is stored is the weaker answer:
   redacting it as traces arrive keeps it out of storage, for the kinds the level covers. So the PII body shows the project's PII
   redaction level from Data privacy, and offers to turn redaction on (modules/data-privacy/adrs/002).
@@ -14,8 +14,7 @@ Feature: PII detection in the online evaluation editor points at Data privacy
   @integration
   Scenario: Picking PII detection shows what it looks for
     When the member picks PII detection
-    Then the body names the LangWatch PII model
-    And it lists the kinds of personal data to find, with person names, locations, email addresses and phone numbers ticked
+    Then the body lists the kinds of personal data to find, with person names, locations, email addresses and phone numbers ticked
     And it shows the confidence a finding needs, 0.5 by default
 
   @unit
@@ -122,15 +121,37 @@ Feature: PII detection in the online evaluation editor points at Data privacy
   # Where the PII model is unavailable
 
   @integration
-  Scenario: A deployment with no PII model says so and Save is refused
-    Given this deployment has no PII model set up
-    When the member picks PII detection
-    Then the body says PII detection runs on the LangWatch PII model, which is not set up on this server, and how to set it up
-    And Save says PII detection cannot run here and writes nothing
+  Scenario: PII detection older than its price is saved without the plan
+    Given a saved PII evaluation from before PII checks needed a payer, in an organization without the plan
+    When the member renames it and saves
+    Then it is saved, as the simple check answers it
+    And the body says it runs the free simple check, and offers to upgrade for the PII model
+    And one made since is not saved, and neither is one on a self-hosted server without the licence
+
+  @integration
+  Scenario: PII detection older than its price is moved to another PII evaluator without the plan
+    Given a saved PII evaluation from before PII checks needed a payer, in an organization without the plan
+    When the member picks another PII evaluator for it and saves
+    Then it is saved, as the evaluation keeps its age
+
+  @integration
+  Scenario: Test it of PII detection names the evaluation it edits
+    Given a saved PII evaluation that is open in the editor
+    When the member tests it
+    Then the test names the evaluation, which the check is dated by
+    And a test of another judge does not
+
+  @integration
+  Scenario: The body says when the free simple check runs
+    Given PII detection older than its price without a payer, or a self-hosted server without the PII model
+    When the member opens it in the editor, or picks PII detection there
+    Then the body says the free simple check runs
+    And where our PII model answers, it says neither
 
   @integration
   Scenario: An organization without a plan for the PII model is told to upgrade
     Given the organization has no plan the PII model runs on
     When the member picks PII detection
     Then the body says PII detection needs a paid plan, or on a self-hosted server an Enterprise licence, naming only the one that applies
+    And it has a button to the plan or licence page, or says whom to ask
     And Save says PII detection cannot run here and writes nothing

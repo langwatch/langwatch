@@ -414,6 +414,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       systemCreated: false,
       batchStartsAt: null,
       evaluatorSince: null,
+      keepsPiiAge: false,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,
@@ -503,6 +504,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       cappedUntil?: null;
       systemCreated?: false;
       evaluatorSince?: Instant;
+      keepsPiiAge?: boolean;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
       read?: MonitorRead;
@@ -573,6 +575,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      evaluatorSince?: Instant;
+      keepsPiiAge?: boolean;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -585,6 +589,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       sample: input.sample,
       enabled: input.enabled,
       executionMode: input.executionMode,
+      ...markColumnsOf(input),
       ...clearedWhenSwitched(input.enabled),
     };
 

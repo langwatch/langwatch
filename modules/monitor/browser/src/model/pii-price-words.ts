@@ -10,16 +10,47 @@ import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
 import type { MonitorPiiCheckTerms } from "@langwatch/monitor-contract";
 
 import { engineBadgeOf, type PiiStatus } from "./online-evaluation-results-words.ts";
+import { isOlderThanPiiPrice, type PiiCheckAge, runsOlderPiiChecks } from "./pii-older-checks.ts";
 
 /** What a PII guardrail that is off does, wherever the page shows one. */
 export const PII_GUARDRAIL_OFF = "Off. This guardrail checks nothing and lets everything through.";
 
 const CHECKS_NOTHING = {
-  traces: "Traces until then are not checked.",
-  guardrail: "Until then this guardrail checks nothing and lets everything through.",
+  traces: "Until then, traces aren't checked.",
+  guardrail: "Until then, this guardrail checks nothing and lets everything through.",
   guardrails:
-    "Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.",
+    "Until then, guardrails that detect PII check nothing and let everything through, also those that fail closed.",
 };
+
+/** What the PII model adds to the simple check, which finds some names and places itself. */
+export const PII_MODEL_FINDS_MORE = "Our PII model also finds names and places it misses.";
+
+const RUNS_SIMPLE_CHECK = `This runs the free simple check. ${PII_MODEL_FINDS_MORE}`;
+
+/** What PII detection older than its price runs without a payer. */
+export const PII_RUNS_SIMPLE_CHECK = {
+  traces: RUNS_SIMPLE_CHECK,
+  guardrail: RUNS_SIMPLE_CHECK,
+  guardrails: `Older guardrails run the free simple check. ${PII_MODEL_FINDS_MORE} Newer ones check nothing and let everything through, also those that fail closed.`,
+};
+
+/** What newer PII detection does until an admin accepts the price of the PII model. */
+export const PII_NEEDS_MODEL = {
+  traces: "Traces are not checked until our PII model is switched on.",
+  guardrail:
+    "This guardrail checks nothing and lets everything through until our PII model is switched on.",
+};
+
+/** The simple check, offered where an older one is switched on. */
+export const PII_SIMPLE_CHECK_OFFER = `This one can run the free simple check. ${PII_MODEL_FINDS_MORE}`;
+
+/** Where it could not be read whether the simple check is offered. */
+export const PII_SIMPLE_CHECK_UNREAD =
+  "We couldn't check whether this one can run the free simple check instead.";
+
+/** The simple check, offered below the price of the PII model. */
+export const PII_SIMPLE_CHECK_INSTEAD =
+  "Or keep the free simple check, without the names and places only the model finds.";
 
 /** An amount counted in dollars, in the currency its price is quoted in. */
 function amountOf({ nanoUsd, currency }: { nanoUsd: number; currency: Currency }): string {
@@ -69,15 +100,21 @@ export function piiPausedTextOf({
   return `${reached} They start again on ${day.format(pausedUntil)}. ${CHECKS_NOTHING[checks]}`;
 }
 
-/** Why PII detection that is on cannot run here, and what happens to the text until it can. */
+/** What PII detection that is on runs without the PII model, or why it checks nothing. */
 export function piiCannotRunTextOf({
-  unavailable: { reason, howToEnable },
+  unavailable: { reason, howToEnable, upgrade },
   checks,
+  runsSimpleCheck,
 }: {
   unavailable: EvaluatorUnavailability;
   checks: keyof typeof CHECKS_NOTHING;
+  /** Whether the ones older than the price go on with the simple check. */
+  runsSimpleCheck: boolean;
 }): string {
-  return `${reason} ${howToEnable} ${CHECKS_NOTHING[checks]}`;
+  if (runsSimpleCheck) return PII_RUNS_SIMPLE_CHECK[checks];
+  // Where an upgrade fixes it, the button beside the text says how.
+  const why = upgrade ? reason : `${reason} ${howToEnable}`;
+  return `${why} ${CHECKS_NOTHING[checks]}`;
 }
 
 /** A guardrail that is off, or PII detection that is on and that its price or maximum stops. */
@@ -96,6 +133,40 @@ export function piiStatusOf({
   if (!enabled) return executionMode === "AS_GUARDRAIL" ? "off_guardrail" : null;
   if (terms?.kind === "not_accepted") return "price_unconfirmed";
   return terms && terms.pausedUntil !== null ? "maximum_reached" : null;
+}
+
+/**
+ * Whether PII detection that is on checks nothing: it is past the monthly maximum, or without a
+ * payer and not older than its price. False until both reads told.
+ */
+export function piiChecksNothing({
+  monitor,
+  terms,
+  access,
+}: {
+  monitor: Omit<Parameters<typeof piiStatusOf>[0], "terms"> & PiiCheckAge;
+  terms: MonitorPiiCheckTerms | undefined;
+  /** What the evaluator list says of the PII model; undefined until read. */
+  access: Readonly<{ unavailable: unknown; needsPayer: boolean }> | undefined;
+}): boolean {
+  if (!monitor.enabled || engineBadgeOf(monitor)?.kind !== "pii" || !terms) return false;
+  // Also where no price is accepted, which its status names first.
+  if (terms.pausedUntil !== null) return true;
+  if (!access || !(access.unavailable || access.needsPayer)) return false;
+  return !(runsOlderPiiChecks(terms) && isOlderThanPiiPrice(monitor));
+}
+
+/** The word and colour of an evaluation's status; the switch beside it stays as it is. */
+export function monitorStatusOf({
+  enabled,
+  checksNothing = false,
+}: {
+  enabled: boolean;
+  checksNothing?: boolean | undefined;
+}): Readonly<{ label: string; palette: "gray" | "green" | "orange" }> {
+  if (!enabled) return { label: "Paused", palette: "gray" };
+  if (checksNothing) return { label: "Not checking", palette: "orange" };
+  return { label: "Active", palette: "green" };
 }
 
 const HOUR_MS = 3_600_000;

@@ -10,7 +10,11 @@ import type {
   OnlineEvaluationTestTrace,
   OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
-import { codeEvaluatorConfigSchema, isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import {
+  codeEvaluatorConfigSchema,
+  PII_DETECTION_EVALUATOR,
+  runsAsSavedEvaluator,
+} from "@langwatch/evaluator-contract";
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 import type { BatchSchedule, JudgeWrite } from "@langwatch/monitor-contract/draft";
 import { useRef, useState } from "react";
@@ -56,6 +60,8 @@ type Draft = Readonly<{
   examplesOf?: OnlineEvaluationTestInput["draft"]["examplesOf"];
   /** The saved evaluator the judge edits or is, whose required fields it keeps. */
   evaluatorId?: string | undefined;
+  /** The saved evaluation being edited, which PII detection is dated by. */
+  monitorId?: string | undefined;
 }>;
 
 export type StartInput = Draft &
@@ -84,13 +90,13 @@ export function judgeTestDraftOf({
   evaluatorId,
 }: Readonly<{ write: JudgeWrite; evaluatorId?: string | undefined }>) {
   const read = write.type === "code" ? readCodeOf(write.config) : undefined;
-  const isSavedJudge = evaluatorId !== undefined && isLlmJudgeEvaluator(write.evaluatorType);
+  const isSaved = evaluatorId !== undefined && runsAsSavedEvaluator(write.evaluatorType);
   return {
     evaluatorType: write.evaluatorType,
     settings: write.settings,
     engine: write.engine,
     ...(read?.success ? { code: read.data } : {}),
-    ...(isSavedJudge ? { evaluatorId } : {}),
+    ...(isSaved ? { evaluatorId } : {}),
   } satisfies EvaluatorTestInput["draft"];
 }
 
@@ -107,6 +113,9 @@ export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft
     ...(input.mappings === undefined ? {} : { mappings: input.mappings }),
     ...(input.preconditions ? { preconditions: [...input.preconditions] } : {}),
     ...(input.examplesOf ? { examplesOf: input.examplesOf } : {}),
+    ...(input.monitorId && write.evaluatorType === PII_DETECTION_EVALUATOR
+      ? { monitorId: input.monitorId }
+      : {}),
   };
 }
 

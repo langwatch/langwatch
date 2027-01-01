@@ -19,6 +19,10 @@ Feature: PII evaluators, guardrails and API calls can be asked for a payer
   402 pii_checks_not_paid. Both say that an organization admin can accept the
   price in Settings, Data privacy.
 
+  An evaluator or guardrail older than PII_CHECKS_PAYER_SINCE is not skipped: the
+  simple check answers it (pii-existing-checks-keep-running.feature). What is
+  refused below is a newer one.
+
   release_pii_checks_unpaid lets a named organization run the checks without
   one, for LangWatch's own: a financed one runs free, any other is priced as if
   the payer rule did not exist. Both are read once a minute per organization.

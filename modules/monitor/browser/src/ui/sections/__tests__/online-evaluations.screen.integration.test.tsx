@@ -29,6 +29,7 @@ const { state } = vi.hoisted(() => ({
       monthlyMaximumNanoUsd?: number | null;
       pausedUntil: number | null;
     },
+    piiUnavailable: undefined as Record<string, unknown> | undefined,
     monitorsLoading: false,
     performance: [] as Record<string, unknown>[],
     performanceError: false,
@@ -136,7 +137,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         copy: mutation(calls.copy),
       },
       evaluations: {
-        availableEvaluators: { useQuery: () => ({ data: {} }) },
+        availableEvaluators: {
+          useQuery: () => ({
+            data: { "presidio/pii_detection": { unavailable: state.piiUnavailable } },
+          }),
+        },
         listOnlineEvaluationSummaries: {
           useQuery: () => ({ data: undefined, isError: false, refetch: () => {} }),
         },
@@ -174,6 +179,7 @@ const monitor = (overrides: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   state.monitors = [monitor()];
   state.terms = { kind: "charged", pausedUntil: null };
+  state.piiUnavailable = undefined;
   state.monitorsLoading = false;
   state.performance = [];
   state.performanceError = false;
@@ -360,6 +366,51 @@ describe("given a project with online evaluations and a guardrail", () => {
 
       await waitFor(() => expect(calls.accept).toHaveBeenCalledOnce());
       expect(calls.toggle).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "PII detection that is on and checks nothing says so in its status" */
+    it("says of a new one without a payer that it is not checking", () => {
+      const pii = { checkType: "presidio/pii_detection", enabled: true };
+      state.monitors = [monitor({ ...pii, ranPiiBeforePrice: false })];
+      state.terms = { kind: "not_accepted", pausedUntil: null };
+      state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      expect(screen.getByText("Not checking")).toBeInTheDocument();
+      expect(screen.queryByText("Active")).toBeNull();
+    });
+
+    /** @scenario "The list offers the plan where PII detection needs one" */
+    it("offers the plan where it needs one", () => {
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
+      state.terms = { kind: "not_accepted", pausedUntil: null };
+      state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      expect(screen.getByRole("button", { name: /^Upgrade plan/ })).toBeInTheDocument();
+      expect(screen.queryByText("Confirm price")).toBeNull();
+    });
+
+    /** @scenario "The list offers the licence on a self-hosted server without one" */
+    it("offers the licence on a self-hosted server, in the row and the dialog's title", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
+      state.terms = { kind: "licensed", pausedUntil: null };
+      state.piiUnavailable = {
+        reason: "PII detection needs an Enterprise licence.",
+        howToEnable: "Add an Enterprise licence to this server to use it.",
+        upgrade: true,
+      };
+      renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({ isSelfHosted: true }),
+      );
+
+      await user.click(screen.getByRole("button", { name: /^Activate a license for/ }));
+
+      const dialog = await screen.findByTestId("pii-price-dialog");
+      expect(dialog).toHaveTextContent("Activate a license to use PII detection");
+      expect(screen.queryByText(/upgrade/i)).toBeNull();
     });
 
     /** @scenario "PII detection that is on with no accepted price offers the price again" */

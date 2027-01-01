@@ -8,6 +8,8 @@ type PiiPriceQuestion = {
   isOn?: boolean | undefined;
   /** Whether `run` can write the check switched off, for a member who may not accept the price. */
   offersOff?: boolean | undefined;
+  /** Whether it is older than the price, so `run` also works on the simple check, unpaid. */
+  isOlder?: boolean | undefined;
 };
 
 export function usePiiPriceConfirm() {
@@ -31,14 +33,16 @@ export function usePiiPriceConfirm() {
 /** The switch of one evaluation, asking for the price where that switches PII detection on. */
 export function pricedSwitchOf({
   isPii,
+  isOlder,
   ask,
   setEnabled,
 }: {
   isPii: boolean;
+  isOlder: boolean;
   ask: ReturnType<typeof usePiiPriceConfirm>["ask"];
   setEnabled: (change: { id: string; enabled: boolean }) => void;
 }) {
   return (change: { id: string; enabled: boolean }) => {
-    ask({ isPii: change.enabled && isPii, run: () => setEnabled(change) });
+    ask({ isPii: change.enabled && isPii, isOlder, run: () => setEnabled(change) });
   };
 }

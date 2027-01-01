@@ -11,7 +11,8 @@ Feature: PII redaction model outcomes are tallied per day and organization
   outcome: texts, characters, planned model calls, texts and split calls held from earlier
   answers, and batches over 8,000 characters. Its uses are "trace_masking" (a Strict span),
   "evaluator" (one PII evaluator check), "guardrail" (one guardrail check) and "gateway" (one
-  /v1/pii call). A refused check or call is counted under its reason. Only trace masking rows reach
+  /v1/pii call). A refused check or call is counted under its reason. A check the simple check
+  answered inside the process has the outcome "simple_check", a row of its own beside its refusal. Only trace masking rows reach
   the outcome table, which keeps its meaning for the staff fallback read. Sizes count from the release that
   added the usage table; days before it have no usage rows.
 
@@ -93,6 +94,13 @@ Feature: PII redaction model outcomes are tallied per day and organization
     Given a paid organization's evaluator check answered by the model
     When data-privacy reads the usage
     Then it holds one "evaluator" batch with the text's characters and one call
+    And the Strict outcome rows hold nothing
+
+  @unit
+  Scenario: A check the simple check answered is tallied for staff
+    Given an evaluator check and a guardrail check answered inside the process, not by the model
+    When data-privacy reads the usage
+    Then each is one "simple_check" batch of its use with the text's characters and no call
     And the Strict outcome rows hold nothing
 
   @integration

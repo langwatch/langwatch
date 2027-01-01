@@ -64,6 +64,13 @@ Feature: Online evaluation results in the list and the Results tab
       And the second carries none
 
     @unit
+    Scenario: The list says first why an evaluation could not run at all
+      Given PII detection without a payer whose traces mostly have no output
+      When the list's summaries are read
+      Then it carries that PII detection needs a paid plan, not the more common "no output"
+      And so for its price, its monthly maximum and a missing model
+
+    @unit
     Scenario: The list reads the code a skip was stored with beside its text
       Given one evaluation whose skipped runs stored a code and one whose skipped runs are older than the code
       When the list reads the week

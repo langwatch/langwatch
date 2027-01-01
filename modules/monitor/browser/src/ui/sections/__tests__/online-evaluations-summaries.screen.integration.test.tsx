@@ -8,8 +8,9 @@
  */
 
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
@@ -23,11 +24,16 @@ const { state, calls } = vi.hoisted(() => ({
       monthlyMaximumNanoUsd?: number | null;
       pausedUntil: number | null;
     },
+    piiUnavailable: undefined as Record<string, unknown> | undefined,
+    evaluatorsLoading: false,
     summaries: [] as Record<string, unknown>[],
     summariesError: false,
     summariesLoading: false,
     summariesHeld: false,
     toggleError: null as unknown,
+    /** When the week was last read, which a page shows again through its listeners. */
+    summariesReadAt: 0,
+    listeners: new Set<() => void>(),
   },
   calls: {
     summariesQuery: vi.fn(),
@@ -77,6 +83,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       },
     }),
   });
+
+  const subscribe = (listener: () => void) => {
+    state.listeners.add(listener);
+    return () => state.listeners.delete(listener);
+  };
 
   return {
     monitorApi: {
@@ -130,7 +141,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         copy: mutation(vi.fn()),
       },
       evaluations: {
-        availableEvaluators: { useQuery: () => ({ data: {} }) },
+        availableEvaluators: {
+          useQuery: () => ({
+            data: state.evaluatorsLoading
+              ? undefined
+              : { "presidio/pii_detection": { unavailable: state.piiUnavailable } },
+          }),
+        },
         getMonitorPerformanceForProject: {
           useQuery: (input: unknown, options: { enabled: boolean }) => {
             if (options.enabled) calls.performanceQuery(input);
@@ -139,8 +156,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         },
         listOnlineEvaluationSummaries: {
           useQuery: (input: unknown, options: { enabled: boolean }) => {
+            const dataUpdatedAt = useSyncExternalStore(subscribe, () => state.summariesReadAt);
             if (options.enabled) calls.summariesQuery(input);
             return {
+              dataUpdatedAt,
               data:
                 options.enabled &&
                 !state.summariesLoading &&
@@ -210,16 +229,28 @@ const editorOn = (options: ConstructorParameters<typeof FakeMonitorHost>[0] = {}
 
 const DAY = 24 * 60 * 60 * 1000;
 
+/** The week is read again now, on a page that stays open. */
+const readAgain = (summaries: Record<string, unknown>[]) =>
+  act(() => {
+    state.summaries = summaries;
+    state.summariesLoading = false;
+    state.summariesReadAt = Date.now();
+    for (const listener of state.listeners) listener();
+  });
+
 const rowOf = (id: string) => screen.getByTestId(`monitor-row-${id}`);
 
 beforeEach(() => {
   state.monitors = [monitor()];
   state.terms = { kind: "charged", pausedUntil: null };
+  state.piiUnavailable = undefined;
+  state.evaluatorsLoading = false;
   state.summaries = [summary()];
   state.summariesError = false;
   state.summariesLoading = false;
   state.summariesHeld = false;
   state.toggleError = null;
+  state.summariesReadAt = Date.now();
   for (const call of Object.values(calls)) call.mockReset();
 });
 
@@ -531,6 +562,7 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario An evaluation whose traces stopped coming says since when */
     it("says since when an evaluation judged nothing, only while traces should come", () => {
       vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T10:00:00Z") });
+      state.summariesReadAt = Date.now();
       const quietAt = Date.now() - 3 * DAY;
       const ids = { mon_quiet: {}, mon_off: { enabled: false }, mon_batch: { level: "batch" } };
       state.monitors = [
@@ -550,6 +582,67 @@ describe("given the online evaluations editor is on", () => {
       for (const id of ["mon_off", "mon_batch", "mon_live"]) {
         expect(screen.queryByTestId(`monitor-quiet-${id}`)).toBeNull();
       }
+    });
+
+    describe("when the page stays open", () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ now: new Date("2026-12-24T10:00:00Z") });
+        state.summariesReadAt = Date.now();
+      });
+      afterEach(() => vi.useRealTimers());
+
+      const lastRan = () => screen.getByTestId("monitor-last-run-mon_judge");
+
+      /** @scenario "When it last ran goes by the clock while the page stays open" */
+      it("counts a run that ended while the week was still loading as past", () => {
+        state.summariesLoading = true;
+        renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+        act(() => void vi.advanceTimersByTime(5_000));
+
+        readAgain([summary({ lastRunAt: Date.now() - 2_000 })]);
+
+        expect(lastRan()).toHaveTextContent("2 seconds ago");
+      });
+
+      /** @scenario "When it last ran goes by the clock while the page stays open" */
+      it("reads now for a run ahead of this clock, and counts on without a new read", () => {
+        state.summaries = [summary({ lastRunAt: Date.now() + 2_000 })];
+        renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+        expect(lastRan()).toHaveTextContent(/^now$/);
+
+        vi.setSystemTime(Date.now() + 5 * 60_000 + 30_000);
+        act(() => void vi.advanceTimersByTime(1_000));
+
+        expect(lastRan()).toHaveTextContent("5 minutes ago");
+      });
+
+      /** @scenario A stopped evaluation reads as stopped until tomorrow */
+      it("reads as stopped only until its cap ends, without a new read", () => {
+        state.summaries = [summary({ cappedUntil: Date.now() + 2 * 60 * 60 * 1000 })];
+        renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+        expect(within(rowOf("mon_judge")).getByText(/^Stopped until/)).toBeInTheDocument();
+
+        act(() => void vi.advanceTimersByTime(60 * 60 * 1000 + 1));
+        expect(within(rowOf("mon_judge")).getByText(/^Stopped until/)).toBeInTheDocument();
+        act(() => void vi.advanceTimersByTime(60 * 60 * 1000));
+
+        expect(within(rowOf("mon_judge")).queryByText(/^Stopped until/)).toBeNull();
+      });
+
+      /** @scenario "When it last ran goes by the clock while the page stays open" */
+      it("says since when its traces stopped, once a later read brings no run", () => {
+        const held = summary({ lastRunAt: Date.now() - 60_000 });
+        state.summaries = [held];
+        renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+        expect(screen.queryByTestId("monitor-quiet-mon_judge")).toBeNull();
+
+        vi.setSystemTime(Date.now() + 3 * DAY);
+        readAgain([held]);
+
+        expect(screen.getByTestId("monitor-quiet-mon_judge")).toHaveTextContent(
+          "No results since 24 Dec",
+        );
+      });
     });
 
     /** @scenario An evaluation that is not running says so instead of waiting for traces */
@@ -1032,6 +1125,86 @@ describe("given PII detection in the list", () => {
     expect(within(dialog).queryByRole("button", { name: "Confirm price" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Save switched off" })).toBeNull();
     expect(calls.toggle).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The list offers the plan where PII detection needs one" */
+  it("offers the plan where it needs one, in the same dialog", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitors = [pii({ enabled: true })];
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    const row = within(rowOf("mon_judge"));
+    expect(row.queryByText("Confirm price")).toBeNull();
+    await user.click(row.getByRole("button", { name: /^Upgrade plan/ }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Upgrade your plan to use PII detection",
+    });
+    expect(dialog).not.toHaveTextContent("Needs a plan.");
+    expect(dialog).toHaveTextContent("Ask an organization admin about upgrading your plan.");
+  });
+
+  /** @scenario "The list offers to contact us where no bill can charge for PII detection" */
+  it("says the same as the dialog where we cannot charge for it", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitors = [pii({ enabled: true })];
+    state.terms = { kind: "charged", pausedUntil: null };
+    const link = { label: "Contact us", href: "mailto:support@langwatch.ai" };
+    state.piiUnavailable = { reason: "We cannot charge.", howToEnable: "Contact us.", link };
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    const row = within(rowOf("mon_judge"));
+    expect(row.queryByText("Confirm price")).toBeNull();
+    await user.click(row.getByRole("button", { name: /^Contact us/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Contact us to use PII detection" });
+    expect(dialog).toHaveTextContent("We cannot charge.");
+    expect(within(dialog).getByRole("link", { name: "Contact us" })).toBeInTheDocument();
+  });
+
+  /** @scenario "The list offers the plan where PII detection needs one" */
+  it("offers the plan also after the price was accepted, and only to one that is on", () => {
+    state.monitors = [pii({ enabled: true }), pii({ id: "mon_off", name: "Off", enabled: false })];
+    state.terms = { kind: "charged", pausedUntil: null };
+    state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    const plan = { name: /^Upgrade plan/ };
+    expect(within(rowOf("mon_judge")).getByRole("button", plan)).toBeInTheDocument();
+    expect(within(rowOf("mon_off")).queryByRole("button", plan)).toBeNull();
+  });
+
+  /** @scenario "The list offers the plan where PII detection needs one" */
+  it("offers neither the plan nor the price until it knows which", () => {
+    state.monitors = [pii({ enabled: true })];
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.evaluatorsLoading = true;
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    expect(screen.queryByTestId("pii-confirm-price")).toBeNull();
+  });
+
+  /** @scenario "PII detection that is on and checks nothing says so in its status" */
+  it("says of a new one without a payer that it is not checking, beside its switch", async () => {
+    const older = { id: "mon_older", name: "Older", ranPiiBeforePrice: true };
+    state.monitors = [pii({ ranPiiBeforePrice: false }), pii(older)];
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    const row = within(rowOf("mon_judge"));
+    expect(row.getByText("Not checking")).toBeInTheDocument();
+    expect(within(rowOf("mon_older")).queryByText("Not checking")).toBeNull();
+    await userEvent
+      .setup({ pointerEventsCheck: 0 })
+      .click(row.getByRole("checkbox", { name: "Pause Refund within policy" }));
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: false,
+    });
   });
 
   /** @scenario "PII checks paused at the monthly maximum say until when" */

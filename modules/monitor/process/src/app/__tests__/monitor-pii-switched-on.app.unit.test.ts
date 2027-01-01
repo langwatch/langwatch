@@ -5,13 +5,14 @@
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
+  PII_CHECKS_PAYER_SINCE,
   type PiiCheckTerms,
   PiiCheckTermsUnreadError,
   type PiiEvaluationAccess,
 } from "@langwatch/data-privacy-contract";
 import type { MonitorCreateInput } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 import { monitorRow } from "../../services/__tests__/monitor-move.fixture.ts";
@@ -26,6 +27,15 @@ const PII_TYPE = "presidio/pii_detection";
 const NOT_PAID: PiiEvaluationAccess = { kind: "plan_required", selfHosted: false };
 const PLAN_REQUIRED = { code: "pii_model_plan_required" };
 const ADMIN_ONLY = { code: "pii_checks_price_admin_only", httpStatus: 403 };
+
+/** Once the price began, so nothing these tests create is older than it. */
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(PII_CHECKS_PAYER_SINCE) });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function creation(overrides: Partial<MonitorCreateInput> = {}): MonitorCreateInput {
   return {

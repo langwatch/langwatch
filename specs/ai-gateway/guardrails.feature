@@ -322,11 +322,12 @@ Feature: Guardrails wrap every gateway dispatch
     @unit
     Scenario: PII detection that is not paid for lets the call through whatever the failure mode
       Given a guardrail that runs PII detection, on its evaluator or on a monitor
-      And PII detection is skipped because the plan does not include it, its price is not accepted or the server has no PII model
+      And PII detection is skipped because the plan does not include it or its price is not accepted, and it is newer than that price
       When the gateway checks a request
       Then the request is allowed on a fail-closed guardrail as on a fail-open one
       And the answer names the guardrail with why its text was not checked
       And PII detection that could not run still follows the failure mode
+      And the refusal says what the simple check could not look for and what to change
 
     @unit
     Scenario: a block wins over a guardrail whose monitor is still being read

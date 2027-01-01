@@ -52,6 +52,8 @@ export class FakeMonitorHost extends MonitorHostApi {
       params?: Readonly<Record<string, string | undefined>>;
       timeZone?: string;
       editorEnabled?: boolean;
+      /** Whether the screen runs on a self-hosted server; LangWatch Cloud by default. */
+      isSelfHosted?: boolean;
     } = {},
   ) {
     super();
@@ -59,6 +61,10 @@ export class FakeMonitorHost extends MonitorHostApi {
 
   scope(): MonitorScope {
     return { projectId: "proj-1", projectSlug: "web-app", ...this.options.scope };
+  }
+
+  isSaaS(): boolean {
+    return !this.options.isSelfHosted;
   }
 
   hasPermission(permission: string): boolean {
@@ -248,11 +254,22 @@ export function renderWithMonitorHost(
   element: ReactElement,
   host: FakeMonitorHost = new FakeMonitorHost(),
 ) {
+  const base = createUiHostServicesFromHost({
+    route: () => ({ params: {}, query: {} }),
+    navigate: () => void 0,
+  });
   const services: UiHostServices = {
-    ...createUiHostServicesFromHost({
-      route: () => ({ params: {}, query: {} }),
-      navigate: () => void 0,
-    }),
+    ...base,
+    deployment: {
+      isDevelopment: false,
+      appBaseUrl: "https://app.example.com",
+      hasNlpService: true,
+      hasLangevals: true,
+      hasEmailProvider: false,
+      hasCloudOps: false,
+      ...base.deployment,
+      isSaaS: host.isSaaS(),
+    },
     declarations: uiDeclarations(MONITOR_TEST_LENDERS),
   };
   return {

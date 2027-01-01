@@ -34,9 +34,8 @@ import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
-import { usePiiStatusTerms } from "../../behavior/use-pii-check-terms.ts";
+import { usePiiChecksNothing } from "../../behavior/use-pii-check-terms.ts";
 import { pricedSwitchOf, usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
-import { usePiiModelUnavailability } from "../../behavior/use-pii-redaction.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
@@ -66,7 +65,8 @@ import {
   topicTracesHrefOf,
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
-import { PII_GUARDRAIL_OFF, piiCannotRunTextOf, piiStatusOf } from "../../model/pii-price-words.ts";
+import { isOlderThanPiiPrice } from "../../model/pii-older-checks.ts";
+import { monitorStatusOf } from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
@@ -74,12 +74,11 @@ import { OnlineEvaluationLatestResults } from "../blocks/online-evaluation-lates
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
 import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.tsx";
 import { AutoPausedNotice } from "../elements/auto-paused-notice.tsx";
-import { ConfirmPiiPrice } from "../elements/confirm-pii-price.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip, LevelChip } from "../elements/result-words.tsx";
 import { OnlineEvaluationReview } from "./online-evaluation-review.tsx";
-import { PiiPausedText } from "./pii-paused-text.tsx";
 import { PiiPriceDialog } from "./pii-price-dialog.tsx";
+import { PiiStatusLine } from "./pii-status-line.tsx";
 
 type DetailsTab = "results" | "review";
 
@@ -406,20 +405,24 @@ function MonitorFacts({
   );
 }
 
-/** The header's status: Active or Paused, and the switch that pauses or resumes. */
+/** The header's status: Active, Not checking or Paused, and the switch that pauses or resumes. */
 function MonitorStatus({
   monitor,
+  projectId,
   canManage,
   onToggle,
 }: {
-  monitor: Readonly<{ name: string; enabled: boolean }>;
+  monitor: Parameters<ReturnType<typeof usePiiChecksNothing>>[0] & { name: string };
+  projectId: string;
   canManage: boolean;
   onToggle: (enabled: boolean) => void;
 }) {
+  const checksNothing = usePiiChecksNothing({ projectId, monitors: [monitor] })(monitor);
+  const { label, palette } = monitorStatusOf({ enabled: monitor.enabled, checksNothing });
   return (
     <HStack gap={2} data-testid="monitor-details-status">
-      <Badge colorPalette={monitor.enabled ? "green" : "gray"} variant="subtle">
-        {monitor.enabled ? "Active" : "Paused"}
+      <Badge colorPalette={palette} variant="subtle">
+        {label}
       </Badge>
       <Switch
         size="sm"
@@ -577,64 +580,6 @@ function ResultsLoadError({
   );
 }
 
-/** What a PII guardrail that is off does, or what stops PII detection that is on. */
-function PiiStatusLine({
-  monitor,
-  projectId,
-  canManage,
-  onConfirm,
-}: {
-  monitor:
-    | (Omit<Parameters<typeof piiStatusOf>[0], "terms"> & { id: string; name: string })
-    | undefined;
-  projectId: string | undefined;
-  canManage: boolean;
-  onConfirm: () => void;
-}) {
-  const terms = usePiiStatusTerms({ projectId, monitors: monitor ? [monitor] : undefined });
-  const runsPii = !!monitor?.enabled && engineBadgeOf(monitor)?.kind === "pii";
-  const unavailable = usePiiModelUnavailability({
-    projectId: projectId ?? "",
-    enabled: runsPii && !!projectId,
-  });
-  if (!monitor) return null;
-  const checks = monitor.executionMode === "AS_GUARDRAIL" ? "guardrail" : "traces";
-  if (runsPii && unavailable) {
-    return (
-      <Text textStyle="sm" color="fg.muted" data-testid="pii-cannot-run">
-        {piiCannotRunTextOf({ unavailable, checks })}
-      </Text>
-    );
-  }
-  const status = piiStatusOf({ ...monitor, terms });
-  if (!status) return null;
-  if (status === "off_guardrail") {
-    return (
-      <Text textStyle="sm" color="fg.muted" data-testid="pii-guardrail-off">
-        {PII_GUARDRAIL_OFF}
-      </Text>
-    );
-  }
-  if (status === "maximum_reached") {
-    if (!terms || terms.pausedUntil === null) return null;
-    const { pausedUntil } = terms;
-    return (
-      <PiiPausedText
-        {...terms}
-        pausedUntil={pausedUntil}
-        checks={checks}
-        testId="pii-maximum-reached"
-      />
-    );
-  }
-  if (!canManage) return null;
-  return (
-    <Box>
-      <ConfirmPiiPrice name={monitor.name} onConfirm={onConfirm} />
-    </Box>
-  );
-}
-
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -725,6 +670,7 @@ export default function OnlineEvaluationDetailsScreen() {
     : null;
   const switchTo = pricedSwitchOf({
     isPii: engine?.kind === "pii",
+    isOlder: isOlderThanPiiPrice(data),
     ask: piiPrice.ask,
     setEnabled: toggle.setEnabled,
   });
@@ -748,6 +694,7 @@ export default function OnlineEvaluationDetailsScreen() {
             <HStack gap={4} flexShrink={0}>
               <MonitorStatus
                 monitor={data}
+                projectId={projectId}
                 canManage={canManage}
                 onToggle={(enabled) => switchTo({ id: data.id, enabled })}
               />

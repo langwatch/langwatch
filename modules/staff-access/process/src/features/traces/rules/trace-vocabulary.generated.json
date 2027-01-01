@@ -6033,6 +6033,7 @@
     "evaluators.copy",
     "evaluators.create",
     "evaluators.delete",
+    "evaluators.detectedPiiBeforePrice",
     "evaluators.disableAsEvaluator",
     "evaluators.followLatestWorkflowVersion",
     "evaluators.getAll",

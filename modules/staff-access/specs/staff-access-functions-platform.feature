@@ -447,6 +447,7 @@ Feature: Platform ops functions
     When the agent calls "pii.usage_by_org" over the last 7 days
     Then each organization carries its slug and plan, never its name, its ledger figures with price and estimated cost, and its tallied figures for trace masking, evaluators, guardrails and the API apart
     And a refused call is counted under its reason
+    And a check the free simple check answered is counted apart and in no other figure
     And a Strict batch stopped at the monthly cap is not counted as gone to Presidio
     And the organizations come most estimated cost first, one since deleted with null slug and plan
     And each organization and each day carry the same figures per UTC day, an organization's days as one page

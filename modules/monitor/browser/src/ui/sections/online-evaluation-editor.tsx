@@ -321,6 +321,7 @@ function useEditorTest({
     preconditions,
     workflowId: picked?.workflowId ?? undefined,
     evaluatorId,
+    monitorId: origin?.monitor.id,
     examplesOf: evaluatorId && isTaught ? { evaluatorId, label: form.label } : undefined,
   };
   // Examples changed and not saved yet are the draft's own, so the test reads those.
@@ -773,6 +774,7 @@ export function OnlineEvaluationEditor({
     piiPrice.ask({
       isPii: asksPrice(form),
       offersOff: true,
+      isOlder: form.isOlderThanPiiPrice,
       run: (answer) => {
         form.answerPrice(answer);
         save();
@@ -853,6 +855,7 @@ export function OnlineEvaluationEditor({
                     issues={issues.judge}
                     savedNote={form.keepsEvaluator ? edit?.judgeReadOnlyReason : undefined}
                     uses={pickedUses}
+                    runsSimplePiiCheck={form.runsSimplePiiCheck}
                     isBatch={what.isBatch}
                     modelPrice={modelPriceOf({ estimate, engine: running.engine })}
                   />

@@ -9,7 +9,7 @@ import {
   isEvaluationReportedEvent,
   paidBeforeFailureOf,
 } from "@langwatch/evaluation-contract";
-import { isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import { isLlmJudgeEvaluator, PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 import { nowInstant } from "@langwatch/time";
 
 import { BACKFILL_ENDED_SKIP } from "../../../rules/evaluation-backfill.rules.ts";
@@ -28,6 +28,7 @@ import {
   onlineEvaluationSpendReferenceOf,
   spendDayOf,
 } from "../../../rules/online-evaluation-budget.rules.ts";
+import { piiDateFieldsOf } from "../../../rules/pii-evaluation-on-model.rules.ts";
 import {
   type EvaluationReportedEventService,
   type EvaluationReportedResult,
@@ -55,6 +56,8 @@ function savedEvaluatorOf({
   if (evaluator?.type === "workflow") {
     return { workflowId: evaluator.workflowId, evaluatorId: evaluator.id, evaluatorVersion };
   }
+  // A PII check is as old as the evaluator it names (ADR-213).
+  if (evaluatorType === PII_DETECTION_EVALUATOR) return { evaluatorId: evaluator?.id };
   return evaluator && isLlmJudgeEvaluator(evaluatorType)
     ? { evaluatorId: evaluator.id, evaluatorVersion }
     : {};
@@ -343,6 +346,7 @@ export class EvaluationExecutionOutcomeService {
         monitor: {
           id: prepared.monitor.id,
           isGuardrail: !!data.isGuardrail,
+          ...piiDateFieldsOf(prepared.monitor),
           engine: prepared.engine,
           ...(prepared.monitor.evaluator?.engine ? {} : { isEngineDerived: true }),
           ...(promptCache ? { promptCache } : {}),

@@ -23,7 +23,7 @@ import { describe, expect, it, vi } from "vitest";
 import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import {
   piiEvaluationErrorOf,
-  piiEvaluationResultOfAnswer,
+  piiEvaluationResultOfLocalAnswer,
   piiNotPaidResultOf,
 } from "../../rules/pii-evaluation-on-model.rules.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
@@ -91,27 +91,6 @@ const TIMED_OUT: SingleEvaluationResult = {
 };
 const PII_TEXT = { input: "My name is Jane Doe and my email is jane@example.com" };
 
-describe.each([
-  { flag: "on", failsClosed: true },
-  { flag: "off", failsClosed: false },
-])("given no PII model on the deployment, with the editor flag $flag", ({ failsClosed }) => {
-  /** @scenario "A PII guardrail on a deployment without the model lets text through" */
-  it("answers skipped with passed true and says the model is not set up", async () => {
-    const answer = { kind: "failed", reason: "not_configured" } as const;
-    const call = guardrailDoor({
-      failsClosed,
-      runEvaluator: async () => piiEvaluationResultOfAnswer({ answer, minThreshold: 0.5 }),
-    });
-
-    const response = await call({ path: PII_GUARDRAIL_PATH, data: PII_TEXT });
-
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({ status: "skipped", passed: true });
-    expect(String(body.details)).toContain("the PII model is not set up on this server");
-  });
-});
-
 const NOT_PAID = [
   ...PII_CHECK_REFUSALS.map((reason) => ({
     unpaid: reason,
@@ -153,6 +132,45 @@ describe.each([
     const response = await call({ path: PII_GUARDRAIL_PATH, data: PII_TEXT });
 
     await expect(response.json()).resolves.toMatchObject({ status: "error", passed: false });
+  });
+});
+
+describe("given a PII guardrail whose simple check could look for none of its types", () => {
+  const COULD_NOT_LOOK = piiEvaluationResultOfLocalAnswer({
+    answer: { kind: "answered", findings: [], anonymized: "", notLookedFor: ["PERSON"] },
+    entities: ["person"],
+    guardrail: true,
+    way: "plan",
+  });
+  const TEXT =
+    "PII not checked: the simple check cannot look for person names in this text. Add a type such as email addresses, or upgrade to a paid plan for the PII model.";
+
+  /** @scenario "A check that could not look for anything says what to change" */
+  it("says so in the hint and the details, so it never reads as a finding", async () => {
+    const call = guardrailDoor({ runEvaluator: async () => COULD_NOT_LOOK });
+
+    const response = await call({ path: PII_GUARDRAIL_PATH, data: { input: "שלום דוד" } });
+
+    await expect(response.json()).resolves.toMatchObject({
+      status: "error",
+      passed: false,
+      hint: TEXT,
+      details: TEXT,
+    });
+  });
+
+  /** @scenario "A check that could not look for anything says what to change" */
+  it("keeps the same type from another evaluator out of its hint", async () => {
+    const call = guardrailDoor({ runEvaluator: async () => COULD_NOT_LOOK });
+
+    const response = await call({
+      path: EXACT_MATCH_GUARDRAIL_PATH,
+      data: { output: "hi", expected_output: "hi" },
+    });
+
+    await expect(response.json()).resolves.toMatchObject({
+      hint: "The evaluator returned an error.",
+    });
   });
 });
 

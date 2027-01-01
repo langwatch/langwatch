@@ -6,7 +6,7 @@ import { prismaTables, skipTenantCheck } from "@langwatch/prisma-client";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 
 import type { PiiModelDay } from "../../rules/pii-model-financing.rules.ts";
-import { utcDaysOf } from "../../rules/pii-redaction-outcome.rules.ts";
+import { utcDaysOf, utcDayStartOf } from "../../rules/pii-redaction-outcome.rules.ts";
 import {
   type PiiCheckCharacters,
   PiiRedactionOutcomeRepository,
@@ -38,7 +38,7 @@ type ModelDayRow = {
   freeCostNanoUsd: bigint;
 };
 
-type CheckCharactersRow = { characters: bigint; guardrailCharacters: bigint };
+type CheckCharactersRow = Record<keyof PiiCheckCharacters, bigint>;
 
 /** The daily outcome and usage tallies over Postgres: one atomic add per flush, platform reads. */
 export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepository {
@@ -186,10 +186,14 @@ export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
     since: number;
     until: number;
   }): Promise<PiiCheckCharacters> {
-    if (range.until <= range.since) return { characters: 0, guardrailCharacters: 0 };
+    if (range.until <= range.since) {
+      return { characters: 0, evaluatorCharacters: 0, guardrailCharacters: 0 };
+    }
     const days = utcDaysOf(range);
     const [row] = await this.database.$queryRaw<CheckCharactersRow[]>`
       SELECT COALESCE(SUM("characters"), 0)::bigint AS "characters",
+        COALESCE(SUM("characters") FILTER (WHERE "use" = 'evaluator'), 0)::bigint
+          AS "evaluatorCharacters",
         COALESCE(SUM("characters") FILTER (WHERE "use" = 'guardrail'), 0)::bigint
           AS "guardrailCharacters"
       FROM "PiiRedactionDailyUsage"
@@ -199,7 +203,26 @@ export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
         AND "day" BETWEEN ${new Date(days.firstDay)}::date AND ${new Date(days.lastDay)}::date`;
     return {
       characters: Number(row?.characters ?? 0),
+      evaluatorCharacters: Number(row?.evaluatorCharacters ?? 0),
       guardrailCharacters: Number(row?.guardrailCharacters ?? 0),
     };
+  }
+
+  async hasCheckUse({
+    organizationId,
+    until,
+  }: {
+    organizationId: string;
+    until: number;
+  }): Promise<boolean> {
+    const [row] = await this.database.$queryRaw<{ used: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM "PiiRedactionDailyUsage"
+        WHERE "organizationId" = ${organizationId}
+          AND "use" IN ('evaluator', 'guardrail')
+          AND ("batches" > 0 OR "characters" > 0)
+          AND "day" < ${new Date(utcDayStartOf(until))}::date
+      ) AS "used"`;
+    return row?.used === true;
   }
 }

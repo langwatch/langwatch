@@ -287,6 +287,25 @@ describe("OnlineEvaluationResultsService", () => {
       expect(evaluations.map((summary) => summary.topSkipReason)).toEqual([nothing, null]);
     });
 
+    /** @scenario "The list says first why an evaluation could not run at all" */
+    it("carries why it could not run, before a more common skip of the traces", async () => {
+      const noOutput = "This trace has no output, so the evaluator skipped it";
+      const needsPlan = { details: "Needs a paid plan.", reason: "pii_model_plan_required" };
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "unpaid" })],
+        runs: [
+          run({ evaluatorId: "unpaid", status: "skipped", details: noOutput }),
+          run({ evaluatorId: "unpaid", status: "skipped", details: noOutput }),
+          run({ evaluatorId: "unpaid", status: "skipped", ...needsPlan }),
+        ],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.topSkipReason).toBe(needsPlan.details);
+      expect(summary?.topSkipCode).toBe(needsPlan.reason);
+    });
+
     /** @scenario "The list reads the code a skip was stored with beside its text" */
     it("carries the stored code of the most common skip, and none for a row without one", async () => {
       const nothing = "Instant Evals skipped this evaluation: nothing_to_judge";

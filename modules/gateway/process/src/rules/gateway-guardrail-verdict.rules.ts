@@ -3,7 +3,11 @@
  * Pure, so the evaluation service only decides when a guardrail ran and reads the verdict here.
  */
 
-import { evaluatorResultFailureOf, hasNoVerdict } from "@langwatch/evaluation-contract";
+import {
+  evaluatorResultFailureOf,
+  evaluatorResultHintOf,
+  hasNoVerdict,
+} from "@langwatch/evaluation-contract";
 import {
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
@@ -65,9 +69,9 @@ export function guardrailFailureVerdict({
 }
 
 /**
- * PII detection skips only when it is not paid for or the server has no PII model. That never
- * blocks the traffic, whatever the failure mode, and the answer names the guardrail with why its
- * text was not checked.
+ * PII detection skips at its monthly maximum, and without a payer when it is too new for the free
+ * simple check. That never blocks the traffic, whatever the failure mode, and the answer names the
+ * guardrail with why its text was not checked.
  */
 function piiNotCheckedVerdict({
   guardrail,
@@ -98,7 +102,8 @@ export function guardrailVerdictOf({
 }): GuardrailCheckVerdict {
   if (given.status === "error") {
     // The provider's message can quote the key it refused, so a block carries only the hint.
-    const { kind, hint } = evaluatorResultFailureOf(given);
+    const { kind } = evaluatorResultFailureOf(given);
+    const hint = evaluatorResultHintOf({ evaluatorType: checkType, result: given });
 
     return guardrailFailureVerdict({
       guardrail,

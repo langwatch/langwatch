@@ -82,8 +82,10 @@ import { PiiCheckNoticesService } from "../services/pii-check-notices.service.ts
 import { PiiCheckPayerService } from "../services/pii-check-payer.service.ts";
 import { PiiCheckTermsService } from "../services/pii-check-terms.service.ts";
 import { PiiDailySpendService } from "../services/pii-daily-spend.service.ts";
+import { PiiExistingChecksService } from "../services/pii-existing-checks.service.ts";
 import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
 import { PiiLocalCheckService } from "../services/pii-local-check.service.ts";
+import { PiiLocalEvaluationService } from "../services/pii-local-evaluation.service.ts";
 import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
 import { PiiNamesPriceService } from "../services/pii-names-price.service.ts";
 import { PiiPatternCacheService } from "../services/pii-pattern-cache.service.ts";
@@ -215,13 +217,14 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #checkTerms: PiiCheckTermsService;
   #gatewayCalls: PiiGatewayCallService;
   #piiModel: PiiRedactionModelService;
-  readonly #piiLocalCheck = PiiLocalCheckService.create();
   #googleCredentials: GoogleCredentialsUse;
   readonly #spend: PiiRedactionSpendService;
   readonly #spendBinding: SpendBinding;
   readonly #outcomes: PiiRedactionOutcomeTallyService;
   readonly #dropRules: ContentDropRulesService;
   readonly #readAroundCounts: PiiReadAroundCountService;
+  readonly #existingChecks: PiiExistingChecksService;
+  readonly #localEvaluations: PiiLocalEvaluationService;
 
   private constructor(services: {
     privacy: DataPrivacyService;
@@ -241,6 +244,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
     outcomes: PiiRedactionOutcomeTallyService;
     dropRules: ContentDropRulesService;
     readAroundCounts: PiiReadAroundCountService;
+    existingChecks: PiiExistingChecksService;
+    localEvaluations: PiiLocalEvaluationService;
   }) {
     this.#privacy = services.privacy;
     this.#redaction = services.redaction;
@@ -259,6 +264,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#outcomes = services.outcomes;
     this.#dropRules = services.dropRules;
     this.#readAroundCounts = services.readAroundCounts;
+    this.#existingChecks = services.existingChecks;
+    this.#localEvaluations = services.localEvaluations;
   }
 
   static async create({
@@ -470,6 +477,16 @@ export class DataPrivacyModule implements DataPrivacyApi {
           selfHosted: !config.isSaas,
         }),
         isReadAroundStaffOnly: config.isSaas,
+      }),
+      localEvaluations: PiiLocalEvaluationService.create({
+        check: PiiLocalCheckService.create(),
+        scopes: projectScopes,
+        metrics,
+      }),
+      existingChecks: PiiExistingChecksService.create({
+        scopes: projectScopes,
+        usage: repositories.outcomes,
+        featureFlags: dependencies.featureFlags,
       }),
       contentDrop: ContentDropPolicyService.create(),
       spanContentDrop: OtlpSpanContentDropService.create({
@@ -767,7 +784,11 @@ export class DataPrivacyModule implements DataPrivacyApi {
   }
 
   evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation> {
-    return this.#piiLocalCheck.evaluate(input);
+    return this.#localEvaluations.evaluate(input);
+  }
+
+  ranPiiChecksBeforePayer(input: { projectId: string }): Promise<boolean> {
+    return this.#existingChecks.ranBeforePayer(input);
   }
 
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess> {

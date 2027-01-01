@@ -131,6 +131,14 @@ Feature: The online evaluations list and an evaluation's Results tab
       But an evaluation that ran 2 hours ago, is paused or runs on a schedule says nothing
 
     @integration
+    Scenario: When it last ran goes by the clock while the page stays open
+      Given a page that opened before its results arrived, and that stays open
+      When an evaluation ran while they loaded, and later runs no more
+      Then "Last ran" counts from the current time, and never says a run is still to come
+      And a run ahead of the viewer's clock reads "now"
+      And once a later read brings no run for two days, the list says since when
+
+    @integration
     Scenario: An evaluation that is not running says so instead of waiting for traces
       Given an evaluation a person turned off and one the platform paused, neither with results this week
       When the viewer opens the online evaluations list
@@ -179,6 +187,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given a conversation-level evaluation whose 12 runs this week were all skipped as nothing to judge
       When the viewer opens the online evaluations list
       Then its last seven days read "All 12 conversations skipped" over "nothing to judge", without a graph
+
+    @unit
+    Scenario: A PII check skipped for its price names no settings path
+      Given a PII check skipped because no admin accepted the price, whose stored text holds the path of the settings page
+      When the viewer reads why it was skipped, on a page that has a button for the price
+      Then it says an organization admin has to accept the price, without the path
 
     @unit
     Scenario: A skip reads by the code it was stored with, whatever its text says
@@ -247,6 +261,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation its daily cap or a budget stopped, that runs again at midnight
       When the viewer opens the online evaluations list
       Then its row reads "Stopped until tomorrow"
+      And once that time has passed it no longer does, also on a page left open
 
     @integration
     Scenario: A guardrail never reads as capped
@@ -551,6 +566,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given a PII check skipped with the code "pii_monthly_maximum_reached"
       When a member reads why it was skipped
       Then it reads "The monthly maximum for PII checks is reached", and never as a pass
+
+    @unit
+    Scenario: A PII check skipped without the plan says so in short
+      Given PII checks skipped because the plan lacks them, or because we cannot charge for them yet
+      When a member reads in the list why they were skipped
+      Then it reads "your plan doesn't include PII detection", or that the plan can't be charged yet
 
     @unit
     Scenario: A PII check skipped with no PII model says so

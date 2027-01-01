@@ -80,6 +80,7 @@ export class EvaluationGuardrailCheckService {
           settings: input.settings,
           ...(input.workflowId ? { workflowId: input.workflowId } : {}),
           ...(input.evaluatorId ? { evaluatorId: input.evaluatorId } : {}),
+          ...(input.piiDatedAt === undefined ? {} : { piiDatedAt: input.piiDatedAt }),
           ...(typeof input.evaluatorVersion === "number"
             ? { evaluatorVersion: input.evaluatorVersion }
             : {}),

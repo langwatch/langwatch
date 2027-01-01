@@ -280,9 +280,11 @@ export class MonitorModule implements MonitorApi {
   }
 
   async listForReaders(input: Readonly<{ projectId: string }>): Promise<MonitorWithEvaluator[]> {
+    const { projectId } = input;
+    const monitors = await this.#monitors.getAllForProject(input);
     return this.#queries.forReaders({
-      projectId: input.projectId,
-      monitors: await this.#monitors.getAllForProject(input),
+      projectId,
+      monitors: await this.#monitors.withPiiAge({ projectId, monitors }),
     });
   }
 
@@ -292,7 +294,9 @@ export class MonitorModule implements MonitorApi {
 
   async getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator> {
     const monitor = await this.#monitors.getById(input);
-    return this.#queries.forReader({ projectId: input.projectId, monitor });
+    const { projectId } = input;
+    const [dated = monitor] = await this.#monitors.withPiiAge({ projectId, monitors: [monitor] });
+    return this.#queries.forReader({ projectId, monitor: dated });
   }
 
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription> {

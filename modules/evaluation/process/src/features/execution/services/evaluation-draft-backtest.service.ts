@@ -12,7 +12,11 @@ import {
   type OnlineEvaluationBacktestResult,
   type OnlineEvaluationBacktestRow,
 } from "@langwatch/evaluation-contract";
-import { isLlmJudgeEvaluator, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  isLlmJudgeEvaluator,
+  runsAsSavedEvaluator,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
@@ -272,9 +276,10 @@ export class EvaluationDraftBacktestService {
           ...(draft.evaluatorVersion === undefined
             ? {}
             : { evaluatorVersion: draft.evaluatorVersion }),
-          ...(draft.evaluatorId !== undefined && isLlmJudgeEvaluator(draft.evaluatorType)
+          ...(draft.evaluatorId !== undefined && runsAsSavedEvaluator(draft.evaluatorType)
             ? { evaluatorId: draft.evaluatorId }
             : {}),
+          monitorId: draft.monitorId,
           ...(draft.code === undefined ? {} : { unsavedCode: draft.code }),
           ...(traceMedia === undefined ? {} : { traceMedia }),
           signal,

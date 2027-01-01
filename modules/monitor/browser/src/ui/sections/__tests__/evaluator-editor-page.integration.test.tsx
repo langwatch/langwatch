@@ -70,6 +70,10 @@ const store = vi.hoisted(() => ({
   guardrails: [] as unknown[],
   guardrailsError: null as unknown,
   piiTerms: "charged",
+  /** Why the PII model cannot run here; undefined where it can. */
+  piiUnavailable: undefined as Record<string, unknown> | undefined,
+  /** Whether the saved evaluator detected PII before its price, or that it cannot be read. */
+  piiBeforePrice: false as boolean | "unread",
   versionsRead: "ready" as "ready" | "loading" | "failed",
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   templates: [] as unknown[],
@@ -304,6 +308,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: () =>
                 store.evaluatorFails ? failedRead("evaluator") : read(store.evaluator),
             },
+            detectedPiiBeforePrice: {
+              useQuery: (_input: unknown, options: { enabled: boolean }) => {
+                if (!options.enabled) return read(undefined);
+                return store.piiBeforePrice === "unread"
+                  ? failedRead("age")
+                  : read(store.piiBeforePrice);
+              },
+            },
             listVersions: {
               useQuery: () =>
                 store.versionsRead === "failed"
@@ -348,7 +360,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         evaluations: createApiFixture(
           {
-            availableEvaluators: { useQuery: () => read({ "presidio/pii_detection": {} }) },
+            availableEvaluators: {
+              useQuery: () =>
+                read({ "presidio/pii_detection": { unavailable: store.piiUnavailable } }),
+            },
             estimateOnlineEvaluationCost: {
               useQuery: (input: Input, options: { enabled: boolean }) => {
                 if (options.enabled) store.priced.push(input);
@@ -509,6 +524,8 @@ beforeEach(() => {
   store.guardrails = [];
   store.guardrailsError = null;
   store.piiTerms = "charged";
+  store.piiUnavailable = undefined;
+  store.piiBeforePrice = false;
   store.versionsRead = "ready";
   store.versions = AT_V3;
   store.templates = [];
@@ -1488,6 +1505,37 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
       config: { settings: { prompt: `${PROMPT} Say why.` } },
     });
     expect(written("evaluators.assignLabel")).toEqual([]);
+  });
+
+  /** @scenario "The evaluator page saves PII detection older than its price without the plan" */
+  it.each([
+    { one: "one from before the price", before: true, saves: 1 },
+    { one: "one whose age cannot be read", before: "unread" as const, saves: 1 },
+    { one: "one made since", before: false, saves: 0 },
+  ])("saves a new threshold of $one $saves times", async ({ before, saves }) => {
+    store.piiUnavailable = {
+      reason: "PII detection needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    store.piiBeforePrice = before;
+    store.evaluator = {
+      ...SAVED,
+      config: { evaluatorType: "presidio/pii_detection", settings: {} },
+      engine: null,
+    } as never;
+    renderSaved();
+
+    expect(await screen.findByTestId("pii-unavailable")).toHaveTextContent(
+      saves ? "This runs the free simple check." : "PII detection needs a paid plan.",
+    );
+    fireEvent.change(screen.getByTestId("pii-threshold"), { target: { value: "0.7" } });
+    await save();
+    if (saves) await user().click(await screen.findByTestId("save-version"));
+
+    await waitFor(() => expect(written("evaluators.update")).toHaveLength(saves));
+    const refusals = screen.queryAllByText(/PII detection cannot run here/);
+    expect(refusals.length > 0).toBe(saves === 0);
   });
 
   /** @scenario "The evaluator page asks the price before a version starts PII detection" */

@@ -640,6 +640,7 @@ export class PrismaMonitorRepository
       cappedUntil?: null;
       systemCreated?: false;
       evaluatorSince?: Instant;
+      keepsPiiAge?: boolean;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
       read?: MonitorRead;
@@ -703,6 +704,8 @@ export class PrismaMonitorRepository
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      evaluatorSince?: Instant;
+      keepsPiiAge?: boolean;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -718,6 +721,7 @@ export class PrismaMonitorRepository
       sample: input.sample,
       enabled: input.enabled,
       executionMode: input.executionMode,
+      ...markColumnsOf(input),
       ...clearedWhenSwitched(input.enabled),
     };
 

@@ -55,6 +55,11 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .withInput(evaluatorApiSlugInputSchema)
   .withOutput(evaluatorSchema.nullable())
 
+  /** Whether it detected PII before that had a price, so it runs without a payer (ADR-213). */
+  .query("detectedPiiBeforePrice")
+  .withInput(evaluatorApiEvaluatorIdInputSchema)
+  .withOutput(z.boolean())
+
   /** Every shipped evaluator template, in gallery order (ADR-265). */
   .query("listTemplates")
   .withInput(evaluatorApiProjectInputSchema)

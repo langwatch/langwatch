@@ -284,6 +284,28 @@ describe("runScenarioEvaluations", () => {
       engine: { ...failOnTrue, failOn: [...failOnTrue.failOn] },
     });
 
+    /** @scenario "A scenario run names the saved evaluator it runs" */
+    it("names the saved evaluator it runs", async () => {
+      const deps = makeDeps({
+        attachments: [attachment({ evaluatorId: "eval-pii" })],
+        evaluators: [
+          evaluator({
+            id: "eval-pii",
+            config: { evaluatorType: "presidio/pii_detection", settings: {} },
+          }),
+        ],
+      });
+
+      await runScenarioEvaluations({ deps, payload, isFinalAttempt: false });
+
+      expect(deps.runEvaluation).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          evaluatorType: "presidio/pii_detection",
+          evaluatorId: "eval-pii",
+        }),
+      );
+    });
+
     /** @scenario "A judge's failing answers decide its result on a scenario run" */
     it("hands the runner the judge engine, from the queued definition and from a fresh read", async () => {
       const fresh = makeDeps({ evaluators: [judge] });

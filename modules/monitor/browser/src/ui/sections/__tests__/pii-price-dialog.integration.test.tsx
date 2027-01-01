@@ -62,27 +62,36 @@ const termsOf = (kind: string, monthlyMaximumNanoUsd: number | null = 100_000_00
   data: { kind, monthlyMaximumNanoUsd, usedNanoUsd: 0, pausedUntil: null },
 });
 
-function SwitchOn() {
+function SwitchOn({ isOlder }: { isOlder: boolean }) {
   const piiPrice = usePiiPriceConfirm();
   return (
     <>
-      <button onClick={() => piiPrice.ask({ isPii: true, run: reads.run })}>Turn on</button>
+      <button onClick={() => piiPrice.ask({ isPii: true, isOlder, run: reads.run })}>
+        Turn on
+      </button>
       <PiiPriceDialog projectId="proj-1" asked={piiPrice} />
     </>
   );
 }
 
-async function turnOn({ isAdmin = false }: { isAdmin?: boolean } = {}) {
+async function turnOn({
+  isAdmin = false,
+  isOlder = false,
+  canUpgrade = false,
+  isSelfHosted = false,
+}: { isAdmin?: boolean; isOlder?: boolean; canUpgrade?: boolean; isSelfHosted?: boolean } = {}) {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   const host = new FakeMonitorHost({
     scope: { organizationId: "org-1" },
+    isSelfHosted,
     grants: new Set([
       "evaluations:manage",
       "organization:view",
+      ...(canUpgrade ? ["subscription:manage"] : []),
       ...(isAdmin ? ["organization:manage"] : []),
     ]),
   });
-  renderWithMonitorHost(<SwitchOn />, host);
+  renderWithMonitorHost(<SwitchOn isOlder={isOlder} />, host);
   await user.click(screen.getByText("Turn on"));
   return Object.assign(user, { host });
 }
@@ -313,6 +322,119 @@ describe("given an organization at its monthly maximum for PII checks", () => {
   });
 });
 
+describe("given PII detection older than its price, in an organization without a payer", () => {
+  const PRICE_NOT_ACCEPTED = {
+    reason: "PII checks are a paid feature on this plan.",
+    howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+    link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+  };
+  const NO_PLAN = {
+    reason: "PII detection needs a paid plan.",
+    howToEnable: "Upgrade your plan to use it.",
+    upgrade: true,
+  };
+  const UPGRADE =
+    "This one can run the free simple check. Our PII model also finds names and places it misses.";
+  const ASK_TO_UPGRADE = `${UPGRADE} Ask an organization admin about upgrading your plan.`;
+  const INSTEAD =
+    "Or keep the free simple check, without the names and places only the model finds.";
+  const NOT_ACCEPTED = { access: PRICE_NOT_ACCEPTED, kind: "not_accepted", says: INSTEAD };
+  const cases = [
+    {
+      who: "a member without the plan",
+      access: NO_PLAN,
+      kind: "charged",
+      says: ASK_TO_UPGRADE,
+      isAdmin: false,
+    },
+    { who: "a member", ...NOT_ACCEPTED, isAdmin: false },
+    { who: "an admin", ...NOT_ACCEPTED, isAdmin: true },
+  ];
+
+  beforeEach(() => {
+    reads.detected = { data: { currency: "USD" } };
+  });
+
+  /** @scenario "The dialog offers the simple check to PII detection older than its price" */
+  it.each(cases)("switches it on for $who without the price", async (given) => {
+    const { access, kind, says, isAdmin } = given;
+    reads.access = accessOf(access);
+    reads.terms = termsOf(kind);
+    const user = await turnOn({ isAdmin, isOlder: true });
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    expect(dialog).toHaveTextContent("Switch on PII detection?");
+    expect(within(dialog).getByText(says)).toBeInTheDocument();
+    expect(within(dialog).queryByTestId("pii-switch-on") !== null).toBe(isAdmin);
+    await user.click(within(dialog).getByRole("button", { name: "Use the simple check" }));
+
+    expect(reads.run).toHaveBeenCalledExactlyOnceWith({});
+    expect(reads.accept).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The dialog offers the simple check to PII detection older than its price" */
+  it("offers to read the terms again beside the plan page when they could not be read", async () => {
+    reads.access = accessOf(NO_PLAN);
+    reads.terms = { isError: true };
+    const user = await turnOn({ canUpgrade: true, isOlder: true });
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    expect(dialog).toHaveTextContent("We couldn't check whether this one can run");
+    expect(within(dialog).getByRole("link", { name: "Upgrade plan" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+
+    expect(reads.readAgain).toHaveBeenCalledExactlyOnceWith("terms");
+    expect(reads.run).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The dialog offers the simple check to PII detection older than its price" */
+  it("offers it to an admin also where the currency cannot be read", async () => {
+    reads.access = accessOf(PRICE_NOT_ACCEPTED);
+    reads.terms = termsOf("not_accepted");
+    reads.detected = { isError: true };
+    const user = await turnOn({ isAdmin: true, isOlder: true });
+
+    await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByTestId("pii-switch-on")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Use the simple check" }));
+
+    expect(reads.run).toHaveBeenCalledExactlyOnceWith({});
+    expect(reads.accept).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The dialog offers the simple check to PII detection older than its price" */
+  /** @scenario "The dialog says why PII detection cannot be switched on" */
+  it.each([
+    { isOlder: true, says: UPGRADE },
+    { isOlder: false, says: "PII detection needs a paid plan." },
+  ])("leads to the plan page where the member may change the plan: $says", async (given) => {
+    reads.access = accessOf(NO_PLAN);
+    reads.terms = termsOf("charged");
+    const user = await turnOn({ canUpgrade: true, isOlder: given.isOlder });
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    expect(within(dialog).getByText(given.says)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("link", { name: "Upgrade plan" }));
+
+    expect(user.host.navigations).toEqual(["/settings/subscription"]);
+    expect(reads.run).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The dialog offers the simple check to PII detection older than its price" */
+  it.each([
+    { where: "for a newer one", access: NO_PLAN, kind: "charged", isOlder: false },
+    { where: "without the licence", access: NO_PLAN, kind: "licensed", isOlder: true },
+    { where: "where the model answers", access: undefined, kind: "not_accepted", isOlder: true },
+  ])("does not offer it $where", async ({ access, kind, isOlder }) => {
+    reads.access = accessOf(access);
+    reads.terms = termsOf(kind);
+    await turnOn({ isOlder });
+
+    expect(await screen.findByTestId("pii-price-dialog")).not.toHaveTextContent("simple check");
+    expect(screen.queryByTestId("pii-use-simple-check")).toBeNull();
+  });
+});
+
 describe("given a self-hosted server without the licence", () => {
   /** @scenario "A self-hosted server without the licence says only what it needs" */
   it("says it needs the licence, with no price and no button to switch it on", async () => {
@@ -322,12 +444,16 @@ describe("given a self-hosted server without the licence", () => {
       upgrade: true,
     });
     reads.terms = termsOf("licensed", null);
-    await turnOn();
+    await turnOn({ isAdmin: true, isSelfHosted: true });
 
     const dialog = await screen.findByTestId("pii-price-dialog");
     expect(
       within(dialog).getByText("PII detection needs an Enterprise licence."),
     ).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Activate a license" })).toHaveAttribute(
+      "href",
+      "/settings/license",
+    );
     expect(dialog).not.toHaveTextContent("costs");
     expect(dialog).not.toHaveTextContent("Add an Enterprise licence");
     expect(screen.queryByTestId("pii-switch-on")).toBeNull();

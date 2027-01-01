@@ -168,9 +168,35 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @unit
     Scenario: A guardrail that detects PII already moves without its plan
-      Given a guardrail on PII detection in a project whose plan ended
+      Given a guardrail on PII detection from before the price in a project whose plan ended
       When it is moved to another evaluator or label that detects PII too
       Then the edit is saved
+
+    @unit
+    Scenario: A guardrail older than the price stays older on another PII evaluator
+      Given an organization without a payer, and a guardrail that detects PII by its own evaluator or its online evaluation's
+      When it is from before the price and is moved to a PII evaluator made after it
+      Then the simple check goes on answering its checks
+      And it is attached to a key as an older one, also when its old evaluator's age could not be read
+
+    @unit
+    Scenario: A guardrail made since the price is not made older by a move
+      Given an organization without a payer, and a guardrail made after the price began
+      When it runs an older PII evaluator and is moved to a newer one
+      Then the move needs the plan or the accepted price
+      And one that ran a newer evaluator already is moved, and still counts as new
+
+    @unit
+    Scenario: A guardrail turned into another check no longer keeps its age
+      Given a guardrail that kept its age when it was moved
+      When it is moved to an evaluator that does not detect PII
+      Then its age is forgotten, so PII detection on it is new from then on
+
+    @unit
+    Scenario: A guardrail moved before the price by a version without the mark stays older
+      Given a guardrail that a version without the mark moved to an evaluator that detected PII before the price
+      When it is attached to a key once the price began, in an organization without a payer
+      Then it is attached, as its evaluator is older than the price
 
     @integration
     Scenario: The drawer shows the price before a guardrail starts PII detection
@@ -203,6 +229,15 @@ Feature: A gateway guardrail runs an evaluator at a label
       And a guardrail the key already runs, and any other edit of the key, ask nothing
 
     @unit
+    Scenario: A guardrail whose evaluator is older than the price is attached to a key without a payer
+      Given an organization without a payer, and a guardrail whose evaluator detected PII before the price
+      When a virtual key is created with it, or updated to run it again
+      Then the key is saved, and the simple check answers its checks
+      And so it is when the evaluator's age cannot be read, as its run checks the text then
+      But it is refused together with a guardrail whose evaluator is newer
+      And while the PII model would answer it, until an admin accepted the price
+
+    @unit
     Scenario: The guardrail list says which guardrails detect PII
       Given guardrails on PII detection, on a decision judge, at a label that detects PII and on online evaluations
       When the project's guardrails are listed
@@ -218,14 +253,16 @@ Feature: A gateway guardrail runs an evaluator at a label
     Scenario: The guardrail list says when PII checks need a price or are paused
       Given a guardrail that detects PII, by its own evaluator or by the online evaluation it uses
       When no admin has accepted the price, or the organization reached its monthly maximum
-      Then the page offers to confirm the price, or says until when such guardrails let everything through
+      Then the page names the price and offers the PII model, or says until when such guardrails let everything through
       And with no such guardrail it says nothing
 
     @integration
     Scenario: The guardrail list says why PII detection cannot run on this server
-      Given a guardrail that detects PII, on a server with no PII model
+      Given a guardrail that detects PII, on a self-hosted server without the licence, or in an organization without the paid plan
       When a member opens the page
-      Then it says the model is not set up, how to set it up, and that such guardrails let everything through until then
+      Then it says what is missing, and that such guardrails let everything through until then
+      And on LangWatch Cloud it says that the ones older than the price run the free simple check
+      And it has a button to the plan or licence page, or says whom to ask
 
     @integration
     Scenario: The drawer asks the price by the version at the label
@@ -313,7 +350,7 @@ Feature: A gateway guardrail runs an evaluator at a label
       When the gateway checks a request
       Then a fail-closed guardrail blocks and a fail-open one allows, naming the guardrail
       And a guardrail made on a monitor allows, as before
-      And PII detection that is not paid for or has no model allows instead (specs/ai-gateway/guardrails.feature)
+      And PII detection skipped for want of a payer allows instead (specs/ai-gateway/guardrails.feature)
 
     @unit
     Scenario: An evaluator that answers only a category lets the call through

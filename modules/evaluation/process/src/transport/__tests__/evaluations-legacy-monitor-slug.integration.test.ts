@@ -12,6 +12,7 @@ import {
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import { HandledError } from "@langwatch/handled-error";
+import { monitorWithEvaluatorSchema } from "@langwatch/monitor-contract";
 import { monitorsOverMemory } from "@langwatch/monitor-process/testing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
@@ -22,6 +23,8 @@ import { EvaluationMonitorLookupService } from "../../features/monitors/services
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
+
+type Ran = Parameters<EvaluationApi["runEvaluator"]>[0];
 
 async function guardrailOverMonitors() {
   const evaluators = evaluatorOverMemory({});
@@ -46,11 +49,20 @@ async function guardrailOverMonitors() {
     evaluatorId: evaluator.id,
   });
 
+  const { callBySlug, ran } = guardrailCallsOver(monitors);
+  const setEnabled = (enabled: boolean) =>
+    monitors.patch({ id: monitor.id, projectId: PROJECT_ID, changes: { enabled } });
+
+  return { call: () => callBySlug(monitor.slug), ran, setEnabled };
+}
+
+/** The guardrails API over these monitors, with what each call hands its run. */
+function guardrailCallsOver(monitors: ReturnType<typeof monitorsOverMemory>) {
   const lookup = EvaluationMonitorLookupService.create({
     monitors,
     settingsRecovery: { isDisabled: async () => false },
   });
-  const ran: string[] = [];
+  const ran: Ran[] = [];
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
@@ -72,8 +84,8 @@ async function guardrailOverMonitors() {
         findMonitorBySlug: (input) => lookup.findMonitorBySlug(input),
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,
-        runEvaluator: async ({ evaluatorType }) => {
-          ran.push(evaluatorType);
+        runEvaluator: async (run) => {
+          ran.push(run);
           return { status: "processed", passed: true, score: 1 };
         },
         reportEvaluation: async () => {},
@@ -83,18 +95,16 @@ async function guardrailOverMonitors() {
         ? canonicalErrorResponse(error, context)
         : context.json({ error: String(error) }, 500),
   });
-  const call = () =>
+  const callBySlug = (slug: string) =>
     app.fetch(
-      new Request(`http://api.test/api/guardrails/${monitor.slug}/evaluate`, {
+      new Request(`http://api.test/api/guardrails/${slug}/evaluate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ data: { output: "hi", expected_output: "hi" } }),
       }),
     );
-  const setEnabled = (enabled: boolean) =>
-    monitors.patch({ id: monitor.id, projectId: PROJECT_ID, changes: { enabled } });
 
-  return { call, ran, setEnabled };
+  return { callBySlug, ran };
 }
 
 describe("given a guardrail called by the slug its monitor was created with", () => {
@@ -109,7 +119,49 @@ describe("given a guardrail called by the slug its monitor was created with", ()
       const response = await call();
 
       expect(response.status).toBe(200);
-      expect(ran).toEqual(["langevals/exact_match", "langevals/exact_match"]);
+      expect(ran.map(({ evaluatorType }) => evaluatorType)).toEqual([
+        "langevals/exact_match",
+        "langevals/exact_match",
+      ]);
     });
+  });
+});
+
+describe("given a PII guardrail with no saved evaluator, called by its slug", () => {
+  /** @scenario "A guardrail called by its slug is dated by its online evaluation" */
+  it("hands its run when it was made", async () => {
+    const createdAt = new Date("2026-05-01T00:00:00.000Z");
+    const guardrail = monitorWithEvaluatorSchema.parse({
+      id: "monitor_pii",
+      projectId: PROJECT_ID,
+      experimentId: null,
+      evaluatorId: null,
+      checkType: "presidio/pii_detection",
+      name: "Personal data",
+      slug: "personal-data",
+      evaluator: null,
+      executionMode: "AS_GUARDRAIL",
+      enabled: true,
+      preconditions: [],
+      parameters: {},
+      mappings: { mapping: {}, expansions: [] },
+      sample: 1,
+      level: "trace",
+      threadIdleTimeout: null,
+      createdAt,
+      updatedAt: createdAt,
+    });
+    const { callBySlug, ran } = guardrailCallsOver(
+      monitorsOverMemory({ evaluators: evaluatorOverMemory({}), seed: [guardrail] }),
+    );
+
+    expect((await callBySlug("personal-data")).status).toBe(200);
+
+    expect(ran).toEqual([
+      expect.objectContaining({
+        evaluatorType: "presidio/pii_detection",
+        piiDatedAt: createdAt.getTime(),
+      }),
+    ]);
   });
 });

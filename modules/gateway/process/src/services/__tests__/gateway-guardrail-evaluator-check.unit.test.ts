@@ -161,6 +161,26 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
     },
   );
 
+  /** @scenario "A guardrail older than the price stays older on another PII evaluator" */
+  it.each([
+    { keepsPiiAge: true, usesMonitor: false, piiDatedAt: 0 },
+    { keepsPiiAge: true, usesMonitor: true, piiDatedAt: 0 },
+    { keepsPiiAge: false, usesMonitor: false, piiDatedAt: undefined },
+  ])(
+    "dates the check before every price when the guardrail keeps its age: $keepsPiiAge",
+    async ({ piiDatedAt, ...guardrail }) => {
+      const { check, ran } = checkerOf({
+        evaluator: PII,
+        checkType: "presidio/pii_detection",
+        guardrail,
+      });
+
+      await check();
+
+      expect(ran.map((input) => input.piiDatedAt)).toEqual([piiDatedAt]);
+    },
+  );
+
   /** @scenario "The check runs the evaluator version at the label" */
   it("runs the version at the label with its settings and number", async () => {
     const { check, ran } = checkerOf({
@@ -332,6 +352,43 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
       verdict: { decision: "block", policies_triggered: ["gr-1"], failed_open: [] },
     });
   });
+
+  /** @scenario "PII detection that is not paid for lets the call through whatever the failure mode" */
+  it.each([
+    { failureMode: "FAIL_CLOSED", usesMonitor: false, decision: "block", open: [] },
+    { failureMode: "FAIL_CLOSED", usesMonitor: true, decision: "block", open: [] },
+    { failureMode: "FAIL_OPEN", usesMonitor: false, decision: "allow", open: [{ id: "gr-1" }] },
+    { failureMode: "FAIL_OPEN", usesMonitor: true, decision: "allow", open: [{ id: "gr-1" }] },
+  ] as const)(
+    "$decision by $failureMode where the simple check could look for nothing, on a monitor: $usesMonitor",
+    async ({ decision, open, ...guardrail }) => {
+      const { check } = checkerOf({
+        evaluator: PII,
+        checkType: "presidio/pii_detection",
+        guardrail,
+        outcome: {
+          status: "evaluated",
+          result: {
+            status: "error",
+            error_type: "pii_simple_check_cannot_look",
+            details: "PII not checked: the simple check cannot look for person names in this text.",
+            traceback: [],
+          },
+        },
+      });
+
+      await expect(check()).resolves.toMatchObject({
+        status: "evaluated",
+        verdict: {
+          decision,
+          reason: expect.stringContaining(
+            "could not run (evaluator_error). PII not checked: the simple check cannot look for person names",
+          ),
+          failed_open: open,
+        },
+      });
+    },
+  );
 
   /** @scenario "An evaluator that answers only a category lets the call through" */
   it.each(FAILURE_MODES.flatMap(([mode]) => [false, true].map((on) => [mode, on] as const)))(

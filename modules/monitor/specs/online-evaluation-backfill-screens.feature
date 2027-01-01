@@ -73,6 +73,12 @@ Feature: A member backfills an online evaluation from its details page
     When a member opens the page
     Then each card says why it ended, and the budget and the last error are named
 
+  @integration
+  Scenario: The card of an ended backfill goes after a week, also on a page left open
+    Given a page left open on a backfill that ended
+    When the backfill is read again more than a week after it ended
+    Then its card is gone
+
   @unit
   Scenario: The results on the page follow a backfill
     Given a backfill that runs, one that ended two and a half minutes ago and one an hour ago

@@ -860,6 +860,11 @@ describe("given the viewer pauses the evaluation on its details page", () => {
 });
 
 describe("given PII detection that is switched off", () => {
+  const OLDER = { ranPiiBeforePrice: true };
+  const NEWER = { ranPiiBeforePrice: false };
+  const RUNS_SIMPLE_CHECK =
+    "This runs the free simple check. Our PII model also finds names and places it misses.";
+
   beforeEach(() => {
     state.monitor = monitor({
       enabled: false,
@@ -931,12 +936,96 @@ describe("given PII detection that is switched off", () => {
     expect(calls.toggle).not.toHaveBeenCalled();
   });
 
-  /** @scenario "PII checks paused at the monthly maximum say until when" */
+  /** @scenario "PII detection that is on with no accepted price offers the price again" */
   it.each([
-    { mode: "ON_MESSAGE", says: "Traces until then are not checked." },
+    { mode: "ON_MESSAGE", made: OLDER, isAdmin: true, says: RUNS_SIMPLE_CHECK },
+    { mode: "AS_GUARDRAIL", made: OLDER, isAdmin: false, says: RUNS_SIMPLE_CHECK },
+    {
+      mode: "ON_MESSAGE",
+      made: NEWER,
+      isAdmin: true,
+      says: "Traces are not checked until our PII model is switched on.",
+    },
     {
       mode: "AS_GUARDRAIL",
-      says: "Until then this guardrail checks nothing and lets everything through.",
+      made: NEWER,
+      isAdmin: false,
+      says: "This guardrail checks nothing and lets everything through until our PII model is switched on.",
+    },
+  ])("says what a $mode check does and the price: $says", ({ mode, made, isAdmin, says }) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: mode, ...made };
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.piiUnavailable = {
+      reason: "The price is not accepted.",
+      howToEnable: "Accept it.",
+      link: { label: "Data privacy", href: "/settings/data-privacy" },
+    };
+    const grants = new Set(["evaluations:view", ...(isAdmin ? ["organization:manage"] : [])]);
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ grants }));
+
+    const next = isAdmin ? "Use the PII model" : " Ask an organization admin to switch it on.";
+    expect(screen.getByTestId("pii-price-unconfirmed").textContent).toBe(
+      `${says} PII detection costs $0.50 per 1M characters it reads.${next}`,
+    );
+    expect(screen.queryAllByRole("button", { name: "Use the PII model" })).toHaveLength(
+      isAdmin ? 1 : 0,
+    );
+  });
+
+  /** @scenario "PII detection that is on and checks nothing says so in its status" */
+  it.each([
+    {
+      what: "a new one with no price accepted",
+      made: NEWER,
+      kind: "not_accepted",
+      says: "Not checking",
+    },
+    {
+      what: "an older one, on the simple check",
+      made: OLDER,
+      kind: "not_accepted",
+      says: "Active",
+    },
+    { what: "one past the maximum", made: OLDER, kind: "charged", says: "Not checking" },
+  ])("says $says of $what, with the switch still there", async ({ made, kind, says }) => {
+    const isPriced = kind === "charged";
+    state.monitor = { ...state.monitor, enabled: true, ...made };
+    state.terms = { kind, pausedUntil: isPriced ? Date.UTC(2027, 1, 1) : null };
+    if (!isPriced) {
+      state.piiUnavailable = {
+        reason: "The price is not accepted.",
+        howToEnable: "Accept it.",
+        link: { label: "Data privacy", href: "/settings/data-privacy" },
+      };
+    }
+    const grants = new Set(["evaluations:view", "evaluations:manage"]);
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ grants }));
+
+    const status = within(screen.getByTestId("monitor-details-status"));
+    expect(status.getByText(says)).toBeInTheDocument();
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(status.getByRole("checkbox"));
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: false,
+    });
+  });
+
+  /** @scenario "PII detection that is on with no accepted price offers the price again" */
+  it("says nothing of a wait where the model runs before the price is accepted", () => {
+    state.monitor = { ...state.monitor, enabled: true, ...OLDER };
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.queryByTestId("pii-price-unconfirmed")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "PII checks paused at the monthly maximum say until when" */
+  it.each([
+    { mode: "ON_MESSAGE", says: "Until then, traces aren't checked." },
+    {
+      mode: "AS_GUARDRAIL",
+      says: "Until then, this guardrail checks nothing and lets everything through.",
     },
   ])("says when a $mode check starts again and what happens until then", ({ mode, says }) => {
     state.monitor = { ...state.monitor, enabled: true, executionMode: mode };
@@ -962,13 +1051,13 @@ describe("given PII detection that is switched off", () => {
 
   /** @scenario "PII detection that is on says why it cannot run" */
   it.each([
-    { mode: "ON_MESSAGE", says: "Traces until then are not checked." },
+    { mode: "ON_MESSAGE", says: "Until then, traces aren't checked." },
     {
       mode: "AS_GUARDRAIL",
-      says: "Until then this guardrail checks nothing and lets everything through.",
+      says: "Until then, this guardrail checks nothing and lets everything through.",
     },
-  ])("says the server has no PII model, and what a $mode check does until then", (given) => {
-    state.monitor = { ...state.monitor, enabled: true, executionMode: given.mode };
+  ])("says what is missing, and what a $mode check does until then", (given) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: given.mode, ...NEWER };
     state.piiUnavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
@@ -978,20 +1067,80 @@ describe("given PII detection that is switched off", () => {
   });
 
   /** @scenario "PII detection that is on says why it cannot run" */
-  it("says the organization needs a paid plan and to upgrade, with no price to confirm", () => {
-    state.monitor = { ...state.monitor, enabled: true, executionMode: "ON_MESSAGE" };
+  it.each([
+    { mode: "ON_MESSAGE", kind: "charged", says: RUNS_SIMPLE_CHECK },
+    { mode: "AS_GUARDRAIL", kind: "charged", says: RUNS_SIMPLE_CHECK },
+    {
+      mode: "ON_MESSAGE",
+      kind: "licensed",
+      says: "It needs a plan. Upgrade. Until then, traces aren't checked.",
+    },
+  ])(
+    "says what an older $mode check does without the model, under $kind",
+    ({ mode, kind, says }) => {
+      state.monitor = { ...state.monitor, enabled: true, executionMode: mode, ...OLDER };
+      state.terms = { kind, pausedUntil: null };
+      state.piiUnavailable = { reason: "It needs a plan.", howToEnable: "Upgrade." };
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+      expect(screen.getByTestId("pii-cannot-run").textContent).toBe(says);
+    },
+  );
+
+  /** @scenario "The dialog offers the simple check to PII detection older than its price" */
+  it("switches an older one on with the simple check", async () => {
+    state.monitor = { ...state.monitor, ...OLDER };
+    state.piiUnavailable = {
+      reason: "PII detection needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const dialog = await switchOn(user);
+
+    await user.click(within(dialog).getByRole("button", { name: "Use the simple check" }));
+
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: true,
+    });
+  });
+
+  /** @scenario "PII detection that is on says why it cannot run" */
+  it.each([
+    { made: NEWER, says: "PII detection needs a paid plan. Until then, traces aren't checked." },
+    { made: OLDER, says: RUNS_SIMPLE_CHECK },
+  ])("leads to the plan page beside: $says", async ({ made, says }) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: "ON_MESSAGE", ...made };
     state.terms = { kind: "not_accepted", pausedUntil: null };
     state.piiUnavailable = {
       reason: "PII detection needs a paid plan.",
       howToEnable: "Upgrade your plan to use it.",
       upgrade: true,
     };
-    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    const grants = new Set(["evaluations:view", "subscription:manage"]);
+    const reader = host({ grants });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, reader);
 
-    expect(screen.getByTestId("pii-cannot-run")).toHaveTextContent(
-      "PII detection needs a paid plan. Upgrade your plan to use it. Traces until then are not checked.",
-    );
+    expect(screen.getByTestId("pii-cannot-run")).toHaveTextContent(says);
     expect(screen.queryByTestId("pii-confirm-price")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Upgrade plan" }));
+    expect(reader.navigations).toEqual(["/settings/subscription"]);
+  });
+
+  /** @scenario "PII detection that is on says why it cannot run" */
+  it.each([
+    { isSelfHosted: false, asks: "Ask an organization admin about upgrading your plan." },
+    { isSelfHosted: true, asks: "Ask an organization admin to activate a license." },
+  ])("tells a member who may not change it: $asks", ({ isSelfHosted, asks }) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: "ON_MESSAGE", ...NEWER };
+    state.piiUnavailable = { reason: "It is missing.", howToEnable: "Add it.", upgrade: true };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ isSelfHosted }));
+
+    expect(screen.getByTestId("pii-cannot-run").textContent).toBe(
+      `It is missing. Until then, traces aren't checked. ${asks}`,
+    );
   });
 
   /** @scenario "PII detection that is on says why it cannot run" */
@@ -1035,7 +1184,7 @@ describe("given PII detection that is switched off", () => {
     const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
 
     expect(dialog).toHaveTextContent("PII detection needs a paid plan.");
-    expect(dialog).not.toHaveTextContent("Upgrade your plan");
+    expect(dialog).toHaveTextContent("Ask an organization admin about upgrading your plan.");
     expect(within(dialog).queryByRole("button", { name: "Switch on" })).not.toBeInTheDocument();
   });
 });

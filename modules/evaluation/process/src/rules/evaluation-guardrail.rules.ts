@@ -50,8 +50,8 @@ const NEVER_SET_UP: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether a guardrail whose evaluator skipped passes. PII detection skips only when unpaid or
- * without a model, and a check never blocked where its service was not set up (ADR-288). Any
+ * Whether a guardrail whose evaluator skipped passes. A PII guardrail skips only when unpaid or
+ * switched off, and a check never blocked where its service was not set up (ADR-288). Any
  * other skip passes unless the call fails closed; language detection never does (ADR-286).
  */
 export function guardrailPassesWhenSkipped({

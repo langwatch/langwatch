@@ -192,7 +192,9 @@ An evaluator that ran and answered with only a score, and no pass or fail, answe
 
 A category evaluator with no failing categories set answers `passed: true` with the category in `label`. To block on a category, set the categories that fail in the evaluator.
 
-A guardrail you switched off answers `skipped` with `passed: true`. So does a `presidio/pii_detection` check that is not paid for: its text goes through unchecked, so read `status` as well. A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
+A guardrail you switched off answers `skipped` with `passed: true`. So does a new `presidio/pii_detection` check that is not paid for: its text goes through unchecked, so read `status` as well. One from before 12 January 2027 runs the free [simple check](/evaluations/evaluators/built-in-evaluators#pii-detection) instead, and so does a call that names no saved evaluator if your organization ran PII checks before that date.
+
+A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
 
 The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. A call that ran out of time answers `passed=False`, also when a retry then fails with another error. To block those requests as well, check both fields:
 

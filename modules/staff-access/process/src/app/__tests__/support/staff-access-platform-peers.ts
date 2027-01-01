@@ -228,6 +228,14 @@ function piiUsage(): PiiRedactionUsageCount[] {
     }),
     usageRow({
       ...acme,
+      use: "guardrail",
+      outcome: "simple_check",
+      batches: 2,
+      texts: 2,
+      characters: 60,
+    }),
+    usageRow({
+      ...acme,
       use: "gateway",
       outcome: "price_not_accepted",
       batches: 2,

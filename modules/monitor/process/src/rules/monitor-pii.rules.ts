@@ -34,6 +34,21 @@ export function runsPiiDetection({
 }
 
 /**
+ * Whether a save turns the evaluation into another judge: the editor names its check type here and
+ * saves the evaluator's version after it, so the version read now still detects PII.
+ */
+export function savesOtherJudgeNext({
+  input,
+  existing,
+}: {
+  input: Pick<MonitorUpdateInput, "checkType"> & { keepsCheckType?: true };
+  existing: Pick<Monitor, "checkType">;
+}): boolean {
+  if (input.keepsCheckType || input.checkType === existing.checkType) return false;
+  return input.checkType !== PII_DETECTION_EVALUATOR;
+}
+
+/**
  * Whether a save turns the evaluation into PII detection: the editor names the new check type here
  * and saves the evaluator's version after it, so the version read now is still the old judge.
  */

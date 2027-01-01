@@ -1922,7 +1922,7 @@ interface Input {
   direction: "PRE" | "POST" | "STREAM_CHUNK";
   failureMode?: "FAIL_OPEN" | "FAIL_CLOSED";
 }
-type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:108
+type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:110
 
 // gatewayGuardrails.update
 // Input: guardrailUpdateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:33
@@ -1938,7 +1938,7 @@ interface Input {
   failureMode?: "FAIL_OPEN" | "FAIL_CLOSED";
   seenUpdatedAt?: unknown;
 }
-type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:108
+type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:110
 
 // gatewayGuardrails.archive
 type Input = z.infer<typeof guardrailIdSchema>; // ../contract/src/gateway-guardrail.trpc.ts:20

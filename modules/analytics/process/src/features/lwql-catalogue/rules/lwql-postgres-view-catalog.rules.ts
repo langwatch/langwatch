@@ -716,6 +716,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       evaluatorLabel: "omit", // exposing it changes the view and needs a reprovision step
       variables: "omit", // exposing it changes the view and needs a reprovision step
       usesMonitor: "omit", // which of two ways the guardrail runs; internal until monitors go
+      keepsPiiAge: "omit", // a mark of who pays for its PII checks (ADR-213)
       Direction: { source: "direction" },
       FailureMode: { source: "failureMode" },
       ArchivedAt: { source: "archivedAt" },
@@ -1168,6 +1169,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       evaluatorSince: "omit", // read by a backtest alone, to leave out older verdicts (ADR-244)
       piiEnabledAt: "omit", // no longer read or written (ADR-274)
       piiPriceConfirmedAt: "omit", // no longer read or written (ADR-274)
+      keepsPiiAge: "omit", // a mark of who pays for its PII checks (ADR-213)
       preconditionsAfterQuery: "omit", // whether a match answers to the preconditions (ADR-274)
     },
   }),

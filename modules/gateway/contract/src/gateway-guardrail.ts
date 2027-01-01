@@ -93,6 +93,8 @@ const gatewayGuardrailResourceSchemaDefinition = z.object({
   variables: gatewayGuardrailVariablesSchema.nullable(),
   /** Whether the evaluator's guardrail monitor says what runs, not the guardrail itself. */
   usesMonitor: z.boolean(),
+  /** Moved from PII detection older than its price to another PII evaluator: it stays older. */
+  keepsPiiAge: z.boolean().optional(),
   direction: gatewayGuardrailDirectionSchema,
   failureMode: gatewayGuardrailFailureModeSchema,
   createdById: z.string().nullable(),

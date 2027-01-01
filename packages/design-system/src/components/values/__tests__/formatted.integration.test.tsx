@@ -2,12 +2,12 @@
  * @vitest-environment jsdom
  */
 import "@testing-library/jest-dom/vitest";
-import { Temporal } from "@langwatch/time";
+import { nowEpochMs, Temporal } from "@langwatch/time";
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { renderWithDesignSystem } from "../../../testing/index.tsx";
-import { DateFormats } from "../formatted-date.tsx";
+import { DateFormats, FormattedDate } from "../formatted-date.tsx";
 import { NumberFormats } from "../formatted-number.tsx";
 
 afterEach(cleanup);
@@ -36,5 +36,18 @@ describe("Feature: hover popovers list a value in every format", () => {
     expect(box).toHaveTextContent("Source timezone");
     expect(box).toHaveTextContent("Asia/Tokyo");
     expect(screen.getByRole("button", { name: /^Copy Unix ms: / })).toBeTruthy();
+  });
+
+  it("Scenario: a time that has passed never reads as still to come", () => {
+    const ahead = nowEpochMs() + 30_000;
+    renderWithDesignSystem(
+      <>
+        <FormattedDate value={ahead} display="relative" locale="en-US" past />
+        <FormattedDate value={ahead} display="relative" locale="en-US" />
+      </>,
+    );
+    const [past, any] = screen.getAllByRole("button");
+    expect(past).toHaveTextContent(/^now$/);
+    expect(any).toHaveTextContent(/^in \d+ seconds$/);
   });
 });

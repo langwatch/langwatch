@@ -1,8 +1,15 @@
-/** In a list row: PII detection that its price or its monthly maximum keeps from checking. */
+/** In a list row: PII detection that its price, plan or monthly maximum keeps from the model. */
+import { useUiDeployment } from "@langwatch/browser-host/capabilities";
 import { Text } from "@langwatch/design-system/primitives";
 
 import type { PiiStatus } from "../../model/online-evaluation-results-words.ts";
-import { ConfirmPiiPrice } from "./confirm-pii-price.tsx";
+import { ConfirmPiiPrice, type PiiPriceAsk } from "./confirm-pii-price.tsx";
+
+const ASKS: Readonly<Partial<Record<NonNullable<PiiStatus>, PiiPriceAsk>>> = {
+  price_unconfirmed: "price",
+  plan_required: "plan",
+  contact_required: "contact",
+};
 
 export function PiiRowStatus({
   row,
@@ -13,6 +20,7 @@ export function PiiRowStatus({
   canManage: boolean;
   onConfirmPrice: () => void;
 }) {
+  const { isSaaS } = useUiDeployment();
   if (row.piiStatus === "maximum_reached") {
     return (
       <Text textStyle="xs" color="orange.fg" data-testid={`pii-maximum-reached-${row.id}`}>
@@ -20,6 +28,8 @@ export function PiiRowStatus({
       </Text>
     );
   }
-  if (!canManage || row.piiStatus !== "price_unconfirmed") return null;
-  return <ConfirmPiiPrice name={row.name} onConfirm={onConfirmPrice} />;
+  const asks = row.piiStatus ? ASKS[row.piiStatus] : undefined;
+  if (!canManage || !asks) return null;
+  const asked = asks === "plan" && !isSaaS ? "licence" : asks;
+  return <ConfirmPiiPrice name={row.name} asks={asked} onConfirm={onConfirmPrice} />;
 }

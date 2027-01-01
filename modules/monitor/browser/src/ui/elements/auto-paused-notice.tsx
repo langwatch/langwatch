@@ -1,6 +1,7 @@
 import { Alert, Button, HStack } from "@langwatch/design-system/primitives";
 
 import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
+import { UpgradePlanButton } from "./upgrade-plan-button.tsx";
 
 /** Why an online evaluation turned itself off, with the buttons that fix it and turn it back on. */
 export function AutoPausedNotice({
@@ -40,11 +41,7 @@ export function AutoPausedNotice({
         </Alert.Description>
       </Alert.Content>
       <HStack gap={2}>
-        {upgradeHref && (
-          <Button size="sm" colorPalette="orange" onClick={() => onNavigate(upgradeHref)}>
-            Upgrade plan
-          </Button>
-        )}
+        {upgradeHref && <UpgradePlanButton href={upgradeHref} onNavigate={onNavigate} />}
         {canManage && (
           <Button size="sm" variant="outline" onClick={onResume}>
             Turn back on
