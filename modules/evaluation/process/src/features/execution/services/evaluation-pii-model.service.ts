@@ -20,6 +20,8 @@ import {
   piiEvaluationTextOf,
   piiNotPaidResultOf,
   piiSimpleCheckScopeOf,
+  type WayToPiiModel,
+  wayToPiiModelOf,
 } from "../../../rules/pii-evaluation-on-model.rules.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationMonitorReference } from "./evaluation-monitor-judgments.service.ts";
@@ -142,7 +144,13 @@ export class EvaluationPiiModelService {
       simple === "any_check" ||
       (simple === "existing_check" &&
         (await this.#isExisting({ projectId, evaluatorId, piiDatedAt })))
-        ? await this.#checkSimply({ projectId, text, entities, guardrail })
+        ? await this.#checkSimply({
+            projectId,
+            text,
+            entities,
+            guardrail,
+            way: wayToPiiModelOf(asked),
+          })
         : modelResultOf({ asked, minThreshold });
     this.deps.telemetry?.record({
       evaluatorType: PII_DETECTION_EVALUATOR,
@@ -157,11 +165,13 @@ export class EvaluationPiiModelService {
     text,
     entities,
     guardrail,
+    way,
   }: {
     projectId: string;
     text: string;
     entities: string[];
     guardrail: boolean;
+    way: WayToPiiModel;
   }): Promise<SingleEvaluationResult> {
     const answer = await this.deps.privacy.evaluatePiiLocally({
       projectId,
@@ -169,7 +179,7 @@ export class EvaluationPiiModelService {
       entities,
       guardrail,
     });
-    return piiEvaluationResultOfLocalAnswer({ answer, entities, guardrail });
+    return piiEvaluationResultOfLocalAnswer({ answer, entities, guardrail, way });
   }
 
   /** Whether the check is older than its price; one that cannot be read keeps being checked. */

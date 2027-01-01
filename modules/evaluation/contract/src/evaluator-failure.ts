@@ -3,12 +3,16 @@ import {
   CODE_EVALUATOR_ERROR_TYPE,
   EXACT_CHECK_ENGINE_UNAVAILABLE,
   EXACT_CHECK_UNAVAILABLE_TEXTS,
+  PII_DETECTION_EVALUATOR,
   WORKFLOW_ERROR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { z } from "zod";
 
 /** The code a run stores when the judge refused an organization that pays, at the $1 limit. */
 export const INSTANT_EVAL_LIMIT_REACHED_CODE = "instant_eval_limit_reached";
+
+/** The type of a PII guardrail's error where the simple check could look for none of its types. */
+export const PII_SIMPLE_CHECK_CANNOT_LOOK = "pii_simple_check_cannot_look";
 
 /**
  * Why an evaluator could not produce a verdict, as the evaluate API names it. It is the public
@@ -467,7 +471,7 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["pii_model_throttled", "evaluator_error"],
   ["pii_model_error", "evaluator_error"],
   ["pii_model_routing_error", "evaluator_error"],
-  ["pii_simple_check_cannot_look", "evaluator_error"],
+  [PII_SIMPLE_CHECK_CANNOT_LOOK, "evaluator_error"],
   ["instant_eval_project_unknown", "evaluator_error"],
   ["instant_eval_hosted_disabled", "evaluator_hosted_models_off"],
   ["instant_eval_hosted_classifier_only", "evaluator_hosted_models_off"],
@@ -507,6 +511,23 @@ export function deriveEvaluatorResultCause(
 /** An errored result's named failure: by the cause set where it failed, else by its text. */
 export function evaluatorResultFailureOf(result: ErroredResult): EvaluatorFailure {
   return evaluatorFailureOf(result.details, { cause: deriveEvaluatorResultCause(result) });
+}
+
+/**
+ * What to do about an errored result, safe to show anyone: LangWatch's own text where the PII
+ * simple check could look for none of the types asked for, else the hint of its cause.
+ */
+export function evaluatorResultHintOf({
+  evaluatorType,
+  result,
+}: {
+  evaluatorType: string;
+  result: ErroredResult;
+}): string {
+  const { hint, message } = evaluatorResultFailureOf(result);
+  const isOwnText =
+    evaluatorType === PII_DETECTION_EVALUATOR && result.error_type === PII_SIMPLE_CHECK_CANNOT_LOOK;
+  return isOwnText ? message : hint;
 }
 
 /** An errored result's text as stored and shown; a customer's own message is never matched. */

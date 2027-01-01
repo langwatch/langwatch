@@ -19,6 +19,7 @@ import {
   EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
   type EvaluatorUnavailability,
   PII_CHECKS_MAXIMUM_MAIL,
+  PII_SIMPLE_CHECK_CANNOT_LOOK,
 } from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
@@ -28,6 +29,7 @@ import {
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { PII_ENTITY_CHOICES } from "@langwatch/monitor-contract/draft";
 import { fromDate } from "@langwatch/time";
 
 import { NOT_RUN_SKIP_REASONS } from "./evaluation-backfill.rules.ts";
@@ -103,6 +105,56 @@ export function piiEvaluationResultOf({
   };
 }
 
+/** How to get the PII model, by why it did not answer: the end of a sentence. */
+const WAY_TO_MODEL = {
+  plan: "upgrade to a paid plan for the PII model",
+  price: "have an admin accept the PII model's price",
+  contact: "contact support@langwatch.ai for the PII model",
+  selfHosted: "set up the PII model on this server (Enterprise licence)",
+} as const;
+export type WayToPiiModel = keyof typeof WAY_TO_MODEL;
+
+/** The way to the PII model for a check the simple one answers in its place. */
+export function wayToPiiModelOf(
+  asked: PiiEvaluationOnModel | PiiModelPlanRequiredError,
+): WayToPiiModel {
+  if (!("kind" in asked)) return "plan";
+  if (asked.kind !== "not_paid") return "selfHosted";
+  if (asked.reason === "price_not_accepted") return "price";
+  return asked.reason === "plan_required" ? "plan" : "contact";
+}
+
+const LABELS = new Map(PII_ENTITY_CHOICES.map(({ key, label }) => [key.toUpperCase(), label]));
+
+/** What was not looked for, by the editor's own labels; a type it has none for stays as asked. */
+function labelsOf(entities: readonly string[]): string {
+  const inSentence = (label: string) =>
+    label.replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase());
+  return entities
+    .map((entity) => {
+      const label = LABELS.get(entity);
+      return label ? inSentence(label) : entity;
+    })
+    .join(", ");
+}
+
+/** The most the labels may take, so the sentence fits a stored error's 200 characters. */
+const LABELS_MAX_LENGTH = 36;
+
+/** Says that not one of the asked types was looked for, and what to change. */
+function lookedForNoneTextOf({
+  notLookedFor,
+  way,
+}: {
+  notLookedFor: readonly string[];
+  way: WayToPiiModel;
+}): string {
+  const labels = labelsOf(notLookedFor);
+  const types =
+    labels.length <= LABELS_MAX_LENGTH ? labels : `the ${notLookedFor.length} types asked`;
+  return `PII not checked: the simple check cannot look for ${types} in this text. Add a type such as email addresses, or ${WAY_TO_MODEL[way]}.`;
+}
+
 /**
  * The simple check's answer: its cost is zero, and what it did not look for is named. One that
  * could look for nothing is skipped; as a guardrail it is an error, so it never reads as a pass.
@@ -111,27 +163,24 @@ export function piiEvaluationResultOfLocalAnswer({
   answer,
   entities,
   guardrail,
+  way,
 }: {
   answer: PiiLocalEvaluation;
   entities: readonly string[];
   guardrail: boolean;
+  way: WayToPiiModel;
 }): SingleEvaluationResult {
-  const unchecked = `Not checked: ${answer.notLookedFor.join(", ")}.`;
   const lookedForNothing =
     answer.notLookedFor.length > 0 && answer.notLookedFor.length >= entities.length;
   if (lookedForNothing && answer.findings.length === 0) {
-    if (!guardrail) return { status: "skipped", details: unchecked };
-    return {
-      status: "error",
-      error_type: "pii_simple_check_cannot_look",
-      details: `PII detection could not run: the simple check cannot look for ${answer.notLookedFor.join(", ")} in this text.`,
-      traceback: [],
-    };
+    const details = lookedForNoneTextOf({ notLookedFor: answer.notLookedFor, way });
+    if (!guardrail) return { status: "skipped", details };
+    return { status: "error", error_type: PII_SIMPLE_CHECK_CANNOT_LOOK, details, traceback: [] };
   }
   const named = answer.findings.map((finding) => `[${finding.entity_type}]`);
   const details = [
     ...(named.length > 0 ? [`PII detected: ${named.join(", ")}`] : []),
-    ...(answer.notLookedFor.length > 0 ? [unchecked] : []),
+    ...(answer.notLookedFor.length > 0 ? [`Not checked: ${labelsOf(answer.notLookedFor)}.`] : []),
   ];
   return {
     status: "processed",

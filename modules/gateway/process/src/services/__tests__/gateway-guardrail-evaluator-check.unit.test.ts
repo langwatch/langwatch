@@ -371,7 +371,7 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
           result: {
             status: "error",
             error_type: "pii_simple_check_cannot_look",
-            details: "The simple check cannot look for PERSON in this text.",
+            details: "PII not checked: the simple check cannot look for person names in this text.",
             traceback: [],
           },
         },
@@ -379,7 +379,13 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
 
       await expect(check()).resolves.toMatchObject({
         status: "evaluated",
-        verdict: { decision, failed_open: open },
+        verdict: {
+          decision,
+          reason: expect.stringContaining(
+            "could not run (evaluator_error). PII not checked: the simple check cannot look for person names",
+          ),
+          failed_open: open,
+        },
       });
     },
   );

@@ -3,7 +3,11 @@
  * Pure, so the evaluation service only decides when a guardrail ran and reads the verdict here.
  */
 
-import { evaluatorResultFailureOf, hasNoVerdict } from "@langwatch/evaluation-contract";
+import {
+  evaluatorResultFailureOf,
+  evaluatorResultHintOf,
+  hasNoVerdict,
+} from "@langwatch/evaluation-contract";
 import {
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
@@ -98,7 +102,8 @@ export function guardrailVerdictOf({
 }): GuardrailCheckVerdict {
   if (given.status === "error") {
     // The provider's message can quote the key it refused, so a block carries only the hint.
-    const { kind, hint } = evaluatorResultFailureOf(given);
+    const { kind } = evaluatorResultFailureOf(given);
+    const hint = evaluatorResultHintOf({ evaluatorType: checkType, result: given });
 
     return guardrailFailureVerdict({
       guardrail,

@@ -3,7 +3,10 @@
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 import { PII_CHECK_REFUSAL_TEXTS, PII_CHECKS_PAYER_SINCE } from "@langwatch/data-privacy-contract";
-import { EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON } from "@langwatch/evaluation-contract";
+import {
+  EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
+  safeEvaluatorResult,
+} from "@langwatch/evaluation-contract";
 import { type EvaluatorApi, piiEntitySwitchesOf } from "@langwatch/evaluator-contract";
 import { Temporal } from "@langwatch/time";
 import type { Trace } from "@langwatch/trace-contract";
@@ -244,7 +247,12 @@ describe.each([
     {
       asked: "only one it does not know",
       entities: only("date_time"),
-      result: { status: "skipped", details: "Not checked: DATE_TIME." },
+      result: {
+        status: "skipped",
+        details: expect.stringContaining(
+          "the simple check cannot look for DATE_TIME in this text.",
+        ),
+      },
     },
   ])("names what was not checked, asked for $asked", async ({ entities, result }) => {
     const { answer } = await check({
@@ -270,10 +278,39 @@ describe.each([
       await expect(answer).resolves.toMatchObject({
         status: "error",
         error_type: "pii_simple_check_cannot_look",
-        details: expect.stringContaining("PERSON"),
+        details: expect.stringContaining(
+          "the simple check cannot look for person names in this text.",
+        ),
       });
     },
   );
+
+  /** @scenario "A check that could not look for anything says what to change" */
+  it.each([
+    { to: "upgrade", organization: FREE_PLAN, way: "upgrade to a paid plan for the PII model." },
+    {
+      to: "accept the price",
+      organization: UNPAID,
+      way: "have an admin accept the PII model's price.",
+    },
+    {
+      to: "set up the model",
+      organization: { selfHosted: true, modelConfigured: false },
+      way: "set up the PII model on this server (Enterprise licence).",
+    },
+  ])("says to $to, or to add another type, uncut", async ({ organization: ofCase, way }) => {
+    for (const entities of [only("person"), only("location"), only("person", "location")]) {
+      const { answer } = await check({
+        organization: ofCase,
+        as: { evaluatorId: "evaluator-older", isGuardrail: true },
+        text: { input: "שלום דוד" },
+        settings: { entities },
+      });
+
+      const { details } = safeEvaluatorResult(await answer);
+      expect(details?.split("Add a type ")[1]).toBe(`such as email addresses, or ${way}`);
+    }
+  });
 
   /** @scenario "What the simple check found counts, also when it could not look everywhere" */
   it.each([{}, { isGuardrail: true }])("does not pass a name it found, as %o", async (as) => {
@@ -287,7 +324,7 @@ describe.each([
     await expect(answer).resolves.toMatchObject({
       status: "processed",
       passed: false,
-      details: "PII detected: [PERSON]. Not checked: PERSON.",
+      details: "PII detected: [PERSON]. Not checked: person names.",
     });
   });
 });

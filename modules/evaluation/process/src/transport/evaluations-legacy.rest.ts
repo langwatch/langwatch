@@ -33,6 +33,7 @@ import {
   deriveEvaluatorResultCause,
   evaluatorResultErrorTextOf,
   evaluatorResultFailureOf,
+  evaluatorResultHintOf,
   evaluatorCatalogueResponseSchema,
   evaluatorParamsSchema,
   guardrailCallCredentialSchema,
@@ -1830,7 +1831,7 @@ function publishedResult({
   checkType: string;
 }): EvaluationRESTResult {
   if (result.status === "error") {
-    const { cause, kind, hint, message } = evaluatorResultFailureOf(result);
+    const { cause, kind, message } = evaluatorResultFailureOf(result);
     const passesUnrun = guardrailPassesWhenUnrun({ evaluatorType: checkType, kind, cause });
 
     return {
@@ -1838,7 +1839,7 @@ function publishedResult({
       error_type: "EVALUATOR_ERROR",
       kind,
       ...(failsClosed ? { code: kind } : {}),
-      hint,
+      hint: evaluatorResultHintOf({ evaluatorType: checkType, result }),
       details: message,
       ...(isGuardrail ? { passed: !failsClosed && passesUnrun } : {}),
     };

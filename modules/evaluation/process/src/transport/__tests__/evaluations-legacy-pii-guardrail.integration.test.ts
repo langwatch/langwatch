@@ -23,6 +23,7 @@ import { describe, expect, it, vi } from "vitest";
 import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import {
   piiEvaluationErrorOf,
+  piiEvaluationResultOfLocalAnswer,
   piiNotPaidResultOf,
 } from "../../rules/pii-evaluation-on-model.rules.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
@@ -131,6 +132,45 @@ describe.each([
     const response = await call({ path: PII_GUARDRAIL_PATH, data: PII_TEXT });
 
     await expect(response.json()).resolves.toMatchObject({ status: "error", passed: false });
+  });
+});
+
+describe("given a PII guardrail whose simple check could look for none of its types", () => {
+  const COULD_NOT_LOOK = piiEvaluationResultOfLocalAnswer({
+    answer: { kind: "answered", findings: [], anonymized: "", notLookedFor: ["PERSON"] },
+    entities: ["person"],
+    guardrail: true,
+    way: "plan",
+  });
+  const TEXT =
+    "PII not checked: the simple check cannot look for person names in this text. Add a type such as email addresses, or upgrade to a paid plan for the PII model.";
+
+  /** @scenario "A check that could not look for anything says what to change" */
+  it("says so in the hint and the details, so it never reads as a finding", async () => {
+    const call = guardrailDoor({ runEvaluator: async () => COULD_NOT_LOOK });
+
+    const response = await call({ path: PII_GUARDRAIL_PATH, data: { input: "שלום דוד" } });
+
+    await expect(response.json()).resolves.toMatchObject({
+      status: "error",
+      passed: false,
+      hint: TEXT,
+      details: TEXT,
+    });
+  });
+
+  /** @scenario "A check that could not look for anything says what to change" */
+  it("keeps the same type from another evaluator out of its hint", async () => {
+    const call = guardrailDoor({ runEvaluator: async () => COULD_NOT_LOOK });
+
+    const response = await call({
+      path: EXACT_MATCH_GUARDRAIL_PATH,
+      data: { output: "hi", expected_output: "hi" },
+    });
+
+    await expect(response.json()).resolves.toMatchObject({
+      hint: "The evaluator returned an error.",
+    });
   });
 });
 

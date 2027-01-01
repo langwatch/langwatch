@@ -103,6 +103,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the run names the evaluator, and the simple check answers
 
     @unit
+    Scenario: A test of a moved check is dated by its online evaluation
+      Given an organization without a payer, and PII detection that kept its age when it moved to a newer evaluator
+      When a member tests or backtests it in the editor
+      Then the simple check answers, as it does online
+      And an age that cannot be read is the evaluator's own
+
+    @unit
     Scenario: A check whose age cannot be read is checked, not let through
       Given an organization without a payer, and an evaluator or a use that cannot be read
       When a guardrail checks a text with an email address
@@ -120,6 +127,14 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given an older PII guardrail without a payer that asks only for names
       When it checks a text in a script the simple check has no names for
       Then the result is an error that says what it could not look for, never a skip that passes
+
+    @unit
+    Scenario: A check that could not look for anything says what to change
+      Given an older PII check without a payer, or any on a server without the PII model
+      When it asks only for names and the text is in a script the simple check has no names for
+      Then its text says what it could not look for, by the editor's own labels such as "person names"
+      And it names a type to add, and how this organization gets the PII model
+      And the evaluate API gives that text as the hint too, and it is stored uncut
 
     @unit
     Scenario: What the simple check found counts, also when it could not look everywhere

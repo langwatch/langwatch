@@ -327,6 +327,7 @@ Feature: Guardrails wrap every gateway dispatch
       Then the request is allowed on a fail-closed guardrail as on a fail-open one
       And the answer names the guardrail with why its text was not checked
       And PII detection that could not run still follows the failure mode
+      And the refusal says what the simple check could not look for and what to change
 
     @unit
     Scenario: a block wins over a guardrail whose monitor is still being read
