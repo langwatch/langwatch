@@ -44,6 +44,8 @@ const HOUR = 60 * MINUTE;
  *  BASE+90m is still inside it. now - lookbackMs = BASE - 1h. */
 const SWEEP = { now: BASE + 2 * HOUR, graceMs: HOUR, lookbackMs: 3 * HOUR };
 
+const CAP_SWEEP = { now: CAP_BASE + 2 * HOUR, graceMs: HOUR, lookbackMs: 3 * HOUR };
+
 let client: ClickHouseClient;
 let repo: ClickHouseGatewaySpendEventsRepository;
 let finder: ClickHouseGatewayOpenAdmissionsRepository;
@@ -52,14 +54,16 @@ function foldState({
   status,
   occurredAtMs,
   updatedAt,
+  organizationId = `org-${run}`,
 }: {
   status: GatewaySpendState["status"];
   occurredAtMs: number;
   updatedAt: number;
+  organizationId?: string;
 }): GatewaySpendState {
   return {
     status,
-    organizationId: `org-${run}`,
+    organizationId,
     virtualKeyId: `vk-${run}`,
     principalUserId: `user-${run}`,
     endUserId: `end-user-${run}`,
@@ -307,16 +311,13 @@ describe.skipIf(!chUrl)("open admissions on the spend record (real ClickHouse)",
           status: "admitted" as const,
           occurredAtMs: CAP_BASE + i,
           updatedAt: CAP_BASE + i,
+          ...(i === MAX_OPEN_ADMISSIONS_PER_SWEEP ? { organizationId: `org-later-${run}` } : {}),
         }),
       }));
       for (let i = 0; i < entries.length; i += 2500) {
         await repo.upsertFromFold(entries.slice(i, i + 2500));
       }
-      open = await finder.findOpenAdmissions({
-        now: CAP_BASE + 2 * HOUR,
-        graceMs: HOUR,
-        lookbackMs: 3 * HOUR,
-      });
+      open = await finder.findOpenAdmissions(CAP_SWEEP);
     }, 180_000);
 
     describe("when the sweeper reads the open admissions", () => {
@@ -328,6 +329,21 @@ describe.skipIf(!chUrl)("open admissions on the spend record (real ClickHouse)",
         expect(ids).not.toContain(capNewest);
         const times = open.map((row) => row.admittedAtMs);
         expect(times).toEqual([...times].toSorted((a, b) => a - b));
+      });
+
+      /** @scenario "Admissions a moved organization left behind do not use up the sweep's cap" */
+      it("reads past the rows of an organization this server no longer serves", async () => {
+        const left = [`org-${run}`];
+        const onServer = (kind: "only" | "all_except") =>
+          ClickHouseGatewayOpenAdmissionsRepository.create(client, {
+            kind,
+            organizationIds: left,
+          }).findOpenAdmissions(CAP_SWEEP);
+
+        expect((await onServer("all_except")).map((row) => row.gatewayRequestId)).toEqual([
+          capNewest,
+        ]);
+        expect(await onServer("only")).toHaveLength(MAX_OPEN_ADMISSIONS_PER_SWEEP);
       });
     });
   });

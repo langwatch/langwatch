@@ -11,6 +11,7 @@ export const opencodeAgent: CodingAgentDefinition = {
   id: "opencode",
   matches: (signal) => signalSays(signal, "opencode"),
   namePrefixes: ["opencode."],
+  scopeNames: ["opencode", "com.opencode"],
 
   // opencode puts the tool name IN the span name (`opencode.tool.bash`)
   // while Claude Code and Codex keep the span name constant and carry the

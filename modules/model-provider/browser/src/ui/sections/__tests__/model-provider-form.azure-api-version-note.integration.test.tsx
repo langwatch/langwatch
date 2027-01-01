@@ -1,8 +1,7 @@
 /**
  * @vitest-environment jsdom
- * #7892: the Gateway dispatch path pins Azure's api-version itself and silently drops a
- * caller-supplied one, while direct dispatch still honors it. Pins the drawer's per-field helper
- * text. Covers @integration scenarios from specs/ai-gateway/azure-api-version-override.feature.
+ * Pins the drawer's note on where each Azure api-version is sent.
+ * Covers @integration scenarios from specs/ai-gateway/azure-api-version-override.feature.
  */
 import { cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -67,7 +66,7 @@ function renderForm(providerKey: string) {
   );
 }
 
-describe("Feature: the Azure drawer says the api-version override is ignored on AI Gateway routing", () => {
+describe("Feature: the Azure drawer says where the api-version is used", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -76,14 +75,15 @@ describe("Feature: the Azure drawer says the api-version override is ignored on 
     cleanup();
   });
 
-  describe("given the Azure provider in direct-dispatch mode", () => {
+  describe("given the Azure provider with an endpoint", () => {
     describe("when the drawer is opened", () => {
-      /** @scenario "The Azure provider drawer tells the customer the api-version is ignored on AI Gateway routing" */
-      it("explains that the direct-mode api-version is ignored on Gateway routing", async () => {
+      /** @scenario "The Azure provider drawer says where the api-version is used" */
+      it("explains which endpoints the api-version is sent to", async () => {
         renderForm("azure");
 
         expect(directNote).toBeTruthy();
-        expect(directNote).toMatch(/ignored/i);
+        expect(directNote).toMatch(/gateway, a proxy or a full deployment address/i);
+        expect(directNote).toMatch(/plain Azure OpenAI resource/i);
         expect(directNote).not.toMatch(/bifrost|aigateway/i);
         expect(await screen.findByText(directNote!)).toBeTruthy();
       });
@@ -92,15 +92,15 @@ describe("Feature: the Azure drawer says the api-version override is ignored on 
 
   describe("given the Azure provider switched to API Management gateway mode", () => {
     describe("when the drawer is opened", () => {
-      /** @scenario "The Azure provider drawer tells the customer the api-version is ignored on AI Gateway routing" */
-      it("explains that the gateway-mode api-version is ignored on Gateway routing", async () => {
+      /** @scenario "The Azure provider drawer says where the api-version is used" */
+      it("explains that the version is sent to the gateway", async () => {
         const user = userEvent.setup();
         renderForm("azure");
 
         await user.click(await screen.findByText("Use API Gateway"));
 
         expect(gatewayNote).toBeTruthy();
-        expect(gatewayNote).toMatch(/ignored/i);
+        expect(gatewayNote).toMatch(/sent with every call/i);
         expect(gatewayNote).not.toMatch(/bifrost|aigateway/i);
         expect(await screen.findByText(gatewayNote!)).toBeTruthy();
       });
@@ -110,11 +110,12 @@ describe("Feature: the Azure drawer says the api-version override is ignored on 
   describe("given a non-Azure provider", () => {
     describe("when the drawer is opened", () => {
       /** @scenario "A non-Azure provider drawer shows no api-version note" */
-      it("shows no ignored api-version note", async () => {
+      it("shows no api-version note", async () => {
         renderForm("openai");
 
         await screen.findByText("OPENAI_API_KEY");
-        expect(screen.queryByText(/ignored/i)).toBeNull();
+        expect(screen.queryByText(directNote!)).toBeNull();
+        expect(screen.queryByText(gatewayNote!)).toBeNull();
       });
     });
   });

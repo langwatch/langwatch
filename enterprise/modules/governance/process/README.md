@@ -14,14 +14,14 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The ingestion-template operations the governance REST family calls.
 
-Peers call these through the token, declared at `../contract/src/governance.api.ts:229`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/governance.api.ts:231`; nothing else in this package is public.
 
 #### `registerMcpTools`
 
 Installs the governance MCP tools on one hosted MCP session (Alex, 2026-09-27).
 
 ```typescript
-registerMcpTools(input: GovernanceMcpSessionTools): void;
+registerMcpTools(input: GovernanceMcpSessionTools): Promise<void>;
 ```
 
 #### `cliBudgetStatus`
@@ -3183,7 +3183,7 @@ Declared at `src/features/registry/eventing/agent-registry.pipeline.ts:92`.
 
 | Kind   | Leaf                              | Environment variable                  | Declared at                               |
 | ------ | --------------------------------- | ------------------------------------- | ----------------------------------------- |
-| secret | `–`                               | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:622`           |
+| secret | `–`                               | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:625`           |
 | config | `gatewayPublicUrl`                | `LW_GATEWAY_PUBLIC_URL`               | `../contract/src/governance.config.ts:41` |
 | config | `gatewayInternalUrl`              | `LW_GATEWAY_INTERNAL_URL`             | `../contract/src/governance.config.ts:42` |
 | config | `gatewayLegacyUrl`                | `LW_GATEWAY_BASE_URL`                 | `../contract/src/governance.config.ts:43` |

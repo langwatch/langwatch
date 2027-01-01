@@ -46,6 +46,30 @@ Feature: The clickhouse-serverless image renders every server setting from env
     Then each setting carries the value its env var gave
 
   @unit
+  Scenario: Small parts are merged together before a large part is rewritten with them
+    Given a table whose new parts are about a hundredth of its main part
+    When the renderer writes the server configuration
+    Then ClickHouse's cut of small parts from the end of a merge is off, so the main part is not rewritten for every insert
+    And MERGE_SELECTOR_ENABLE_HEURISTIC_TO_REMOVE_SMALL_PARTS_AT_RIGHT=1 turns it back on
+
+  @unit
+  Scenario: A write waits at most 200 ms for its batch unless told otherwise
+    Given a worker job waits until ClickHouse has stored its write
+    When the renderer writes the server configuration
+    Then ClickHouse holds a write for at most 200 ms before it starts to store the batch
+    And the adaptive wait stays at the ClickHouse default
+    And with ASYNC_INSERT_BUSY_TIMEOUT_MS set, that value is the longest wait instead
+
+  @unit
+  Scenario: The chart sets how long a write waits
+    Given the ClickHouse the chart manages
+    When the chart is rendered
+    Then the ClickHouse container carries asyncInsertBusyTimeoutMs, 200 by default, as ASYNC_INSERT_BUSY_TIMEOUT_MS
+    And an ASYNC_INSERT_BUSY_TIMEOUT_MS under env wins, and the name appears once
+    And values kept from a chart without the setting leave the image's default
+    And a value that is not a whole number, or is below 1, is refused
+
+  @unit
   Scenario: Pool-entry thresholds follow an overridden background pool size
     Given BACKGROUND_POOL_SIZE overrides the pool size computed from CPU
     When the renderer writes the server configuration

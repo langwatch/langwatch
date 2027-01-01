@@ -639,6 +639,23 @@ describe("LangyDeclarativeCard", () => {
       expect(screen.queryByText("action id")).toBeNull();
       expect(screen.queryByText("i5KRzS-5c2UVUD99UzyWw")).toBeNull();
     });
+
+    /** @scenario "The card for an action on the open page links nowhere else" */
+    it("offers no link away from the page it changed", () => {
+      renderCard({
+        name: "langwatch.ui.call",
+        output: JSON.stringify({
+          kind: "monitor.update",
+          status: "done",
+          executedVia: "browser",
+          actionId: "action-1",
+          result: { revision: "2" },
+        }),
+      });
+
+      expect(screen.getByText("Update")).toBeTruthy();
+      expect(screen.queryByText(/Open in/)).toBeNull();
+    });
   });
 });
 

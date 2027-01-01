@@ -360,6 +360,7 @@ langwatch prompt sync
 
 - Fetches remote prompts if new versions available
 - Pushes local prompt changes to server
+- Brings the newer version into a local file you have not edited since its locked version
 - Handles conflict resolution interactively
 - Cleans up orphaned materialized files
 - Reports what was synced
@@ -398,7 +399,7 @@ Use this when you want to update your local materialized files without pushing a
 
 ### `langwatch prompt push`
 
-Push local prompts to the server. Does not pull any remote changes.
+Push local prompts to the server. Does not pull remote prompts.
 
 ```bash
 langwatch prompt push
@@ -409,9 +410,12 @@ langwatch prompt push
 - Pushes local prompt changes (those declared as `file:` dependencies) to the server
 - Handles conflict resolution interactively if remote has diverged
 - Updates `prompts-lock.json` with new version info
-- Does **not** fetch or update remote prompts locally
+- Brings the newer version into a local file you have not edited since its locked version
+- Leaves an unedited file and its locked version alone when the newer version has a part the file cannot hold, such as an image input, and names that part. `--force-remote`, or choosing the remote version in a conflict, takes the version without that part, and the next push then removes it from the platform
+- Never takes a version that has a message without text. The file and its locked version stay as they are, and the prompt is reported as an error
+- Does **not** fetch or update remote prompts (those not declared as `file:` dependencies)
 
-Use this when you want to publish your local prompt changes without fetching remote updates.
+Use this when you want to publish your local prompt changes without updating your remote prompts.
 
 ### `langwatch prompt list`
 

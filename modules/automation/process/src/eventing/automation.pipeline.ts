@@ -246,6 +246,7 @@ function settlePerResult(input: { lane: string; delay: number; ttlMs: number }) 
     },
     groupKeyFn: (event: Event) =>
       evaluationMatchGroupKey({ event, now: nowInstant().epochMilliseconds }),
+    limitedSlots: "first" as const,
   };
 }
 
@@ -264,6 +265,7 @@ const GRAPH_ACTIVITY_OPTIONS = {
 /** Evaluation reports sweep like any activity; one nothing reacts to has its own dedup slot. */
 const EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS = {
   ...GRAPH_ACTIVITY_OPTIONS,
+  limitedSlots: "first" as const,
   deduplication: {
     ...GRAPH_ACTIVITY_OPTIONS.deduplication,
     makeId: (event: Event) =>
@@ -491,11 +493,15 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     .withPeerSubscriber("traceOriginTriggerMatch", {
       eventType: ORIGIN_RESOLVED_EVENT_TYPE,
       data: originResolvedEventDataSchema,
-      options: settlePerAggregate({
-        lane: "traceOriginTriggerMatch",
-        delay: TRACE_MATCH_SETTLE_MS,
-        ttlMs: TRACE_MATCH_SETTLE_MS,
-      }),
+      options: {
+        ...settlePerAggregate({
+          lane: "traceOriginTriggerMatch",
+          delay: TRACE_MATCH_SETTLE_MS,
+          ttlMs: TRACE_MATCH_SETTLE_MS,
+        }),
+        // Dated at its trace's start (ADR-087): the settle window counts from when it was written.
+        scoreFn: (event) => event.createdAt,
+      },
       handle: (data, context) =>
         deps.peerReactions.handleTraceActivity({
           projectId: context.tenantId,
@@ -590,10 +596,10 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     .withPeerSubscriber("evaluationCompletedGraphActivity", {
       eventType: EVALUATION_COMPLETED_EVENT_TYPE,
       data: evaluationCompletedEventDataSchema.pick({}),
-      options: GRAPH_ACTIVITY_OPTIONS,
+      options: { ...GRAPH_ACTIVITY_OPTIONS, limitedSlots: "first" },
       handle: (_data, context) =>
         deps.peerReactions.handleEvaluationGraphTriggerActivity(
-          { occurredAt: context.occurredAt },
+          { occurredAt: context.occurredAt, createdAt: context.createdAt },
           { tenantId: context.tenantId },
         ),
     })
@@ -605,7 +611,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
       handle: async (data, context) => {
         if (isUnreactedEvaluationOrigin(data.origin)) return;
         await deps.peerReactions.handleEvaluationGraphTriggerActivity(
-          { occurredAt: context.occurredAt },
+          { occurredAt: context.occurredAt, createdAt: context.createdAt },
           { tenantId: context.tenantId },
         );
       },

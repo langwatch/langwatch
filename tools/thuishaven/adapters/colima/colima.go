@@ -10,6 +10,7 @@ package colima
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -91,7 +92,7 @@ func (r *Runtime) Ensure(ctx context.Context) (dockerHost string, err error) {
 		}
 	}
 	if _, err := exec.LookPath("colima"); err != nil {
-		return "", fmt.Errorf("colima is not installed — `brew install colima docker` (haven runs the observability stack on colima, not Docker Desktop)")
+		return "", &domain.NotInstalledError{Cause: errors.New("colima is not installed — `brew install colima docker` (haven runs the observability stack on colima, not Docker Desktop)")}
 	}
 
 	isFound, isRunning := r.profileState(ctx)

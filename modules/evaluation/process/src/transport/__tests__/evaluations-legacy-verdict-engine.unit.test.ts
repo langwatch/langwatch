@@ -11,6 +11,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
@@ -51,6 +52,7 @@ function doorOver(app: EvaluationApi) {
 function appRecordingRuns(overrides: Partial<EvaluationApi>) {
   const runs: RunEvaluatorInput[] = [];
   const app = createApiFixture<EvaluationApi>({
+    ...lateEvaluateCallsOverMemory(),
     guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],
@@ -184,7 +186,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
   });
 });
 
-describe("Feature: A guardrail run keeps LangWatch Instant on the single call", () => {
+describe("Feature: A guardrail run is marked for the judge", () => {
   const monitor = {
     id: "monitor-1",
     name: "Rude",
@@ -195,7 +197,7 @@ describe("Feature: A guardrail run keeps LangWatch Instant on the single call", 
   };
 
   describe("given a guardrail evaluate call", () => {
-    /** @scenario A guardrail on LangWatch Instant sends no route */
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
     it("hands the run the guardrail mark", async () => {
       const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
 
@@ -205,7 +207,7 @@ describe("Feature: A guardrail run keeps LangWatch Instant on the single call", 
       expect(runs[0]?.isGuardrail).toBe(true);
     });
 
-    /** @scenario A guardrail on LangWatch Instant sends no route */
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
     it("hands the run the mark when as_guardrail is set on the evaluate path", async () => {
       const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
 
@@ -216,7 +218,7 @@ describe("Feature: A guardrail run keeps LangWatch Instant on the single call", 
   });
 
   describe("given a plain evaluate call", () => {
-    /** @scenario A guardrail on LangWatch Instant sends no route */
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
     it("hands the run no guardrail mark", async () => {
       const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
 

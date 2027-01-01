@@ -58,11 +58,11 @@ export const CONTACT_US_HREF =
 
 /** The docs paragraph that says where the judged text goes. */
 export const WHERE_THE_TEXT_GOES_HREF =
-  "https://docs.langwatch.ai/features/instant-evals/limits-and-cost#where-the-judged-text-goes";
+  "https://langwatch.ai/docs/features/instant-evals/limits-and-cost#where-the-judged-text-goes";
 
 /** The docs section on how a self-hosted install judges through LangWatch. */
 export const SELF_HOSTED_INSTANT_EVALS_HREF =
-  "https://docs.langwatch.ai/self-hosting/connect#instant-evals-through-connect";
+  "https://langwatch.ai/docs/self-hosting/connect#instant-evals-through-connect";
 
 /** Where an organization admin switches hosted judging back on. */
 export const CONNECT_SETTINGS_HREF = "/settings/connect";

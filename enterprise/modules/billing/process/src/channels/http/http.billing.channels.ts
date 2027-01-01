@@ -7,6 +7,7 @@ import type { BoundApis } from "@langwatch/process";
 import type { ScopedSecrets } from "@langwatch/secrets";
 import Stripe from "stripe";
 
+import { isStripeTestModeKey } from "../../rules/stripe-mode.rules.ts";
 import type { BillingChannels } from "../billing.channels.ts";
 import { HubspotFormChannel, type HubspotFormReceipt } from "../hubspot-form.channel.ts";
 import { SesBillingFixedEmailChannel } from "../ses/ses.billing-fixed-email.channel.ts";
@@ -36,13 +37,13 @@ export class HttpBillingChannels {
     bound: BoundApis<typeof HttpBillingChannels.binds>;
   }): Promise<BillingChannels> {
     const mailer: MailSender = { send: (content) => bound.notifications.sendEmail(content) };
-    const webhooks = await secrets.into(billingSecrets.stripeWebhookSecret, (signingSecret) =>
-      HttpStripeWebhooksChannel.create({ signingSecret }),
-    );
     const { nodeEnvironment, stripeApiBase: apiBase } = config;
     const stripe = await secrets.into(billingSecrets.stripeSecretKey, (secretKey) =>
       secretKey
-        ? { webhooks, ...composeHttpBillingStripe({ secretKey, nodeEnvironment, apiBase }) }
+        ? secrets.into(billingSecrets.stripeWebhookSecret, (signingSecret) => ({
+            webhooks: HttpStripeWebhooksChannel.create({ signingSecret, secretKey }),
+            ...composeHttpBillingStripe({ secretKey, nodeEnvironment, apiBase }),
+          }))
         : void 0,
     );
     return {
@@ -87,16 +88,29 @@ export class HttpHubspotFormChannel extends HubspotFormChannel {
 
 /** Verifies a delivery as Stripe signs it; needs no API client, only the signing secret. */
 export class HttpStripeWebhooksChannel extends StripeWebhooksChannel {
-  private constructor(private readonly secret: string | undefined) {
+  private constructor(
+    private readonly secret: string | undefined,
+    private readonly liveMode: boolean,
+  ) {
     super();
   }
 
-  static create(input: { signingSecret: string | undefined }): HttpStripeWebhooksChannel {
-    return new HttpStripeWebhooksChannel(input.signingSecret?.trim() || void 0);
+  static create(input: {
+    signingSecret: string | undefined;
+    secretKey: string;
+  }): HttpStripeWebhooksChannel {
+    return new HttpStripeWebhooksChannel(
+      input.signingSecret?.trim() || void 0,
+      !isStripeTestModeKey({ secretKey: input.secretKey }),
+    );
   }
 
   isConfigured(): boolean {
     return this.secret !== void 0;
+  }
+
+  isLiveMode(): boolean {
+    return this.liveMode;
   }
 
   constructEvent({ rawBody, signature }: { rawBody: Uint8Array; signature: string }): Stripe.Event {

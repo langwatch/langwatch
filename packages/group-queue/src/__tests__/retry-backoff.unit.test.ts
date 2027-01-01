@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import { getBackoffMs, JOB_RETRY_CONFIG, longestRetryChainMs } from "../groupQueue.ts";
+import {
+  attemptBudgetOf,
+  getBackoffMs,
+  JOB_RETRY_CONFIG,
+  longestRetryChainMs,
+} from "../groupQueue.ts";
+
+describe("attemptBudgetOf", () => {
+  describe("given a failure that names a wait of 30 seconds, as a refused fold cache write does", () => {
+    /** @scenario a long refusal does not use up the runs of a fold's batch */
+    it("covers a refusal of 30 minutes", () => {
+      const waits =
+        attemptBudgetOf({ decision: { retryAfterMs: 30_000 }, overloadAttempts: 0 }) - 1;
+
+      expect(waits * 30_000).toBeGreaterThanOrEqual(30 * 60_000);
+    });
+  });
+});
 
 describe("getBackoffMs", () => {
   describe("given the jitter's lowest draw", () => {

@@ -33,6 +33,12 @@ import type {
 } from "@langwatch/project-contract";
 import type { Instant } from "@langwatch/time";
 
+/** When a project's own legacy key was first refused, and when its owner closed the notice. */
+export type LegacyApiKeyRefusal = Readonly<{
+  refusedAt: Instant | null;
+  noticeClosedAt: Instant | null;
+}>;
+
 /** A project as a slug change reads it: who it is, what it is called and its address. */
 export type ProjectSlugHolder = Readonly<{ id: string; name: string; slug: string }>;
 
@@ -53,6 +59,8 @@ export type LiveLegacyKey = Readonly<{
   teamId: string;
   projectName: string;
   projectSlug: string;
+  /** Only a personal project's own old key can be refused for its owner (ADR-002). */
+  isPersonal: boolean;
   lastUsedAt: Instant | null;
 }>;
 
@@ -210,6 +218,12 @@ export interface ProjectRepository {
   /** Writes the digest `apiKey` calls for, only while the row still holds that key. */
   storeLegacyKeyHash(input: { projectId: string; apiKey: string }): Promise<boolean>;
   markLegacyApiKeyUsed(input: { projectId: string; at: Instant }): Promise<void>;
+  /** Stamps the first refusal of the project's own legacy key; a stamped one is left alone. */
+  markLegacyApiKeyRefused(input: { projectId: string; at: Instant }): Promise<void>;
+  /** Stamps when the owner closed the refusal notice; a closed one is left alone. */
+  closeLegacyApiKeyNotice(input: { projectId: string; at: Instant }): Promise<void>;
+  /** The refusal and the notice's closing, as stamped; throws when the project is not there. */
+  getLegacyApiKeyRefusal(input: { projectId: string }): Promise<LegacyApiKeyRefusal>;
   /** When the legacy key last authenticated, or nothing when no use was stamped. */
   findLegacyApiKeyLastUsedAt(input: { projectId: string }): Promise<Instant | null>;
   /** Live legacy keys in the organisation, excluding UNMANAGED_PROJECT_KEY_KINDS. */

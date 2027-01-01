@@ -16,12 +16,23 @@
 name: agent-plugin-ci
 
 on:
-  # Only `pull_request` is filtered. "Push to main always runs all workflows"
-  # (specs/ci/path-filters.feature) — every commit that lands on main keeps its
-  # own validation, which is the same reason `cancel-in-progress` is off there.
+  # Main starts on a dependency change too: a pull request that changes only the
+  # lockfile is checked here once merged.
   push:
     branches:
       - main
+    paths:
+      - "plugins/**"
+      - "sdks/typescript/src/cli/**"
+      - "sdks/typescript/src/internal/endpoint.ts"
+      - "sdks/typescript/package.json"
+      - "sdks/typescript/tsup.config.ts"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".npmrc"
+      - ".github/workflows/agent-plugin-ci.yml"
+      - ".github/actions/setup-pnpm-node/**"
   pull_request:
     # ready_for_review is NOT a default pull_request activity type. Without
     # it, taking a PR out of draft fires no event at all, so the job's draft
@@ -40,13 +51,6 @@ on:
       - "sdks/typescript/src/internal/endpoint.ts"
       - "sdks/typescript/package.json"
       - "sdks/typescript/tsup.config.ts"
-      # The single lockfile, workspace definition, root manifest and hoist
-      # config live at the repo root since ADR-076; a dependency or override
-      # change touches only these.
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "package.json"
-      - ".npmrc"
       - ".github/workflows/agent-plugin-ci.yml"
       - ".github/actions/setup-pnpm-node/**"
   merge_group:

@@ -213,6 +213,8 @@ function buildTracePipeline(options: EventingTracePipelineAdapterOptions) {
       .withCommand("changeTraceName", commands.changeTraceNameCommand)
       .withCommand("recordEvaluationOutcome", EventingTraceEvaluationOutcomeAdapter, {
         coalesceMaxBatch: TRACE_CORRELATION_COALESCE_MAX_BATCH,
+        // Evaluation outcomes leave part of the project's slots to its new traces.
+        limitedSlots: "first",
       })
       // A deliberate exception to "a peer subscriber writes its own row": the outcome is a trace
       // fact the trace fold reacts to, ordered with the trace's own events (trace ADR-003).
@@ -224,6 +226,7 @@ function buildTracePipeline(options: EventingTracePipelineAdapterOptions) {
           passed: true,
           label: true,
         }),
+        options: { limitedSlots: "first" },
         handle: (data, context) =>
           evaluationOutcomes.recordCompleted({
             data,
@@ -266,6 +269,7 @@ function buildTracePipeline(options: EventingTracePipelineAdapterOptions) {
           ),
         options: {
           groupKeyFn: evaluationOutcomeGroupOf,
+          limitedSlots: "first",
           coalesceMaxBatch: TRACE_CORRELATION_COALESCE_MAX_BATCH,
         },
       })

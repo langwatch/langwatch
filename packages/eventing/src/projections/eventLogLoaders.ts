@@ -34,6 +34,7 @@ export function wireFoldEventLoaders<Stored extends Event>({
       aggregateType,
       anchorOccurredAtMs: ctx.occurredAtMs,
       everyCopy,
+      shouldApplyDeletes: ctx.shouldApplyDeletes,
     });
     return [...events].toSorted((a, b) => (a.occurredAt ?? 0) - (b.occurredAt ?? 0));
   };
@@ -68,15 +69,24 @@ export function wireFoldEventLoaders<Stored extends Event>({
   }
 }
 
-/** Wires a map's log-ordered history loader for `options.dedupeByIdempotencyKey`. */
+/** Wires a map's key holder lookup and history loader for `options.dedupeByIdempotencyKey`. */
 export function wireMapEventLoader<Stored extends Event>({
   map,
   log,
 }: {
-  map: Pick<MapProjectionDefinition<unknown>, "eventLoaderUpTo">;
+  map: Pick<MapProjectionDefinition<unknown>, "eventLoaderUpTo" | "keyHolderLoader">;
   log: AggregateEventLog<Stored>;
 }): void {
   map.eventLoaderUpTo ??= loadUpTo(log);
+  const findFirstKeyHolders = log.eventStore.findFirstKeyHolders?.bind(log.eventStore);
+  if (!map.keyHolderLoader && findFirstKeyHolders) {
+    map.keyHolderLoader = ({ tenantId, events }) =>
+      findFirstKeyHolders({
+        context: { tenantId: createTenantId(tenantId) },
+        aggregateType: log.aggregateType,
+        events: events as readonly Stored[],
+      });
+  }
 }
 
 function loadUpTo<Stored extends Event>({

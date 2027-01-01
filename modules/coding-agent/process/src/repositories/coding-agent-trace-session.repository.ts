@@ -24,6 +24,16 @@ export abstract class CodingAgentTraceSessionRepository {
    */
   abstract eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
 
+  /**
+   * Waits until the session rows this erasure replaces are deleted. Throws a wait while a delete
+   * still runs, and returns at once where none was asked for.
+   */
+  abstract settleSessionDeletes(input: {
+    tenantId: string;
+    sessionIds: readonly string[];
+    erasureId: string;
+  }): Promise<void>;
+
   /** The sessions holding any of these traces, from their mapping and their session events. */
   abstract sessionIdsOfTraces(input: {
     tenantId: string;

@@ -2,7 +2,7 @@ import { createLogger } from "@langwatch/observability";
 import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { nowInstant } from "@langwatch/time";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   type TraceErasureOwner,
   type TraceErasureMarkingFinishedEventData,
@@ -146,7 +146,7 @@ export class TraceErasureJobService {
         ownerIds: traceIds,
       });
     } catch (error) {
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
         { error, requestId, projectId, chunkIndex: chunk.index, deliveryAttempt },
         "gave up erasing a marked chunk's media after its retries; the request reads failed",

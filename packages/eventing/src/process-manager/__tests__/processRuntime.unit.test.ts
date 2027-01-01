@@ -768,7 +768,7 @@ describe("ProcessRuntime", () => {
         lines.findLine("error", "Schedule arming failed; the next worker boot will retry"),
       ).toMatchObject({
         processName: "scheduledFailure",
-        error: "boom",
+        error: { message: "boom" },
       });
 
       await runtime.stop();

@@ -20,8 +20,10 @@ import type { PiiModelFinancingRepository } from "../pii-model-financing.reposit
 import { PrismaPiiModelFinancingRepository } from "../prisma/prisma.pii-model-financing.repository.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+const FREE_AT_100_USD = { maximumNanoUsd: 100_000_000_000, charged: false };
 const DECEMBER = Date.UTC(2026, 11, 1);
 const JANUARY = Date.UTC(2027, 0, 1);
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Backend = Readonly<{
   repository: () => PiiModelFinancingRepository;
@@ -77,6 +79,79 @@ function contractCases(backend: Backend): void {
         ended: false,
         keptFree: false,
       });
+    });
+  });
+
+  describe("when staff set what an organization's checks may use", () => {
+    it("keeps the last marks of that organization alone, and its other terms", async () => {
+      const repository = backend.repository();
+      const [acme, globex] = [backend.organization("acme"), backend.organization("globex")];
+      const none = { freeMonthlyNanoUsd: null, maximumNanoUsd: null };
+      await repository.setKeptFree({ organizationId: acme, keptFree: true });
+      await expect(repository.getCheckMarks({ organizationId: acme })).resolves.toEqual(none);
+
+      const keptFree = { freeMonthlyNanoUsd: 2_350_000_000, maximumNanoUsd: null };
+      await repository.setCheckMarks({ organizationId: globex, marks: keptFree });
+      await repository.setCheckMarks({ organizationId: acme, marks: keptFree });
+      const maximum = { freeMonthlyNanoUsd: null, maximumNanoUsd: 250_000_000_000 };
+      await repository.setCheckMarks({ organizationId: acme, marks: maximum });
+
+      await expect(repository.getCheckMarks({ organizationId: acme })).resolves.toEqual(maximum);
+      await expect(repository.getCheckMarks({ organizationId: globex })).resolves.toEqual(keptFree);
+      await expect(repository.getTerms({ organizationId: acme })).resolves.toMatchObject({
+        keptFree: true,
+      });
+      await repository.setCheckMarks({ organizationId: globex, marks: none });
+      await expect(repository.getCheckMarks({ organizationId: globex })).resolves.toEqual(none);
+    });
+  });
+
+  describe("given several processes that see an organization's checks near their maximum", () => {
+    /** @scenario "One warning at 80 percent and one message at the maximum" */
+    it("gives the month's notice to one of them, apart from the traces' cap notice", async () => {
+      const repository = backend.repository();
+      const organizationId = backend.organization("acme");
+      const december = { organizationId, noticeDay: DECEMBER, ...FREE_AT_100_USD };
+      await repository.claimCapNotice(december);
+
+      const claims = await Promise.all(
+        Array.from({ length: 8 }, () => repository.claimChecksNotice(december)),
+      );
+
+      expect(claims.filter(Boolean)).toHaveLength(1);
+      await expect(
+        repository.claimChecksNotice({ ...december, noticeDay: DECEMBER + DAY_MS }),
+      ).resolves.toBe(true);
+      await expect(repository.claimChecksNotice(december)).resolves.toBe(false);
+    });
+
+    /** @scenario "A notice that could not be sent is tried again" */
+    it("lets a notice that was given back be taken again, and gives back no other", async () => {
+      const repository = backend.repository();
+      const organizationId = backend.organization("acme");
+      const december = { organizationId, noticeDay: DECEMBER, ...FREE_AT_100_USD };
+      await repository.claimChecksNotice(december);
+
+      await repository.releaseChecksNotice({ ...december, charged: true });
+      await expect(repository.claimChecksNotice(december)).resolves.toBe(false);
+
+      await repository.releaseChecksNotice(december);
+      await expect(repository.claimChecksNotice(december)).resolves.toBe(true);
+    });
+
+    /** @scenario "A new maximum has warnings of its own" */
+    it("gives another maximum, or checks now paid for, a notice of its own", async () => {
+      const repository = backend.repository();
+      const organizationId = backend.organization("acme");
+      const paused = { organizationId, noticeDay: DECEMBER + DAY_MS, ...FREE_AT_100_USD };
+      const charged = { ...paused, noticeDay: DECEMBER, charged: true };
+      const raised = { ...charged, maximumNanoUsd: 250_000_000_000 };
+      await repository.claimChecksNotice(paused);
+
+      for (const claim of [charged, raised]) {
+        await expect(repository.claimChecksNotice(claim)).resolves.toBe(true);
+        await expect(repository.claimChecksNotice(claim)).resolves.toBe(false);
+      }
     });
   });
 

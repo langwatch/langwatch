@@ -11,6 +11,7 @@ import {
   configurationSummary,
   filtersAreSet,
   isNotifyAction,
+  keptQueryOf,
   OPERATOR_LABELS,
   TIME_PERIOD_LABELS,
 } from "./draft-model.ts";
@@ -52,6 +53,7 @@ export function ReviewStep({
     filterQuery: draft.filterQuery,
     // The rail's predicate, so the overview and the rail cannot disagree.
     hasStructuredFilters: filtersAreSet(draft.filters),
+    keptQuery: keptQueryOf(draft),
   });
 
   return (

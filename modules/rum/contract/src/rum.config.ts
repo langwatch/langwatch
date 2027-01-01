@@ -1,4 +1,9 @@
-import { Config, type ConfigOf, telemetryExporterEndpoint } from "@langwatch/config";
+import {
+  Config,
+  type ConfigOf,
+  sessionBaseUrl,
+  telemetryExporterEndpoint,
+} from "@langwatch/config";
 import { defineBrowserConfig } from "@langwatch/config/public-app-config";
 import type { Named } from "@langwatch/module";
 import { Secret } from "@langwatch/secrets/secret";
@@ -32,6 +37,8 @@ export const rumConfig = Config.define((c) => ({
     z.preprocess(blankIsUnset, z.string().min(1).optional()),
   ),
   telemetryEndpoint: telemetryExporterEndpoint,
+  /** The pages browser telemetry is accepted from, the setting auth's origin rule reads. */
+  appBaseUrl: sessionBaseUrl,
 }));
 
 export type RumConfig = ConfigOf<typeof rumConfig>;
@@ -53,11 +60,21 @@ export const rumWebConfigSchema: RumWebConfigSchema = rumWebConfigSchemaDefiniti
 
 export type RumWebConfig = z.infer<typeof rumWebConfigSchema>;
 
-/** Tracing is on only when switched on, and only while a collector would receive it. */
+/** The door accepts only pages of this origin, so a base URL that is not http(s) accepts none. */
+function namesAWebOrigin(url: string | undefined): boolean {
+  if (url === undefined || !URL.canParse(url)) return false;
+  const { protocol } = new URL(url);
+  return protocol === "http:" || protocol === "https:";
+}
+
+/** On only when switched on, a collector would receive it and the door knows the app's pages. */
 export const rumBrowserConfig = defineBrowserConfig({
   schema: rumWebConfigSchema,
   project: (config: RumConfig) => ({
-    enabled: config.enabled && Boolean(config.collectorEndpoint ?? config.telemetryEndpoint),
+    enabled:
+      config.enabled &&
+      Boolean(config.collectorEndpoint ?? config.telemetryEndpoint) &&
+      namesAWebOrigin(config.appBaseUrl),
     sampleRatio: config.sampleRatio,
   }),
 });

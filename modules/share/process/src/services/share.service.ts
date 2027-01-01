@@ -199,9 +199,13 @@ export class ShareService {
     return decision.permitted;
   }
 
-  /** Mint a renderable link after enforcing the project kill switches. */
+  /** Mint a renderable link, once a personal project's rule and the kill switches allow it. */
   async createShare(input: CreateShareInput): Promise<ShareLink> {
     const parsed = createShareInputSchema.parse(input);
+    await this.#personalProjects.authorizeLink({
+      projectId: parsed.projectId,
+      userId: parsed.userId ?? null,
+    });
 
     if (parsed.resourceType === "TRACE") {
       const config = await this.#options.projects.findTraceSharingConfig({

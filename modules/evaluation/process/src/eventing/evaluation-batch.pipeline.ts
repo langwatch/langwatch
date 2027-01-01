@@ -1,7 +1,7 @@
 /**
  * evaluation_batch: the one-minute clock and the per-evaluation run of batch-level online
- * evaluations (ADR-261), a backfill's (ADR-277), and the stuck-run sweep's clock. It records no
- * events.
+ * evaluations (ADR-261), a backfill's (ADR-277), the daily checks' (ADR-283) and the stuck-run
+ * sweep's clock. It records no events.
  * @see modules/evaluation/specs/online-evaluation-batch-level.feature
  */
 import {
@@ -15,6 +15,7 @@ import {
 
 import type { EvaluationModule } from "../app/evaluation.app.ts";
 import { BATCH_TICK_MS } from "../rules/evaluation-batch.rules.ts";
+import { DAILY_CHECK_TICK_MS } from "../rules/evaluation-daily-check.rules.ts";
 import { STUCK_RUN_SWEEP_EVERY_MS } from "../rules/evaluation-stuck-run.rules.ts";
 import { RunOnlineEvaluationBackfillCommand } from "./evaluation-backfill.commands.ts";
 import { runBackfillTick, type BackfillTickDeps } from "./evaluation-backfill.intent.ts";
@@ -38,6 +39,16 @@ import {
   batchTickSchema,
   type RunOnlineEvaluationBatchCommandData,
 } from "./evaluation-batch.process.ts";
+import { RunOnlineEvaluationDailyChecksCommand } from "./evaluation-daily-check.commands.ts";
+import { runDailyCheckTick, type DailyCheckTickDeps } from "./evaluation-daily-check.intent.ts";
+import {
+  DAILY_CHECK_CLOCK_INITIAL_STATE,
+  EVALUATION_DAILY_CHECK_PROCESS_NAME,
+  dailyCheckClockStateSchema,
+  dailyCheckClockWake,
+  dailyCheckTickSchema,
+  type RunOnlineEvaluationDailyChecksCommandData,
+} from "./evaluation-daily-check.process.ts";
 import {
   EVALUATION_STUCK_RUN_PROCESS_NAME,
   STUCK_RUN_SWEEP_INITIAL_STATE,
@@ -51,6 +62,7 @@ export type EvaluationBatchPipeline = StaticPipelineDefinition<
   Record<string, Projection>,
   | { name: "runOnlineEvaluationBatch"; payload: RunOnlineEvaluationBatchCommandData }
   | { name: "runOnlineEvaluationBackfill"; payload: RunOnlineEvaluationBackfillCommandData }
+  | { name: "runOnlineEvaluationDailyChecks"; payload: RunOnlineEvaluationDailyChecksCommandData }
 >;
 
 type EvaluationBatchPipelineDeps = Readonly<{
@@ -60,6 +72,10 @@ type EvaluationBatchPipelineDeps = Readonly<{
   backfills: Readonly<{
     runCommand: RunOnlineEvaluationBackfillCommand;
     tick: BackfillTickDeps;
+  }>;
+  dailyChecks: Readonly<{
+    runCommand: RunOnlineEvaluationDailyChecksCommand;
+    tick: DailyCheckTickDeps;
   }>;
   /** Ends the runs that stopped making progress (evaluation-stuck-run-sweep.feature). */
   sweepStuckRuns: (input: { nowMs: number }) => Promise<unknown>;
@@ -102,6 +118,23 @@ export function buildEvaluationBatchPipeline(
         },
       },
     })
+    .withCommandInstance({
+      name: "runOnlineEvaluationDailyChecks",
+      handlerClass: RunOnlineEvaluationDailyChecksCommand,
+      instance: deps.dailyChecks.runCommand,
+      options: {
+        // A run calls a model up to 20 times, so new traces keep a part of the project's slots.
+        // Not `serializeByAggregate`: its group is shared, so every clock's runs would be limited.
+        limitedSlots: true,
+        deduplication: {
+          makeId: RunOnlineEvaluationDailyChecksCommand.makeJobId.bind(
+            RunOnlineEvaluationDailyChecksCommand,
+          ),
+          ttlMs: 2 * DAILY_CHECK_TICK_MS,
+          shouldSurviveDispatch: true,
+        },
+      },
+    })
     .withProcessManager(EVALUATION_BATCH_PROCESS_NAME, (pm) =>
       pm
         .state(batchClockStateSchema, BATCH_CLOCK_INITIAL_STATE)
@@ -125,6 +158,15 @@ export function buildEvaluationBatchPipeline(
         .onWake(backfillClockWake)
         // The tick only sends commands; a rerun resends them and their dedup absorbs it.
         .outbox({ maxAttempts: 3, concurrency: 1, batchSize: 1, leaseDurationMs: 60 * 1000 }),
+    )
+    .withProcessManager(EVALUATION_DAILY_CHECK_PROCESS_NAME, (pm) =>
+      pm
+        .state(dailyCheckClockStateSchema, DAILY_CHECK_CLOCK_INITIAL_STATE)
+        .intent("tick", dailyCheckTickSchema, runDailyCheckTick(deps.dailyChecks.tick))
+        .schedule({ everyMs: DAILY_CHECK_TICK_MS })
+        .onWake(dailyCheckClockWake)
+        // It reads every project's evaluations before it sends, so it holds the row for longer.
+        .outbox({ maxAttempts: 3, concurrency: 1, batchSize: 1, leaseDurationMs: 15 * 60 * 1000 }),
     )
     .withProcessManager(EVALUATION_STUCK_RUN_PROCESS_NAME, (pm) =>
       pm

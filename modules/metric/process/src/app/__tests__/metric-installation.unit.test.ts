@@ -34,7 +34,10 @@ function process(redactMetricAttributes: DataPrivacyApi["redactMetricAttributes"
     .withStores(memoryStores())
     .withConfig({ metric: { processingShards: void 0 } })
     .provide({
-      "data-privacy": createApiFixture<DataPrivacyApi>({ redactMetricAttributes }),
+      "data-privacy": createApiFixture<DataPrivacyApi>({
+        dropMetricContent: async () => undefined,
+        redactMetricAttributes,
+      }),
       trace: createApiFixture<TraceApi>({}),
       "data-retention": createApiFixture<DataRetentionApi>({
         getResolvedForProject: async () => RETAINED,

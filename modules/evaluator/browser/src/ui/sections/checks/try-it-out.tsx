@@ -86,10 +86,31 @@ function waitingCell(isNextUp: boolean) {
   return <Table.Cell maxWidth="120"></Table.Cell>;
 }
 
+/** The saved evaluator an online evaluation runs, at the version its label points at. */
+export type SavedEvaluatorRun = Readonly<{
+  checkType: string;
+  id: string;
+  version?: number | null | undefined;
+}>;
+
+/** The saved evaluator a sample run names, until another check is picked in the form. */
+function savedEvaluatorInput({
+  saved,
+  checkType,
+}: {
+  saved: SavedEvaluatorRun | undefined;
+  checkType: string;
+}) {
+  if (saved?.checkType !== checkType) return {};
+  return { evaluatorId: saved.id, evaluatorVersion: saved.version ?? undefined };
+}
+
 export function TryItOut({
   form,
+  savedEvaluator,
 }: {
   form: UseFormReturn<CheckConfigFormData, unknown, CheckConfigFormData>;
+  savedEvaluator?: SavedEvaluatorRun | undefined;
 }) {
   const { project } = useOrganizationTeamProject();
   const { watch } = form;
@@ -186,6 +207,7 @@ export function TryItOut({
         traceId: runningState.nextTraceId,
         settings: settings_,
         mappings: mappings,
+        ...savedEvaluatorInput({ saved: savedEvaluator, checkType: evaluatorType }),
       },
       {
         onSuccess: (result) => {

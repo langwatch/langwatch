@@ -46,6 +46,14 @@ export const NOT_ANSWERED: PublicRefusal = {
   message: "LangWatch models could not answer this call; nothing was charged",
 };
 
+/** A model was given up on while it worked: what it cost may still be charged (ADR-190). */
+export const NOT_ANSWERED_IN_TIME: PublicRefusal = {
+  status: 503,
+  code: "hosted_service_unavailable",
+  message:
+    "LangWatch models did not answer in time; the call may already have been charged, or may be in the next few minutes, and a retry is charged separately",
+};
+
 /** The judge's refusals in LangWatch models' words: no backend or product name leaves the door. */
 export const JUDGE_REFUSALS: Record<InstantEvalJudgeRefusalCode, PublicRefusal> = {
   instant_eval_project_unknown: {
@@ -57,6 +65,23 @@ export const JUDGE_REFUSALS: Record<InstantEvalJudgeRefusalCode, PublicRefusal> 
     status: 402,
     code: "budget_exceeded",
     message: "this organization has used its free LangWatch models allowance",
+  },
+  instant_eval_hosted_disabled: {
+    status: 403,
+    code: "hosted_models_disabled",
+    message:
+      "LangWatch's hosted models are switched off for this organization; contact LangWatch, or use a model of your own. Nothing was charged",
+  },
+  instant_eval_hosted_classifier_only: {
+    status: 403,
+    code: "hosted_model_restricted",
+    message:
+      "this organization is kept on langwatch/instant-preview, which cannot answer this call; contact LangWatch, or use a model of your own. Nothing was charged",
+  },
+  instant_eval_hosted_unreadable: {
+    ...NOT_ANSWERED,
+    message:
+      "LangWatch models could not read this organization's settings; nothing was charged, retry soon",
   },
 };
 
@@ -83,8 +108,18 @@ export const BALANCE_UNREAD: PublicRefusal = {
     "LangWatch models could not read this organization's credit balance; nothing was charged, retry soon",
 };
 
-/** A skip that charged nothing: a busy or oversized call says so, anything else may be retried. */
-export function unchargedSkipRefusal(reason: InstantEvalSkipReason): PublicRefusal {
+/**
+ * A skip that charged nothing so far: a call that may still be charged says that first, a busy or
+ * oversized one says so, anything else may be retried.
+ */
+export function unchargedSkipRefusal({
+  reason,
+  mayStillBeCharged,
+}: {
+  reason: InstantEvalSkipReason;
+  mayStillBeCharged?: boolean | undefined;
+}): PublicRefusal {
+  if (mayStillBeCharged) return NOT_ANSWERED_IN_TIME;
   if (reason === "classifier_rate_limited") {
     return { status: 429, code: "rate_limited", message: "LangWatch models are busy; retry soon" };
   }
@@ -95,9 +130,17 @@ export function unchargedSkipRefusal(reason: InstantEvalSkipReason): PublicRefus
 }
 
 /** A call charged without an answer: 422, which clients do not retry on their own. */
-export function incompleteAnswer(usage: SystemOneUsage): LangwatchModelsDoorAnswer {
+export function incompleteAnswer({
+  usage,
+  mayStillBeCharged,
+}: {
+  usage: SystemOneUsage;
+  mayStillBeCharged?: boolean | undefined;
+}): LangwatchModelsDoorAnswer {
   const code = "model_call_incomplete";
-  const message = "LangWatch models could not finish this call; usage shows what it was charged";
+  const message = mayStillBeCharged
+    ? "LangWatch models could not finish this call; usage shows what it was charged so far, and a model that did not answer in time may still be charged"
+    : "LangWatch models could not finish this call; usage shows what it was charged";
   return { status: 422, body: { error: { type: code, code, message }, usage } };
 }
 
@@ -125,18 +168,22 @@ export function handledAnswer(error: unknown): LangwatchModelsDoorAnswer {
 }
 
 /**
- * The judge stopped at the door's deadline: legs it paid for are named in usage, a stop that paid
- * nothing may be retried; any other failure is not the door's to answer.
+ * The judge stopped at the door's deadline: legs it paid for are named in usage, a send left open
+ * may still be charged, a stop that sent nothing may be retried; any other failure is not the
+ * door's to answer.
  */
 export function stoppedAnswer(error: unknown): LangwatchModelsDoorAnswer {
+  const mayStillBeCharged =
+    error instanceof InstantEvalJudgeStoppedError ? error.mayStillBeCharged : undefined;
   if (error instanceof InstantEvalJudgeStoppedError && (error.priceUsd ?? 0) > 0) {
     const usage = {
       input_tokens: error.inputTokens,
       output_tokens: error.outputTokens,
       cost_usd: error.priceUsd ?? 0,
     };
-    return incompleteAnswer(usage);
+    return incompleteAnswer({ usage, mayStillBeCharged });
   }
+  if (mayStillBeCharged) return publicRefusal(NOT_ANSWERED_IN_TIME);
   if (error instanceof InstantEvalJudgeStoppedError || isStopSignal(error)) {
     return publicRefusal(NOT_ANSWERED);
   }

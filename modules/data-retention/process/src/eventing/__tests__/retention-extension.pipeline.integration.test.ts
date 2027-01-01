@@ -6,7 +6,12 @@
  * @see specs/billing/seat-subscription-retention-policy.feature
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import { ClickHouseQueryClient, type QueryDriver, TenantGuard } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseQueryClient,
+  type QueryDriver,
+  SHARED_CLICKHOUSE_TARGET,
+  TenantGuard,
+} from "@langwatch/clickhouse-client";
 import {
   GROWTH_INCLUDED_RETENTION_DAYS,
   retentionCategories,
@@ -77,7 +82,15 @@ function queryClient(client: ClickHouseClient): ClickHouseQueryClient {
       });
     },
   };
-  const routed = new ClickHouseQueryClient({ tenantGuard: new TenantGuard(), driver });
+  const routed = new ClickHouseQueryClient({
+    tenantGuard: new TenantGuard(),
+    driver,
+    placementOf: async () => ({
+      target: SHARED_CLICKHOUSE_TARGET,
+      recordedPrivate: false,
+      origin: null,
+    }),
+  });
   routed.declareIdIndexes({ indexes: DECLARED_ID_INDEXES });
   return routed;
 }
@@ -177,7 +190,7 @@ describe.skipIf(!clickHouseUrl)("retention at upgrade over live ClickHouse", () 
     const billing = eventing.register(billingStandIn());
     eventing.register(app.seatPolicyPipeline());
     const extension = eventing.register(
-      app.retentionExtensionPipeline({ applyRetryDelayMs: () => 10 }),
+      app.retentionExtensionPipeline({ applyRetryDelayMs: () => 10, rewriteWaitMs: () => 1_000 }),
     );
     app.connectRetentionExtensionCommands(extension.commands);
 

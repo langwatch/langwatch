@@ -112,7 +112,7 @@ export function WorkflowEvaluationResultsLayout(props: WorkflowEvaluationResults
             {
               kind: "docs",
               label: "How workflows work",
-              href: "https://docs.langwatch.ai/workflows/building-a-workflow",
+              href: "https://langwatch.ai/docs/workflows/building-a-workflow",
             },
           ]}
         />

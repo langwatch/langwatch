@@ -7,6 +7,7 @@ import { nowInstant } from "@langwatch/time";
 import {
   CLUSTERING_ERROR_CODES,
   ClusteringError,
+  ClusteringTopicsNotStoredError,
   type ClassifiedClusteringError,
   TOPIC_CLUSTERING_RUN_MODE,
   TOPIC_CLUSTERING_SKIP_REASON,
@@ -357,7 +358,7 @@ async function announceRunStarted(params: {
     });
   } catch (error) {
     logger.warn(
-      { projectId, runId, page, attempt, error: errorText(error) },
+      { projectId, runId, page, attempt, error },
       "Could not record clustering run start; running the page anyway (the run shows as in progress only once a page completes)",
     );
   }
@@ -374,8 +375,7 @@ async function recordClusteringFailure(params: {
   classified: ClassifiedClusteringError;
 }): Promise<void> {
   const { projectId, runId, page, attempt } = params.context;
-  const errorMessage = errorText(params.error);
-  const { classified } = params;
+  const { classified, error } = params;
   // A user-actionable failure is the customer's to fix, not an incident of
   // ours — it logs at warn, while an internal failure stays at error.
   logger[classified.isUserActionable ? "warn" : "error"](
@@ -384,7 +384,7 @@ async function recordClusteringFailure(params: {
       runId,
       page,
       attempt,
-      error: errorMessage,
+      error,
       errorCode: classified.code,
     },
     classified.isUserActionable
@@ -397,7 +397,7 @@ async function recordClusteringFailure(params: {
       occurredAt: params.occurredAt,
       runId,
       page,
-      error: errorMessage,
+      error: errorText(error),
       errorCode: classified.code,
       isUserActionable: classified.isUserActionable,
     });
@@ -408,9 +408,9 @@ async function recordClusteringFailure(params: {
         runId,
         page,
         attempt,
-        error: errorMessage,
+        error,
         errorCode: classified.code,
-        recordError: errorText(recordError),
+        recordError,
       },
       "Clustering page failed on final attempt AND recording run_failed failed; the run stalls until the next daily wake abandons it and starts fresh",
     );
@@ -442,7 +442,7 @@ async function recordClusteringSuccess(params: {
     });
   } catch (error) {
     logger.error(
-      { projectId, runId, page, attempt, error: errorText(error), outcome },
+      { projectId, runId, page, attempt, error, outcome },
       "Clustering page succeeded but recording its outcome failed; NOT re-running the page. The run stalls until the next daily wake abandons it and starts fresh",
     );
   }
@@ -516,6 +516,41 @@ async function endedByStanding({
   return true;
 }
 
+/** Throws a failure on for the outbox to retry; one no retry can help is recorded instead. */
+async function settleFailedPage({
+  deps,
+  context,
+  lastAttempt,
+  at,
+  error,
+}: {
+  deps: TopicClusteringDispatchDeps;
+  context: PageContext;
+  lastAttempt: boolean;
+  at: number;
+  error: unknown;
+}): Promise<void> {
+  const { commands, metrics } = deps;
+  if (error instanceof ClusteringTopicsNotStoredError) {
+    // The outbox offers it again and spends no attempt, so a backlog cannot end the run.
+    logger.info({ ...context, error }, "Clustering page waits for its run's topics");
+    throw error;
+  }
+  const classified = deps.classifyError(error);
+  // Attempts below the cap rethrow so the outbox retries with backoff. A user-actionable failure
+  // (no model configured, rejected credentials) is recorded at once: only the customer can fix it.
+  if (!classified.isUserActionable && !lastAttempt) {
+    metrics.incrementPageTotal({ outcome: "failed_retryable" });
+    logger.warn({ ...context, error }, "Clustering page failed; outbox will retry");
+    throw error;
+  }
+  // failed_final is the alertable outcome (ADR-054); failed_retryable is expected provider noise.
+  metrics.incrementPageTotal({
+    outcome: classified.isUserActionable ? "failed_customer" : "failed_final",
+  });
+  await recordClusteringFailure({ commands, context, occurredAt: at, error, classified });
+}
+
 // The `run` intent executor (ADR-051 §4): one clustering page per dispatch.
 // At-least-once + idempotent; outcome commands carry deterministic idempotency keys.
 export function createTopicClusteringRunHandler(
@@ -561,41 +596,12 @@ export function createTopicClusteringRunHandler(
         clusteringPageOf({ payload, projectId: context.projectId }),
       );
     } catch (error) {
-      // A user-actionable failure (no model configured, rejected credentials)
-      // cannot be fixed by retrying — only the customer changing their
-      // configuration can. Record the durable, visible outcome immediately
-      // instead of burning the retry budget re-asking the same question.
-      const classified = deps.classifyError(error);
-      if (classified.isUserActionable) {
-        deps.metrics.incrementPageTotal({ outcome: "failed_customer" });
-        await recordClusteringFailure({
-          commands,
-          context,
-          occurredAt: clock(),
-          error,
-          classified,
-        });
-        return;
-      }
-      // Attempts below the cap rethrow so the outbox retries with backoff;
-      // only the final attempt records the durable, visible failure.
-      if (intentContext.attempt < maxAttempts) {
-        deps.metrics.incrementPageTotal({ outcome: "failed_retryable" });
-        logger.warn(
-          { ...context, error: errorText(error) },
-          "Clustering page failed; outbox will retry",
-        );
-        throw error;
-      }
-      // The alertable outcome (ADR-054): retries exhausted, run_failed
-      // recorded. failed_retryable above is expected provider noise.
-      deps.metrics.incrementPageTotal({ outcome: "failed_final" });
-      await recordClusteringFailure({
-        commands,
+      await settleFailedPage({
+        deps,
         context,
-        occurredAt: clock(),
+        lastAttempt: context.attempt >= maxAttempts,
+        at: clock(),
         error,
-        classified,
       });
       return;
     }

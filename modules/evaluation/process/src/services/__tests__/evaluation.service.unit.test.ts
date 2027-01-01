@@ -156,6 +156,10 @@ class FakeMonitorPerformanceRepository extends MonitorPerformanceRepository {
     return this.buckets;
   }
 
+  async findLastRunRows(): Promise<never[]> {
+    return [];
+  }
+
   async findOutcomeRows(): Promise<EvaluatorOutcomeRow[]> {
     return [];
   }
@@ -166,6 +170,10 @@ class FakeMonitorPerformanceRepository extends MonitorPerformanceRepository {
 
   async findTypeVersionRows() {
     return { rows: [], unreadServers: 0 };
+  }
+
+  async findOnlineRunTallies() {
+    return [];
   }
 
   async findTypeProjectRows(): Promise<EvaluatorProjectUsageRow[]> {
