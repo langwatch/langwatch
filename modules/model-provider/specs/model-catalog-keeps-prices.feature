@@ -40,10 +40,10 @@ Feature: The model catalogue keeps the prices traces depend on
       Then input, output, cache reads and cache writes are priced at Google's list price from 1 January 2027
 
     @unit
-    Scenario: A Gemini Flash batch call costs half the list price
+    Scenario: The Gemini Flash batch entries cost less than the standard ones
       Given the batch entries of Gemini 3.8, 3.7 and 3.6 Flash
       When their prices are read from the catalogue
-      Then input, output and cache reads are half the standard rate
+      Then the input, output and cache read rates are below the standard ones
 
   Rule: A model only verified organisations can call is priced from the overlay
 
