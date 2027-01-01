@@ -228,7 +228,8 @@ describe("TriggerQueryRowsService", () => {
       }).service.findSelectedRows({
         trigger: {
           id: "trigger-1",
-          query: "SELECT TraceId, EvaluationId, Passed FROM evaluations WHERE Passed = 0",
+          query:
+            "SELECT TraceId, EvaluationId, Passed FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
           matchPlan: failingResultsPlan("monitor_1"),
         },
         tenantId: "project-1",

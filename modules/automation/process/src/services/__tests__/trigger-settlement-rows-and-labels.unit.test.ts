@@ -12,7 +12,12 @@ import {
   settlementTrace,
   settlementTrigger,
 } from "../../__tests__/fixtures/settlement.fixtures.ts";
-import { failingResultsPlan, NOTHING_HELD, tracesRowsPlan } from "../../__tests__/testing.ts";
+import {
+  failingResultsPlan,
+  followUpMonitor,
+  NOTHING_HELD,
+  tracesRowsPlan,
+} from "../../__tests__/testing.ts";
 import { DatasetTraceMapperService } from "../dataset-trace-mapper.service.ts";
 
 const rowsQuery = {
@@ -210,6 +215,7 @@ describe("a dataset trigger on evaluations with a column mapping", () => {
       NOTHING_HELD,
       DatasetTraceMapperService.create(),
     );
+    fixture.monitors.push(followUpMonitor({ id: "monitor_1" }));
     const trace = settlementTrace("trace-1");
     // The trace as its own read answers it: no output, and a text in place of what is hidden.
     fixture.traces.records.set("trace-1", {
