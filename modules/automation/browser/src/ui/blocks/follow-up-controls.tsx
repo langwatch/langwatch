@@ -76,7 +76,7 @@ export function NumberDraftInput({
 
 function chipBorderOf({ checked, issueId }: { checked: boolean; issueId?: string | undefined }) {
   if (issueId) return "border.error";
-  return checked ? "orange.muted" : "border";
+  return checked ? "border.emphasized" : "border";
 }
 
 /** One action: its tick, its name, and when folded what it does in grey. */
@@ -118,7 +118,6 @@ export function FollowUpActionChip({
     >
       <Checkbox
         size="sm"
-        colorPalette="orange"
         checked={checked}
         disabled={disabled || offReason !== undefined}
         aria-label={label}
@@ -176,7 +175,7 @@ export function FollowUpIssueLine({
   );
 }
 
-/** The settings of a ticked action: a full-width line under the chips, the accent on its left. */
+/** The settings of a ticked action: a full-width line under the chips. */
 export function FollowUpSettings({
   label,
   children,
@@ -197,9 +196,7 @@ export function FollowUpSettings({
       paddingX={2.5}
       paddingY={1.5}
       borderWidth="1px"
-      borderLeftWidth="2px"
       borderColor="border"
-      borderLeftColor="orange.solid"
       borderRadius="md"
       bg="bg.subtle"
       aria-label={`${label} settings`}

@@ -31,6 +31,8 @@ export type OnlineEvaluationFollowUpActionsProps = {
   scoreRange?: { min: number; max: number };
   /** Whether results carry a score or a pass or fail; undefined when the engine does not say. */
   answers?: "score" | "verdict";
+  /** The variables the evaluation is given, which a dataset column can take. */
+  variables?: readonly string[];
 };
 
 export const OnlineEvaluationFollowUpActionsToken = uiTokens(

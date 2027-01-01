@@ -28,14 +28,18 @@ import {
   useFollowUpParticipants,
   useSaveFollowUpActions,
 } from "../../behavior/use-follow-up-actions.ts";
+import {
+  matchedResultFieldsOf,
+  startingResultMapping,
+} from "../../features/authoring/model/dataset-mapping.ts";
 import { AddParticipants } from "../../features/authoring/ui/sections/add-participants.tsx";
+import { DatasetMappingEditor } from "../../features/authoring/ui/sections/dataset-mapping-editor.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
 import {
   actionWords,
   buildTestFireInput,
   deliverySummary,
   type DeliveryDraft,
-  type NamedRef,
   type SlackDestination,
 } from "../../model/delivery-draft.ts";
 import {
@@ -46,6 +50,7 @@ import {
   deriveFollowUpIssues,
   seenFollowUpIds,
   hasFollowUpIssues,
+  keptMappingOf,
   parseFollowUpBlock,
   tickedAlertDelivery,
   withLiveFollowUps,
@@ -53,6 +58,7 @@ import {
   withShownEdit,
   withStartingScoreLine,
   type FollowUpBlockState,
+  type FollowUpDatasetRef,
   type FollowUpIssues,
   type FollowUpUndrawn,
   type StoredFollowUp,
@@ -195,35 +201,55 @@ function DatasetSettings({
   state,
   onChange,
   datasets,
+  variables,
   onDone,
 }: {
   state: FollowUpBlockState;
   onChange: (state: FollowUpBlockState) => void;
-  datasets: readonly NamedRef[];
+  datasets: readonly FollowUpDatasetRef[];
+  /** The evaluation's variables, which a column can take beside the result's own values. */
+  variables: readonly string[];
   onDone: () => void;
 }) {
+  const { datasetId, kept } = state.dataset;
+  const fields = matchedResultFieldsOf(variables);
+  const columnsOfDataset = (id: string) => datasets.find((d) => d.id === id)?.columns ?? [];
+  const columns = columnsOfDataset(datasetId);
+  const setDataset = (dataset: Partial<FollowUpBlockState["dataset"]>) =>
+    onChange({ ...state, dataset: { ...state.dataset, ...dataset } });
+  const pickDataset = (picked: Extract<DeliveryDraft, { action: "ADD_TO_DATASET" }>) => {
+    const pickedColumns = columnsOfDataset(picked.datasetId);
+    const datasetMapping = startingResultMapping({
+      columns: pickedColumns,
+      fields,
+      readsTrace: true,
+    });
+    setDataset({
+      datasetId: picked.datasetId,
+      kept: pickedColumns.length > 0 ? { ...picked.kept, datasetMapping } : picked.kept,
+    });
+  };
   return (
     <FollowUpSettings label="Add to dataset" onDone={onDone}>
       <DeliveryFields
-        draft={{
-          action: "ADD_TO_DATASET",
-          datasetId: state.dataset.datasetId,
-          kept: state.dataset.kept,
-        }}
+        draft={{ action: "ADD_TO_DATASET", datasetId, kept }}
         slackConnections={[]}
         datasets={datasets}
-        onChange={(draft) =>
-          draft.action === "ADD_TO_DATASET" &&
-          onChange({
-            ...state,
-            dataset: { ...state.dataset, datasetId: draft.datasetId, kept: draft.kept },
-          })
-        }
+        onChange={(draft) => draft.action === "ADD_TO_DATASET" && pickDataset(draft)}
       />
-      <Text textStyle="xs" color="fg.muted">
-        Each failing result fills the dataset's trace_id, passed, score, label and reason columns,
-        and a column per variable of the evaluation, where the dataset has them.
-      </Text>
+      {columns.length > 0 && (
+        <Box flexBasis="100%">
+          <DatasetMappingEditor
+            key={datasetId}
+            columns={[...columns]}
+            mapping={
+              keptMappingOf(kept) ?? startingResultMapping({ columns, fields, readsTrace: false })
+            }
+            matchedResultFields={fields}
+            onMappingChange={(datasetMapping) => setDataset({ kept: { ...kept, datasetMapping } })}
+          />
+        </Box>
+      )}
     </FollowUpSettings>
   );
 }
@@ -342,6 +368,7 @@ function FollowUpChips({
   isBatch,
   leaveBatch,
   scoreLine,
+  variables,
 }: {
   projectId: string;
   state: FollowUpBlockState;
@@ -349,7 +376,7 @@ function FollowUpChips({
   stateAsSet: FollowUpBlockState;
   setState: (state: FollowUpBlockState) => void;
   slackConnections: readonly SlackDestination[];
-  datasets: readonly NamedRef[];
+  datasets: readonly FollowUpDatasetRef[];
   datasetsLoaded: boolean;
   issues: FollowUpIssues;
   showIssues: boolean;
@@ -361,6 +388,7 @@ function FollowUpChips({
   leaveBatch: OnlineEvaluationFollowUpActionsProps["leaveBatch"];
   /** Where an average score alert starts. */
   scoreLine: number;
+  variables: readonly string[];
 }) {
   const [open, setOpen] = useState<Kind | undefined>(undefined);
   const isOffAtBatch = (kind: Kind) => isOffAtBatchLevel({ kind, state, isBatch });
@@ -431,6 +459,7 @@ function FollowUpChips({
           state={state}
           onChange={setState}
           datasets={datasets}
+          variables={variables}
           onDone={() => setOpen(undefined)}
         />
       )}
@@ -582,6 +611,7 @@ export function FollowUpActionsBlock({
   leaveBatch,
   scoreRange,
   answers,
+  variables = [],
 }: OnlineEvaluationFollowUpActionsProps) {
   const host = useAutomationHost();
   const stored = useFollowUpActions({ projectId, monitorId });
@@ -706,6 +736,7 @@ export function FollowUpActionsBlock({
       isBatch={isBatch}
       leaveBatch={leaveBatch}
       scoreLine={scoreLine}
+      variables={variables}
       automationsHref={(triggerId) =>
         `/${slug}/automations/automations?drawer.open=automationStatement&drawer.automationId=${triggerId}`
       }

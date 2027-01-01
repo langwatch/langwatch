@@ -4,7 +4,7 @@
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { Trace } from "@langwatch/trace-contract";
-import { cleanup } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -169,5 +169,55 @@ describe("given an evaluator being set up against sample traces", () => {
 
       expect(threadReadInput().withEditOverlay).toBe(false);
     });
+  });
+});
+
+describe("given a follow-up of an online evaluation", () => {
+  const FIELDS = [
+    { key: "Reason", label: "Reason" },
+    { key: "input", label: "input" },
+  ];
+
+  /** @scenario "A column takes another value of the evaluation or a field of the trace" */
+  it("offers the evaluation's values above the trace's and maps the one picked", () => {
+    const setTraceMapping = vi.fn();
+    renderWithDesignSystem(
+      <EvaluatorTracesMapping
+        traceMapping={{ mapping: { notes: { source: "input" } }, expansions: [] }}
+        targetFields={["notes"]}
+        setTraceMapping={setTraceMapping}
+        matchedResultFields={FIELDS}
+      />,
+    );
+    const picker = screen.getByRole("combobox", { name: "Value for notes" });
+    expect(
+      within(picker)
+        .getAllByRole("group")
+        .map((group) => group.getAttribute("label")),
+    ).toEqual(["This Evaluation", "Current Trace", "Current Thread"]);
+
+    fireEvent.change(picker, { target: { value: "matched_result:Reason" } });
+
+    expect(picker).toHaveValue("matched_result:Reason");
+    expect(setTraceMapping).toHaveBeenLastCalledWith({
+      mapping: { notes: expect.objectContaining({ source: "matched_result", key: "Reason" }) },
+      expansions: [],
+    });
+  });
+
+  /** @scenario "A column takes another value of the evaluation or a field of the trace" */
+  it("keeps showing a mapped variable the evaluation no longer has", () => {
+    renderWithDesignSystem(
+      <EvaluatorTracesMapping
+        traceMapping={{
+          mapping: { notes: { source: "matched_result", key: "gone" } },
+          expansions: [],
+        }}
+        targetFields={["notes"]}
+        matchedResultFields={FIELDS}
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Value for notes" })).toHaveDisplayValue("gone");
   });
 });

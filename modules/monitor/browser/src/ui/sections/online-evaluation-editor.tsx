@@ -917,6 +917,7 @@ export function OnlineEvaluationEditor({
                         leaveBatch={leaveBatchOf(what)}
                         scoreRange={scoreRangeOf(running)}
                         answers={answersOf(running)}
+                        variables={form.variables}
                       />
                     ) : undefined
                   }

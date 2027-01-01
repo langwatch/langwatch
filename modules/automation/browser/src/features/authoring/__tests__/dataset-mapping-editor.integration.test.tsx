@@ -73,8 +73,8 @@ vi.mock("@langwatch/dataset-client", () => ({
 }));
 
 const { fakeAutomationHost, renderWithAutomationHost } = await import("../../../testing.tsx");
-const { default: client, deriveMappingFromColumns } =
-  await import("../ui/sections/dataset.client.tsx");
+const { default: client } = await import("../ui/sections/dataset.client.tsx");
+const { deriveMappingFromColumns } = await import("../model/dataset-mapping.ts");
 
 const ctx: ConfigFormCtx = {
   projectId: "project-1",

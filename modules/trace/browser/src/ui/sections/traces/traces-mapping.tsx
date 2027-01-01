@@ -20,6 +20,7 @@ import { useAnnotationsByTraceIds } from "../../../behavior/use-annotations-by-t
 import {
   availableExpansionsFor,
   datasetEntriesFor,
+  type KeyOption,
   type LocalTraceMappingState,
   mappingStateDiffers,
   mappingStateWithDefaults,
@@ -181,6 +182,7 @@ export const TracesMapping = ({
   disableExpansions,
   skipSettingDefaultEdges,
   shouldApplyCorrections = false,
+  matchedResultFields,
 }: {
   titles?: string[];
   traces: Trace[];
@@ -198,6 +200,8 @@ export const TracesMapping = ({
    * Whether the traces handed in already carry the reviewer's corrections.
    */
   shouldApplyCorrections?: boolean;
+  /** What a column can read off the evaluation result an automation matched, where it has one. */
+  matchedResultFields?: readonly KeyOption[];
 }) => {
   const { project } = useOrganizationTeamProject();
   const projectId = project?.id;
@@ -322,6 +326,7 @@ export const TracesMapping = ({
               annotationScoreOptions,
               names,
               availableExpansions,
+              matchedResultFields,
               update,
             }
           }

@@ -4,6 +4,7 @@
  */
 import type { FollowUpActionDraft } from "@langwatch/automation-contract";
 
+import { columnsOf } from "../features/authoring/model/dataset-mapping.ts";
 import { provesDatasetDeletion } from "../model/dataset-list.ts";
 import type { NamedRef } from "../model/delivery-draft.ts";
 import type { FollowUpBlockState } from "../model/follow-up-block.ts";
@@ -55,7 +56,11 @@ export function useFollowUpDestinations({ projectId }: { projectId: string }) {
       name,
       kind,
     })),
-    datasets: (datasets.data ?? []).map(({ id, name }) => ({ id, name })),
+    datasets: (datasets.data ?? []).map((dataset) => ({
+      id: dataset.id,
+      name: dataset.name,
+      columns: columnsOf(dataset).map((column) => column.name),
+    })),
     datasetsLoaded: provesDatasetDeletion(datasets),
   };
 }

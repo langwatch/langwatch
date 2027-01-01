@@ -144,6 +144,7 @@ type TraceMappingSource =
   | "threads"
   | "threads_until_current"
   | "formatted_trace"
+  | "matched_result"
   | "";
 
 /** A thread field a mapping row reads (restated, §10.1). */
@@ -177,6 +178,8 @@ export type EvaluatorTracesMappingProps = {
   traceMapping?: EvaluatorTracesMappingState;
   setTraceMapping?: (mapping: EvaluatorTracesMappingState) => void;
   disableExpansions?: boolean;
+  /** What a column can read off the evaluation result an automation matched, where it has one. */
+  matchedResultFields?: readonly { key: string; label: string }[];
 };
 
 /** One row another screen holds, as text by value name: `input`, `output`, `expected_output`. */

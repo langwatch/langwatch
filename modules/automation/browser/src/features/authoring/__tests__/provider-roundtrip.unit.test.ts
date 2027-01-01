@@ -8,11 +8,11 @@ import {
 import type { SavedTriggerRow } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
+import { deriveMappingFromColumns } from "../model/dataset-mapping.ts";
 import type { DatasetSlice } from "../model/dataset-slice.ts";
 import type { SlackSlice } from "../model/slack-slice.ts";
 import type { AnnotationQueueSlice } from "../ui/sections/annotation-queue.client.tsx";
 import { CLIENT_PROVIDERS } from "../ui/sections/client-providers.ts";
-import { deriveMappingFromColumns } from "../ui/sections/dataset.client.tsx";
 import type { EmailSlice } from "../ui/sections/email.client.tsx";
 
 /**

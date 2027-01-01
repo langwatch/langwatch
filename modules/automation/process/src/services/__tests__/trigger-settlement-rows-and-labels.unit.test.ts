@@ -137,6 +137,61 @@ describe("a dataset trigger on a rows query", () => {
   });
 });
 
+describe("a dataset trigger on evaluations with a column mapping", () => {
+  const mappedFixture = (mapping: Record<string, { source: string; key?: string }>) =>
+    createSettlementFixture(
+      settlementTrigger("ADD_TO_DATASET", {
+        query: "SELECT TraceId, Passed, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1'",
+        matchPlan: failingResultsPlan("monitor_1"),
+        actionParams: { datasetId: "dataset-1", datasetMapping: { mapping, expansions: [] } },
+      }),
+    );
+
+  /** @scenario "A mapped column takes a value of the evaluation result that matched" */
+  it("adds a row per result, each with its own values beside the trace's", async () => {
+    const fixture = mappedFixture({
+      notes: { source: "matched_result", key: "Reason" },
+      question: { source: "matched_result", key: "input" },
+      trace: { source: "trace_id" },
+    });
+    fixture.queryRows.rows.set("trace-1", [
+      { TraceId: "trace-1", Passed: 0, Reason: "too rude", input: "hi" },
+      { TraceId: "trace-1", Passed: 0, Reason: "too long", input: "hello" },
+    ]);
+
+    await persist(fixture);
+
+    expect(appendedRecords(fixture)).toEqual([
+      { id: "trigger-1-trace-1-0", traceId: "trace-1", notes: "too rude", question: "hi" },
+      { id: "trigger-1-trace-1-1", traceId: "trace-1", notes: "too long", question: "hello" },
+    ]);
+  });
+
+  /** @scenario "Columns read only off the matched result need no trace" */
+  it("adds the result's values without reading the trace", async () => {
+    const fixture = mappedFixture({
+      notes: { source: "matched_result", key: "Reason" },
+      plan: { source: "" },
+    });
+    fixture.traces.records.clear();
+    fixture.queryRows.rows.set("trace-1", [{ TraceId: "trace-1", Reason: "too rude" }]);
+
+    await persist(fixture);
+
+    expect(appendedRecords(fixture)).toEqual([{ id: "trigger-1-trace-1-0", notes: "too rude" }]);
+  });
+
+  /** @scenario "A mapped value the matched result does not hold leaves its column empty" */
+  it("leaves a column empty when its variable is gone", async () => {
+    const fixture = mappedFixture({ notes: { source: "matched_result", key: "gone" } });
+    fixture.queryRows.rows.set("trace-1", [{ TraceId: "trace-1", Reason: "too rude" }]);
+
+    await persist(fixture);
+
+    expect(appendedRecords(fixture)).toEqual([{ id: "trigger-1-trace-1-0", notes: "" }]);
+  });
+});
+
 describe("an ADD_LABEL trigger", () => {
   /** @scenario "A matched trace gets the trigger's label with the trigger as its source" */
   it("labels the trace with the trigger as source, holding no claim and no ceiling slot", async () => {

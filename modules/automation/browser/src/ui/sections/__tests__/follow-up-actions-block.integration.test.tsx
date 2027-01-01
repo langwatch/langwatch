@@ -4,8 +4,10 @@
  * with defaults, saved actions fold to a summary, and the registered save writes the whole set.
  */
 import type { OnlineEvaluationSavedHandler } from "@langwatch/monitor-client";
+import type { EvaluatorTracesMappingProps } from "@langwatch/trace-client";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const reads = vi.hoisted(() => ({
@@ -13,7 +15,7 @@ const reads = vi.hoisted(() => ({
   refetchFails: false,
   refetchGate: undefined as Promise<void> | undefined,
   slack: [] as { id: string; name: string; kind: string }[],
-  datasets: [] as { id: string; name: string }[],
+  datasets: [] as { id: string; name: string; columnTypes?: { name: string; type: string }[] }[],
   queues: [] as { id: string; name: string }[],
   members: [] as { user: { id: string; name: string } }[],
   save: vi.fn(),
@@ -70,6 +72,43 @@ vi.mock("../../../behavior/automation-api.ts", () => {
   };
   return { api, automationApi: api, slackApi };
 });
+
+// Trace's mapping editor, stood in by one picker per column over the same props.
+vi.mock("../../../behavior/lent-peers.tsx", () => ({
+  TracesMapping: ({
+    targetFields,
+    traceMapping,
+    matchedResultFields = [],
+    setTraceMapping,
+  }: EvaluatorTracesMappingProps) => {
+    const mapping = traceMapping?.mapping ?? {};
+    const reported = useRef(false);
+    useEffect(() => {
+      if (!reported.current) setTraceMapping?.({ mapping, expansions: [] });
+      reported.current = true;
+    });
+    return targetFields.map((field) => (
+      <select
+        key={field}
+        aria-label={`Value for ${field}`}
+        value={[mapping[field]?.source, mapping[field]?.key].filter(Boolean).join(":")}
+        onChange={({ target }) => {
+          const [source = "", key = ""] = target.value.split(":");
+          const entry = { source, key } as (typeof mapping)[string];
+          setTraceMapping?.({ mapping: { ...mapping, [field]: entry }, expansions: [] });
+        }}
+      >
+        <option value="">None</option>
+        {matchedResultFields.map(({ key, label }) => (
+          <option key={key} value={`matched_result:${key}`}>
+            {label}
+          </option>
+        ))}
+        <option value="trace_id">trace_id</option>
+      </select>
+    ));
+  },
+}));
 
 // The real dataset client, answered by withPeerReads, in place of the setup file's empty list.
 vi.unmock("@langwatch/dataset-client");
@@ -149,6 +188,7 @@ function renderBlock(
           leaveBatch={leaveBatch}
           scoreRange={range}
           answers={read === "unknown" ? undefined : read}
+          variables={["input", "output"]}
           onBlockedChange={(blocked: boolean) => {
             registered.blocked = blocked;
           }}
@@ -939,6 +979,110 @@ describe("FollowUpActionsBlock", () => {
           headers: { Authorization: "__kept__" },
           bodyTemplate: "{{trace_id}}",
         },
+      });
+    });
+
+    describe("when its dataset has columns", () => {
+      const columnsOf = (...names: string[]) => names.map((name) => ({ name, type: "string" }));
+      const FAILS = `SELECT TraceId, Passed, Score, Label, Reason FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Passed = 0`;
+      const toDataset = (actionParams: Record<string, unknown>) => ({
+        ...slackOnFail,
+        id: "trigger-3",
+        action: "ADD_TO_DATASET",
+        query: FAILS,
+        actionParams: { datasetId: "ds-1", ...actionParams },
+      });
+      const valueOf = (column: string) =>
+        screen.getByRole("combobox", { name: `Value for ${column}` });
+      const savedMapping = () =>
+        reads.save.mock.calls[0]?.[0].actions[0].actionParams.datasetMapping.mapping;
+
+      /** @scenario "A picked dataset shows what fills each of its columns" */
+      it("starts each column on the value of its name and saves that", async () => {
+        reads.datasets = [
+          {
+            id: "ds-1",
+            name: "Fails",
+            columnTypes: columnsOf("trace_id", "input", "reason", "notes"),
+          },
+        ];
+        const { registered } = renderBlock();
+        await userEvent.click(screen.getByRole("checkbox", { name: "Add to dataset" }));
+        await screen.findByRole("option", { name: "Fails" });
+        await userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to" }), "ds-1");
+
+        expect(valueOf("trace_id")).toHaveValue("trace_id");
+        expect(valueOf("input")).toHaveValue("matched_result:input");
+        expect(valueOf("reason")).toHaveValue("matched_result:Reason");
+        expect(valueOf("notes")).toHaveValue("");
+
+        await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+        expect(savedMapping()).toEqual({
+          trace_id: { source: "trace_id", key: "", subkey: "" },
+          input: { source: "matched_result", key: "input", subkey: "" },
+          reason: { source: "matched_result", key: "Reason", subkey: "" },
+          notes: { source: "", key: "", subkey: "" },
+        });
+      });
+
+      /** @scenario "A column takes another value of the evaluation or a field of the trace" */
+      it("saves the value picked for a column and keeps the others", async () => {
+        reads.datasets = [{ id: "ds-1", name: "Fails", columnTypes: columnsOf("input", "notes") }];
+        const input = { source: "metadata", key: "question" };
+        reads.followUps = [toDataset({ datasetMapping: { mapping: { input }, expansions: [] } })];
+        const { registered } = renderBlock();
+        await userEvent.click(screen.getByRole("button", { name: "Change Add to dataset" }));
+        await waitFor(() => expect(valueOf("notes")).toBeInTheDocument());
+        expect(
+          within(valueOf("notes"))
+            .getAllByRole("option")
+            .map((option) => option.textContent),
+        ).toEqual(["None", "Passed", "Score", "Label", "Reason", "input", "output", "trace_id"]);
+
+        await userEvent.selectOptions(valueOf("notes"), "Reason");
+        await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+        expect(savedMapping()).toEqual({
+          input,
+          notes: { source: "matched_result", key: "Reason" },
+        });
+      });
+
+      /** @scenario "A saved dataset action with no mapping shows what it fills today" */
+      it("shows the columns an action without a mapping fills, as no change", async () => {
+        reads.datasets = [
+          {
+            id: "ds-1",
+            name: "Fails",
+            columnTypes: columnsOf("TraceId", "passed", "output", "timestamp"),
+          },
+        ];
+        reads.followUps = [toDataset({})];
+        const { registered } = renderBlock();
+        await userEvent.click(screen.getByRole("button", { name: "Change Add to dataset" }));
+        await waitFor(() => expect(valueOf("TraceId")).toHaveValue("trace_id"));
+
+        expect(valueOf("passed")).toHaveValue("matched_result:Passed");
+        expect(valueOf("output")).toHaveValue("matched_result:output");
+        expect(valueOf("timestamp")).toHaveValue("");
+        expect(registered.changed).toBe(false);
+      });
+
+      /** @scenario "A dataset whose columns are all empty asks for a value" */
+      it("blocks the save while no column takes a value", async () => {
+        reads.datasets = [{ id: "ds-1", name: "Fails", columnTypes: columnsOf("notes") }];
+        const { registered } = renderBlock({ monitorId: MONITOR, showIssues: true });
+        await userEvent.click(screen.getByRole("checkbox", { name: "Add to dataset" }));
+        await screen.findByRole("option", { name: "Fails" });
+        await userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to" }), "ds-1");
+
+        expect(screen.getByTestId("follow-up-dataset-issue")).toHaveTextContent(
+          "Add to dataset: Pick a value for at least one column.",
+        );
+        expect(registered.blocked).toBe(true);
+
+        await userEvent.selectOptions(valueOf("notes"), "Reason");
+        expect(registered.blocked).toBe(false);
       });
     });
 

@@ -1,4 +1,6 @@
 /** A dataset row from a rows statement's selected columns (trigger-dataset-rows.feature). */
+import { MATCHED_RESULT_SOURCE } from "@langwatch/dataset-contract";
+
 export type TriggerDatasetCell = string | number;
 
 const TRACE_ID_COLUMN = "TraceId";
@@ -106,4 +108,35 @@ export function withEvaluationVariables(input: {
   inputs: Readonly<Record<string, unknown>>;
 }): Record<string, TriggerDatasetCell> {
   return { ...datasetCellsOf(input.inputs), ...input.cells };
+}
+
+/** A saved mapping apart: the columns read off the trace, and those the matched result fills. */
+export function splitMatchedResultColumns<
+  Entry extends Readonly<{ source: string; key?: string | undefined }>,
+>(
+  mapping: Readonly<Record<string, Entry>>,
+): { fromTrace: Record<string, Entry>; fromResult: ReadonlyMap<string, string> } {
+  const fromTrace: Record<string, Entry> = {};
+  const fromResult = new Map<string, string>();
+  for (const [column, entry] of Object.entries(mapping)) {
+    if (entry.source === MATCHED_RESULT_SOURCE) fromResult.set(column, entry.key ?? "");
+    else fromTrace[column] = entry;
+  }
+
+  return { fromTrace, fromResult };
+}
+
+/** One row per matched result and trace entry; a value the result does not hold stays empty. */
+export function withMatchedResultCells(input: {
+  entries: readonly Record<string, TriggerDatasetCell>[];
+  results: readonly Readonly<Record<string, TriggerDatasetCell>>[];
+  fromResult: ReadonlyMap<string, string>;
+}): Record<string, TriggerDatasetCell>[] {
+  return input.results.flatMap((cells) => {
+    const filled = Object.fromEntries(
+      [...input.fromResult].map(([column, key]) => [column, cells[key] ?? ""]),
+    );
+
+    return input.entries.map((entry) => ({ ...entry, ...filled }));
+  });
 }

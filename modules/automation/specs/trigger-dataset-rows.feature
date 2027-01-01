@@ -78,6 +78,24 @@ Feature: A dataset trigger on a query appends the columns its query selects
       When a matched trace is dispatched to the dataset
       Then the row is built from the mapping and the statement is not read
 
+    @unit
+    Scenario: A mapped column takes a value of the evaluation result that matched
+      Given a dataset trigger on evaluations whose mapping fills notes from the result's reason, question from its variable input and trace from the trace id
+      When a trace with two failing results is dispatched to the dataset
+      Then a row is added per result, with that result's reason and input and the trace's id
+
+    @unit
+    Scenario: Columns read only off the matched result need no trace
+      Given a dataset trigger on evaluations whose mapping fills notes from the result's reason and nothing from the trace
+      When the matched trace can no longer be read
+      Then the row still holds the result's reason
+
+    @unit
+    Scenario: A mapped value the matched result does not hold leaves its column empty
+      Given a dataset trigger on evaluations whose mapping fills notes from a variable the evaluation no longer has
+      When a matched trace is dispatched to the dataset
+      Then the row is added with notes empty
+
   Rule: A sample rate keeps a stable share of matches
 
     @unit

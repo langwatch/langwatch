@@ -142,6 +142,35 @@ Feature: Follow-up actions in the online evaluation editor
       Then a line offers the datasets of the project
 
     @integration
+    Scenario: A picked dataset shows what fills each of its columns
+      Given a dataset with the columns trace_id, input, reason and notes
+      And the evaluation is given the variables input and output
+      When the member picks it under "Add to dataset"
+      Then trace_id starts on the trace id, input on the evaluation's input and reason on its reason
+      And notes starts empty
+      And the save writes that mapping
+
+    @integration
+    Scenario: A column takes another value of the evaluation or a field of the trace
+      Given a saved "Add to dataset" action whose dataset has the columns input and notes
+      When the member fills notes from the evaluation's reason
+      Then each column offers the evaluation's result and variables above the trace's fields
+      And the save keeps the other columns as they were
+
+    @integration
+    Scenario: A saved dataset action with no mapping shows what it fills today
+      Given an "Add to dataset" action saved before columns could be mapped
+      When the member opens it
+      Then trace_id, passed, score, label, reason and each variable's column show their value
+      And the other columns are empty, and nothing counts as changed
+
+    @integration
+    Scenario: A dataset whose columns are all empty asks for a value
+      Given none of the picked dataset's columns matches a value by name
+      When the member saves
+      Then "Pick a value for at least one column." shows next to "Add to dataset"
+
+    @integration
     Scenario: Add a label names the label and saves it over the failing results
       When the member ticks "Add a label" and names it "needs-review"
       And the evaluation saves as "monitor_1"
