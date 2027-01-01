@@ -131,7 +131,8 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When a guardrail call over the API or the gateway leaves out a field the check required
     Then the judge reads what was sent, and the guardrail passes or blocks on its answer
     And a guardrail with no text at all is skipped and passes on a self-hosted install
-    And with the editor on the guardrail does not pass, and names the field
+    And with the editor on a guardrail over the API does not pass, and names the field
+    And with the editor on a gateway guardrail skips the check, and the reason names the field
 
   @unit
   Scenario: A moved check on an Azure model misses a field before any judge is asked

@@ -170,22 +170,29 @@ describe("EvaluationMovedJudgeService", () => {
   });
 
   /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
-  it.each([
-    ["the API", { isGuardrail: true }],
-    ["the gateway", { guardrailDirection: "request" }],
-  ] as const)(
-    "judges a guardrail of %s with the editor off, refuses it on",
-    async (_, guardrail) => {
-      const types = ["langevals/llm_answer_match"];
-      const refused = { code: "evaluator_missing_field" };
+  it("judges a guardrail of both doors with the editor off", async () => {
+    const off = movedFrom(["langevals/llm_answer_match"], { isEditorOn: false });
 
-      expect(await movedFrom(types, { isEditorOn: false }).skipsOf(guardrail)).toEqual([]);
-      await expect(movedFrom(types).skipsOf(guardrail)).rejects.toMatchObject(refused);
-      await expect(movedFrom(types, { isEditorOn: false }).skipsOf()).rejects.toMatchObject(
-        refused,
-      );
-    },
-  );
+    expect(await off.skipsOf({ isGuardrail: true })).toEqual([]);
+    expect(await off.skipsOf({ guardrailDirection: "request" })).toEqual([]);
+    await expect(off.skipsOf()).rejects.toMatchObject({ code: "evaluator_missing_field" });
+  });
+
+  /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
+  it("refuses a guardrail of the API with the editor on, and skips one of the gateway", async () => {
+    const { skipsOf } = movedFrom(["langevals/llm_answer_match"]);
+
+    await expect(skipsOf({ isGuardrail: true })).rejects.toMatchObject({
+      code: "evaluator_missing_field",
+    });
+    expect(await skipsOf({ guardrailDirection: "request" })).toEqual([
+      {
+        status: "skipped",
+        details:
+          "Skipped: LLM Answer Match needs the expected output, which this call does not have.",
+      },
+    ]);
+  });
 
   /** @scenario "A moved check online with the new editor off is judged as before" */
   it("judges an online run with the editor off, and reads no versions", async () => {
