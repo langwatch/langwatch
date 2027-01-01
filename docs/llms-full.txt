@@ -66092,10 +66092,10 @@ LangWatch helps you understand every user interaction (**Thread**), each individ
     **Option A: CLI login (recommended for local development)**
 
     ```bash
-    npx langwatch login
+    npx langwatch login --project
     ```
 
-    This opens your browser to authenticate and adds `LANGWATCH_API_KEY` to your local `.env` file.
+    This opens your browser, where you pick a project, and adds its `LANGWATCH_API_KEY` to your local `.env` file.
 
     **Option B: Create a key manually**
 
@@ -66103,12 +66103,13 @@ LangWatch helps you understand every user interaction (**Thread**), each individ
 
     ```bash .env
     LANGWATCH_API_KEY="sk-lw-..."
-    LANGWATCH_PROJECT_ID="your-project-id"
     ```
 
     <Note>
-      Keys created from **Settings → API Keys** (both personal and service) require `LANGWATCH_PROJECT_ID` so the SDK knows which project to send traces to. You can find the project ID in your project settings or URL.
+      A key scoped to one project works on its own. For a key scoped to a team, the organization or several projects, also add `LANGWATCH_PROJECT_ID="your-project-id"` to `.env`. The id is in **Settings > Projects** and in the project URL.
     </Note>
+
+    The examples below also call OpenAI, so add `OPENAI_API_KEY` to the same `.env` file.
 
   </Step>
 
@@ -66136,14 +66137,19 @@ LangWatch helps you understand every user interaction (**Thread**), each individ
     <CodeGroup>
 
 ```bash Python
-pip install langwatch
+pip install langwatch openai python-dotenv
 # or
-uv add langwatch
+uv add langwatch openai python-dotenv
 ```
 
-```bash JavaScript
-npm install langwatch
+```bash Node.js
+npm install langwatch ai @ai-sdk/openai @ai-sdk/otel
 ```
+
+```bash Next.js
+npm install langwatch ai @ai-sdk/openai @ai-sdk/otel
+```
+
 ```bash Go
 go get github.com/langwatch/langwatch/sdks/go
 go get github.com/langwatch/langwatch/sdks/go/instrumentation/openai
@@ -66153,53 +66159,82 @@ go get github.com/langwatch/langwatch/sdks/go/instrumentation/openai
   </Step>
 
   <Step title="Add LangWatch to your project">
-    Initialize the SDK within your project:
+    Initialize the SDK within your project. Save the Python example as `app.py` and run `python app.py`, or save the Node.js one as `app.mjs` and run `node --env-file=.env app.mjs`.
+
+    On AI SDK 6, leave out `@ai-sdk/otel` and `registerTelemetry`, and pass `experimental_telemetry: { isEnabled: true }` to each call.
 
     <CodeGroup>
 
 ```python Python
 import langwatch
-import os
-from langwatch.instrumentors import OpenAIInstrumentor
+from dotenv import load_dotenv
+from openai import OpenAI
 
-langwatch.setup(
-    api_key=os.getenv("LANGWATCH_API_KEY"), # Your LangWatch API key
-    project_id=os.getenv("LANGWATCH_PROJECT_ID"), # Required for service API keys
-    instrumentors=[OpenAIInstrumentor()] # Add the instrumentor for your LLM
-)
+load_dotenv()  # reads LANGWATCH_API_KEY and OPENAI_API_KEY from .env
+langwatch.setup()
+client = OpenAI()
+
+
+@langwatch.trace()
+def ask(question: str):
+    langwatch.get_current_trace().autotrack_openai_calls(client)
+    response = client.chat.completions.create(
+        model="gpt-6-luna",
+        messages=[{"role": "user", "content": question}],
+    )
+    return response.choices[0].message.content
+
+
+print(ask("How many calories do I burn jumping to conclusions?"))
 ```
 
-```javascript JavaScript
-// ./next.config.js - Enable the Next.js instrumentation hook
-/** @type {import('next').NextConfig} */
-const nextConfig = {
-  experimental: {
-    instrumentationHook: true,
-  },
-};
+```javascript Node.js
+// app.mjs
+import { setupObservability } from "langwatch/observability/node";
+import { generateText, registerTelemetry } from "ai";
+import { OpenTelemetry } from "@ai-sdk/otel";
+import { openai } from "@ai-sdk/openai";
 
-module.exports = nextConfig;
+const observability = setupObservability({ serviceName: "your-app-name" });
+registerTelemetry(new OpenTelemetry()); // AI SDK 7 emits no spans without this
 
+const { text } = await generateText({
+  model: openai("gpt-6-luna"),
+  prompt: "How many calories do I burn jumping to conclusions?",
+});
+console.log(text);
+
+await observability.shutdown(); // send the trace before the script exits
+```
+
+```typescript Next.js
 // ./src/instrumentation.node.ts - Configure LangWatch export (reads LANGWATCH_API_KEY)
 import { setupObservability } from "langwatch/observability/node";
+import { registerTelemetry } from "ai";
+import { OpenTelemetry } from "@ai-sdk/otel";
 
 setupObservability({ serviceName: "your-app-name" }); // Give your service a clear name
+registerTelemetry(new OpenTelemetry()); // AI SDK 7 emits no spans without this
 
 // ./src/instrumentation.ts - Load it on the Node.js runtime only
+// (Next.js 14 and earlier also needs experimental.instrumentationHook: true)
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     await import("./instrumentation.node");
   }
 }
 
-// ./src/index.ts - Enable telemetry where needed
-const result = await generateText({
-  model: openai("gpt-6-luna"),
-  prompt: "How many calories do I burn jumping to conclusions?",
-  experimental_telemetry: {
-    isEnabled: true, // Ensure telemetry is active for relevant operations
-  },
-});
+// ./src/app/api/ask/route.ts - any call to the AI SDK is now traced
+import { generateText } from "ai";
+import { openai } from "@ai-sdk/openai";
+
+export async function GET() {
+  const { text } = await generateText({
+    model: openai("gpt-6-luna"),
+    prompt: "How many calories do I burn jumping to conclusions?",
+  });
+  return Response.json({ text });
+}
 ```
 ```go Go
 package main
