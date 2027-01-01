@@ -3,6 +3,7 @@
  * schema checks and trail row, over billing's API as a stand-in.
  * @see modules/staff-access/specs/staff-access-functions-billing.feature
  */
+import { retentionCategories, type RetentionPolicy } from "@langwatch/data-retention-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -138,6 +139,87 @@ describe("the billing ops functions", () => {
       expect(asked.ranges).toEqual([]);
     });
 
+    /** @scenario "billing.growth_storage lists the Growth organizations at the default days" */
+    it("pages the organizations at the default days, with no full id", async () => {
+      const asked = { organizations: [] as string[], ranges: [] as [number, number][] };
+      const { call, state } = await caller({
+        billing: cloudBilling(asked),
+        scopes: ["ops:read"],
+        functions: ["billing.growth_storage"],
+      });
+      const at = new Date("2026-11-01T00:00:00Z");
+      const rule = (
+        overrides: Pick<RetentionPolicy, "organizationId" | "scopeType" | "category"> &
+          Partial<RetentionPolicy>,
+      ): RetentionPolicy => ({
+        id: `rule_${state.storedRetention.rules.length}`,
+        scopeId: overrides.organizationId,
+        retentionDays: 91,
+        createdAt: at,
+        updatedAt: at,
+        ...overrides,
+      });
+      for (const category of retentionCategories) {
+        state.storedRetention.rules.push(
+          rule({ organizationId: "org_initech", scopeType: "ORGANIZATION", category }),
+        );
+      }
+      state.storedRetention.rules.push(
+        rule({
+          organizationId: ACME,
+          scopeType: "ORGANIZATION",
+          category: "traces",
+          retentionDays: 63,
+        }),
+      );
+
+      const first = await call("billing.growth_storage", { limit: 1 });
+      const { nextCursor } = first.output as { nextCursor: string };
+      const second = await call("billing.growth_storage", { limit: 1, cursor: nextCursor });
+
+      const byDefault = { days: 49, from: "default" };
+      expect(first).toEqual({
+        name: "billing.growth_storage",
+        rows: 1,
+        output: {
+          items: [
+            {
+              organizationIdEnding: "globex",
+              startedAt: "2026-02-01T00:00:00.000Z",
+              startedAtFrom: "created",
+              leftOutBecause: null,
+              storedDays: { traces: byDefault, scenarios: byDefault, experiments: byDefault },
+            },
+          ],
+          total: 2,
+          truncated: true,
+          nextCursor,
+        },
+      });
+      expect(second.output).toMatchObject({
+        items: [
+          {
+            organizationIdEnding: "g_acme",
+            startedAt: "2026-11-01T00:05:00.000Z",
+            startedAtFrom: "start",
+            leftOutBecause: null,
+            storedDays: {
+              traces: { days: 63, from: "rule" },
+              scenarios: byDefault,
+              experiments: byDefault,
+            },
+          },
+        ],
+        truncated: false,
+        nextCursor: null,
+      });
+      const answered =
+        JSON.stringify([first, second]) + Buffer.from(nextCursor, "base64url").toString();
+      for (const organizationId of [ACME, "org_globex", "org_initech"]) {
+        expect(answered).not.toContain(organizationId);
+      }
+    });
+
     /** @scenario "billing.stripe_prices answers the catalogue with its tax behaviour" */
     it("pages the price catalogue by price id with its tax behaviour", async () => {
       const asked = { organizations: [] as string[], ranges: [] as [number, number][] };
@@ -173,7 +255,7 @@ describe("the billing ops functions", () => {
       const platform = await caller({
         billing: selfHostedBilling(),
         scopes: ["ops:read"],
-        functions: ["billing.stripe_prices", "billing.subscriptions"],
+        functions: ["billing.growth_storage", "billing.stripe_prices", "billing.subscriptions"],
       });
       const org = await caller({
         billing: selfHostedBilling(),
@@ -185,9 +267,9 @@ describe("the billing ops functions", () => {
       await expect(
         codeOf(platform.call("billing.subscriptions", { since: "2026-11-01T00:00:00Z" })),
       ).resolves.toBe("billing_facts_unavailable");
-      await expect(codeOf(platform.call("billing.stripe_prices"))).resolves.toBe(
-        "billing_facts_unavailable",
-      );
+      for (const name of ["billing.stripe_prices", "billing.growth_storage"]) {
+        await expect(codeOf(platform.call(name))).resolves.toBe("billing_facts_unavailable");
+      }
       const trail = await org.repositories.events.findByRequest({
         requestId: org.session.requestId,
       });

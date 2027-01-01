@@ -87,6 +87,7 @@ import { StaffAccessActivityFunctionReadsService } from "../services/staff-acces
 import { StaffAccessAvailabilityService } from "../services/staff-access-availability.service.ts";
 import { StaffAccessBanDomainService } from "../services/staff-access-ban-domain.service.ts";
 import { StaffAccessBillingFunctionReadsService } from "../services/staff-access-billing-function-reads.service.ts";
+import { StaffAccessBillingGrowthStorageReadsService } from "../services/staff-access-billing-growth-storage-reads.service.ts";
 import { StaffAccessCopyService } from "../services/staff-access-copy.service.ts";
 import { StaffAccessDigestFunctionService } from "../services/staff-access-digest-function.service.ts";
 import { StaffAccessDoorService } from "../services/staff-access-door.service.ts";
@@ -370,7 +371,10 @@ export class StaffAccessModule implements StaffAccessApiContract {
           billing: dependencies.billing,
           lease,
         }),
-        billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),
+        billing: StaffAccessBillingFunctionReadsService.create({
+          billing: dependencies.billing,
+          growthStorage: StaffAccessBillingGrowthStorageReadsService.create(dependencies),
+        }),
         experiments: StaffAccessExperimentFunctionReadsService.create({
           projects: dependencies.projects,
           experiments: dependencies.experiments,

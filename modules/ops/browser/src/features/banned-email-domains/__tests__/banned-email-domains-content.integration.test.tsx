@@ -242,7 +242,7 @@ describe("Banned email domains", () => {
         expect(screen.queryByTestId("banned-email-domain-row")).not.toBeInTheDocument(),
       );
       expect(backend.calls.filter((path) => path === "bannedEmailDomains.unban")).toHaveLength(1);
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     });
   });
 

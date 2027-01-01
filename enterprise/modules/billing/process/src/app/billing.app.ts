@@ -59,6 +59,7 @@ import {
   type AutoTopUpTurnOffResult,
   type AutoTopUpView,
   type CreditsSummary,
+  type BillingGrowthPlanFact,
   type BillingSubscriptionCount,
   type OrganizationBillingFacts,
   type PiiChargeability,
@@ -1469,6 +1470,10 @@ export class BillingModule
       since: Temporal.Instant.fromEpochMilliseconds(since),
       until: Temporal.Instant.fromEpochMilliseconds(until),
     });
+  }
+
+  findActiveGrowthPlans(): Promise<BillingGrowthPlanFact[]> {
+    return this.#opsFacts.findActiveGrowthPlans();
   }
 
   findActiveSubscriptions(input: {

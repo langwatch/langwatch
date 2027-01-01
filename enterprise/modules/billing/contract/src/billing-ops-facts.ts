@@ -63,6 +63,14 @@ export type BillingSubscriptionCount = Readonly<{
   organizations: number;
 }>;
 
+/** An organization's active Growth plan, seat or retired tiered. */
+export type BillingGrowthPlanFact = Readonly<{
+  organizationId: string;
+  /** When the subscription became active; null when the row holds no start, as one set by hand can. */
+  startedAt: number | null;
+  createdAt: number;
+}>;
+
 /** How Stripe treats tax on a price; one Stripe adds later reads `other`. */
 export type BillingPriceTaxBehavior = "exclusive" | "inclusive" | "unspecified" | "other";
 

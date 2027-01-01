@@ -4,6 +4,7 @@ import {
   holdsLivePlanSlot,
   isTieredPlan,
   type PlanSlotRow,
+  type PlanTypes,
   SubscriptionAlreadyActiveError,
 } from "@langwatch/enterprise-billing-contract";
 import { generate } from "@langwatch/ksuid";
@@ -71,6 +72,16 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
           createdAt.epochMilliseconds >= since.epochMilliseconds &&
           createdAt.epochMilliseconds < until.epochMilliseconds,
       )
+      .toSorted((left, right) => newestFirst(right, left));
+  }
+
+  async findActiveOnPlans({
+    plans,
+  }: {
+    plans: readonly PlanTypes[];
+  }): Promise<BillingSubscriptionRecord[]> {
+    return this.store.subscriptions
+      .filter(({ status, plan }) => status === ACTIVE && plans.some((each) => each === plan))
       .toSorted((left, right) => newestFirst(right, left));
   }
 

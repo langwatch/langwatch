@@ -3,6 +3,7 @@ import {
   SubscriptionAlreadyActiveError,
   SubscriptionStatus,
   TIERED_PLAN_TYPES,
+  type PlanTypes,
 } from "@langwatch/enterprise-billing-contract";
 import type {
   PrismaClient,
@@ -151,6 +152,21 @@ export class PrismaBillingSubscriptionRepository extends BillingSubscriptionRepo
     // An ops read across organizations: the range is capped at 31 days by its caller.
     const rows = await this.prisma.subscription.findMany({
       where: { createdAt: { gte: toDate(since), lt: toDate(until) } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map(subscriptionRecordOf);
+  }
+
+  async findActiveOnPlans({
+    plans,
+  }: {
+    plans: readonly PlanTypes[];
+  }): Promise<BillingSubscriptionRecord[]> {
+    const rows = await this.prisma.subscription.findMany({
+      where: {
+        status: SubscriptionStatus.ACTIVE as PrismaSubscriptionStatus,
+        plan: { in: [...plans] as PrismaPlanTypes[] },
+      },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     return rows.map(subscriptionRecordOf);

@@ -696,7 +696,12 @@ export const platformPeers = {
         ),
     }),
   dataRetention: (
-    storedRetention: Partial<Pick<DataRetentionApi, "countStoredRetention">> = {},
+    storedRetention: Partial<
+      Pick<
+        DataRetentionApi,
+        "countStoredRetention" | "getPlatformDefaultRetentionDays" | "listOrganizationRules"
+      >
+    > = {},
   ): DataRetentionApi =>
     createApiFixture<DataRetentionApi>({
       ...storedRetention,

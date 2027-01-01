@@ -32,7 +32,7 @@ Feature: Billing ops functions
   @integration
   Scenario: A billing function refuses by name off LangWatch Cloud
     Given a self-hosted deployment, where billing runs no subscriptions
-    When a session calls "org.billing", "billing.subscriptions" or "billing.stripe_prices"
+    When a session calls "org.billing", "billing.subscriptions", "billing.stripe_prices" or "billing.growth_storage"
     Then each is refused 403 with "billing_facts_unavailable"
     And the trail row records the code
 
@@ -47,6 +47,46 @@ Feature: Billing ops functions
   Scenario: billing.subscriptions takes at most 31 days
     When an "ops:read" session calls "billing.subscriptions" over 40 days
     Then it is refused with "staff_function_bad_input"
+
+  @integration
+  Scenario: billing.growth_storage lists the Growth organizations at the default days
+    Given Globex on Growth with no retention rule and no start on its subscription
+    And ACME on Growth with traces at 63 days by its own rule
+    And Initech on Growth with every category at 91 days
+    When an "ops:read" session calls "billing.growth_storage" with a limit of 1
+    Then it answers Globex, then ACME on the next page, each with its start and days per category
+    And each category says whether its days come from a rule or the platform default
+    And Globex's start says it is when the subscription was created
+    And neither the answer nor its cursor holds a name or a full organization id
+
+  @unit
+  Scenario: billing.growth_storage reads the organization's own rules only
+    Given Growth organizations at the default days, at the included days and at days of their own
+    And team and project rules of other days
+    When the function is read
+    Then only those with a category at the default days are listed, by rule or for want of one
+
+  @unit
+  Scenario: billing.growth_storage lists every Growth organization when asked
+    Given Growth organizations at the default days and at other days
+    When the function is read with includeAll
+    Then all of them are listed
+    And each one Growth storage is not for says why
+
+  @unit
+  Scenario: billing.growth_storage leaves out organizations Growth storage is not for
+    Given Growth organizations without a retention rule
+    And one has another paid plan, one a licence, one a Growth subscription unpaid for 21 days
+    And one is on Growth with a newer active Free subscription
+    When the function is read
+    Then the first three are left out, as the one-time Growth storage step leaves them alone
+    And the one with the Free subscription is listed
+
+  @unit
+  Scenario: billing.growth_storage counts an organization with two active Growth subscriptions once
+    Given an organization with an active tiered Growth subscription and two active seat ones
+    When billing answers the active Growth plans
+    Then the organization is answered once, with its earliest start
 
   @integration
   Scenario: billing.stripe_prices answers the catalogue with its tax behaviour

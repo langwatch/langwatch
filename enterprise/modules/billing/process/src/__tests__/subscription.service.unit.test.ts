@@ -95,6 +95,7 @@ const createMockRepository = (): {
   findLastNonCancelled: unconfigured("findLastNonCancelled"),
   findForOrganization: unconfigured("findForOrganization"),
   findCreatedBetween: unconfigured("findCreatedBetween"),
+  findActiveOnPlans: unconfigured("findActiveOnPlans"),
   hasAnyForOrganization: unconfigured("hasAnyForOrganization"),
   createPending: unconfigured("createPending"),
   updateStatus: unconfigured("updateStatus"),

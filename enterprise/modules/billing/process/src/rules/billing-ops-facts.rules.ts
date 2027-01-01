@@ -11,10 +11,13 @@ import {
   STRIPE_PRICE_NAMES,
   type BillingFactPlan,
   type BillingFactState,
+  type BillingGrowthPlanFact,
   type BillingPriceTaxBehavior,
   type OrganizationBillingFacts,
   type StripePriceName,
 } from "@langwatch/enterprise-billing-contract";
+
+import type { BillingSubscriptionRecord } from "../repositories/subscription.repository.ts";
 
 const PLANS: readonly string[] = Object.values(PlanTypes);
 const STATES: Readonly<Record<string, BillingFactState>> = {
@@ -60,4 +63,23 @@ export function billingOrderOf<Row extends { status: string }>(newestFirst: read
   const rank = (row: Row) =>
     Object.hasOwn(BILLING_RANK, row.status) ? (BILLING_RANK[row.status] ?? 1) : 1;
   return newestFirst.toSorted((a, b) => rank(a) - rank(b));
+}
+
+/** One per organization, its earliest start, so a second active row never counts it twice. */
+export function growthPlansOf(rows: readonly BillingSubscriptionRecord[]): BillingGrowthPlanFact[] {
+  const plans = new Map<string, BillingGrowthPlanFact>();
+  for (const row of rows) {
+    const plan: BillingGrowthPlanFact = {
+      organizationId: row.organizationId,
+      startedAt: row.startDate?.epochMilliseconds ?? null,
+      createdAt: row.createdAt.epochMilliseconds,
+    };
+    const held = plans.get(plan.organizationId);
+    if (held === undefined || startOf(plan) < startOf(held)) plans.set(plan.organizationId, plan);
+  }
+  return [...plans.values()];
+}
+
+function startOf({ startedAt, createdAt }: BillingGrowthPlanFact): number {
+  return startedAt ?? createdAt;
 }

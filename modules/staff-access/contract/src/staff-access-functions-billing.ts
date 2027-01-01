@@ -17,6 +17,15 @@ import {
 
 const subscriptionState = z.enum(["pending", "failed", "active", "cancelled", "other"]);
 
+/** One category's days at the organization: its own rule, or the platform default without one. */
+const storedDays = z
+  .object({
+    /** 0 keeps data forever. */
+    days: z.number().int(),
+    from: z.enum(["rule", "default"]),
+  })
+  .strict();
+
 export const STAFF_ACCESS_BILLING_FUNCTIONS = {
   "org.billing": entry({
     title: "Plan, subscription state, seats, failed payments and over-plan state",
@@ -66,6 +75,41 @@ export const STAFF_ACCESS_BILLING_FUNCTIONS = {
           subscriptions: z.number().int(),
           activated: z.number().int(),
           organizations: z.number().int(),
+        })
+        .strict(),
+    ),
+  }),
+  "billing.growth_storage": entry({
+    title: "How many days active Growth organizations store data, per category",
+    scope: "platform",
+    answers:
+      "Which active Growth organizations store a category for the platform default days, since " +
+      "when they are on Growth and how many days each category is stored. Reads active Growth " +
+      "subscriptions and the organizations' own retention rules. Leaves out an organization with " +
+      "another paid plan, a licence or a Growth subscription unpaid for 21 days. includeAll " +
+      "lists every active Growth organization and says why one is left out. Each is named by " +
+      "the last 6 characters of its id only. Reads settings, not the dates stamped on stored rows.",
+    input: z.object({ includeAll: z.boolean().optional(), ...pageInput }).strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          /** The last 6 characters of the organization's id. */
+          organizationIdEnding: z.string(),
+          startedAt: isoTime,
+          /** "created" when the subscription holds no start: when its row was created. */
+          startedAtFrom: z.enum(["start", "created"]),
+          /** Why the storage time Growth includes is not for it; null when it is. */
+          leftOutBecause: z
+            .enum([
+              "no_live_growth_subscription",
+              "other_paid_subscription",
+              "growth_subscription_unpaid",
+              "plan_from_licence",
+            ])
+            .nullable(),
+          storedDays: z
+            .object({ traces: storedDays, scenarios: storedDays, experiments: storedDays })
+            .strict(),
         })
         .strict(),
     ),

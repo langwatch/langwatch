@@ -6,9 +6,12 @@ import {
   BillingPriceCatalogueTooLargeError,
   type BillingFactState,
   type BillingFactSubscription,
+  type BillingGrowthPlanFact,
   type BillingStripePriceFact,
   type BillingSubscriptionCount,
+  GROWTH_SEAT_PLAN_TYPES,
   type OrganizationBillingFacts,
+  PlanTypes,
 } from "@langwatch/enterprise-billing-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 
@@ -23,6 +26,7 @@ import {
   billingOrderOf,
   factPlanOf,
   factStateOf,
+  growthPlansOf,
   pricingModelCodeOf,
   taxBehaviorOf,
 } from "../rules/billing-ops-facts.rules.ts";
@@ -37,7 +41,10 @@ const PRICE_PAGE_TIMEOUT_MS = 10_000;
 
 type OpsFactsDeps = Readonly<{
   isSaas: boolean;
-  subscriptions: Pick<BillingSubscriptionRepository, "findForOrganization" | "findCreatedBetween">;
+  subscriptions: Pick<
+    BillingSubscriptionRepository,
+    "findForOrganization" | "findCreatedBetween" | "findActiveOnPlans"
+  >;
   overPlan: Pick<OverPlanRepository, "findOpenForOrganization">;
   pricing: Pick<OrganizationPricingService, "getPricingModel">;
   /** Billing's Stripe prices; absent where the deployment holds no key. */
@@ -140,6 +147,16 @@ export class BillingOpsFactsService {
       groups.set(key, group);
     }
     return [...groups.values()].map(({ row }) => row);
+  }
+
+  /** @throws {BillingFactsUnavailableError} off LangWatch Cloud */
+  async findActiveGrowthPlans(): Promise<BillingGrowthPlanFact[]> {
+    this.requireCloud();
+    return growthPlansOf(
+      await this.deps.subscriptions.findActiveOnPlans({
+        plans: [...GROWTH_SEAT_PLAN_TYPES, PlanTypes.GROWTH],
+      }),
+    );
   }
 
   /**

@@ -12,6 +12,7 @@ import {
 import { auditLogJsonValueSchema } from "@langwatch/audit-log-contract";
 import { retentionCategories, type ScopeAssignment } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { testAuthorizeDefaults } from "@langwatch/test-harness/trpc-members";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -148,7 +149,7 @@ describe("given 91 days were saved and removed before the plan stored 49", () =>
       ]);
       const before = await repositories.policies.findAllInOrganization({ organizationId });
       const plan = await createDataRetentionTestEntitlement().getActivePlan({ organizationId });
-      const logger = { info: vi.fn() };
+      const { logger, lines } = createTestLogger();
       const step = GrowthIncludedRetentionService.create({
         billing: createDataRetentionTestBilling({
           subscriptions: [{ plan: "GROWTH_SEAT_EUR_MONTHLY", pausedForPayment: false }],
@@ -184,10 +185,9 @@ describe("given 91 days were saved and removed before the plan stored 49", () =>
         [firstProject, 182],
         [secondProject, 371],
       ]);
-      expect(logger.info).toHaveBeenCalledExactlyOnceWith(
-        { organizationId, reason: "organization_changed_storage" },
-        expect.any(String),
-      );
+      expect([...lines]).toEqual([
+        expect.objectContaining({ organizationId, reason: "organization_changed_storage" }),
+      ]);
     });
   });
 });

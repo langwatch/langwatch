@@ -6,6 +6,7 @@ import { moduleApi } from "@langwatch/module";
 import type {
   ActiveSubscriptionFact,
   BillingStripePriceFact,
+  BillingGrowthPlanFact,
   BillingSubscriptionCount,
   OrganizationBillingFacts,
 } from "./billing-ops-facts.ts";
@@ -179,6 +180,11 @@ export interface BillingApi {
     since: number;
     until: number;
   }): Promise<BillingSubscriptionCount[]>;
+  /**
+   * Every organization with an active Growth subscription, once each, paid or set by hand.
+   * @throws {BillingFactsUnavailableError} off LangWatch Cloud
+   */
+  findActiveGrowthPlans(): Promise<BillingGrowthPlanFact[]>;
   /**
    * Every price in the Stripe account, with its tax behaviour; read through billing's channel.
    * @throws {BillingFactsUnavailableError} off LangWatch Cloud or with no payment provider

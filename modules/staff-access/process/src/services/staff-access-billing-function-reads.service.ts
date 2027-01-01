@@ -13,12 +13,14 @@ import {
   pageInputOf,
   type StaffAccessFunctionRuns,
 } from "../rules/staff-access-function.rules.ts";
+import type { StaffAccessBillingGrowthStorageReadsService } from "./staff-access-billing-growth-storage-reads.service.ts";
 
 type BillingReadsDeps = Readonly<{
   billing: Pick<
     BillingApi,
     "getOrganizationBillingFacts" | "findSubscriptionCounts" | "findStripePriceFacts"
   >;
+  growthStorage: Pick<StaffAccessBillingGrowthStorageReadsService, "growthStorage">;
 }>;
 
 /**
@@ -32,6 +34,7 @@ export class StaffAccessBillingFunctionReadsService {
     this.reads = {
       "org.billing": (call) => this.organizationBilling(call),
       "billing.subscriptions": (call) => this.subscriptions(call),
+      "billing.growth_storage": (call) => this.deps.growthStorage.growthStorage(call),
       "billing.stripe_prices": (call) => this.stripePrices(call),
     };
   }
