@@ -51,6 +51,11 @@ function build(options: { enabled: boolean; found?: boolean }) {
     projects: createApiFixture<ProjectApi>({
       findIdentity: async (id) => (id === project.id ? project : null),
     }),
+    teamTurns: {
+      getMember: async () => {
+        throw new Error("no team key in these tests");
+      },
+    },
   });
   return { service, isEnabled };
 }

@@ -22,6 +22,10 @@ import (
 const (
 	openAILiveSessionsPath  = "/v1/live/sessions"
 	openAIRealtimeCallsPath = "/v1/realtime/calls"
+
+	// geminiInteractionsBaseURL is the only host Google serves Live
+	// Interactions from.
+	geminiInteractionsBaseURL = "https://generativelanguage.googleapis.com"
 )
 
 // VoiceHTTPClient is the client a voice supervisor dials the vendor with. It
@@ -34,19 +38,49 @@ func (r *BifrostRouter) VoiceHTTPClient() *http.Client {
 	return fallbackRealtimeClient(r.endpointPolicy)
 }
 
+// CheckVoiceCredential applies the endpoint policy to a credential whose
+// socket is dialed outside Dispatch, before its key is sent anywhere.
+func (r *BifrostRouter) CheckVoiceCredential(ctx context.Context, cred domain.Credential) error {
+	if err := r.validateCredentialEndpoints(ctx, cred); err != nil {
+		return err
+	}
+	return refuseBoundRealtimeEndpoint(ctx, cred)
+}
+
+// refuseBoundRealtimeEndpoint refuses a credential on a private endpoint. The
+// voice client is shared by every tenant, so it cannot be pinned to one
+// organization's private endpoint, and a bound name is not resolved (ADR-203).
+func refuseBoundRealtimeEndpoint(ctx context.Context, cred domain.Credential) error {
+	ep, bound := boundEndpointForCredential(cred)
+	if !bound {
+		return nil
+	}
+	return herr.NewLight(ctx, domain.ErrBadRequest, herr.M{
+		"reason": "customer endpoint " + ep.Hostname + " is bound to a private endpoint, which realtime sessions cannot use yet",
+	})
+}
+
 // OpenAIVoiceEndpoint resolves an OpenAI voice path against the credential's
-// own host, so the server-side socket reaches the region the call is in.
+// own host, so the server-side socket reaches the region the call is in. An
+// Azure resource serves the same paths under /openai.
 func OpenAIVoiceEndpoint(cred domain.Credential, urlPath string) string {
+	if cred.ProviderID == domain.ProviderAzure {
+		return azureResourceEndpoint(credExtra(cred, "endpoint", "api_base")) + "/openai" + urlPath
+	}
 	return realtimeEndpoint(cred, openAIRealtimeDefaultBaseURL, urlPath)
 }
 
 // VoiceRelayEndpoint resolves a relayed socket's path against the host of
-// the credential's own vendor, OpenAI or ElevenLabs.
+// the credential's own vendor: OpenAI, Azure OpenAI, ElevenLabs or Google.
 func VoiceRelayEndpoint(cred domain.Credential, urlPath string) string {
-	if cred.ProviderID == domain.ProviderElevenLabs {
+	switch cred.ProviderID {
+	case domain.ProviderElevenLabs:
 		return realtimeEndpoint(cred, elevenLabsRealtimeDefaultBaseURL, urlPath)
+	case domain.ProviderGemini:
+		return realtimeEndpoint(cred, geminiInteractionsBaseURL, urlPath)
+	default:
+		return OpenAIVoiceEndpoint(cred, urlPath)
 	}
-	return realtimeEndpoint(cred, openAIRealtimeDefaultBaseURL, urlPath)
 }
 
 func (r *BifrostRouter) dispatchVoiceBroker(
@@ -58,6 +92,9 @@ func (r *BifrostRouter) dispatchVoiceBroker(
 	case domain.RealtimeBrokerLive:
 		return r.brokerOpenAILive(ctx, req, cred)
 	case domain.RealtimeBrokerCall:
+		if cred.ProviderID == domain.ProviderAzure {
+			return r.brokerAzureRealtimeCall(ctx, req, cred)
+		}
 		return r.brokerOpenAIRealtimeCall(ctx, req, cred)
 	default:
 		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{
@@ -114,7 +151,12 @@ func (r *BifrostRouter) brokerOpenAIRealtimeCall(
 	}
 	httpReq.Header.Set("Content-Type", contentType)
 	httpReq.Header.Set("Authorization", "Bearer "+cred.APIKey)
+	return r.createRealtimeCall(ctx, httpReq)
+}
 
+// createRealtimeCall sends the SDP offer and returns the SDP answer with the
+// call id read off its Location header.
+func (r *BifrostRouter) createRealtimeCall(ctx context.Context, httpReq *http.Request) (*domain.Response, error) {
 	resp, header, err := r.doRealtimeCall(ctx, httpReq)
 	if err != nil || resp.StatusCode >= 400 {
 		return resp, err

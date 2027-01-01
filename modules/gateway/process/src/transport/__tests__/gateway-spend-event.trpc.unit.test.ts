@@ -77,6 +77,7 @@ async function gatewayAppStub() {
       instantEvalJudge: peer("instantEvalJudge"),
       dataPrivacy: peer("dataPrivacy"),
       billing: peer("billing"),
+      retention: peer("retention"),
     },
     repositories,
     config: {

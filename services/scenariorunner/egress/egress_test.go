@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -118,9 +119,43 @@ func TestValidatorRefusesAnOnPremiseHostTheAllowlistDoesNotName(t *testing.T) {
 	require.ErrorContains(t, err, msgAddressRefused)
 }
 
+// @scenario "An allowlisted on-premise .internal host is reachable"
+func TestValidatorAdmitsAnAllowlistedInternalHost(t *testing.T) {
+	policy := Policy{BlockLocal: true, AllowedHosts: []string{"llm.corp.internal"}}
+
+	private := NewValidator(policy, fakeDNS(map[string]string{"llm.corp.internal": "10.0.5.9"}))
+	dest, err := private.Validate(context.Background(), "https://llm.corp.internal/v1")
+	require.NoError(t, err)
+	assert.Equal(t, KindAllowlisted, dest.Kind)
+	assert.Equal(t, netip.MustParseAddr("10.0.5.9"), dest.Pinned)
+
+	metadata := NewValidator(policy, fakeDNS(map[string]string{"llm.corp.internal": "169.254.169.254"}))
+	_, err = metadata.Validate(context.Background(), "https://llm.corp.internal/v1")
+	require.ErrorContains(t, err, msgAddressRefused)
+}
+
+// @scenario "A .internal host the allowlist does not name stays refused"
+func TestValidatorRefusesAnInternalHostTheAllowlistDoesNotName(t *testing.T) {
+	for _, blockLocal := range []bool{true, false} {
+		v := NewValidator(Policy{BlockLocal: blockLocal, AllowedHosts: []string{"llm.corp.internal"}}, fakeDNS(nil))
+		_, err := v.Validate(context.Background(), "https://other.corp.internal/v1")
+		require.ErrorContains(t, err, msgAddressRefused)
+	}
+}
+
 // @scenario "A cloud internal domain cannot be allowlisted"
 func TestValidatorRefusesAnAllowlistedCloudDomain(t *testing.T) {
-	assertAllowlistRefusesCloudDomains(t, "s3.amazonaws.com", "ip-10-0-0-1.ec2.compute.internal", "grafana.internal")
+	assertAllowlistRefusesCloudDomains(t,
+		"s3.amazonaws.com",
+		"ip-10-0-0-1.ec2.compute.internal",
+		"ip-10-0-0-1.ec2.internal",
+		"vm.google.internal",
+	)
+}
+
+// @scenario "A host name longer than DNS allows cannot be allowlisted"
+func TestValidatorRefusesAnAllowlistedNameLongerThanDNSAllows(t *testing.T) {
+	assertAllowlistRefusesCloudDomains(t, "xx"+strings.Repeat(".local", 42))
 }
 
 // @scenario "A cloud internal domain with an on-premise suffix added cannot be allowlisted"
@@ -130,7 +165,10 @@ func TestValidatorRefusesACloudDomainDressedAsOnPremise(t *testing.T) {
 		"metadata.google.internal.local.local",
 		"s3.amazonaws.com.localhost.local",
 		"s3.amazonaws.com.local.localhost",
-		"grafana.internal.local",
+		"metadata.google.internal.internal",
+		"ip-10-0-0-1.ec2.compute.internal.local",
+		"ip-10-0-0-1.ec2.compute.internal.internal",
+		"metadata.internal",
 		"metadata.google.internal..local",
 		"s3.amazonaws.com..local",
 		"metadata.local",

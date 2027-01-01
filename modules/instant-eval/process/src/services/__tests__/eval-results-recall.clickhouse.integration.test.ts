@@ -89,14 +89,7 @@ function harness({ member }: { member?: ClickHouseQueryClient } = {}) {
   const recorded: InstantEvalJudgeSpendRecord[] = [];
   const results = ClickHouseEvalResultsRepository.create({
     resolveClient: async () => ch,
-    clickhouse: member ?? {
-      command: async ({ sql, params, settings }) =>
-        ch.command({
-          query: sql,
-          ...(params ? { query_params: params } : {}),
-          ...(settings ? { clickhouse_settings: settings } : {}),
-        }),
-    },
+    clickhouse: member ?? memberOf(),
   });
   const recall = EvalResultsRecallService.create({
     results,
@@ -114,6 +107,8 @@ function harness({ member }: { member?: ClickHouseQueryClient } = {}) {
           recorded.push(record);
         },
       }),
+      runs: { recordSpendBesideBilled: async () => undefined },
+      pricing: INSTANT_EVAL_PRICING,
     },
   });
   const queries = InstantEvalQueryJudgingService.create({
@@ -127,7 +122,10 @@ function harness({ member }: { member?: ClickHouseQueryClient } = {}) {
     spend,
     holdPricing: async () => INSTANT_EVAL_PRICING,
     queryTokenBudget: 4_000_000,
-    searchRouting: { isQueryRouted: async () => false },
+    searchRouting: {
+      isQueryRouted: async () => false,
+      getQueryBounds: async () => ({ outcome: "unbounded" }),
+    },
     ownModels: { isOwnDecisionModel: async () => false },
     now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()),
   });

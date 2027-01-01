@@ -269,15 +269,11 @@ export const gqGroupsPoisonParkedTotal = counter({
     "Groups parked into the blocked set by a poison guard (reason: claim_strikes | oversized_payload | failure_streak)",
 });
 
-/**
- * Retry re-encode failed, so the slot dropped to the fail-safe without
- * re-staging. Distinct from `gqJobsNonRetryableTotal` (genuine process()
- * errors), so oncall can tell "bad payload" from "encode blipped mid-retry".
- */
+/** Re-stages that kept the job's old body because the blob store refused the new one. */
 export const gqRetryEncodeFailuresTotal = counter({
   name: "gq_retry_encode_failures_total",
   description:
-    "Retry re-encode failed — dispatched job completed via fail-safe and the job was DISCARDED (replay does not recover subscriber jobs; see gq_jobs_dropped_total)",
+    "A job's new body could not be written when it was re-staged; it stays queued with the body it already had",
 });
 
 /**

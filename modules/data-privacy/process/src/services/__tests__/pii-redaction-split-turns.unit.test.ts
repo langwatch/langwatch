@@ -171,7 +171,7 @@ describe("given one organization's long span that only just fits, already sendin
 
 describe("given spans waiting for the split slots that take nearly all of a span's 15 minutes", () => {
   describe("when a long span arrives that cannot finish in its own 15 minutes", () => {
-    /** @scenario "A long span that cannot finish behind the spans before it goes to Presidio before any call" */
+    /** @scenario "A long span that cannot finish behind the spans before it goes to the fallback before any call" */
     it("sheds it at once as busy with no call, and still admits one that fits", async () => {
       const process = processOverModel();
       const first = process.span(filler(2_000_000));

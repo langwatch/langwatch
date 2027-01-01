@@ -48,10 +48,10 @@
       "path": "../../organization/contract/tsconfig.build.json"
     },
     {
-      "path": "../../notification/contract/tsconfig.build.json"
+      "path": "../../../packages/observability/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/observability/tsconfig.build.json"
+      "path": "../../notification/contract/tsconfig.build.json"
     },
     {
       "path": "../../langy/contract/tsconfig.build.json"
@@ -70,6 +70,9 @@
     },
     {
       "path": "../../../packages/eventing/tsconfig.build.json"
+    },
+    {
+      "path": "../../data-retention/contract/tsconfig.build.json"
     },
     {
       "path": "../../dashboard/contract/tsconfig.build.json"

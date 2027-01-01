@@ -28,6 +28,7 @@ function line(times: { timeUnixNano?: string; observedTimeUnixNano?: string }) {
 async function recordKeysOf(logRecords: unknown[]): Promise<(string | undefined)[]> {
   const keys: (string | undefined)[] = [];
   const redaction: LogRedaction = {
+    dropLogContent: async () => undefined,
     redactLog: async (log) => {
       keys.push(log.recordKey);
     },

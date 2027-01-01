@@ -190,7 +190,7 @@ export class TraceLegacyReadService {
     traceIds: string[];
     protections: Protections;
     occurredAt?: { from: number; to: number };
-    opts?: { full?: boolean; withEditOverlay?: boolean };
+    opts?: { full?: boolean; withEditOverlay?: boolean; onPreviewKept?: () => void };
   }): Promise<Trace[]> {
     return this.tracer.withActiveSpan(
       "TraceService.getTracesWithSpans",
@@ -204,7 +204,7 @@ export class TraceLegacyReadService {
           traceIds,
           protections,
           occurredAt,
-          opts: { resolveBlobs: opts?.full },
+          opts: { resolveBlobs: opts?.full, onPreviewKept: opts?.onPreviewKept },
         });
         const enriched = await this.enrichment.enrichCodingAgentTraces({
           projectId,

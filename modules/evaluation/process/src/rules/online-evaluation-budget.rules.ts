@@ -51,9 +51,7 @@ export function onlineEvaluationSpendReferenceOf({
 
 /** Whether a built-in check calls no model: it costs nothing, so no cap or budget stops it. */
 export function checkCallsNoModel(evaluatorType: string): boolean {
-  return (
-    RULE_BASED_EVALUATOR_TYPES.has(evaluatorType) || evaluatorType === "lingua/language_detection"
-  );
+  return RULE_BASED_EVALUATOR_TYPES.has(evaluatorType);
 }
 
 /** The provider-prefixed model the evaluator's settings name; none when they leave it out. */

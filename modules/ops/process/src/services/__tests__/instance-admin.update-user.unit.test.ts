@@ -21,6 +21,10 @@ class RecordingRepository extends InstanceAdminRepository {
     this.log.push(["repository.findUserById", id]);
     return { data: { id } };
   }
+
+  async findSubscriptionPlans(): Promise<[]> {
+    return [];
+  }
 }
 
 class RecordingAudit extends AdminAuditSink {

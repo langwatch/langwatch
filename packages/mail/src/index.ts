@@ -20,6 +20,7 @@ export type { MonitorAutoPausedEmailProps } from "./templates/monitor-auto-pause
 export type { MonitorQueryRefusedEmailProps } from "./templates/monitor-query-refused-email.tsx";
 export type { StaffAccessNoticeEmailProps } from "./templates/staff-access-notice-email.tsx";
 export type { TraceErasureCompletedEmailProps } from "./templates/trace-erasure-completed-email.tsx";
+export type { TraceErasureFailedEmailProps } from "./templates/trace-erasure-failed-email.tsx";
 export type {
   DigestWeekEvaluator,
   DigestWeekFoldedRow,

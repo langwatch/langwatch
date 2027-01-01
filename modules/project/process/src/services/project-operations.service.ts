@@ -231,6 +231,7 @@ export class ProjectOperationsService {
       teamId: entry.teamId,
       projectName: entry.projectName,
       projectSlug: entry.projectSlug,
+      isPersonal: entry.isPersonal,
       lastUsedAt: entry.lastUsedAt && toDate(entry.lastUsedAt),
     }));
   }

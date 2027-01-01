@@ -3,6 +3,7 @@
  * @see specs/lwql/isolation.feature
  */
 import { LWQL_PROJECT_KEYS_VIEW } from "../features/provisioning/rules/lwql-scoped-view.rules.ts";
+import { LWQL_LOCAL_KEY_MAP_TABLE } from "./lwql-local-key-map.rules.ts";
 
 /** A custom setting name, and the capability: sha256 hex, comma-joined for a project set. */
 const TENANT_SETTING_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -46,9 +47,11 @@ export function checkCallerKeyMapGuardParameter({
   return { kind: "clean" };
 }
 
-/** A pushed placement's key-map check: the server's database, and the projects it must cover. */
+/** A run's key-map check: the server's database, and the projects its key map must cover. */
 export interface LangWatchQLKeyMapGuard {
   readonly database: string;
+  /** The key map is the server's local copy, of which only the last row of a project counts. */
+  readonly isLocalCopy?: boolean;
   readonly projectIds: readonly string[];
 }
 
@@ -73,11 +76,18 @@ export function lwqlLogComment({ projectIds }: { projectIds: readonly string[] }
  * The check's predicate (plan §2.5, proven by the WP0 spikes): the projects the run's hashes
  * resolve to, one tenant each, must be exactly as many as the hashes it carries.
  */
-function keyMapCheck({ database, setting }: { database: string; setting: string }): string {
+function keyMapCheck({
+  guard: { database, isLocalCopy = false },
+  setting,
+}: {
+  guard: LangWatchQLKeyMapGuard;
+  setting: string;
+}): string {
+  const table = isLocalCopy ? `${LWQL_LOCAL_KEY_MAP_TABLE} FINAL` : LWQL_PROJECT_KEYS_VIEW;
   return (
     `SELECT throwIf(\n` +
     `    (SELECT uniqExact(t) FROM (\n` +
-    `       SELECT any(TenantId) AS t FROM ${database}.${LWQL_PROJECT_KEYS_VIEW}\n` +
+    `       SELECT any(TenantId) AS t FROM ${database}.${table}\n` +
     `       WHERE has(splitByChar(',', getSetting('${setting}')), KeyHash)\n` +
     `       GROUP BY KeyHash HAVING uniqExact(TenantId) = 1)\n` +
     `     WHERE has({${LWQL_GUARD_PROJECTS_PARAMETER}:Array(String)}, t)) != {${LWQL_GUARD_COUNT_PARAMETER}:UInt32},\n` +
@@ -87,7 +97,7 @@ function keyMapCheck({ database, setting }: { database: string; setting: string 
 
 /**
  * The statement with the capability and the log comment in its own trailing SETTINGS clause, in
- * the body, never the URL. A pushed placement's `keyMapGuard` cross-joins the key-map check, whose
+ * the body, never the URL. A `keyMapGuard` cross-joins the key-map check, whose
  * build side runs before any row streams (plan §2.5). The validator refuses SETTINGS and throwIf.
  */
 export function withTenantCapability({
@@ -122,7 +132,7 @@ export function withTenantCapability({
   return {
     sql:
       `SELECT q.* FROM (\n${statement}\n) AS q\n` +
-      `CROSS JOIN (\n${keyMapCheck({ database: keyMapGuard.database, setting })}\n) AS lwql_g\n` +
+      `CROSS JOIN (\n${keyMapCheck({ guard: keyMapGuard, setting })}\n) AS lwql_g\n` +
       settings,
     parameters: {
       [LWQL_GUARD_PROJECTS_PARAMETER]: [...keyMapGuard.projectIds],

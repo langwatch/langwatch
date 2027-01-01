@@ -364,7 +364,7 @@ describe("handleError", () => {
       ).not.toThrow();
       expect(logger.error).toHaveBeenCalledOnce();
       expect(logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "oops", err }),
+        { err },
         "Non-critical error occurred, continuing operation",
       );
     });
@@ -376,10 +376,7 @@ describe("handleError", () => {
         handleError({ error: err, category: ErrorCategory.RECOVERABLE, logger: logger as any }),
       ).not.toThrow();
       expect(logger.warn).toHaveBeenCalledOnce();
-      expect(logger.warn).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "transient", err }),
-        "Recoverable error occurred, should retry",
-      );
+      expect(logger.warn).toHaveBeenCalledWith({ err }, "Recoverable error occurred, should retry");
     });
   });
 
@@ -394,7 +391,7 @@ describe("handleError", () => {
         }),
       ).not.toThrow();
       expect(logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "string error" }),
+        { err: "string error" },
         "Non-critical error occurred, continuing operation",
       );
     });

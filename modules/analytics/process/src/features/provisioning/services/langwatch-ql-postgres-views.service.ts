@@ -157,9 +157,9 @@ export class LangWatchQLPostgresViewsService {
   }
 
   /**
-   * The scoped copy of project keys: each project's `lower-hex sha256(lwqlKey)` and id, row-scoped
-   * like the other copies. The hash is the exact token the app's key map stores
-   * (`createHash("sha256").update(key).digest("hex")`), so the ClickHouse side compares equal.
+   * The scoped copy of project keys: each live project's `lower-hex sha256(lwqlKey)` and id,
+   * row-scoped like the other copies. The hash is the exact token the app's key map stores, so the
+   * ClickHouse side compares equal. Authorization lets no run name an archived project.
    */
   projectKeysScopedViewStatement({ schema }: { schema: string }): string {
     const base = sqlText.postgresQuoted(POSTGRES_BASE_ALIAS);
@@ -174,7 +174,7 @@ export class LangWatchQLPostgresViewsService {
         },
         { exposed: "TenantId", source: "id" },
       ],
-      rowFilter: `coalesce(${base}."lwqlKey", '') <> ''`,
+      rowFilter: `coalesce(${base}."lwqlKey", '') <> '' AND ${base}."archivedAt" IS NULL`,
       rowScope: { tenant: { alias: POSTGRES_BASE_ALIAS, column: "id" } },
       viewSchema: LWQL_SCOPED_SCHEMA,
       onlyWhen: scopedCopiesWritableCondition({ appSchema: schema }),

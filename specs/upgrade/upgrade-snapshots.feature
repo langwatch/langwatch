@@ -23,6 +23,12 @@ Feature: A system state is captured to a snapshot and restored from it unchanged
     And the view's destination table holds exactly the rows it held when captured
 
   @unit
+  Scenario: Tables that read Postgres are not counted as ClickHouse data
+    Given a ClickHouse target where LangWatchQL made a table that reads its rows from Postgres
+    When the target is fingerprinted
+    Then that table is left out, because the Postgres fingerprint already counts those rows
+
+  @unit
   Scenario: Restoring a dump from schema mydb into schema public carries the ledger schema with it
     Given a Postgres dump taken from schema "mydb" with its ledger in "mydb_upgrade_ledger"
     When it is restored into a database whose schema is "public"

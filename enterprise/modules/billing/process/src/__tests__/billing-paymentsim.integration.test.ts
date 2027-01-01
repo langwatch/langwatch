@@ -27,7 +27,13 @@ import {
   type ReportUsageForMonthCommandData,
 } from "@langwatch/enterprise-billing-contract";
 import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
-import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
+import {
+  type Command,
+  createTenantId,
+  type Event,
+  type EventingCommandSender,
+  type EventSubscriberDefinition,
+} from "@langwatch/eventing";
 import { GATEWAY_SPEND_CONFIRMED_EVENT_TYPE } from "@langwatch/gateway-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
@@ -48,6 +54,10 @@ import {
   ReportUsageForMonthCommandHandler,
   type ReportUsageForMonthCommandDeps,
 } from "../eventing/report-usage-for-month.commands.ts";
+import {
+  ProcessStripeEventCommandHandler,
+  type ProcessStripeEventCommandData,
+} from "../eventing/stripe-webhook.pipeline.ts";
 import { MemoryBillingOrganizationRepository } from "../repositories/memory/memory.billing-account-facts.repository.ts";
 import { MemoryBillingReportOrganizationRepository } from "../repositories/memory/memory.billing-report-organization.repository.ts";
 import { MemoryBillingWebhookOrganizationRepository } from "../repositories/memory/memory.billing-webhook-organization.repository.ts";
@@ -299,7 +309,10 @@ describe.skipIf(!goPresent)(
         },
         stripe: {
           channels: {
-            webhooks: HttpStripeWebhooksChannel.create({ signingSecret: WEBHOOK_SECRET }),
+            webhooks: HttpStripeWebhooksChannel.create({
+              signingSecret: WEBHOOK_SECRET,
+              secretKey: SECRET_KEY,
+            }),
             ...composeHttpBillingStripe({
               secretKey: SECRET_KEY,
               nodeEnvironment: "test",
@@ -331,6 +344,20 @@ describe.skipIf(!goPresent)(
           }),
         },
       });
+      // The worker's queue, run inline, so a handler failure still reaches paymentsim as a 500.
+      const queued = app;
+      const processing = ProcessStripeEventCommandHandler.create({
+        process: (event) => queued.processStripeEvent({ event }),
+      });
+      app.connectStripeEventHandOff(
+        createApiFixture<EventingCommandSender<ProcessStripeEventCommandData>>({
+          send: async (data) => {
+            await processing.handle(
+              createApiFixture<Command<ProcessStripeEventCommandData>>({ data }),
+            );
+          },
+        }),
+      );
       const closed = {
         authenticate: () => {
           throw new Error("the provider callback resolves no credential.");

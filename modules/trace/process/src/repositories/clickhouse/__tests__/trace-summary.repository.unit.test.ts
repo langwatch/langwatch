@@ -12,6 +12,7 @@ import {
 // Three paths: no row -> null; positive ms -> partition-pruned; 0 -> legacy fallback
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 import {
+  MAX_PROCESSED_SPANS,
   TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
   TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR,
 } from "@langwatch/trace-contract";
@@ -465,5 +466,78 @@ describe("given the trace-summary id layout (#9575)", () => {
       expect(record.IdLayout).toBe("v2");
       expect(parse(record.ProjectionId).layout).toBe("v2");
     });
+  });
+});
+
+describe("given when a trace's first span arrived", () => {
+  const ARRIVED = 1_760_000_000_000;
+  const WINDOW = { fromMs: 0, toMs: 2_000_000_000_000 };
+
+  function harness(heavy: Record<string, unknown> = heavyRow) {
+    const insert = vi.fn().mockResolvedValue(undefined);
+    const { repo } = makeRepo((sql) => (isResolve(sql) ? [] : [heavy]));
+    const writer = TraceSummaryClickHouseRepository.create({
+      resolveClient: async () => clickHouseClientDouble({ insert }),
+      clickhouse: new AuthorizedClickHouse({
+        resolveClient: async () => clickHouseQueryClientDouble(),
+      }),
+    });
+    const projection = TraceSummaryFoldProjection.create({
+      store: { get: async () => ({ kind: "empty" }), store: async () => {} },
+      traceCanonicalisation: TraceCanonicalisationService.create(),
+      runtime: createTestRuntime(),
+    });
+    const read = async (): Promise<TraceSummaryData> => {
+      const stored = await repo.findByTraceId({ authorization, traceId: "t1", window: WINDOW });
+      const { tenantId: _tenantId, ...state } = stored!;
+      return state;
+    };
+    const written = async (state: TraceSummaryData) => {
+      await writer.upsert(state, "tenant-1", 30);
+      return insert.mock.calls.at(-1)?.[0]?.values[0];
+    };
+    return { projection, read, written };
+  }
+
+  const spanArrivedAt = (occurredAt: number) => ({ ...createSpanReceivedEvent(), occurredAt });
+
+  /** @scenario "A trace summary records when its first span arrived" */
+  it("writes the earliest arrival of its spans, whatever order they fold in", async () => {
+    const { projection, written } = harness();
+    const later = projection.apply(projection.init(), spanArrivedAt(ARRIVED + 60_000));
+    const first = projection.apply(later, spanArrivedAt(ARRIVED));
+    const state = projection.apply(first, spanArrivedAt(ARRIVED + 120_000));
+
+    expect((await written(state)).FirstSpanArrivedAtMs).toBe(ARRIVED);
+  });
+
+  /** @scenario "A trace summary records when its first span arrived" */
+  it("takes an earlier arrival from a span folded past the processing cap", async () => {
+    const { projection, written } = harness();
+    const first = projection.apply(projection.init(), spanArrivedAt(ARRIVED + 60_000));
+    const atCap = { ...first, spanCount: MAX_PROCESSED_SPANS };
+    const state = projection.apply(atCap, spanArrivedAt(ARRIVED));
+
+    expect((await written(state)).FirstSpanArrivedAtMs).toBe(ARRIVED);
+  });
+
+  /** @scenario "A trace summary records when its first span arrived" */
+  it("reads the stored arrival back", async () => {
+    const { read } = harness({ ...heavyRow, FirstSpanArrivedAtMs: String(ARRIVED) });
+
+    expect((await read()).firstSpanArrivedAt).toBe(ARRIVED);
+  });
+
+  /** @scenario "A summary stored without its first arrival never takes a later span's" */
+  it("keeps an unknown arrival unknown when another span is folded", async () => {
+    const { projection, read, written } = harness({
+      ...heavyRow,
+      SpanCount: 1,
+      FirstSpanArrivedAtMs: null,
+    });
+    const state = projection.apply(await read(), spanArrivedAt(ARRIVED));
+
+    expect(state.spanCount).toBe(2);
+    expect((await written(state)).FirstSpanArrivedAtMs).toBeNull();
   });
 });

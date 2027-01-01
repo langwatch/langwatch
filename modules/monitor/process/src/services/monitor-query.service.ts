@@ -10,7 +10,10 @@ import type {
 } from "@langwatch/analytics-contract";
 import {
   EvaluatorNotFoundError,
+  evaluatorOwnSettingsOf,
   evaluatorRunsQueryEngine,
+  judgeTextOf,
+  mayBeRetiredQuestion,
   QUERY_EVALUATOR_TYPE,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
@@ -32,6 +35,7 @@ import {
   type MonitorQueryDescription,
   type MonitorQueryIssue,
   type MonitorStoredQuerySetting,
+  type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -59,6 +63,7 @@ import {
   monitorQuerySettingIssues,
   monitorStatementIssues,
   microbatchStatementIssues,
+  queryFieldUnavailableIssue,
   unreadableQuerySettingIssue,
   type MonitorQueryState,
 } from "../rules/monitor-query.rules.ts";
@@ -71,7 +76,10 @@ type MonitorQueryServiceOptions = {
   analytics: Pick<AnalyticsApi, "describeLangWatchQLStatement">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
-  evaluators: Pick<EvaluatorApi, "findById" | "findByIdWithFields" | "atLabelOrLatest">;
+  evaluators: Pick<
+    EvaluatorApi,
+    "findById" | "findByIdWithFields" | "atLabelOrLatest" | "findRetiredTypes"
+  >;
 };
 
 export class MonitorQueryService {
@@ -93,7 +101,7 @@ export class MonitorQueryService {
       });
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project has the online evaluation query fields; reading off",
       );
       return false;
@@ -103,7 +111,7 @@ export class MonitorQueryService {
   /** A draft's match plan, or the issues that keep it from being saved. */
   async describe(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription> {
     if (!(await this.isEnabled(input.projectId))) {
-      return { valid: false, issues: [unavailable("query")] };
+      return { valid: false, issues: [queryFieldUnavailableIssue("query")] };
     }
     const state: MonitorQueryState = {
       level: monitorQueryLevelOf(storedMonitorLevel(input.level)),
@@ -158,11 +166,13 @@ export class MonitorQueryService {
     unreadable?: readonly MonitorStoredQuerySetting[];
     /** Whether the evaluator version for the judge the write names is saved right after it. */
     isJudgeSavedNext?: boolean;
+    /** Whether the query is LangWatch's own text, which no reader's access is asked for. */
+    isSystemStatement?: boolean;
   }): Promise<MonitorQueryColumns> {
-    const { projectId, existing, isJudgeSavedNext = false } = input;
+    const { projectId, existing, isJudgeSavedNext = false, isSystemStatement = false } = input;
     const { write, touched, gated } = writeAfterMove({ write: input.write, existing });
     if (gated.length > 0 && !(await this.isEnabled(projectId))) {
-      throw new MonitorQueryInvalidError(gated.map((field) => unavailable(field)));
+      throw new MonitorQueryInvalidError(gated.map((field) => queryFieldUnavailableIssue(field)));
     }
     const state = stateAfter({ write, existing });
     // Only a query can lack TraceId; whatever the write changed, a deterministic one is rechecked.
@@ -184,7 +194,7 @@ export class MonitorQueryService {
     if (unknown.length > 0)
       throw new MonitorQueryInvalidError(unknown.map(unreadableQuerySettingIssue));
 
-    const planned = await this.plan({ projectId, state, isDeterministic });
+    const planned = await this.plan({ projectId, state, isDeterministic, isSystemStatement });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
     return {
       ...writtenColumns({ touched, state, write }),
@@ -241,7 +251,11 @@ export class MonitorQueryService {
       schedule: null,
       dailyCapUsd: null,
     };
-    const planned = await this.plan({ projectId: input.projectId, state });
+    const planned = await this.plan({
+      projectId: input.projectId,
+      state,
+      isSystemStatement: true,
+    });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
     if (!planned.matchPlan || !isMovedPlan({ plan: planned.matchPlan, endRule })) {
       throw new Error("The moved query did not derive the plan the move writes");
@@ -276,6 +290,28 @@ export class MonitorQueryService {
       for (const field of MONITOR_QUERY_FIELDS) delete shown[field];
       return shown;
     });
+  }
+
+  /**
+   * One monitor as a reader sees it, saying whether its judge asks the question the upgrade wrote:
+   * without saved mappings such a judge reads the plain input, not the whole trace (ADR-286).
+   */
+  async forReader({
+    projectId,
+    monitor,
+  }: {
+    projectId: string;
+    monitor: MonitorWithEvaluator;
+  }): Promise<MonitorWithEvaluator> {
+    const [shown = monitor] = await this.forReaders({ projectId, monitors: [monitor] });
+    const { evaluator } = monitor;
+    const own = evaluatorOwnSettingsOf(evaluator?.config);
+    const question = judgeTextOf(own.kind === "none" ? undefined : own.settings);
+    if (!evaluator || !mayBeRetiredQuestion(question)) return shown;
+    const { id: evaluatorId, version } = evaluator;
+    const lineage = { projectId, evaluatorId, version, question };
+    const written = await this.options.evaluators.findRetiredTypes(lineage);
+    return written.length > 0 ? { ...shown, asksMovedQuestion: true } : shown;
   }
 
   /**
@@ -325,14 +361,18 @@ export class MonitorQueryService {
     state: MonitorQueryState;
     /** A deterministic check runs on the micro-batch whatever the plan's mode (ADR-247). */
     isDeterministic?: boolean;
+    /** Only the query is LangWatch's own; an end condition is always judged as its writer's. */
+    isSystemStatement?: boolean;
   }): Promise<
     | { matchPlan: MonitorMatchPlan | null; selections: readonly LangWatchQLSelection[] }
     | { issues: MonitorQueryIssue[] }
   > {
-    const { projectId, state } = input;
+    const { projectId, state, isSystemStatement = false } = input;
     const issues = monitorQuerySettingIssues(state);
     const [statement, ending] = await Promise.all([
-      state.query === null ? undefined : this.describeStatement({ projectId, sql: state.query }),
+      state.query === null
+        ? undefined
+        : this.describeStatement({ projectId, sql: state.query, isSystemStatement }),
       state.endRule?.alsoEndsWhen
         ? this.describeStatement({
             projectId,
@@ -374,15 +414,17 @@ export class MonitorQueryService {
       : { matchPlan, selections: statement.selections };
   }
 
-  private describeStatement(input: { projectId: string; sql: string }) {
-    return this.options.analytics.describeLangWatchQLStatement(input);
+  private describeStatement({
+    isSystemStatement = false,
+    ...input
+  }: {
+    projectId: string;
+    sql: string;
+    isSystemStatement?: boolean;
+  }) {
+    return this.options.analytics.describeLangWatchQLStatement({
+      ...input,
+      ...(isSystemStatement ? { isSystemStatement } : {}),
+    });
   }
-}
-
-function unavailable(field: MonitorQueryIssue["field"]): MonitorQueryIssue {
-  return {
-    field,
-    code: "query_fields_unavailable",
-    message: "Online evaluation queries are not available on this project yet.",
-  };
 }

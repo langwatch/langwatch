@@ -154,6 +154,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   sso_connection: "indefinite",
   sso_sign_in_provider: "indefinite",
   staff_access_request: "indefinite",
+  stripe_event: "indefinite",
   system_migration_pass: "indefinite",
   user: "indefinite",
   user_account: "indefinite",
@@ -161,6 +162,17 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   workflow: "indefinite",
   workflow_provider_usage: "indefinite",
 };
+
+/**
+ * Aggregate types whose events live a period their own pipeline states, whatever the setting of
+ * the project; a count compares them with no setting, and a repair never raises them.
+ */
+export const FIXED_RETENTION_DAYS_BY_AGGREGATE_TYPE = {
+  // A send belongs to an organization, which has no setting, and only outlives its week.
+  digest_send: 49,
+  // A card, its tombstone and its events (ADR-228).
+  signup_card: 90,
+} as const satisfies Readonly<Record<string, number>>;
 
 /**
  * Classifies one `event_log` row for retention, checked in order: event-type prefix, the

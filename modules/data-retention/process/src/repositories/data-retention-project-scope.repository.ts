@@ -5,6 +5,7 @@ export type DataRetentionProjectPlacement = Readonly<{
   teamId: string;
   /** Project's `kind`; absent reads as an application project. */
   kind?: string | undefined;
+  createdAtMs?: number | undefined;
 }>;
 
 /**

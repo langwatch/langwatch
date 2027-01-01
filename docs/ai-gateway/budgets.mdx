@@ -122,7 +122,8 @@ An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-bud
 
 - LangWatch checks the budgets before each evaluation. It reuses a reading of their spend for up to 10 seconds, or 1 second when that reading shows between half and all of the limit spent. If the spend cannot be read, the last reading decides, and with none the evaluation runs.
 - Evaluations already running when the limit is reached finish and are charged, and so are the ones that start before LangWatch reads that the limit is reached.
-- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider. It does not stop an evaluator left on the project's default model, workflows or code evaluators. Their calls to that provider still count toward it.
+- A budget with a **Provider** filter stops an evaluation only when the evaluator runs on a model of that provider: the one its settings name, or the project's default model for an LLM judge that names none. It does not stop workflows or code evaluators. Their calls to that provider still count toward it.
+- Where the project's default model cannot be called, a check the upgrade moved to a judge asks a model of a provider the project switched on with its own key. A budget for that provider stops it.
 - Topic clustering stops when a budget for the provider of the project's embeddings model or topic naming model is spent.
 
 The rows evaluations write are under **Online evaluations** on **AI Gateway > Billing events**.
@@ -135,11 +136,44 @@ A voice call is one admission that bills for as long as it runs. It is checked w
 | ------- | ---------- | ------------ | --------------- |
 | Metered by the gateway | `/v1/live/sessions`, `/v1/realtime/calls` | The gateway ends the call. It checks on every usage report and every 30 seconds. | About one minute of the call. |
 | Metered by the client | `/v1/realtime/client_secrets`, `/v1/single-use-token/{token_type}` | The usage answer carries `budget.exceeded: true`. The client closes the socket. The gateway cannot. | The rest of the call, at most the vendor's session length. |
-| Never reported | Either client-metered route | LangWatch charges an estimate when the open window passes. | The estimate. See [Sessions that never report](/ai-gateway/api/realtime#sessions-that-never-report). |
+| Never reported | Either client-metered route | No debit: the cost is not known, so the budget cannot stop it. | Every such session. See [Voice sessions with no usage report](#voice-sessions-with-no-usage-report). |
 
-The next session create on a key past its limit answers HTTP 402 in all three cases.
+The next session create on a key past its budget's limit answers HTTP 402. Unreported sessions do not count towards that limit.
+
+A session your client connects directly to the vendor can never be fully held to a budget, because the budget only sees what the client reports. When a budget has to hold, use the routes the gateway meters or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
 
 Two settings keep a client-metered session small: a short credential lifetime on the mint (`expires_after.seconds` for OpenAI; an ElevenLabs token lasts 15 minutes and opens one socket) and **max open sessions** on the key, which caps how many calls it holds at once. See [Realtime voice](/ai-gateway/api/realtime#limiting-how-many-calls-a-key-runs-at-once).
+
+### Voice sessions with no usage report
+
+A blocking budget cannot stop a voice session whose usage is never reported. When a client connects directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A session with no report has no known cost, is not part of the budget's spend, and does not bring the budget closer to its limit.
+
+LangWatch counts these sessions for you. The budget's page shows how many there are in the current period, with **Cost: Not known**. Open and closed sessions both count. Sessions from before the budget was created do not, and a budget with no rolling period, or one longer than 31 days, counts the last 31 days.
+
+From the 20th such session on, a mint on a key with a blocking budget carries a warning. The session is still created, however many there are:
+
+```json
+{
+  "value": "ek_...",
+  "langwatch": {
+    "session_id": "req_01K6Y3M8QF7W2VZ4N9DXTB5C0A",
+    "warnings": [
+      {
+        "code": "realtime_usage_unreported",
+        "message": "31 voice sessions of this key have no usage report in the period of its blocking budget. ...",
+        "count": 31
+      }
+    ]
+  }
+}
+```
+
+The same count is on the `X-LangWatch-Usage-Warning` response header, as `realtime_unreported_sessions:31`, and on the mint's span as `langwatch.realtime.unreported_sessions`. With a budget per end user, the count covers that end user's sessions. A budget that filters on a provider counts that provider's sessions.
+
+To bring the count down and let the budget see the spend:
+
+- Report the usage of each session on `POST /v1/realtime/sessions/{session_id}/usage`, after each response rather than at the end of the call. A session that already closed still takes its report. Closing a session without usage, or reporting a usage of zero, leaves it in the count.
+- Or connect through a route the gateway measures itself, which needs no report: [`/v1/live/sessions`](/ai-gateway/api/realtime#openai-live), [`/v1/realtime/calls`](/ai-gateway/api/realtime#webrtc-calls-with-gateway-side-metering) or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
 
 ## Windows and cycles
 

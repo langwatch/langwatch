@@ -203,6 +203,7 @@ export type OnboardingApiMap = ContractApiMap<typeof inviteTrpc> &
           output: {
             id: string;
             name: string;
+            slug?: string;
             primaryIntent: string | null;
             teams: {
               id: string;

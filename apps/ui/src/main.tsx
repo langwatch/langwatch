@@ -47,6 +47,7 @@ import { ErrorBoundary } from "react-error-boundary";
 import { useLocation } from "react-router";
 
 import { browserModules } from "./browser-modules.generated.ts";
+import { serveCodeEditorFilesFromApp } from "./shell/code-editor-files";
 import { installedUiDeclarations } from "./shell/ui-declarations";
 import { uiErrorPages, type UiErrorPages } from "./shell/ui-error-page";
 import {
@@ -72,6 +73,7 @@ import "./styles/globals.scss";
 
 // Every file the entry imports has loaded and run: the boot report (vite/boot-report.ts) says so.
 document.dispatchEvent(new Event("lw-boot:entry"));
+serveCodeEditorFilesFromApp();
 
 /** A provider position no module has declared yet: an honest pass-through. */
 function UiPendingProvider({ children }: { children: ReactNode }) {

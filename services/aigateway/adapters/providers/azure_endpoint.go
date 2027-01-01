@@ -3,25 +3,67 @@ package providers
 import (
 	"net/url"
 	"strings"
+
+	bfschemas "github.com/maximhq/bifrost/core/schemas"
+
+	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
-// azureResourceHostSuffixes are the hosts of Azure OpenAI resources. Only these
-// get their /openai or /openai/v1 suffix trimmed: a proxy or APIM API may use
-// /openai as its own prefix, and trimming it there would change the route.
+// azureResourceHostSuffixes are the hosts of Azure OpenAI resources.
 var azureResourceHostSuffixes = []string{".openai.azure.com", ".cognitiveservices.azure.com", ".services.ai.azure.com"}
 
-// azureResourceEndpoint is the resource root Bifrost's Azure provider joins
-// every route to (/openai/v1/..., /anthropic/v1/...). The Azure portal shows
-// the v1 base URL (https://<resource>.openai.azure.com/openai/v1/), so on a
-// resource host a copied /openai/v1 or /openai suffix is dropped; elsewhere only a trailing slash.
-func azureResourceEndpoint(raw string) string {
-	endpoint := strings.TrimRight(strings.TrimSpace(raw), "/")
-	if !isAzureResourceHost(endpoint) {
-		return endpoint
+// azureOperationSuffixes end a full link, as the Azure portal's target URI.
+var azureOperationSuffixes = []string{azureChatOp, azureEmbeddingsOp, azureResponsesOp}
+
+// azureAddress splits a saved endpoint into its address, without trailing slash
+// and operation, and the query it was saved with, never nil.
+func azureAddress(raw string) (string, url.Values) {
+	base, _, _ := strings.Cut(strings.TrimSpace(raw), "#")
+	base, rawQuery, _ := strings.Cut(base, "?")
+	query, _ := url.ParseQuery(rawQuery) // keeps the pairs it could read
+	base = strings.TrimRight(base, "/")
+	for _, op := range azureOperationSuffixes {
+		// Behind /openai/deployments it is a deployment's name.
+		if rest, ends := strings.CutSuffix(base, op); ends && !strings.HasSuffix(rest, azureDeploymentsPath) {
+			base = rest
+			break
+		}
 	}
-	endpoint = strings.TrimSuffix(endpoint, "/openai/v1")
-	endpoint = strings.TrimSuffix(endpoint, "/openai")
-	return strings.TrimRight(endpoint, "/")
+	base = strings.TrimSuffix(strings.TrimRight(base, "/"), azureDeploymentsPath)
+	return strings.TrimRight(base, "/"), query
+}
+
+// azureNamedDeployment is an address up to the deployment it names, and what
+// comes before /openai/deployments. False when it names none.
+func azureNamedDeployment(base string) (named, root string, ok bool) {
+	root, rest, found := strings.Cut(base, azureDeploymentsPath+"/")
+	name, _, _ := strings.Cut(rest, "/")
+	if !found || name == "" {
+		return "", "", false
+	}
+	return root + azureDeploymentsPath + "/" + name, root, true
+}
+
+// azureResourceEndpoint is the root Bifrost's Azure provider joins every route
+// to (/openai/v1/..., /anthropic/v1/...). A resource serves them all at its
+// host, so any path saved after it is dropped. Elsewhere only /openai/v1 and a
+// named deployment are: another path may be a gateway's own prefix.
+func azureResourceEndpoint(raw string) string {
+	endpoint, _ := azureAddress(raw)
+	if isAzureResourceHost(endpoint) {
+		u, _ := url.Parse(endpoint) // parsed by isAzureResourceHost
+		return u.Scheme + "://" + u.Host
+	}
+	if _, root, named := azureNamedDeployment(endpoint); named {
+		return strings.TrimRight(root, "/")
+	}
+	return strings.TrimRight(strings.TrimSuffix(endpoint, "/openai/v1"), "/")
+}
+
+// isClaudeOnAzure reports a Claude deployment, which Azure serves on its
+// Anthropic route.
+func isClaudeOnAzure(cred domain.Credential, model string) bool {
+	return bfschemas.IsAnthropicModel(model) || bfschemas.IsAnthropicModel(cred.DeploymentMap[model])
 }
 
 func isAzureResourceHost(endpoint string) bool {

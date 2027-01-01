@@ -396,7 +396,13 @@ export type RunPairOptions = Readonly<{
 
 /** What the kernel hands experiment's transports: its contract plus the workbench's doors. */
 type InstalledExperiment = ExperimentApi & ExperimentV3RestApi;
-const WORKBENCH_DOORS = ["executeWorkbenchRun", "abortWorkbenchRun", "pollRun", "startSavedRun"];
+const WORKBENCH_DOORS = [
+  "executeWorkbenchRun",
+  "followWorkbenchRun",
+  "abortWorkbenchRun",
+  "pollRun",
+  "startSavedRun",
+];
 
 function isInstalledExperiment(provided: ExperimentApi): provided is InstalledExperiment {
   return WORKBENCH_DOORS.every((door) => typeof Reflect.get(provided, door) === "function");

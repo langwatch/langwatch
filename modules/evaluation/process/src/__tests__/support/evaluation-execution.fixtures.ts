@@ -29,6 +29,7 @@ import type { EvaluationAzureSafetyCredentialsResolution } from "../../features/
 import type { EvaluationCostService } from "../../features/execution/services/evaluation-cost.service.ts";
 import type { ExecuteEvaluationCommandDeps } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import type { EvaluationExecutionReceiptService } from "../../features/execution/services/evaluation-execution-receipt.service.ts";
+import { EvaluationRetiredEvaluatorService } from "../../features/execution/services/evaluation-retired-evaluator.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { ErasedTraces } from "./erased-traces.fixture.ts";
 
@@ -270,6 +271,10 @@ export interface EvaluationExecutionFixtureOptions {
   retryWindowMs?: number;
   /** The evaluator versions a micro-batch match may read back; none by default. */
   evaluatorVersions?: readonly Evaluator[];
+  /** The decision model the project's Instant Evals run on; LangWatch's unless a test names one. */
+  ownDecisionModel?: string;
+  /** A self-hosted project's normal evaluator model; the hosted product unless a test names one. */
+  selfHostedModel?: string;
 }
 
 /** Reads one of the given evaluator versions, refusing any other as the evaluator module does. */
@@ -323,6 +328,36 @@ export function buildExecutionDeps(
     },
     settingsRecovery: EvaluationSettingsRecoverySwitchService.create({
       isEnabled: async () => (options.settingsRecoveryDisabled ?? (async () => false))(),
+    }),
+    retiredJudges: EvaluationRetiredEvaluatorService.create({
+      evaluators: { findRetiredTypes: async () => [] },
+      projectModels: { findModelToCall: async () => options.selfHostedModel ?? null },
+      decisionModels: {
+        resolveDecisionModel: async () => {
+          const model = options.ownDecisionModel;
+          if (model === undefined) return { kind: "langwatch" };
+          const providerModel = "gpt-6-luna";
+          const at = {
+            endpoint: "https://api.openai.com/v1/decisions",
+            authHeader: "bearer",
+          } as const;
+          return {
+            kind: "own",
+            model,
+            wire: "openai_decisions",
+            providerModel,
+            ...at,
+            apiKey: "k",
+          };
+        },
+        listDecisionModelsForProject: async () => [],
+      },
+      llmJudge: {
+        isLangevalsAzure: async () => false,
+        chatModelsOf: () => ({ canCall: async () => true, findOwn: async () => [] }),
+      },
+      modelEnvResolver: { resolveForEvaluator: async () => ({ env: {} }) as never },
+      isSaas: options.selfHostedModel === undefined,
     }),
     confirmedOrganization: { allowsUnattendedSpend: async () => true },
     inputsOffload: {

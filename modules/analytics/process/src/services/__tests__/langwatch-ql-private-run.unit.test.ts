@@ -6,7 +6,6 @@
  * @vitest-environment node
  */
 import type { TenantRoute } from "@langwatch/clickhouse-client";
-import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -28,7 +27,10 @@ import {
 } from "../../repositories/memory/memory.langwatch-ql-placement.repository.ts";
 import { privateReaderOf } from "../../rules/lwql-private-reader.rules.ts";
 import { LangWatchQLPlacementGateService } from "../langwatch-ql-placement-gate.service.ts";
-import { LangWatchQLPrivateAccessModelProbeService } from "../langwatch-ql-private-access-model-probe.service.ts";
+import {
+  LangWatchQLPrivateAccessModelProbeService,
+  type PrivateProbeDeps,
+} from "../langwatch-ql-private-access-model-probe.service.ts";
 
 const ROUTED = { id: "project-routed", lwqlKey: "lwql-routed" };
 const POSTGRES = { kind: "mode", mode: "postgres" } as const;
@@ -83,8 +85,10 @@ function runOver({ answers, liveKeys }: { answers: boolean; liveKeys: boolean })
       privateAccessModel: LangWatchQLPrivateAccessModelProbeService.create({
         router,
         keyMapModeOf: () => POSTGRES,
-        projects: createApiFixture<Pick<ProjectApi, "findLwqlKeysByOrganization">>({
+        projects: createApiFixture<PrivateProbeDeps["projects"]>({
           findLwqlKeysByOrganization: async () => (liveKeys ? [ROUTED] : []),
+          findOrganizationIds: async ({ projectIds }) =>
+            projectIds.map((id) => ({ id, organizationId: ROUTED.id })),
         }),
       }),
       answers: answerCache,

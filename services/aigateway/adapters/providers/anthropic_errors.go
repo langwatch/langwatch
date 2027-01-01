@@ -75,6 +75,12 @@ func anthropicUpstreamError(status int, message string) *domain.UpstreamError {
 	}
 }
 
+// refusedBeforeDial is the 400 a /v1/messages request gets when the gateway
+// refuses it before calling any provider, so it never counts for the slot.
+func refusedBeforeDial(message string) error {
+	return domain.WithNotDialed(anthropicUpstreamError(http.StatusBadRequest, message))
+}
+
 // anthropicErrorFromBifrost converts a Bifrost dispatch error into an
 // Anthropic-shaped upstream error. The provider's own status is preserved so
 // terminal 4xx stay terminal; a zero status (transport failure, timeout) is

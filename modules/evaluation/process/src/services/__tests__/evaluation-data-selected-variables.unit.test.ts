@@ -9,6 +9,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import type { EvaluationExecutionDeps } from "../../features/execution/services/evaluation-execution.service.ts";
+import { draftDataOfVariables } from "../../rules/evaluation-dispatch.rules.ts";
 import { EvaluationDataService } from "../evaluation-data.service.ts";
 
 const TRACE: Trace = {
@@ -25,12 +26,9 @@ function dataFor(input: {
   evaluatorType: string;
   variables?: Record<string, unknown>;
   upstream?: Record<string, unknown>;
-  installEnvironment?: Record<string, string>;
 }) {
   return EvaluationDataService.create(
-    createApiFixture<EvaluationExecutionDeps>({
-      installEnvironment: input.installEnvironment ?? {},
-    }),
+    createApiFixture<EvaluationExecutionDeps>({ editorFlag: { isOn: async () => true } }),
   ).buildDataForEvaluation({
     evaluatorType: input.evaluatorType,
     trace: TRACE,
@@ -59,16 +57,16 @@ describe("given a matched run carrying the statement's variables", () => {
     });
   });
 
-  describe("when the evaluator is not installed on this server", () => {
-    /** @scenario "A matched run skips the in-memory match and reads the carried variables" */
-    it("refuses with how to install it", async () => {
-      await expect(
-        dataFor({
-          evaluatorType: "lingua/language_detection",
-          variables: { input: "Bonjour", output: "Hello" },
-          installEnvironment: { LANGWATCH_ENABLE_LINGUA: "false" },
-        }),
-      ).rejects.toThrow("Language detection is not installed on this server.");
+  describe("when a selected text variable is the word null", () => {
+    /** @scenario "The word null in a trace is judged in a test as in the live run" */
+    it("hands a judge the same data in the live run and in a draft's", async () => {
+      const evaluatorType = "langevals/llm_boolean";
+      const variables = { output: "null" };
+
+      const live = await dataFor({ evaluatorType, variables });
+
+      expect(live).toMatchObject({ data: { output: "null" }, isNullText: true });
+      expect(live).toMatchObject(draftDataOfVariables({ evaluatorType, variables }));
     });
   });
 

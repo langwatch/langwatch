@@ -523,7 +523,6 @@ const LEGACY_INERT: string[] = [
   "specs/features/suites/unified-sidebar-list-items.feature",
   "specs/features/tag-management.feature",
   "specs/features/trace-cli.feature",
-  "specs/features/trigger-cli.feature",
   "specs/features/workflow-cli.feature",
   "specs/home/onboarding-progress-ui.feature",
   // Wave 3's specs, every scenario @unimplemented on purpose: each deliverable's
@@ -592,7 +591,6 @@ const LEGACY_INERT: string[] = [
   "specs/otlp/canonical-log-ingestion.feature",
   "specs/projects/project-list-refresh.feature",
   "specs/prompts/custom-prompt-tags.feature",
-  "specs/prompts/liquid-template-support.feature",
   "specs/prompts/open-existing-prompt-from-trace.feature",
   "specs/prompts/open-trace-in-playground.feature",
   "specs/prompts/prompt-selection-drawer.feature",

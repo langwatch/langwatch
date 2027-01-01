@@ -117,6 +117,47 @@ response_format:
     assert result.response_format.json_schema["schema"]["type"] == "object"
 
 
+# @scenario "The Python SDK reads the sampling parameters of a local prompt file"
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        pytest.param("modelParameters:\n  temperature: 0.2\n  max_tokens: 200", id="current"),
+        pytest.param("modelParameters:\n  temperature: 0.2\n  maxTokens: 200", id="older-cli"),
+        pytest.param("temperature: 0.2\nmax_tokens: 200", id="top-level"),
+    ],
+)
+def test_load_prompt_reads_sampling_parameters(tmp_path: Path, parameters: str):
+    """
+    GIVEN a local prompt file with a temperature and a token limit
+    WHEN LocalPromptLoader.load_prompt() is called
+    THEN both should be on the returned PromptData
+    """
+    materialized = "my-prompt.prompt.yaml"
+    (tmp_path / "prompts.json").write_text(json.dumps({"prompts": {"my-prompt": "latest"}}))
+    (tmp_path / "prompts-lock.json").write_text(
+        json.dumps(
+            {
+                "prompts": {
+                    "my-prompt": {
+                        "version": 3,
+                        "versionId": "version_3",
+                        "materialized": materialized,
+                    }
+                }
+            }
+        )
+    )
+    (tmp_path / materialized).write_text(
+        f"model: openai/gpt-5-mini\n{parameters}\nmessages:\n  - role: system\n    content: text\n"
+    )
+
+    result = LocalPromptLoader(tmp_path).load_prompt("my-prompt")
+
+    assert result is not None
+    assert result.temperature == 0.2
+    assert result.max_tokens == 200
+
+
 def test_load_prompt_returns_none_when_no_prompts_json():
     """
     GIVEN no prompts.json file exists

@@ -24,10 +24,7 @@ export function runSeatSharingCheck(deps: SeatSharingRunDeps): () => Promise<voi
     try {
       await deps.check();
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "seat sharing check failed (will retry on the next day)",
-      );
+      logger.warn({ error }, "seat sharing check failed (will retry on the next day)");
     }
 
     try {
@@ -36,10 +33,7 @@ export function runSeatSharingCheck(deps: SeatSharingRunDeps): () => Promise<voi
         before: startedAt - CHECK_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "seat sharing outbox retention failed",
-      );
+      logger.warn({ error }, "seat sharing outbox retention failed");
     }
   };
 }

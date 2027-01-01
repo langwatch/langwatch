@@ -34,7 +34,7 @@ export const CONTENT_ATTRIBUTE_KEYS: readonly string[] = CONTENT_CATEGORIES.flat
   .toSorted();
 
 /** `value` with every regular-expression metacharacter escaped, for an RE2 pattern. */
-function regexLiteral(value: string): string {
+export function regexLiteral(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
