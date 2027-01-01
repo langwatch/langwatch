@@ -148,9 +148,11 @@ type Job struct {
 	Concurrency    yaml.Node         `yaml:"concurrency"`
 	// Services names the job's service containers; their settings are not modeled.
 	Services map[string]yaml.Node `yaml:"services"`
-	Strategy Strategy             `yaml:"strategy"`
-	Defaults Defaults             `yaml:"defaults"`
-	Steps    []Step               `yaml:"steps"`
+	// Container is the image the job's steps run in: a name, or a mapping with image.
+	Container yaml.Node `yaml:"container"`
+	Strategy  Strategy  `yaml:"strategy"`
+	Defaults  Defaults  `yaml:"defaults"`
+	Steps     []Step    `yaml:"steps"`
 }
 
 // Strategy is a job's strategy block. The matrix is a mapping of lists and

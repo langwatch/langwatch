@@ -99,6 +99,20 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
+      # Inline rather than the docker-hub-mirror action, so that no step of this job
+      # runs an action out of the checked-out pull request.
+      - name: Pull Docker Hub images through mirror.gcr.io
+        run: |
+          set -euo pipefail
+          config=/etc/docker/daemon.json
+          current='{}'
+          if [ -s "$config" ]; then current=$(sudo cat "$config"); fi
+          echo "$current" \
+            | jq '.["registry-mirrors"] = ((.["registry-mirrors"] // []) + ["https://mirror.gcr.io"] | unique)' \
+            | sudo tee "$config.new" > /dev/null
+          sudo mv "$config.new" "$config"
+          sudo systemctl reload docker
+
       # The merge commit GitHub builds is what lands; its first parent is the
       # base it was built against. Taking base from it, not from the event's
       # base.sha, keeps head a superset of base, so base's goose run over
@@ -132,8 +146,6 @@ jobs:
             !/docs/media/
             !/docs/images/
           sparse-checkout-cone-mode: false
-
-      - uses: ./head/.github/actions/docker-hub-mirror
 
       # The base suites' fixture migrates ClickHouse database
       # test_analytics_migrated_schema itself; head migrates that one first,

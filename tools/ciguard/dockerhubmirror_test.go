@@ -38,11 +38,27 @@ func dockerHubProblems(t *testing.T, job string) string {
 func TestServiceContainersNameTheMirror(t *testing.T) {
 	service := "    services:\n      db:\n        image: IMAGE\n    steps:\n      - run: echo\n"
 
-	for _, image := range []string{"postgres:16", "clickhouse/clickhouse-server:26"} {
+	for _, image := range []string{"postgres:16", "clickhouse/clickhouse-server:26", "docker.io/library/postgres:16"} {
 		assert.Contains(t, dockerHubProblems(t, strings.Replace(service, "IMAGE", image, 1)), `service "db" pulls `+image)
 	}
 	for _, image := range []string{"mirror.gcr.io/library/postgres:16", "ghcr.io/acme/db:1"} {
 		assert.Empty(t, dockerHubProblems(t, strings.Replace(service, "IMAGE", image, 1)))
+	}
+}
+
+// @scenario "A job container names the mirror's copy of its image"
+func TestJobContainersNameTheMirror(t *testing.T) {
+	const steps = "    steps:\n      - run: echo\n"
+	for name, job := range map[string]string{
+		"name":         "    container: IMAGE\n",
+		"mapping":      "    container:\n      image: IMAGE\n",
+		"matrix entry": "    container: ${{ matrix.target.container || null }}\n    strategy:\n      matrix:\n        target:\n          - { container: \"\" }\n          - { container: IMAGE }\n",
+		"matrix list":  "    container: ${{ matrix.image }}\n    strategy:\n      matrix:\n        image: [IMAGE]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Contains(t, dockerHubProblems(t, strings.Replace(job, "IMAGE", "\"alpine:3.19\"", 1)+steps), "the job container pulls alpine:3.19")
+			assert.Empty(t, dockerHubProblems(t, strings.Replace(job, "IMAGE", "\"mirror.gcr.io/library/alpine:3.19\"", 1)+steps))
+		})
 	}
 }
 
@@ -54,6 +70,9 @@ func TestPullsRunAfterTheMirrorAction(t *testing.T) {
 		"one of two":     "      - run: |\n          docker run -d --name a mirror.gcr.io/library/postgres:16\n          docker run -d \\\n            --name b redis:alpine\n",
 		"variable":       "      - run: |\n          image=postgres:16\n          docker pull -q \"$image\"\n",
 		"build":          "      - run: docker build -t app .\n",
+		"create":         "      - run: docker create --name db postgres:16\n",
+		"compose":        "      - run: docker compose -f compose.yml up -d\n",
+		"buildx build":   "      - run: docker buildx build -t app .\n",
 		"ClickHouse":     "      - run: bash .github/scripts/start-clickhouse-with-storage-policy.sh\n",
 		"testcontainers": "      - run: go run ./cmd/packagesuites\n",
 	} {
@@ -64,6 +83,8 @@ func TestPullsRunAfterTheMirrorAction(t *testing.T) {
 	}
 	assert.Empty(t, dockerHubProblems(t, "    steps:\n      - run: |\n          pull() { docker pull -q \"$image\"; }\n          docker run -d --name db mirror.gcr.io/library/postgres:16\n"))
 	assert.Empty(t, dockerHubProblems(t, "    steps:\n      - run: docker run -d langwatch/langevals:latest\n"))
+	assert.Empty(t, dockerHubProblems(t, "    steps:\n      - run: docker buildx imagetools inspect postgres:16\n"))
+	assert.Empty(t, dockerHubProblems(t, "    steps:\n      - run: echo '{\"registry-mirrors\":[\"https://mirror.gcr.io\"]}' | sudo tee /etc/docker/daemon.json\n      - run: docker build -t app .\n"))
 	assert.NotEmpty(t, dockerHubProblems(t, "    steps:\n      - run: docker run -d langwatch/langevals:1.2\n"))
 }
 

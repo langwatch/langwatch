@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/langwatch/langwatch/pkg/ciscan"
 )
 
@@ -24,16 +26,18 @@ var dockerHubDirectBuilds = []string{
 }
 
 var (
-	dockerPullCommand = regexp.MustCompile(`\bdocker\s+(?:pull|run|build)\s[^\n]*`)
+	dockerPullCommand = regexp.MustCompile(`\bdocker(?:\s+|-)(?:(?:container\s+|image\s+)?(?:pull|run|build|create)|compose|buildx\s+(?:build|bake))\s[^\n]*`)
 	// dockerPullScript matches the repository's script that starts a container itself.
 	dockerPullScript = regexp.MustCompile(`\bstart-clickhouse-with-storage-policy\.sh\b`)
 	// ownLatestImage is one of our own images at its moving tag, which the mirror can serve stale.
 	ownLatestImage = regexp.MustCompile(`\slangwatch/[a-z-]+:latest\b`)
-	namesRegistry  = regexp.MustCompile(`^(?:[^/]*[.:][^/]*|localhost|\$\{.*)/`)
+	// matrixImage is an image taken from the matrix; the group is the last key of its path.
+	matrixImage   = regexp.MustCompile(`^\$\{\{\s*matrix\.(?:[\w-]+\.)*([\w-]+)`)
+	namesRegistry = regexp.MustCompile(`^(?:[^/]*[.:][^/]*|localhost|\$\{.*)/`)
 )
 
 // DockerHubMirrorProblems reports every job that pulls from Docker Hub past the mirror: a
-// service image, a Docker command before the shared action, or a builder without the mirror.
+// container image, a Docker command before the mirror is set, or a builder without it.
 func DockerHubMirrorProblems(root string) ([]string, error) {
 	workflows, err := ciscan.LoadAll(root)
 	if err != nil {
@@ -46,11 +50,11 @@ func DockerHubMirrorProblems(root string) ([]string, error) {
 		}
 		for _, name := range w.JobNames() {
 			where := fmt.Sprintf("%s job %q", w.Path, name)
-			services, err := hubServiceProblems(where, w.Jobs[name])
+			images, err := hubImageProblems(where, w.Jobs[name])
 			if err != nil {
 				return nil, err
 			}
-			problems = append(problems, services...)
+			problems = append(problems, images...)
 			problems = append(problems, hubStepProblems(where, w.Jobs[name].Steps)...)
 		}
 	}
@@ -58,26 +62,87 @@ func DockerHubMirrorProblems(root string) ([]string, error) {
 	return problems, nil
 }
 
-// hubServiceProblems reports service images on Docker Hub: they start before any step, so
-// only the image name can send them to the mirror.
-func hubServiceProblems(where string, job ciscan.Job) ([]string, error) {
-	var problems []string
+// hubImageProblems reports the job's container and service images on Docker Hub: they start
+// before any step, so only the image name can send them to the mirror.
+func hubImageProblems(where string, job ciscan.Job) ([]string, error) {
+	nodes := map[string]yaml.Node{"the job container": job.Container}
 	for name := range job.Services {
-		node := job.Services[name]
-		var service struct {
-			Image string `yaml:"image"`
+		nodes[fmt.Sprintf("service %q", name)] = job.Services[name]
+	}
+	var problems []string
+	for label := range nodes {
+		node := nodes[label]
+		image, err := containerImage(&node)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s: %w", where, label, err)
 		}
-		if err := node.Decode(&service); err != nil {
-			return nil, fmt.Errorf("%s service %q: %w", where, name, err)
-		}
-		if !namesRegistry.MatchString(service.Image) {
-			problems = append(problems, fmt.Sprintf("%s: service %q pulls %s from Docker Hub; name its %s copy",
-				where, name, service.Image, dockerHubMirrorHost))
+		for _, name := range matrixValues(&job.Strategy.Matrix, image) {
+			if onDockerHub(name) {
+				problems = append(problems, fmt.Sprintf("%s: %s pulls %s from Docker Hub; name its %s copy",
+					where, label, name, dockerHubMirrorHost))
+			}
 		}
 	}
 	slices.Sort(problems)
 
 	return problems, nil
+}
+
+// containerImage reads a container's image, written as a name or as a mapping with image.
+func containerImage(node *yaml.Node) (string, error) {
+	if node.Kind != yaml.MappingNode {
+		return node.Value, nil
+	}
+	var container struct {
+		Image string `yaml:"image"`
+	}
+	err := node.Decode(&container)
+
+	return container.Image, err
+}
+
+// matrixValues resolves an image that is a matrix expression to every value the matrix gives
+// its last key. Any other image comes back as it is.
+func matrixValues(matrix *yaml.Node, image string) []string {
+	match := matrixImage.FindStringSubmatch(image)
+	if match == nil {
+		return []string{image}
+	}
+
+	return valuesOf(matrix, match[1])
+}
+
+// valuesOf collects the scalars under every mapping key of that name, at any depth.
+func valuesOf(node *yaml.Node, key string) []string {
+	var values []string
+	for i, child := range node.Content {
+		isValue := node.Kind == yaml.MappingNode && i%2 == 1 && node.Content[i-1].Value == key
+		switch {
+		case isValue && child.Kind == yaml.ScalarNode:
+			values = append(values, child.Value)
+		case isValue && child.Kind == yaml.SequenceNode:
+			values = append(values, scalarsOf(child)...)
+		}
+		values = append(values, valuesOf(child, key)...)
+	}
+
+	return values
+}
+
+func scalarsOf(list *yaml.Node) []string {
+	var values []string
+	for _, item := range list.Content {
+		if item.Kind == yaml.ScalarNode {
+			values = append(values, item.Value)
+		}
+	}
+
+	return values
+}
+
+// onDockerHub reports an image name that Docker resolves to Docker Hub.
+func onDockerHub(image string) bool {
+	return image != "" && (strings.HasPrefix(image, "docker.io/") || !namesRegistry.MatchString(image))
 }
 
 // hubStepProblems reports the first step that pulls before the shared action or a Docker Hub
@@ -88,7 +153,7 @@ func hubStepProblems(where string, steps []ciscan.Step) []string {
 	logsIn := slices.ContainsFunc(steps, logsInToDockerHub)
 	for i := range steps {
 		step := &steps[i]
-		covered = covered || strings.HasSuffix(step.Uses, dockerHubMirrorUse) || logsInToDockerHub(*step)
+		covered = covered || setsDaemonMirror(step) || logsInToDockerHub(*step)
 		if !covered && pullsFromDockerHub(step) {
 			problems = append(problems, fmt.Sprintf("%s: step %q pulls from Docker Hub before ./%s",
 				where, stepLabel(step, i), dockerHubMirrorUse))
@@ -102,6 +167,12 @@ func hubStepProblems(where string, steps []ciscan.Step) []string {
 	}
 
 	return problems
+}
+
+// setsDaemonMirror reports the shared action, or a script that writes the same daemon setting.
+func setsDaemonMirror(step *ciscan.Step) bool {
+	return strings.HasSuffix(step.Uses, dockerHubMirrorUse) ||
+		strings.Contains(step.Run, "registry-mirrors") && strings.Contains(step.Run, dockerHubMirrorHost)
 }
 
 func setsUpBuildx(step *ciscan.Step) bool {
