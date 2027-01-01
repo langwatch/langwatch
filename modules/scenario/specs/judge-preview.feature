@@ -175,6 +175,20 @@ Feature: LangWatch Judge (preview) as the scenario judge
     When the scenario SDK's judge asks for its verdict or whether the run goes on
     Then the request is, byte for byte, the one the scenario SDK's judge sends with its own settings
 
+  @integration @regression
+  Scenario: A prompt agent's turn decision reads the last tool results first
+    Given a run on a prompt with the full trace on, judged by LangWatch Judge (preview)
+    When the scenario SDK's judge asks whether the run goes on
+    Then the judge is told to read the last tool results first
+    And to go on while an action a criterion asks for has not succeeded and still can
+    And the verdict request stays as it is without that rule
+
+  @integration
+  Scenario: An agent whose turn decisions are not shown the trace is asked as before
+    Given a run on an HTTP agent with the full trace on, whose trace is fetched at the verdict
+    When the scenario SDK's judge asks whether the run goes on
+    Then the request carries no rule about tool results
+
   @unit @regression
   Scenario: With the full trace off a verdict's words stay as they were
     Given the full trace flag off or unreadable, and a judged verdict whose call was cut to fit the judge

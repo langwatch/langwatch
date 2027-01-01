@@ -47,6 +47,7 @@ import { buildCallerVoiceSimulatorConfig } from "../rules/caller-voice-simulator
 import { connectorRunThreadId } from "../rules/connector-block.rules.ts";
 import { judgeTraceViewOf } from "../rules/judge-digest.rules.ts";
 import { JUDGE_TRACE_ORIGIN } from "../rules/judge-trace-fetch.rules.ts";
+import { addTurnDecisionRule } from "../rules/judge-turn-decision.rules.ts";
 import {
   addOpeningUserTurn,
   ATTACKER_EMPTY_REPLY_RETRIES,
@@ -212,7 +213,11 @@ function buildRunCast({
   });
   const baseJudge = ScenarioRunner.judgeAgent({
     criteria: scenario.criteria,
-    model: judgeModel,
+    // Only a prompt target's spans are in this process when the judge decides after a turn.
+    model:
+      traceView.fit && jobData.target.type === "prompt"
+        ? withTurnDecisionRule(judgeModel)
+        : judgeModel,
     spanCollector: ChangeBlindSpanCollector.create({ fit: traceView.fit }),
     ...traceView.digestLimit,
   });
@@ -300,6 +305,17 @@ export function withOpeningUserTurn(model: LanguageModelV3): LanguageModelV3 {
         ...params,
         prompt: addOpeningUserTurn(params.prompt),
       }),
+    },
+  });
+}
+
+/** A judge whose turn decisions are told one rule more; its other calls are left as they are. */
+function withTurnDecisionRule(model: LanguageModelV3): LanguageModelV3 {
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: "v3",
+      transformParams: async ({ params }) => ({ ...params, prompt: addTurnDecisionRule(params) }),
     },
   });
 }

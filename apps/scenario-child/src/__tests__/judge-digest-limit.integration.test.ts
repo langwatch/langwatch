@@ -21,6 +21,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import type { ScenarioHttp } from "../channels/http/http.serialized-http-agent.channel.ts";
 import { litellmModelChannels } from "../channels/litellm-model-channels.registry.ts";
+import { TURN_DECISION_RULE } from "../rules/judge-turn-decision.rules.ts";
 import { ChangeBlindSpanCollector } from "../services/change-blind-span-collector.service.ts";
 import { executeScenarioChild } from "../services/scenario-child-execution.service.ts";
 
@@ -120,13 +121,26 @@ const paramsOf = (judgeModel: string) => ({
   api_base: "https://judge.test/v1",
 });
 
+const TARGETS = {
+  http: {
+    type: "http",
+    agentId: "agent_1",
+    url: "http://agent.test",
+    method: "POST",
+    headers: [],
+  },
+  prompt: { type: "prompt", promptId: "agent_1", systemPrompt: "Help the customer.", messages: [] },
+} as const;
+
 /** Runs a job up to the SDK's run, and gives the judge it built. */
 async function judgeOfRun({
   judgeModel,
   judgeFullTrace,
+  target = "http",
 }: {
   judgeModel: string;
   judgeFullTrace?: boolean | undefined;
+  target?: keyof typeof TARGETS;
 }): Promise<ScenarioRunner.AgentAdapter> {
   await executeScenarioChild({
     jobData: ChildProcessJobDataSchema.parse({
@@ -138,17 +152,11 @@ async function judgeOfRun({
         criteria: CRITERIA,
         labels: [],
       },
-      adapterData: {
-        type: "http",
-        agentId: "agent_1",
-        url: "http://agent.test",
-        method: "POST",
-        headers: [],
-      },
+      adapterData: TARGETS[target],
       modelParams: paramsOf(judgeModel),
       ...(judgeFullTrace === undefined ? {} : { judgeFullTrace }),
       nlpServiceUrl: engineUrl,
-      target: { type: "http", referenceId: "agent_1" },
+      target: { type: target, referenceId: "agent_1" },
     }),
     runtime: {
       langwatchEndpoint: "https://app.langwatch.test",
@@ -301,15 +309,22 @@ describe("given a run whose trace digest is past the scenario SDK's limit", () =
       { trace: "a 240 KB", filler: { values: 4, bytesEach: 60_000 }, isList: true },
       { trace: "a 6 MB", filler: { values: 2, bytesEach: 3_000_000 }, isList: true },
     ];
-    const runs = [{ judgeFullTrace: undefined }, { judgeFullTrace: false }];
+    const runs = [
+      { judgeFullTrace: undefined, target: "http" as const },
+      { judgeFullTrace: false, target: "prompt" as const },
+    ];
 
     /** @scenario "With the full trace off the judge is sent exactly what it was sent before" */
     it.each(traces.flatMap((trace) => runs.map((run) => ({ ...trace, ...run }))))(
       "sends the SDK's own requests, byte for byte, for $trace trace and $judgeFullTrace",
-      async ({ trace, filler, isList, judgeFullTrace }) => {
+      async ({ trace, filler, isList, judgeFullTrace, target }) => {
         const threadId = `thread-off-${trace}-${String(judgeFullTrace)}`;
         recordTurn({ threadId, filler });
-        const judge = await judgeOfRun({ judgeModel: JUDGE_PREVIEW_LITELLM_MODEL, judgeFullTrace });
+        const judge = await judgeOfRun({
+          judgeModel: JUDGE_PREVIEW_LITELLM_MODEL,
+          judgeFullTrace,
+          target,
+        });
         const plain = plainJudge(JUDGE_PREVIEW_LITELLM_MODEL);
 
         for (const isVerdict of [true, false]) {
@@ -321,6 +336,39 @@ describe("given a run whose trace digest is past the scenario SDK's limit", () =
         }
       },
     );
+  });
+
+  describe("when a run with the full trace on decides after a turn whether it goes on", () => {
+    const filler = { values: 1, bytesEach: 60_000 };
+    const runWith = { judgeModel: JUDGE_PREVIEW_LITELLM_MODEL, judgeFullTrace: true };
+
+    /** @scenario "A prompt agent's turn decision reads the last tool results first" */
+    it("adds one rule for a prompt agent, and nothing to its verdict", async () => {
+      const threadId = "thread-decision-prompt";
+      recordTurn({ threadId, filler });
+      const judge = await judgeOfRun({ ...runWith, target: "prompt" });
+      const other = await judgeOfRun({ ...runWith, target: "http" });
+
+      const decision = await requestOf({ judge, threadId, isVerdict: false });
+      const without = await requestOf({ judge: other, threadId, isVerdict: false });
+      expect(decision.tools).toEqual(["continue_test", "make_verdict"]);
+      expect(decision.raw.replace(`\\n- ${TURN_DECISION_RULE}`, "")).toBe(without.raw);
+      expect(decision.raw).toContain(`\\n- ${TURN_DECISION_RULE}\\n</rules>`);
+
+      const verdict = await requestOf({ judge, threadId });
+      expect(verdict.raw).toBe((await requestOf({ judge: other, threadId })).raw);
+    });
+
+    /** @scenario "An agent whose turn decisions are not shown the trace is asked as before" */
+    it("adds nothing for an http agent", async () => {
+      const threadId = "thread-decision-http";
+      recordTurn({ threadId, filler });
+      const judge = await judgeOfRun({ ...runWith, target: "http" });
+
+      const decision = await requestOf({ judge, threadId, isVerdict: false });
+      expect(decision.tools).toEqual(["continue_test", "make_verdict"]);
+      expect(decision.raw).not.toContain(TURN_DECISION_RULE);
+    });
   });
 
   describe("when a provider's model is asked for its verdict", () => {
