@@ -42,7 +42,16 @@ import type { EstimateMedia } from "./online-evaluation-estimate.rules.ts";
 export const LLM_JUDGE_FRAMING_TOKENS = 250;
 /** What a judge answers with: its reasoning and the verdict. */
 export const LLM_JUDGE_ANSWER_TOKENS = 150;
-const BYTES_PER_TOKEN = 4;
+/** The bytes of judged text a token is taken to hold, for the judge models we price by size. */
+export const JUDGE_BYTES_PER_TOKEN = 4;
+/**
+ * Claude splits text finer from 4.7 on: for the same judge checks Opus 5.6 reported 1.54 times
+ * the tokens the other models count. @see dev/docs/adr/243-online-evaluation-cost-estimate.md
+ */
+const FINE_CLAUDE_TOKENS_PER_TOKEN = 1.54;
+const FINE_CLAUDE_SINCE = 4.7;
+/** The version in a Claude model id, never the date that follows one. */
+const CLAUDE_VERSION = /claude-(?:[a-z]+-)?(\d{1,2})(?:[.-](\d))?(?!\d)/;
 /** What an audio clip is taken to last: its length is not on the trace. */
 export const ESTIMATE_CLIP_SECONDS = 60;
 
@@ -201,6 +210,13 @@ function mediaTokensOf({ model, media }: { model: string | undefined; media: Est
   };
 }
 
+/** How many tokens the model counts for each one a four-byte count gives. */
+function tokensPerTokenOf(model: string | undefined): number {
+  const [, major, minor = "0"] = CLAUDE_VERSION.exec(model ?? "") ?? [];
+  if (major === undefined) return 1;
+  return Number(`${major}.${minor}`) >= FINE_CLAUDE_SINCE ? FINE_CLAUDE_TOKENS_PER_TOKEN : 1;
+}
+
 function priceJudgeCall({
   engine,
   textBytes,
@@ -218,8 +234,9 @@ function priceJudgeCall({
     model: engine.model,
     mediaTokens: imageTokens + audioTokens,
   });
-  const textTokens = Math.min(Math.ceil(textBytes / BYTES_PER_TOKEN), budget);
-  const promptTokens = textTokens + LLM_JUDGE_FRAMING_TOKENS + imageTokens;
+  const textTokens = Math.min(Math.ceil(textBytes / JUDGE_BYTES_PER_TOKEN), budget);
+  const countedAs = tokensPerTokenOf(engine.model);
+  const promptTokens = Math.ceil((textTokens + LLM_JUDGE_FRAMING_TOKENS) * countedAs) + imageTokens;
   const tokensPerCall = promptTokens + audioTokens;
   if (engine.model === undefined) {
     return { costPerCallUsd: null, basis: "unpriced", tokensPerCall };
@@ -231,7 +248,7 @@ function priceJudgeCall({
         model: name,
         promptTokens,
         audioTokens,
-        completionTokens: LLM_JUDGE_ANSWER_TOKENS,
+        completionTokens: Math.ceil(LLM_JUDGE_ANSWER_TOKENS * countedAs),
       }),
     )
     .find((cost) => cost !== null);

@@ -77,7 +77,10 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
    (`ModelProviderApi.estimateCost`) the judge's real call is priced by, for the sampled text, its
    prompt and the judge's framing, with the judge's own token budget as the ceiling. A model
    neither names reads as unpriced, and so does every model while the rules cannot be read,
-   since a rule may name it. Instant Evals is priced at the hosted rate with its markup for the text and the
+   since a rule may name it. **Amended 2027-01-01:** text is four bytes a token for every judge
+   model, LangWatch Judge included, and Claude from 4.7 on counts 1.54 times that, for the input
+   and for the answer. The factor is what Opus 5.6 reported beside the tokens LangWatch Judge was
+   billed, averaged over stored answers to the same judge checks. An older Claude keeps four bytes. Instant Evals is priced at the hosted rate with its markup for the text and the
    question count, or, for a call the judge would route, at what the judge expects to charge (below). Code and
    query engines cost nothing. Agent and specialised evaluators read as unpriced.
    - **One route rule.** A decision draft is put to the rule the judge routes by

@@ -182,6 +182,13 @@ Feature: Cost strip for a draft online evaluation
       And the daily cost is the cost of a call times the calls a day
 
     @unit
+    Scenario: The same text is counted in the tokens each judge model bills
+      Given one draft priced on an OpenAI model, on Claude Opus 5.6 and on LangWatch Judge
+      When the viewer asks for the estimate of each
+      Then the OpenAI model and LangWatch Judge count the text at four bytes a token
+      And Claude from 4.7 on counts the same check, and its answer, as 1.54 times the tokens
+
+    @unit
     Scenario: The images and audio an LLM judge reads are priced
       Given the matched traces hold stored images and audio clips
       When the viewer asks for an LLM judge estimate

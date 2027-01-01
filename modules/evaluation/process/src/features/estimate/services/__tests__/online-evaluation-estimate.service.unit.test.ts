@@ -657,6 +657,27 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(await tokensWith("abcd")).toBe(Math.ceil(4_413 / 4) + LLM_JUDGE_FRAMING_TOKENS);
     });
 
+    /** @scenario "The same text is counted in the tokens each judge model bills" */
+    it.each([
+      { model: "anthropic/claude-opus-5-6", times: 1.54 },
+      { model: "bedrock/eu.anthropic.claude-sonnet-5", times: 1.54 },
+      { model: "anthropic/claude-opus-4-7", times: 1.54 },
+      { model: "anthropic/claude-haiku-4-5-20251001", times: 1 },
+      { model: "anthropic/claude-opus-4-20250514", times: 1 },
+      { model: "anthropic/claude-3-5-sonnet-20241022", times: 1 },
+      { model: "openai/gpt-5", times: 1 },
+    ])("counts $times times the four-byte tokens on $model", ({ model, times }) => {
+      const answered: number[] = [];
+      const price = priceEstimateCall({
+        engine: { kind: "llm_judge", model },
+        textBytes: 8_000,
+        priceModelCall: ({ completionTokens }) => answered.push(completionTokens),
+      });
+
+      expect(price.tokensPerCall).toBe(Math.ceil((2_000 + LLM_JUDGE_FRAMING_TOKENS) * times));
+      expect(answered[0]).toBe(Math.ceil(LLM_JUDGE_ANSWER_TOKENS * times));
+    });
+
     describe("when the sampled traces hold images and audio clips", () => {
       const refsOf = (...kinds: string[]) =>
         JSON.stringify(kinds.map((kind) => ({ kind, url: `/api/files/project_1/${kind}` })));
@@ -1050,6 +1071,7 @@ describe("OnlineEvaluationEstimateService", () => {
       } as const;
 
       /** @scenario "A draft on LangWatch Judge is priced at its listed price" */
+      /** @scenario "The same text is counted in the tokens each judge model bills" */
       it("prices the call at the listed price for its size, whatever the router says", async () => {
         const { service, estimatedCalls, routedCalls } = serviceOf({
           flagsOn: ["release_langwatch_judge_preview", "release_instant_evals_judge_router"],
@@ -1057,7 +1079,9 @@ describe("OnlineEvaluationEstimateService", () => {
         const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
         const inputTokens = estimate.pricing.tokensPerCall ?? 0;
 
+        // 4,000 bytes of text at four bytes a token, then the question and the request's envelope.
         expect(inputTokens).toBeGreaterThan(1_000);
+        expect(inputTokens).toBeLessThan(1_300);
         expect(estimate.pricing).toMatchObject({
           basis: "decision_rate",
           detail: "routed_judge_price",

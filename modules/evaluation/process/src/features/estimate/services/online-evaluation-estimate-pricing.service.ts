@@ -6,6 +6,7 @@
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
 import {
   estimateInstantEvalRequestTokens,
+  INSTANT_EVAL_CLASSIFIER_LIMITS,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeRouteRequest,
 } from "@langwatch/instant-eval-judge-contract";
@@ -27,6 +28,7 @@ import type {
 } from "../../../services/evaluation-judge-route.service.ts";
 import {
   estimatedDecisionCallOf,
+  JUDGE_BYTES_PER_TOKEN,
   priceEstimateCall,
   type UnpricedDecision,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
@@ -121,7 +123,10 @@ export class OnlineEvaluationEstimatePricingService {
     }
   }
 
-  /** LangWatch Judge (preview) at its listed price, where the organization has it. */
+  /**
+   * LangWatch Judge (preview) at its listed price, where the organization has it. It is billed the
+   * tokens its LLMs report, so its text is counted as theirs, not by the classifier's finer count.
+   */
   async #langWatchJudgeOf({
     projectId,
     model,
@@ -131,7 +136,8 @@ export class OnlineEvaluationEstimatePricingService {
     model: string;
     call: ReturnType<typeof estimatedDecisionCallOf>;
   }): Promise<UnpricedDecision | Readonly<{ priceUsd: number; judgedTokens: number }>> {
-    const judgedTokens = estimateInstantEvalRequestTokens(call);
+    const limits = { ...INSTANT_EVAL_CLASSIFIER_LIMITS, bytesPerInputToken: JUDGE_BYTES_PER_TOKEN };
+    const judgedTokens = estimateInstantEvalRequestTokens({ ...call, limits });
     const priceUsd = getLangWatchListedCallUsd({ id: model, inputTokens: judgedTokens });
     const { judgeRouting, projects } = this.deps;
     try {
