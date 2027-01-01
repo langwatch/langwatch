@@ -2,7 +2,7 @@ import { Text } from "@langwatch/design-system/primitives";
 
 import type { MissingKeyWords } from "../../model/missing-key-words.ts";
 
-/** Under a check that is off: the key it needs to check anything, when nobody set it up. */
+/** Under a check that is off: the key it needs to check anything. */
 export function MissingKeyNotice({
   words,
   textStyle = "xs",

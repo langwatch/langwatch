@@ -47,4 +47,4 @@ Feature: A check that is off says which key it needs to check anything
     Given an online evaluation on OpenAI Moderation that is off
     When its words are written
     Then on LangWatch Cloud they say it never checked anything, as OpenAI Moderation was never set up, and to judge with a model
-    And on a self-hosted server they say it needs OPENAI_API_KEY on the server
+    And on a self-hosted server they say it only works when the server has OPENAI_API_KEY, without saying that it is missing

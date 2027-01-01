@@ -42,8 +42,8 @@ describe("missingKeyWordsOf", () => {
       fix: "To keep checking for this, edit it to judge with a model instead.",
     });
     expect(missingKeyWordsOf({ ...words, isSaaS: false })).toEqual({
-      why: "This check needs an OpenAI key (OPENAI_API_KEY) on your LangWatch server to check anything.",
-      fix: "Set the key and turn the check on, or edit it to judge with a model instead.",
+      why: "This check only works when your LangWatch server has an OpenAI key (OPENAI_API_KEY).",
+      fix: "Make sure the key is set and turn the check on, or edit it to judge with a model instead.",
     });
   });
 });

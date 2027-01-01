@@ -30,6 +30,7 @@ export function serviceNeededWhenOff(check: MissingKeyCheck): NeededService | un
 /** Why it checks nothing, and what to do about it: a sentence each. */
 export type MissingKeyWords = Readonly<{ why: string; fix: string }>;
 
+// The browser cannot see the server's own key, so those words claim nothing about it.
 export function missingKeyWordsOf({
   service,
   executionMode,
@@ -56,8 +57,8 @@ export function missingKeyWordsOf({
     };
   }
   return {
-    why: "This check needs an OpenAI key (OPENAI_API_KEY) on your LangWatch server to check anything.",
-    fix: `Set the key and turn the check on, or ${instead}.`,
+    why: "This check only works when your LangWatch server has an OpenAI key (OPENAI_API_KEY).",
+    fix: `Make sure the key is set and turn the check on, or ${instead}.`,
   };
 }
 
