@@ -21,3 +21,14 @@ Feature: The evaluator drilldown lets you filter skipped evaluations
     Given an evaluation stored first as skipped and later as passed
     When the evaluator's outcome counts are read
     Then only its latest result is counted, as the filters read it
+
+  @integration
+  Scenario: An evaluation stored in two weeks is counted once
+    Given an evaluation whose older version is stored in an earlier week than its latest
+    When the evaluator's outcome counts are read over both weeks
+    Then only its latest result is counted
+
+  @unit
+  Scenario: The drilldown reads the evaluations table once
+    When the evaluator's outcome counts are read
+    Then the read asks for each evaluation's latest result in one pass over the evaluations

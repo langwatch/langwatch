@@ -55,12 +55,12 @@ describe("traceFacetEvaluatorRepository.buildEvaluatorFacetQuery", () => {
         expect(sql).toMatch(/1,\s*10\s*\)\s*AS label_values/);
       });
 
-      it("aggregates only the latest stored version of each evaluation", () => {
+      /** @scenario "The drilldown reads the evaluations table once" */
+      it("aggregates only the latest stored version of each evaluation in one read", () => {
         const { sql } = EVALUATOR_FACET.queryBuilder(ctx());
-        expect(sql).toMatch(
-          /\(TenantId, EvaluationId, UpdatedAt\) IN \(\s*SELECT TenantId, EvaluationId, max\(UpdatedAt\)\s*FROM evaluation_runs/,
-        );
-        expect(sql).toMatch(/GROUP BY TenantId, EvaluationId/);
+        expect(sql.match(/FROM evaluation_runs\b/g)).toHaveLength(1);
+        expect(sql).toMatch(/FROM evaluation_runs FINAL\s+WHERE/);
+        expect(sql).not.toMatch(/max\(UpdatedAt\)/);
         expect(sql).not.toMatch(/LIMIT 1 BY/);
       });
     });

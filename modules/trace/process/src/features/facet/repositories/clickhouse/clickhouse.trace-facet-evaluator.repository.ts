@@ -89,17 +89,13 @@ class ClickHouseTraceFacetEvaluatorRepository {
             -- twice in the outer SELECT (label_buckets.1 + .2). Hoisting it
             -- here computes it once per group.
             sumMap([ifNull(Label, '')], [toUInt64(1)]) AS label_buckets
-          FROM evaluation_runs
+          -- Only the latest stored version of each evaluation counts, as the filters read it.
+          -- FINAL merges on the sorting key while it reads, so the table is scanned once and no
+          -- set of every evaluation is held in memory.
+          FROM evaluation_runs FINAL
           WHERE ${where}
             AND ifNull(EvaluatorId, '') != ''
             ${prefixFilter}
-            -- Only the latest stored version of each evaluation counts, as the filters read it.
-            AND (TenantId, EvaluationId, UpdatedAt) IN (
-              SELECT TenantId, EvaluationId, max(UpdatedAt)
-              FROM evaluation_runs
-              WHERE ${where}
-              GROUP BY TenantId, EvaluationId
-            )
           GROUP BY EvaluatorId, EvaluatorName
         )
         ORDER BY cnt DESC
