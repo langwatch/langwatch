@@ -1409,6 +1409,7 @@ describe.each(backends)("given the legacy import reads on the $name backend", (b
       const { organizationId } = fixture;
       const memberId = await fixture.user({ role: "ADMIN" });
       const externalId = await fixture.user({ role: "EXTERNAL" });
+      await fixture.disableMembership(externalId);
       const teamId = await fixture.team();
       const foreignTeamId = await fixture.team(fixture.foreignOrganizationId);
       const projectId = await fixture.project({ teamId });
@@ -1430,8 +1431,8 @@ describe.each(backends)("given the legacy import reads on the $name backend", (b
       const members = await migration.findOrganizationMembers({ organizationId });
       expect([...members].toSorted((a, b) => (a.userId < b.userId ? -1 : 1))).toEqual(
         [
-          { userId: memberId, role: "ADMIN" },
-          { userId: externalId, role: "EXTERNAL" },
+          { userId: memberId, role: "ADMIN", disabled: false },
+          { userId: externalId, role: "EXTERNAL", disabled: true },
         ]
           .toSorted((a, b) => (a.userId < b.userId ? -1 : 1))
           .map((member) => ({

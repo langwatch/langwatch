@@ -32,6 +32,8 @@ export type LegacyRoleRow = {
 export type OrganizationMemberFact = {
   userId: string;
   role: string;
+  /** A switched-off seat, or a founder's while their first grants are being written. */
+  disabled: boolean;
   createdAtMs: number;
   /** The lifetime an imported USER fact is stamped with. */
   membershipStamp: string;

@@ -77,6 +77,7 @@ export class MemoryAuthzMigrationRepository extends AuthzMigrationRepository {
     return this.membershipsOf(organizationId).map(({ userId, row }) => ({
       userId,
       role: row.role,
+      disabled: row.disabled,
       createdAtMs: row.createdAt.epochMilliseconds,
       membershipStamp: row.membershipStamp,
     }));
