@@ -462,6 +462,35 @@ function isGroupByTTLElement(element: string): boolean {
   return /\bGROUP\s+BY\b/i.test(withoutStringLiterals(element));
 }
 
+/**
+ * The retention clauses as the table stores them, with or without a `WHERE` condition.
+ * Spec: packages/clickhouse-migrations/specs/stored-retention-rule.feature
+ */
+function storedRetentionClauses(engineFull: string): string[] {
+  return parseTTLElements(engineFull).filter(
+    (element) =>
+      hasRetentionTTL(element) && !isMoveTTLElement(element) && !hasLegacyRetentionTTL(element),
+  );
+}
+
+/** The retention clauses to write: the stored ones, or the built one when there is none. */
+function retentionClauses({
+  tableConfig,
+  engineFull,
+  managedTables,
+}: {
+  tableConfig: TableTTLEntry;
+  engineFull: string;
+  managedTables: readonly string[];
+}): string[] {
+  const built = buildRetentionTTLExpression(tableConfig);
+  if (built === null) return [];
+  const stored = storedRetentionClauses(engineFull);
+  if (stored.length > 0) return stored;
+  const needsRetention = managedTables.includes(tableConfig.table) || hasRetentionTTL(engineFull);
+  return needsRetention ? [built] : [];
+}
+
 /** The DELETE clauses a table must keep through every MODIFY TTL, and whether one is missing. */
 function deleteClauses({
   tableConfig,
@@ -474,13 +503,12 @@ function deleteClauses({
 }): { clauses: string[]; missing: boolean } {
   // A retention clause the table already carries is kept even when the caller handed no list:
   // MODIFY TTL replaces the whole expression, so leaving it out would stop row expiry.
-  const keepsRetention = managedTables.includes(tableConfig.table) || hasRetentionTTL(engineFull);
-  const retention = keepsRetention ? buildRetentionTTLExpression(tableConfig) : null;
+  const retention = retentionClauses({ tableConfig, engineFull, managedTables });
   const fixedDelete = buildFixedDeleteTTLExpression(tableConfig);
   const missing =
-    (retention !== null && !hasRetentionTTL(engineFull)) ||
+    (retention.length > 0 && !hasRetentionTTL(engineFull)) ||
     !hasFixedDeleteTTL({ config: tableConfig, engineFull });
-  return { clauses: [retention, fixedDelete].filter((c): c is string => c !== null), missing };
+  return { clauses: fixedDelete === null ? retention : [...retention, fixedDelete], missing };
 }
 
 interface ReconcileOptions {
