@@ -323,7 +323,7 @@ async function removeOrganizationRows({
 
 /** An organization with one team and one project, written straight to the live Postgres. */
 export async function seedOrganization({ prisma, label }: { prisma: PrismaClient; label: string }) {
-  const ns = `${label}-${generate("test").toString()}`.toLowerCase();
+  const ns = `${label.toLowerCase()}-${randomBytes(8).toString("hex")}`;
   const organization = await prisma.organization.create({
     data: { name: `Seeded ${label}`, slug: `--test-org-${ns}` },
   });
@@ -349,7 +349,7 @@ export function seedProject({
   teamId: string;
   label: string;
 }) {
-  const ns = `${label}-${generate("test").toString()}`.toLowerCase();
+  const ns = `${label.toLowerCase()}-${randomBytes(8).toString("hex")}`;
   return prisma.project.create({
     data: {
       name: `Seeded ${label} project`,
