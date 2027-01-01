@@ -2,7 +2,7 @@
  * The model a new LLM judge starts on: one this project's providers can answer, never a name
  * written into the editor. @see online-evaluation-editor-how-to-judge.feature
  */
-import { defaultChatModelOf } from "@langwatch/model-provider-contract";
+import { defaultChatModelOf, expandLatestAlias } from "@langwatch/model-provider-contract";
 import type { JudgeDraft } from "@langwatch/monitor-contract/draft";
 import { useState } from "react";
 
@@ -14,7 +14,9 @@ export type DefaultJudgeModel =
   | Readonly<{ status: "loading" }>
   | Readonly<{ status: "failed"; retry: () => void }>
   /** No provider of the project offers a chat model. */
-  | Readonly<{ status: "none" }>;
+  | Readonly<{ status: "none" }>
+  /** The judge is on the project's default model, and no provider offers one. */
+  | Readonly<{ status: "no_default" }>;
 
 const SETTLED: DefaultJudgeModel = { status: "settled" };
 
@@ -57,6 +59,11 @@ export function useDefaultJudgeModel({
     resolved: resolved.data?.model,
     providers: providers.data,
   });
+  // Such a judge names no model, so another provider's would not be the one that answers.
+  const answers = resolved.data ? expandLatestAlias(resolved.data.model) : undefined;
+  if (judge.isOnProjectModel && (start.status === "none" || start.model !== answers)) {
+    return { defaultModel: { status: "no_default" } };
+  }
   if (start.status === "none") return { defaultModel: start };
   return { defaultModel: SETTLED, model: start.model };
 }

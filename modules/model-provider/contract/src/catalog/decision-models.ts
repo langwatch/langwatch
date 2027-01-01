@@ -631,15 +631,15 @@ export function isOwnDecisionModelId(id: string): boolean {
   return isDecisionModelId(id) && !isLangWatchDecisionModelId(id);
 }
 
-/** The decision model a judge asks when it names none, or the project's normal evaluator model. */
+/** The decision model a retired check asks, or none: a chat model judges it. */
 export type DefaultJudgeModel =
   | Readonly<{ kind: "decision"; model: string }>
   | Readonly<{ kind: "project_model" }>;
 
 /**
- * What a judge that names no model asks (ADR-286): the decision model the project runs Instant
- * Evals on, else LangWatch Instant on the hosted product, else the first one its own keys run.
- * A self-hosted install has no LangWatch Instant, so with none of these its normal model judges.
+ * What a retired check asks (ADR-286): the decision model the project runs Instant Evals on, else
+ * on a self-hosted install the first one its own keys run, else a chat model. On the hosted
+ * product only a ready model of the project's own counts, so no text goes to LangWatch Instant.
  */
 export function defaultJudgeModelOf({
   isSaas,
@@ -651,8 +651,9 @@ export function defaultJudgeModelOf({
   column: Readonly<{ kind: "langwatch" }> | Readonly<{ kind: string; model: string }>;
   available: readonly { value: string; onlyIfPicked?: true }[];
 }): DefaultJudgeModel {
-  if ("model" in column) return { kind: "decision", model: column.model };
-  if (isSaas) return { kind: "decision", model: LANGWATCH_WRITTEN_MODEL_ID };
+  const isAsked = !isSaas || column.kind === "own";
+  if ("model" in column && isAsked) return { kind: "decision", model: column.model };
+  if (isSaas) return { kind: "project_model" };
   const own = available.find(
     ({ value, onlyIfPicked }) => isOwnDecisionModelId(value) && !onlyIfPicked,
   );

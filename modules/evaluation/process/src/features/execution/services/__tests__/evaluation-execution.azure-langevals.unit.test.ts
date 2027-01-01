@@ -120,6 +120,7 @@ function setup({
     isSaas: true,
     modelEnvResolver,
     llmJudge,
+    evaluators,
   };
   const service = EvaluationExecutionService.create({
     ...judgeModels,

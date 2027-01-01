@@ -18,6 +18,7 @@ import { legacySsoStringWritesToRefuse } from "../rules/legacy-sso-string-writes
 import { isOrganizationDatasetLimitWriteAllowed } from "../rules/organization-dataset-limit.rules.ts";
 import type { AdminAccess } from "./admin-access.service.ts";
 import {
+  type AdminGrowthRetention,
   type AdminSubscriptionRule,
   AdminSubscriptionWriteService,
 } from "./admin-subscription-write.service.ts";
@@ -45,6 +46,8 @@ interface InstanceAdminServiceOptions {
   shares?: InstanceAdminShares | undefined;
   /** Billing's one-live-plan rule; absent where no subscription is edited, a write then fails. */
   billing?: AdminSubscriptionRule | undefined;
+  /** What a Growth plan set active by hand keeps; absent where none is, a start then fails. */
+  retention?: AdminGrowthRetention | undefined;
   audit: AdminAuditSink;
   /** Whether an organization's own connection decides its sign-in, asked of
    *  the module that owns connections. */
@@ -71,6 +74,11 @@ const STRINGS_STILL_DECIDE: OrganizationSsoRouting = {
 const NO_BILLING: AdminSubscriptionRule = {
   assertSubscriptionWriteAllowed: () =>
     Promise.reject(new Error("instance admin composed without billing")),
+};
+
+const NO_RETENTION: AdminGrowthRetention = {
+  applyGrowthRetention: () =>
+    Promise.reject(new Error("instance admin composed without data-retention")),
 };
 
 const NO_SHARING_DOOR: InstanceAdminProjects & InstanceAdminShares = {
@@ -127,6 +135,8 @@ export class InstanceAdminService {
       shares: options.shares ?? NO_SHARING_DOOR,
       subscriptions: AdminSubscriptionWriteService.create({
         billing: options.billing ?? NO_BILLING,
+        retention: options.retention ?? NO_RETENTION,
+        subscriptions: options.repository,
       }),
       audit: options.audit,
       ssoRouting: options.ssoRouting ?? STRINGS_STILL_DECIDE,
@@ -173,6 +183,7 @@ export class InstanceAdminService {
     const subscriptionWrites = await this.subscriptions.check(parsed);
     const normalized = await this.normalizeOrganizationDomain(parsed);
     await this.auditMutation(normalized);
+    await this.subscriptions.applyGrowthRetention(subscriptionWrites);
 
     if (normalized.resource === "project" && normalized.method === "update") {
       return this.updateProject(normalized);

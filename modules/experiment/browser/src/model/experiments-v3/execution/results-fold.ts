@@ -55,6 +55,8 @@ export const applyTargetOutput = ({
 }): EvaluationResults => {
   const runningEvaluators = new Set(results.runningEvaluators ?? []);
   for (const evaluatorId of evaluatorIds) {
+    // An output that arrives after its verdicts waits for none of them.
+    if (results.evaluatorResults[targetId]?.[evaluatorId]?.[rowIndex] != null) continue;
     runningEvaluators.add(evaluatorKey({ rowIndex, targetId, evaluatorId }));
   }
 

@@ -32,6 +32,12 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And the draft evaluator runs on each with those variables
 
   @unit
+  Scenario: The word null in a trace is judged in a test as in the live run
+    Given a draft of an LLM judge whose query selects the output
+    When the member tests it on a trace whose output is the word null
+    Then the judge reads the word as text, as it does once the draft is saved
+
+  @unit
   Scenario: A test reads at most the number of traces it asks for, up to 50
     When the member tests a draft asking for 3 traces
     Then the keys pass asks for 3 trace ids

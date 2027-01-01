@@ -42,6 +42,29 @@ function holdsList({ field, source }: { field: string; source: string | undefine
   return field === "expected_output" && !!source && !TEXT_SOURCES.has(source);
 }
 
+/**
+ * What a judge reads in place of the mapped values: no expected output for one from an empty list,
+ * and the word `null` as text. The same `data` comes back when the mapped values already say so.
+ */
+export function judgedValuesOf({
+  data,
+  source,
+}: {
+  data: Record<string, unknown>;
+  /** Where the mapping reads the expected output from. */
+  source?: string | undefined;
+}): { data: Record<string, unknown>; isNullText?: true } {
+  const field = "expected_output";
+  const isEmptyList = data[field] === "[]" && isEmptyValue({ field, value: data[field], source });
+  const isNullText = Object.values(data).some(
+    (value) => typeof value === "string" && value.trim() === "null",
+  );
+  return {
+    data: isEmptyList ? { ...data, [field]: "" } : data,
+    ...(isNullText ? { isNullText } : {}),
+  };
+}
+
 /** Whether a field has no value; JSON text in a text field such as output is a value. */
 export function isEmptyValue({
   field,

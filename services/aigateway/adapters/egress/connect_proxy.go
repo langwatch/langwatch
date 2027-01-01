@@ -167,6 +167,9 @@ func (p *ConnectProxy) handle(client net.Conn) {
 			status = http.StatusForbidden
 			p.logger.Warn("egress_proxy_refused", zap.String("host", target), zap.String("reason", RefusalReason(err)))
 		}
+		if errors.Is(err, ErrOutboundProxy) {
+			p.logger.Warn("outbound_proxy_failed", zap.String("host", target), zap.Error(err))
+		}
 		writeStatus(client, status)
 		return
 	}

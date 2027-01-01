@@ -61,7 +61,8 @@ every row the move writes, and so does this release with the editor flag turned 
 
    `lingua/language_detection` moves to `langevals/llm_boolean` with the question its settings ask, on
    the `decision` engine, or on `llm_judge` where a self-hosted project has no decision model. With no
-   model at all it is left `judge_model_unavailable`, an automatic wait. When only its online
+   model at all, or on the hosted product only a provider's cheapest model, it is left
+   `judge_model_unavailable`, an automatic wait. When only its online
    evaluations say which language, the evaluator step leaves it `settings_on_monitor` and the monitor
    step moves it. Organizations that finished these steps before get it from `monitor:move-retired-evaluators` ([ADR-286](./286-language-detection-asks-a-decision-model.md)).
 

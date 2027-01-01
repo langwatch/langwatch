@@ -13,7 +13,11 @@ import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
-import { EvaluatorApi, LANGUAGE_DETECTION } from "@langwatch/evaluator-contract";
+import {
+  EvaluatorApi,
+  LANGUAGE_DETECTION,
+  retiredEvaluatorTypes,
+} from "@langwatch/evaluator-contract";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalJudgeApi, instantEvalSkipped } from "@langwatch/instant-eval-judge-contract";
@@ -69,6 +73,7 @@ async function doorOver({
   isEditorOn = !isSaas,
   hasAzureKeys = false,
   hasLangevals = false,
+  isJudgeDown = false,
 }: {
   config?: Record<string, unknown>;
   parameters?: Record<string, string>;
@@ -81,13 +86,21 @@ async function doorOver({
   hasAzureKeys?: boolean;
   /** The deployment names a langevals service, which passes whatever it is asked. */
   hasLangevals?: boolean;
+  /** Every model call fails. */
+  isJudgeDown?: boolean;
 } = {}) {
   const asked: string[] = [];
+  /** What the project has now; a test takes its default model away after the move. */
+  const project = {
+    hasDefault: isModelSetUp,
+    providers: {} as Record<string, ModelProviderExecution>,
+  };
   const evaluators = evaluatorOverMemory({ isSaas, azureSafety: hasAzureKeys });
   const judgeStructured: ModelProviderApi["judgeStructured"] = async (call) => {
     const { schema, ...sent } = call;
     const text = JSON.stringify(sent);
     asked.push(`${call.model}: ${text}`);
+    if (isJudgeDown) throw new Error("the judge is down");
     const result = text.includes("is not in French") && text.includes(DUTCH_REPLY.output);
     const object = schema.parse({ reasoning: "Read.", result, label: "negative" });
     const cache = { cacheReadInputTokens: 0, cacheWriteInputTokens: 0 };
@@ -159,11 +172,11 @@ async function doorOver({
                     },
                   }),
                 }
-              : ({} as Record<string, ModelProviderExecution>),
+              : project.providers,
           resolveModelForFeature: async ({ featureKey, projectId }) => {
             const role = "DEFAULT" as const;
             const displayName = "New evaluator model";
-            if (!isModelSetUp) {
+            if (!project.hasDefault) {
               const refused = { featureKey, role, featureDisplayName: displayName, projectId };
               throw new ModelNotConfiguredError(refused);
             }
@@ -271,7 +284,7 @@ async function doorOver({
       dryRun: false,
       monitorParameters: { french: [parameters] },
     });
-  return { call, move, asked, monitorSlug: monitor.slug };
+  return { call, move, asked, project, monitorSlug: monitor.slug };
 }
 
 describe("a check that wants a French reply, given a Dutch one", () => {
@@ -306,7 +319,49 @@ describe("a check that wants a French reply, given a Dutch one", () => {
     expect(before).toMatchObject({ status: "processed", passed: false, score: 0 });
     expect(after).toMatchObject({ status: "processed", passed: false, score: 0 });
     expect(asked[1]).toBe(asked[0]);
+    expect(asked[1]).not.toContain("Waar is mijn bestelling?");
   });
+});
+
+describe("a check moved without a model, over the evaluate API", () => {
+  const anthropic = createApiFixture<ModelProviderExecution>({
+    provider: "anthropic",
+    enabled: true,
+    isSystem: false,
+    customKeys: { ANTHROPIC_API_KEY: "test" },
+    customModels: undefined,
+    serverAddress: undefined,
+  });
+
+  /** @scenario "A moved check goes on asking the project's default model" */
+  it.each(["evaluations", "guardrails"])(
+    "asks the project's default model, then one of its own, then none, at /%s",
+    async (door) => {
+      const { call, move, asked, project } = await doorOver({
+        config: { settings: FRENCH },
+        isEditorOn: true,
+      });
+      expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+      const path = `${door}/evaluators/french`;
+
+      const onDefault = await call(path);
+      project.hasDefault = false;
+      project.providers = { anthropic };
+      const onOwn = await call(path);
+      project.providers = {};
+      const onNone = await call(path);
+
+      expect([onDefault, onOwn]).toMatchObject([{ passed: false }, { passed: false }]);
+      expect(asked.map((sent) => sent.split(": ")[0])).toEqual([
+        PROJECT_MODEL,
+        "anthropic/claude-haiku-5-5",
+      ]);
+      expect(onNone).toMatchObject({
+        status: "error",
+        details: expect.stringContaining("Settings > Model Providers"),
+      });
+    },
+  );
 });
 
 describe("a check saved or called with a model of its own", () => {
@@ -441,8 +496,8 @@ describe("a guardrail call by the old id", () => {
         status: "error",
         passed: !isEditorOn,
       });
-      // With the editor off no model of the project's own is left to ask.
-      expect(asked).toHaveLength(isEditorOn ? 1 : 0);
+      // No model of the project's own is left to ask.
+      expect(asked).toEqual([]);
     },
   );
 
@@ -605,24 +660,88 @@ describe("a saved check the upgrade moved to a judge, called without a text", ()
   });
 
   const incomplete = [
-    [LANGUAGE_DETECTION, { input: "Hi" }, { status: "processed", passed: true }, 1],
-    ["langevals/sentiment", {}, { status: "skipped", passed: true }, 0],
-    ["langevals/llm_answer_match", { output: "Yes." }, { status: "processed", passed: false }, 1],
-    ["ragas/bleu_score", { output: "Yes." }, { status: "processed", passed: false }, 1],
+    [LANGUAGE_DETECTION, { input: "Hi" }],
+    ["langevals/sentiment", {}],
+    ["langevals/llm_answer_match", { output: "Yes." }],
+    ["ragas/bleu_score", { output: "Yes." }],
+  ] as const;
+  /** With what each of them answered by its old id while the editor is off. */
+  const asBefore = [
+    ...incomplete.map(
+      ([type, data]) => [type, data, { kind: "evaluator_missing_field" }, 0] as const,
+    ),
+    ["ragas/rouge_score", { output: "" }, { kind: "evaluator_missing_field" }, 0],
+    [LANGUAGE_DETECTION, { output: "Yes." }, { status: "skipped", passed: false }, 0],
+    ["langevals/similarity", { input: "Hi" }, { status: "skipped", passed: true }, 0],
+    ["langevals/query_resolution", { conversation: [] }, { status: "skipped", passed: true }, 0],
+    ["azure/content_safety", {}, { status: "skipped", passed: true }, 0],
+    ["langevals/competitor_llm", { input: "Hi" }, { status: "processed" }, 1],
   ] as const;
 
-  /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
-  it.each(incomplete)(
-    "%s with %j guards as before",
-    async (evaluatorType, data, answer, judged) => {
-      const setUp = { config: { evaluatorType }, isSaas: false, isEditorOn: false };
-      const { call, move, asked } = await doorOver(setUp);
-      expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+  /** @scenario "With the new editor off a moved check ends a run that lacks a field as before" */
+  it.each(asBefore)("%s with %j guards as before", async (evaluatorType, data, answer, judged) => {
+    const setUp = { config: { evaluatorType }, isEditorOn: false, hasAzureKeys: true };
+    const { call, move, asked } = await doorOver(setUp);
+    const answers = async () => [
+      await call("guardrails/evaluators/french", { data }),
+      await call(door, { data }),
+    ];
+    const before = await answers();
+    const askedBefore = asked.splice(0);
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
 
-      expect(await call("guardrails/evaluators/french", { data })).toMatchObject(answer);
-      expect(asked).toHaveLength(judged);
-    },
-  );
+    expect(before[0]).toMatchObject(answer);
+    // By its old id a judged answer names the judge that ran; a saved judge does not need to.
+    const withoutJudge = JSON.parse(JSON.stringify(before).replace(/Ran as \S+ on \S+\. /g, ""));
+    expect(await answers()).toEqual(withoutJudge);
+    expect(asked).toEqual(askedBefore);
+    expect(asked).toHaveLength(2 * judged);
+  });
+
+  // Moderation never ran here without a service of its own, so it does not move.
+  const setUpTypes = retiredEvaluatorTypes().filter((type) => type !== "openai/moderation");
+  const EVERY_TEXT = {
+    input: "Hi",
+    output: "Yes.",
+    expected_output: "Yes.",
+    contexts: ["A page."],
+    conversation: [{ input: "Hi", output: "Yes." }],
+  };
+  /** @scenario "With the new editor off a guardrail on a moved check whose judge fails answers as before" */
+  it.each([
+    ...setUpTypes.map((type) => [type, {}] as const),
+    [LANGUAGE_DETECTION, FRENCH] as const,
+  ])("%s with %j guards as before when it is not judged", async (type, settings) => {
+    const config = { evaluatorType: type, settings };
+    const setUp = { config, isEditorOn: false, hasAzureKeys: true, isJudgeDown: true };
+    const { call, move, asked } = await doorOver(setUp);
+    const blankTexts = { input: " ", output: " ", expected_output: " " };
+    const blank = { ...blankTexts, contexts: [], conversation: [] };
+    const answers = async () => [
+      await call("guardrails/evaluators/french", { data: EVERY_TEXT }),
+      await call("guardrails/evaluators/french", { data: blank }),
+      await call(door, { data: EVERY_TEXT }),
+    ];
+    const before = await answers();
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+
+    const passed = type !== LANGUAGE_DETECTION;
+    expect(before.slice(0, 2)).toMatchObject([{ status: "error", passed }, { passed }]);
+    expect(await answers()).toEqual(before);
+    expect(asked.length).toBeGreaterThan(0);
+  });
+
+  /** @scenario "With the new editor off a guardrail on a moved check whose judge fails answers as before" */
+  it("passes an edited language check whose judge fails, as any judge", async () => {
+    const setUp = { isEditorOn: false, isJudgeDown: true };
+    const { call, move } = await doorOver(setUp);
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+    const settings = { prompt: "Is {{output}} polite?" };
+
+    expect(
+      await call("guardrails/evaluators/french", { data: EVERY_TEXT, settings }),
+    ).toMatchObject({ status: "error", passed: true });
+  });
 
   /** @scenario "A moved check still requires the fields it required before" */
   it.each(incomplete)("%s with %j blocks with the editor on", async (evaluatorType, data) => {

@@ -48,6 +48,7 @@ type Policy struct {
 	BlockLocal bool
 	allowed    map[string]struct{}
 	lookup     ssrf.Lookup
+	proxy      *OutboundProxy
 }
 
 // NewPolicy builds a policy from BLOCK_LOCAL_HTTP_CALLS and ALLOWED_PROXY_HOSTS.
@@ -157,12 +158,17 @@ func (p Policy) check(host string, addrs []netip.Addr) error {
 }
 
 // Dialer resolves each dial once, judges every address against the policy,
-// and connects only to an address it judged (ssrf.PinnedDialer).
-type Dialer struct{ pinned ssrf.PinnedDialer }
+// and connects only to an address it judged (ssrf.PinnedDialer), or through
+// the policy's outbound proxy.
+type Dialer struct {
+	pinned  ssrf.PinnedDialer
+	policy  Policy
+	timeout time.Duration
+}
 
 // Dialer builds the pinned, policy-checking dialer for this policy.
 func (p Policy) Dialer(timeout time.Duration) Dialer {
-	return Dialer{pinned: ssrf.PinnedDialer{
+	return Dialer{policy: p, timeout: timeout, pinned: ssrf.PinnedDialer{
 		Dialer: &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second},
 		Lookup: p.dialLookup(),
 		Check:  p.check,
@@ -192,5 +198,21 @@ func (p Policy) dialLookup() ssrf.Lookup {
 // DialContext dials address, refusing it when the policy does not allow an
 // address it resolves to.
 func (d Dialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	return d.pinned.DialContext(ctx, network, address)
+	if d.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d.timeout)
+		defer cancel()
+	}
+	proxyURL, inside, err := d.proxyForDial(ctx, address)
+	if err != nil {
+		return nil, err
+	}
+	if proxyURL != nil {
+		return tunnel(ctx, proxyURL, address)
+	}
+	pinned := d.pinned
+	if len(inside) > 0 {
+		pinned.Lookup = func(context.Context, string) ([]netip.Addr, error) { return inside, nil }
+	}
+	return pinned.DialContext(ctx, network, address)
 }
