@@ -18,6 +18,7 @@ const { stored } = vi.hoisted(() => ({
       provider: string;
       enabled: boolean;
       customModels: unknown;
+      models?: string[];
       customKeys?: Record<string, string | null>;
     }[],
     asked: [] as boolean[],
@@ -160,6 +161,14 @@ describe("given a row on 10 March 2027", () => {
     show({ models: ["openai/gpt-5", "openai/gpt-3.5-turbo"] });
 
     expect(said()).toEqual([]);
+  });
+
+  /** @scenario "A saved custom model says nothing" */
+  it("says the day when the row the project runs on has the model built in", () => {
+    stored.providers = [{ ...OPENAI, models: ["gpt-5.4-nano"] }, CUSTOM_NANO];
+    show({ models: ["openai/gpt-5.4-nano"] });
+
+    expect(said()).toEqual([SOON]);
   });
 
   /** @scenario "A provider at the customer's own address says nothing" */

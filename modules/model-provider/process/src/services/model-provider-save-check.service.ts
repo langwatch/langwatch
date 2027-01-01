@@ -21,6 +21,8 @@ import {
   upcomingModelShutdownOf,
 } from "@langwatch/model-provider-contract";
 
+import { listsModel } from "../rules/serving-row.rules.ts";
+
 type ModelProviderSaveCheckDeps = Readonly<{
   modelProviders: Pick<ModelProviderApi, "getExecutionProviders" | "findRowServingModel">;
 }>;
@@ -41,7 +43,7 @@ const catalogueIdOf = (modelId: string): string =>
 const standardIdOf = (modelId: string): string => modelId.replace(/:batch$/, "");
 
 type ProviderRow = ModelProvider | ModelProviderExecution;
-type ProviderRows = Readonly<Record<string, ProviderRow>>;
+type ProviderRows = Readonly<Record<string, ModelProviderExecution>>;
 
 /** Whether the row that serves a model keeps it past the vendor's day. */
 function keepsModel({ modelId, row }: { modelId: string; row: ProviderRow }): boolean {
@@ -149,8 +151,7 @@ export class ModelProviderSaveCheckService {
     const model = rest.join("/");
     const selected = rows[provider];
     if (!selected) return undefined;
-    const listed = [...selected.customModels, ...selected.customEmbeddingsModels];
-    if (listed.some(({ id }) => id === model)) return selected;
+    if (listsModel({ row: selected, model })) return selected;
     const other = await this.deps.modelProviders.findRowServingModel({
       projectId,
       provider,

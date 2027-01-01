@@ -52,6 +52,7 @@ Feature: Every list says when a saved model shuts down
     When its list is shown
     Then it says nothing about a shutdown
     But when that custom provider is switched off and OpenAI is on, it says the day
+    And it does so when the provider row the project runs on has the model built in
 
   @integration
   Scenario: A provider at the customer's own address says nothing

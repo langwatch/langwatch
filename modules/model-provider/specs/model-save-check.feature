@@ -44,6 +44,7 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
     Given a stopped model that only another provider row of the organisation lists as a custom one
     When something new is saved on it
     Then the save goes through, as a run calls that row
+    But it is refused when the project's own row has the model built in, as a run stays there
     And a custom model or an address of its own is found under any spelling of the id
 
   @unit

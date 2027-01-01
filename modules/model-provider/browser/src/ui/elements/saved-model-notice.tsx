@@ -12,9 +12,9 @@ import { AlertTriangle, CalendarClock } from "lucide-react";
 import { api } from "../../behavior/model-provider-api.ts";
 
 /**
- * Says which of a row's saved models shut down, or do within 30 days. A custom model on any row,
- * or the selected row at the customer's own address, may keep answering, so the rows are read
- * first, and only when there is something to say.
+ * Says which of a row's saved models shut down, or do within 30 days. The provider row a run calls
+ * may keep one answering, as a custom model or at the customer's own address, so the rows are
+ * read first, and only when there is something to say.
  * @see modules/model-provider/specs/saved-model-notice.feature
  */
 export function SavedModelNotice({ models, isMark = false }: SavedModelNoticeProps) {
@@ -29,12 +29,19 @@ export function SavedModelNotice({ models, isMark = false }: SavedModelNoticePro
   const { data: selected } = api.modelProvider.getAllForProjectForFrontend.useQuery(input, options);
   if (!providers || !selected) return null;
 
-  const isElsewhere = (model: string) =>
-    !!selected[model.split("/")[0] ?? ""]?.enabled &&
-    isAtOwnAddress({ model, providers: selected });
+  const isKept = (modelId: string) => {
+    const [provider = "", ...rest] = modelId.split("/");
+    const row = selected[provider];
+    const builtIn = [...(row?.models ?? []), ...(row?.embeddingsModels ?? [])];
+    // A run leaves the selected row only for a model that row does not have.
+    const serving = row && builtIn.includes(rest.join("/")) ? [row] : providers;
+    return (
+      isCustomModelOf({ modelId, providers: serving }) ||
+      (!!row?.enabled && isAtOwnAddress({ model: modelId, providers: selected }))
+    );
+  };
   return due
-    .filter((modelId) => !isCustomModelOf({ modelId, providers }))
-    .filter((modelId) => !isElsewhere(modelId))
+    .filter((modelId) => !isKept(modelId))
     .map((modelId) =>
       isMark ? (
         <NoticeMark key={modelId} modelId={modelId} />

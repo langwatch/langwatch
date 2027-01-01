@@ -14,7 +14,9 @@ import { ModelProviderSaveCheckService } from "../model-provider-save-check.serv
 const STOPPED = "openai/gpt-5";
 const STOPS_SOON = "openai/gpt-4.1-mini";
 
-type Row = Partial<Pick<ModelProviderExecution, "enabled" | "customKeys" | "customModels">>;
+type Row = Partial<
+  Pick<ModelProviderExecution, "enabled" | "customKeys" | "customModels" | "models">
+>;
 
 const OWN_ADDRESS = { OPENAI_BASE_URL: "https://llm.acme.example/v1" };
 const GPT_5 = { id: "gpt-5", label: "GPT-5", type: "chat" as const };
@@ -33,6 +35,8 @@ const check = ({
           provider,
           enabled: true,
           customKeys: { OPENAI_API_KEY: "test" },
+          models: [],
+          embeddingsModels: [],
           customModels: [],
           customEmbeddingsModels: [],
           ...row,
@@ -156,6 +160,20 @@ describe("ModelProviderSaveCheckService", () => {
     await expect(
       check({ models: [STOPPED], row: { customKeys: OWN_ADDRESS }, otherRow }),
     ).rejects.toMatchObject({ code: "model_shut_down" });
+  });
+
+  /** @scenario The provider row that serves the model decides */
+  it("stays on the selected row when that one has the model built in", async () => {
+    const models = [STOPPED];
+    const atVendor = { models: ["gpt-5"] };
+    const otherRow = { customKeys: OWN_ADDRESS, customModels: [GPT_5] };
+
+    await expect(check({ models, row: atVendor, otherRow })).rejects.toMatchObject({
+      code: "model_shut_down",
+    });
+    await expect(
+      check({ models, row: { ...atVendor, customKeys: OWN_ADDRESS }, otherRow }),
+    ).resolves.toEqual([]);
   });
 
   /** @scenario The provider row that serves the model decides */

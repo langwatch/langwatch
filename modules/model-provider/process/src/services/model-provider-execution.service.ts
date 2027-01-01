@@ -21,6 +21,7 @@ import {
   type ModelProviderExecutionPrepareInput,
 } from "@langwatch/model-provider-contract";
 
+import { listsModel } from "../rules/serving-row.rules.ts";
 import type { ModelProviderQueryService } from "./model-provider-query.service.ts";
 import type { ModelProviderCatalog } from "./registry-model-provider-catalog.service.ts";
 
@@ -133,7 +134,7 @@ export class ModelProviderExecutionService {
       throw new ModelProviderNotFoundError();
     }
 
-    if (this.providerServesModel(selected, reference.model)) {
+    if (listsModel({ row: selected, model: reference.model })) {
       return selected;
     }
 
@@ -345,15 +346,6 @@ export class ModelProviderExecutionService {
       customKeys: provider.customKeys,
       key,
     });
-  }
-
-  private providerServesModel(provider: ModelProviderExecution, model: string): boolean {
-    return (
-      provider.models?.includes(model) === true ||
-      provider.embeddingsModels?.includes(model) === true ||
-      provider.customModels.some((candidate) => candidate.id === model) ||
-      provider.customEmbeddingsModels.some((candidate) => candidate.id === model)
-    );
   }
 
   private static parseModelReference(
