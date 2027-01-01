@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -112,6 +113,7 @@ type midStreamErrIter struct {
 	chunks [][]byte
 	err    error
 	i      int
+	raw    bool
 }
 
 func (it *midStreamErrIter) Next(_ context.Context) bool {
@@ -125,6 +127,7 @@ func (it *midStreamErrIter) Chunk() []byte       { return it.chunks[it.i-1] }
 func (it *midStreamErrIter) Usage() domain.Usage { return domain.Usage{TotalTokens: 1} }
 func (it *midStreamErrIter) Err() error          { return it.err }
 func (it *midStreamErrIter) Close() error        { return nil }
+func (it *midStreamErrIter) RawFraming() bool    { return it.raw }
 
 // The upstream's own in-stream error event (captured verbatim from a real
 // api.openai.com Responses stream) must reach the client byte-compatible:
@@ -187,6 +190,178 @@ func TestRouter_MidStreamPlainError_UsesErrorEventObject(t *testing.T) {
 	assert.Contains(t, body, `data: {"type":"error","error":{"type":"provider_error","message":"upstream connection reset"}}`,
 		"gateway-origin failures use the standard error-event object, never a bare string")
 	assert.NotContains(t, body, `{"error":"`)
+}
+
+func geminiStreamRequest() *http.Request {
+	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
+	req := httptest.NewRequest(http.MethodPost,
+		"/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+		bytes.NewReader([]byte(body)))
+	req.Header.Set("X-Goog-Api-Key", "vk-lw-test")
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+func chatStreamRequest() *http.Request {
+	body := `{"model":"gpt-4","messages":[{"role":"user","content":"hi"}],"stream":true}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader([]byte(body)))
+	req.Header.Set("Authorization", "Bearer vk-lw-test")
+	return req
+}
+
+func midStreamFailingRouter(bundle *domain.Bundle, iter domain.StreamIterator) http.Handler {
+	provider := &mockStreamProvider{
+		dispatchStreamFn: func(_ context.Context, _ *domain.Request, _ domain.Credential) (domain.StreamIterator, error) {
+			return iter, nil
+		},
+	}
+	auth := &mockAuth{
+		resolveFn: func(_ context.Context, _ string) (*domain.Bundle, error) {
+			return bundle, nil
+		},
+	}
+	return buildRouter(
+		app.WithAuth(auth),
+		app.WithProviders(provider),
+		app.WithLogger(zap.NewNop()),
+	)
+}
+
+func lastNonEmptyLine(body string) string {
+	lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if lines[i] != "" {
+			return lines[i]
+		}
+	}
+	return ""
+}
+
+// @scenario "a Gemini stream that fails after opening ends with a bare JSON error line"
+func TestRouter_GeminiMidStreamError_BareJSONLine(t *testing.T) {
+	const geminiChunk = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]}}]}\n\n"
+	router := midStreamFailingRouter(geminiBundle(), &midStreamErrIter{
+		chunks: [][]byte{[]byte(geminiChunk)},
+		err:    errors.New("upstream connection reset"),
+		raw:    true,
+	})
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, geminiStreamRequest())
+	body := rec.Body.String()
+
+	require.Equal(t, http.StatusOK, rec.Code, "the stream was already 200-established")
+	assert.Contains(t, body, "candidates", "pre-error chunks still reach the client")
+	assert.NotContains(t, body, "event: error",
+		"@google/genai reads an event: error SSE frame as an empty answer chunk")
+	assert.NotContains(t, body, "data: {\"error\"",
+		"the terminator must sit outside SSE frames")
+
+	last := lastNonEmptyLine(body)
+	assert.True(t, strings.HasPrefix(last, `{"error":`),
+		"Google's wire is a JSON object on its own line starting with {\"error\":, got %q", last)
+	assert.Contains(t, last, "upstream connection reset")
+}
+
+// @scenario "a Gemini stream that fails after opening ends with a bare JSON error line"
+func TestWriteGeminiSSE_InsertsLineBoundaryWhenStreamEndsMidLine(t *testing.T) {
+	const partial = `data: {"candidates":`
+	iter := &midStreamErrIter{
+		chunks: [][]byte{[]byte(partial)},
+		err:    errors.New("upstream connection reset"),
+		raw:    true,
+	}
+	rec := httptest.NewRecorder()
+	writeGeminiSSE(context.Background(), rec, iter)
+	body := rec.Body.String()
+
+	require.True(t, strings.HasPrefix(body, partial+"\n"),
+		"the terminator must start on its own line, got %q", body)
+	last := lastNonEmptyLine(body)
+	require.True(t, strings.HasPrefix(last, `{"error":`),
+		"got last line %q", last)
+	assert.Contains(t, last, "upstream connection reset")
+}
+
+func TestWriteGeminiSSE_SuccessPreservesUpstreamBytes(t *testing.T) {
+	const chunk = `data: {"candidates":[{"content":{"parts":[{"text":"hi"}]}}]}`
+	iter := &midStreamErrIter{
+		chunks: [][]byte{[]byte(chunk)},
+		raw:    true,
+	}
+	rec := httptest.NewRecorder()
+	writeGeminiSSE(context.Background(), rec, iter)
+	assert.Equal(t, chunk, rec.Body.String())
+}
+
+// @scenario "a Gemini stream that fails after opening ends with a bare JSON error line"
+func TestGeminiStreamErrorLine_NativeBodyIgnoresWhitespace(t *testing.T) {
+	ue := &domain.UpstreamError{
+		Body: []byte(`{"error" : {"code":429,"message":"quota","status":"RESOURCE_EXHAUSTED"}}`),
+	}
+	got := string(bytes.TrimRight(geminiStreamErrorLine(ue), "\n"))
+	require.True(t, strings.HasPrefix(got, `{"error":`), "got %q", got)
+	assert.JSONEq(t, `{"error":{"code":429,"message":"quota","status":"RESOURCE_EXHAUSTED"}}`, got)
+	assert.NotContains(t, got, "UNKNOWN")
+}
+
+// @scenario "a Gemini stream that fails after opening ends with a bare JSON error line"
+func TestGeminiStreamErrorLine_CompactsNativeJSONToOneLine(t *testing.T) {
+	ue := &domain.UpstreamError{
+		Body: []byte("{\"error\":{\n\"code\":503,\"message\":\"unavailable\",\"status\":\"UNAVAILABLE\"}}"),
+	}
+	got := geminiStreamErrorLine(ue)
+	require.Equal(t, 1, bytes.Count(got, []byte{'\n'}))
+	require.True(t, bytes.HasSuffix(got, []byte{'\n'}))
+	assert.JSONEq(t, `{"error":{"code":503,"message":"unavailable","status":"UNAVAILABLE"}}`,
+		string(bytes.TrimRight(got, "\n")))
+}
+
+func TestGeminiStreamErrorLine_NonErrorJSONFallsBack(t *testing.T) {
+	ue := &domain.UpstreamError{
+		Body:    []byte(`{"message":"not an error envelope"}`),
+		Message: "not an error envelope",
+	}
+	got := string(bytes.TrimRight(geminiStreamErrorLine(ue), "\n"))
+	require.True(t, strings.HasPrefix(got, `{"error":`), "got %q", got)
+	assert.Contains(t, got, "not an error envelope")
+	assert.Contains(t, got, `"status":"UNKNOWN"`)
+}
+
+// @scenario "a Gemini stream that fails after opening ends with a bare JSON error line"
+func TestRouter_OpenAIAndAnthropicMidStreamError_KeepEventError(t *testing.T) {
+	newFailing := func() domain.StreamIterator {
+		return &midStreamErrIter{err: errors.New("upstream connection reset")}
+	}
+
+	t.Run("openai chat completions", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		midStreamFailingRouter(testBundle(), newFailing()).ServeHTTP(rec, chatStreamRequest())
+		body := rec.Body.String()
+		require.Contains(t, body, "event: error")
+		assert.Contains(t, body, `data: {"type":"error","error":{"type":"provider_error","message":"upstream connection reset"}}`)
+	})
+
+	t.Run("anthropic messages", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		midStreamFailingRouter(testBundle(), newFailing()).ServeHTTP(rec, messagesRequest(true))
+		body := rec.Body.String()
+		require.Contains(t, body, "event: error")
+		assert.Contains(t, body, `data: {"type":"error","error":{"type":"provider_error","message":"upstream connection reset"}}`)
+	})
+
+	t.Run("raw-framed iterator still uses event: error", func(t *testing.T) {
+		iter := &midStreamErrIter{
+			chunks: [][]byte{[]byte("event: content_block_delta\ndata: {\"type\":\"content_block_delta\"}\n\n")},
+			err:    errors.New("upstream connection reset"),
+			raw:    true,
+		}
+		rec := httptest.NewRecorder()
+		writeSSE(context.Background(), rec, iter)
+		body := rec.Body.String()
+		require.Contains(t, body, "event: error")
+		assert.Contains(t, body, `data: {"type":"error","error":{"type":"provider_error","message":"upstream connection reset"}}`)
+	})
 }
 
 // @scenario "A handled failure states the same thing mid-stream as it does before the stream opens"
