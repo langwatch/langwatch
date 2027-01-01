@@ -302,10 +302,10 @@ describe("redactEssentialPiiInText with exception patterns", () => {
   describe("given an exception for a business number format", () => {
     it("keeps the excepted number and still redacts other PII in the same text", () => {
       const { text, redactedCount } = withExceptions(
-        "reservation 00528000043000 booked by test@example.com",
+        "reservation 00123456789015 booked by test@example.com",
         ["00\\d{12}"],
       );
-      expect(text).toBe("reservation 00528000043000 booked by [EMAIL_ADDRESS]");
+      expect(text).toBe("reservation 00123456789015 booked by [EMAIL_ADDRESS]");
       expect(redactedCount).toBe(1);
     });
 
@@ -318,7 +318,7 @@ describe("redactEssentialPiiInText with exception patterns", () => {
   describe("given an exception matching only part of the detected value", () => {
     /** @scenario An exception must cover the whole detected value */
     it("redacts anyway, since exceptions must cover the whole match", () => {
-      const { text } = withExceptions("reservation 00528000043000 here", ["00\\d{6}"]);
+      const { text } = withExceptions("reservation 00123456789015 here", ["00\\d{6}"]);
       expect(text).toBe("reservation [CREDIT_CARD] here");
     });
   });
@@ -344,9 +344,9 @@ describe("redactEssentialPiiInText with exception patterns", () => {
 describe("compilePiiExceptPatterns", () => {
   it("anchors patterns to full matches", () => {
     const [compiled] = compilePiiExceptPatterns(["00\\d{12}"]);
-    expect(compiled!.test("00528000043000")).toBe(true);
-    expect(compiled!.test("x00528000043000")).toBe(false);
-    expect(compiled!.test("005280000430001")).toBe(false);
+    expect(compiled!.test("00123456789015")).toBe(true);
+    expect(compiled!.test("x00123456789015")).toBe(false);
+    expect(compiled!.test("001234567890151")).toBe(false);
   });
 
   it("skips invalid patterns instead of throwing", () => {

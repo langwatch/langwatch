@@ -729,7 +729,7 @@ describe("OtlpSpanPiiRedactionService PII exception patterns", () => {
     it("keeps the excepted number and still redacts the email next to it", async () => {
       const { service } = makeService(mkPolicy({ piiExceptPatterns: ["00\\d{12}"] }));
       const span = spanWith({
-        "gen_ai.prompt": "reservation 00528000043000 for test@example.com",
+        "gen_ai.prompt": "reservation 00123456789015 for test@example.com",
       });
       await service.redactSpan({
         span,
@@ -737,7 +737,7 @@ describe("OtlpSpanPiiRedactionService PII exception patterns", () => {
         piiRedactionLevel: "ESSENTIAL",
         tenantId: TENANT,
       });
-      expect(attr(span, "gen_ai.prompt")).toBe("reservation 00528000043000 for [EMAIL_ADDRESS]");
+      expect(attr(span, "gen_ai.prompt")).toBe("reservation 00123456789015 for [EMAIL_ADDRESS]");
     });
   });
 
@@ -748,7 +748,7 @@ describe("OtlpSpanPiiRedactionService PII exception patterns", () => {
         mkPolicy({ piiLevel: "strict", piiExceptPatterns: ["00\\d{12}"] }),
       );
       const span = spanWith({
-        "gen_ai.prompt": "reservation 00528000043000 here",
+        "gen_ai.prompt": "reservation 00123456789015 here",
       });
       await service.redactSpan({
         span,
@@ -1062,7 +1062,7 @@ describe("OtlpSpanPiiRedactionService strict-only exception scoping", () => {
     // A 14-digit string reads as a credit card to the native (essential)
     // recognizer, which strict runs first and which DOES honor exceptions.
     const span = spanWith({
-      "conversation.text": "reservation 00528000043000 confirmed",
+      "conversation.text": "reservation 00123456789015 confirmed",
     });
     await service.redactSpan({
       span,
@@ -1071,7 +1071,7 @@ describe("OtlpSpanPiiRedactionService strict-only exception scoping", () => {
       tenantId: TENANT,
     });
 
-    expect(attr(span, "conversation.text")).toBe("reservation 00528000043000 confirmed");
+    expect(attr(span, "conversation.text")).toBe("reservation 00123456789015 confirmed");
   });
 
   describe("given strict PII and Presidio fails on one span of a shared call", () => {
