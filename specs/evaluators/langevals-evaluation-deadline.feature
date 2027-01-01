@@ -79,6 +79,36 @@ Feature: A stuck evaluation cannot take the evaluation service down with it
       And a failed authentication, a missing model or an answer the evaluator cannot parse is not tried again
       And a second quick failure ends the entry with that failure
 
+  Rule: A deterministic provider failure is not retried
+
+    A provider answer that cannot change between attempts should fail once.
+    Repeating it only spends evaluator capacity and delays the error the
+    caller needs to fix. A transient provider failure remains retryable.
+
+    @unit @regression
+    Scenario: An invalid provider key is not retried
+      Given an evaluator allowed to retry a failing model call
+      When the provider refuses authentication
+      Then the evaluator makes one call and returns the authentication error
+
+    @unit @regression
+    Scenario: A forbidden provider call is not retried
+      Given an evaluator allowed to retry a failing model call
+      When the provider refuses permission
+      Then the evaluator makes one call and returns the permission error
+
+    @unit @regression
+    Scenario: A missing model is not retried
+      Given an evaluator allowed to retry a failing model call
+      When the provider cannot find the model
+      Then the evaluator makes one call and returns the not-found error
+
+    @unit @regression
+    Scenario: A transient provider failure is still retried
+      Given an evaluator allowed to retry a failing model call
+      When the provider rate limits the call
+      Then the evaluator tries the call again
+
   Rule: A configured model timeout means the same thing every time
 
     The operator sets one model timeout for the deployment, and the deadline of
