@@ -17,25 +17,47 @@ const (
 
 const youngestSilentEntrySQL = `SELECT coalesce(min(extract(epoch FROM (now() AT TIME ZONE 'UTC') - heartbeat_at))::bigint, -1) FROM mydb_upgrade_ledger._langwatch_serving_roster WHERE heartbeat_at < (now() AT TIME ZONE 'UTC') - interval '%d seconds'`
 
-// waitForLeftEntry gives the steps that wait for old writers their full wait when a roster entry is no longer written
-// but not stale yet, as a killed process or one whose drain outran its budget leaves it: head may not run them before
-// that entry is stale. It answers the reason it waited, or "" when there is no such entry and the settle bound stands.
-func (cell *run) waitForLeftEntry(ctx context.Context, settled func() bool) (string, error) {
+// youngestSilentEntryAge reads the age in seconds of the most recent silent roster entry; -1 means none.
+func (cell *run) youngestSilentEntryAge(ctx context.Context) (int64, error) {
 	out, err := psql(ctx, cell.stores.psqlURL(), fmt.Sprintf(youngestSilentEntrySQL, int(rosterSilent.Seconds())))
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	seconds, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
 	if err != nil {
-		return "", fmt.Errorf("the youngest silent roster entry: %w", err)
+		return 0, fmt.Errorf("the youngest silent roster entry: %w", err)
+	}
+	return seconds, nil
+}
+
+// waitForSettlement gives steps waiting for old writers their full wait when a killed or drained
+// process has left a roster entry that still counts as live.
+func (cell *run) waitForSettlement(
+	ctx context.Context,
+	settled func() bool,
+	entryAge func(context.Context) (int64, error),
+	wait func(context.Context, time.Duration, func() bool) error,
+) error {
+	err := wait(ctx, cell.options.SettleWithin, settled)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+
+	seconds, ageErr := entryAge(ctx)
+	if ageErr != nil {
+		cell.report.Notes = append(cell.report.Notes, "settle: "+ageErr.Error())
+		return err
 	}
 	left := leftEntryWait(seconds)
 	if left == 0 {
-		return "", nil
+		return err
 	}
+
 	reason := fmt.Sprintf("a roster entry was last written %d s earlier and still counts as a live process, so steps that wait for old writers could start %s later",
 		seconds, left)
-	return reason, waitFor(ctx, left+cell.options.SettleWithin, settled)
+	err = wait(ctx, left+cell.options.SettleWithin, settled)
+	cell.report.Notes = append(cell.report.Notes, "settle: "+reason)
+	return err
 }
 
 // leftEntryWait is how long an entry last written that many seconds ago still counts as a live writer; none is -1.
