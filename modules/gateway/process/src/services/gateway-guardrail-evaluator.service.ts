@@ -27,9 +27,11 @@ import {
   guardrailEngineOf,
   guardrailFieldsOf,
   guardrailSettingsOf,
+} from "../rules/gateway-guardrail-engine.rules.ts";
+import {
   monitorGuardrailProblems,
   monitorGuardrailRuns,
-} from "../rules/gateway-guardrail-engine.rules.ts";
+} from "../rules/gateway-guardrail-monitor-reads.rules.ts";
 import { isWorkflowNotFound } from "../rules/gateway-guardrail-workflow.rules.ts";
 
 export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;

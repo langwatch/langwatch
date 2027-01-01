@@ -103,6 +103,18 @@ Feature: A gateway guardrail runs an evaluator at a label
         | on   | the input alone             | moved to | after  | input           |
 
     @unit
+    Scenario: Code on a monitor is refused when it reads no text of the call
+      Given code or a workflow with a guardrail monitor that maps none of its variables from the input or the output
+      When a guardrail on that monitor is created before or after the model call
+      Then it is refused with "gateway_guardrail_variables_invalid", naming each variable it requires
+
+    @unit
+    Scenario: A judge on a monitor is saved when its prompt names no text of the call
+      Given a judge with a guardrail monitor whose prompt names only the contexts
+      When a guardrail on that monitor is created before or after the model call
+      Then the guardrail is saved, because the judge is sent the text of that side beside its prompt
+
+    @unit
     Scenario: A guardrail on a monitor is saved where its check has something to read
       Given an evaluator with a guardrail monitor whose check can read either side of the call
       When a guardrail on that monitor is created before or after the model call

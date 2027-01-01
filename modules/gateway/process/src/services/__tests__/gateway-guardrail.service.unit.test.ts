@@ -959,6 +959,21 @@ describe("GatewayGuardrailService", () => {
       await expect(create({ evaluatorId: "check" })).rejects.toMatchObject(refusedNaming("text"));
     });
 
+    /** @scenario "Code on a monitor is refused when it reads no text of the call" */
+    it.each([
+      ["code whose variable is not mapped", codeEvaluator, undefined],
+      ["code whose variable comes from metadata", codeEvaluator, mapped("metadata")],
+      ["a workflow whose variable is not mapped", workflowEvaluator, undefined],
+    ])("refuses %s on either side", async (_name, version, mappings) => {
+      for (const direction of ["PRE", "POST"] as const) {
+        const check = { ...version, fields: [text("text")] };
+
+        await expect(
+          catalogueOn({ check, mappings }).create({ evaluatorId: "check", direction }),
+        ).rejects.toMatchObject(refusedNaming("text"));
+      }
+    });
+
     /** @scenario "A guardrail on a monitor is refused where its check has nothing to read" */
     it.each(WRONG_SIDES)(
       "refuses to move one on %s to the other side, or to it, whatever the flag",
@@ -999,6 +1014,17 @@ describe("GatewayGuardrailService", () => {
         await expect(create({ evaluatorId: "check", direction })).resolves.toMatchObject({
           direction,
           usesMonitor: true,
+        });
+      }
+    });
+
+    /** @scenario "A judge on a monitor is saved when its prompt names no text of the call" */
+    it.each(["{{contexts}}", "{{policy}}"])("saves a judge that names only %s", async (named) => {
+      for (const direction of ["PRE", "POST"] as const) {
+        const { create } = catalogueOn({ check: judgeAsking(`Is it kind? ${named}`) });
+
+        await expect(create({ evaluatorId: "check", direction })).resolves.toMatchObject({
+          direction,
         });
       }
     });

@@ -2,7 +2,8 @@
 import { readRetiredEvaluator } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
-import { guardrailFieldsOf, monitorGuardrailRuns } from "../gateway-guardrail-engine.rules.ts";
+import { guardrailFieldsOf } from "../gateway-guardrail-engine.rules.ts";
+import { monitorGuardrailRuns } from "../gateway-guardrail-monitor-reads.rules.ts";
 
 const decisionJudgeOf = (prompt: string): Parameters<typeof guardrailFieldsOf>[0] => ({
   type: "evaluator",

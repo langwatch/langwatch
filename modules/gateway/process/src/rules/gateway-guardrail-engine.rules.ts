@@ -17,12 +17,7 @@ import {
   readEvaluatorEngine,
   takesProjectModel,
 } from "@langwatch/evaluator-contract";
-import type {
-  GatewayGuardrailDirection,
-  GatewayGuardrailField,
-  GatewayGuardrailRefusal,
-  GatewayGuardrailSource,
-} from "@langwatch/gateway-contract";
+import type { GatewayGuardrailField, GatewayGuardrailRefusal } from "@langwatch/gateway-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
 /** The parts of a call a built-in evaluator can be given. */
@@ -79,12 +74,15 @@ export function detectsPii(evaluator: Evaluator): boolean {
   return guardrailCheckTypeOf(evaluator) === PII_DETECTION_EVALUATOR;
 }
 
-type FieldsReading = Pick<Evaluator, "type" | "config" | "engine" | "workflowId"> & {
+export type FieldsReading = Pick<Evaluator, "type" | "config" | "engine" | "workflowId"> & {
   fields: readonly EvaluatorField[];
 };
 
 /** The names a decision judge's prompt reads and those it needs; none on another engine. */
-function promptNamesOf(evaluator: FieldsReading): { named: string[]; required: Set<string> } {
+export function promptNamesOf(evaluator: FieldsReading): {
+  named: string[];
+  required: Set<string>;
+} {
   const isDecision = guardrailEngineOf(evaluator).engineKind === "decision";
   const { prompt } = guardrailSettingsOf(evaluator);
   if (!isDecision || typeof prompt !== "string") return { named: [], required: new Set() };
@@ -108,102 +106,6 @@ export function guardrailFieldsOf(evaluator: FieldsReading): GatewayGuardrailFie
   const known = new Set(declared.map(({ name }) => name));
   const others = named.filter((name) => !known.has(name));
   return [...declared, ...others.map((name) => ({ name, isOptional: !required.has(name) }))];
-}
-
-const LEGACY_SOURCES: ReadonlyMap<unknown, GatewayGuardrailSource> = new Map([
-  ["trace.input", "input"],
-  ["trace.output", "output"],
-]);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** What a monitor maps from the call's input or output, by name, in its current or legacy shape. */
-function mappedSourcesOf(mappings: unknown): Map<string, GatewayGuardrailSource> {
-  if (!isRecord(mappings)) return new Map();
-  const { mapping } = mappings;
-  const sources = isRecord(mapping)
-    ? Object.entries(mapping).map(([name, to]) => [name, isRecord(to) ? to.source : null] as const)
-    : Object.entries(mappings).map(([name, to]) => [name, LEGACY_SOURCES.get(to)] as const);
-  return new Map(
-    sources.flatMap(([name, source]) =>
-      source === "input" || source === "output" ? [[name, source] as const] : [],
-    ),
-  );
-}
-
-/**
- * Whether a guardrail made on a monitor can run a version. It gives the input and the output, and
- * gives code and workflows the names its monitor maps from them; a query reads stored results.
- */
-export function monitorGuardrailRuns({
-  evaluator,
-  mappings,
-}: {
-  evaluator: FieldsReading;
-  mappings: unknown;
-}): boolean {
-  if (guardrailEngineOf(evaluator).refusal === "deterministic") return false;
-  const mapped = evaluator.type === "evaluator" ? [] : mappedSourcesOf(mappings).keys();
-  const given = new Set([...CALL_FIELDS, ...mapped]);
-  const required = evaluator.fields.filter(({ optional }) => optional !== true);
-  const { required: asked } = promptNamesOf(evaluator);
-  const names = [...required.map(({ identifier }) => identifier), ...asked];
-  return names.every((name) => given.has(name));
-}
-
-/** What a version reads of the call on a monitor; a judge, the texts its prompt names if any. */
-function callSourcesOf({
-  evaluator,
-  mappings,
-}: {
-  evaluator: FieldsReading;
-  mappings: unknown;
-}): Map<string, GatewayGuardrailSource> {
-  const isBuiltIn = evaluator.type === "evaluator";
-  const mapped = isBuiltIn ? new Map<string, GatewayGuardrailSource>() : mappedSourcesOf(mappings);
-  const sources = new Map(
-    evaluator.fields.flatMap(({ identifier: name }) => {
-      const source = mapped.get(name) ?? (name === "input" || name === "output" ? name : null);
-      return source === null ? [] : [[name, source] as const];
-    }),
-  );
-  const { prompt } = isBuiltIn ? guardrailSettingsOf(evaluator) : {};
-  const asked = typeof prompt === "string" ? promptVariablesOf(prompt) : [];
-  const named = new Map([...sources].filter(([name]) => asked.includes(name)));
-  return named.size > 0 ? named : sources;
-}
-
-/**
- * What a check on a monitor cannot read when the guardrail runs, each with the reason. Before the
- * model call it gets only the input, after it only the output: a built-in needs each field it
- * requires, and any check at least one of the texts it reads.
- */
-export function monitorGuardrailProblems({
-  evaluator,
-  mappings,
-  direction,
-}: {
-  evaluator: FieldsReading;
-  mappings: unknown;
-  direction: GatewayGuardrailDirection;
-}): Record<string, string> {
-  const given: GatewayGuardrailSource = direction === "PRE" ? "input" : "output";
-  const sources = callSourcesOf({ evaluator, mappings });
-  const readsGiven = [...sources.values()].includes(given);
-  const required = evaluator.fields
-    .filter(({ optional }) => evaluator.type === "evaluator" && optional !== true)
-    .map(({ identifier }) => identifier);
-  const unread = required.filter((name) => name !== given);
-  if (!readsGiven) unread.push(...sources.keys());
-  return Object.fromEntries(unread.map((name) => [name, problemOf(sources.get(name))]));
-}
-
-function problemOf(source: GatewayGuardrailSource | undefined): string {
-  if (source === "output") return "The output exists only after the model call.";
-  return source === "input"
-    ? "After the model call, a guardrail made on an online evaluation reads only the output."
-    : "A guardrail reads only the input and the output of the call.";
 }
 
 /** The settings an evaluator's version runs with. */
