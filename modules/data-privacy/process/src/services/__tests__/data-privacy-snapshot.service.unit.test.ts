@@ -94,6 +94,7 @@ function snapshotAs(role: "admin" | "member", rule = adminsOnlyProjectRule) {
     permissions: DataPrivacyPermissionsService.create({ authz }),
     apiKeys: { listAll: async () => [] },
     acceptance: { isAccepted: async () => true },
+    allowance: { shownAllowanceOf: async () => ({ kind: "none" }) },
     financing: { describe: async () => ({ kind: "none" }) },
   }).getSnapshot({ userId: "user-1", projectId: "web-app" });
 }

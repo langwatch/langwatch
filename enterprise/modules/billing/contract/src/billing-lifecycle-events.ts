@@ -92,6 +92,8 @@ const usageBillingChangedEventDataSchemaDefinition = z.object({
   organizationId: z.string().min(1),
   usageBilled: z.boolean(),
   fromCatchUp: z.boolean(),
+  /** An active subscription on a paid plan, billed by the meter or not; absent on older facts. */
+  paidPlan: z.boolean().optional(),
 });
 export interface UsageBillingChangedEventDataSchema extends Named<
   typeof usageBillingChangedEventDataSchemaDefinition

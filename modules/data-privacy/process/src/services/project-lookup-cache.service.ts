@@ -8,10 +8,16 @@ type Entry<T> = { value: T; expiresAt: number };
  * before a `clear` answers its caller but is not kept, so it cannot bring back what a write ended.
  */
 export class ProjectLookupCacheService<T> {
-  static create<T>(input: { ttlMs: number; now?: () => number }): ProjectLookupCacheService<T> {
+  static create<T>(input: {
+    ttlMs: number;
+    now?: () => number;
+    /** Whether an answer is kept; one it refuses is read again on the next call. */
+    keeps?: (value: T) => boolean;
+  }): ProjectLookupCacheService<T> {
     return new ProjectLookupCacheService<T>(
       input.ttlMs,
       input.now ?? (() => nowInstant().epochMilliseconds),
+      input.keeps ?? (() => true),
     );
   }
 
@@ -22,6 +28,7 @@ export class ProjectLookupCacheService<T> {
   private constructor(
     private readonly ttlMs: number,
     private readonly now: () => number,
+    private readonly keeps: (value: T) => boolean,
   ) {}
 
   /** The project's cached value, or `read`'s answer, shared with every read already waiting. */
@@ -48,7 +55,7 @@ export class ProjectLookupCacheService<T> {
     this.#entries.delete(projectId);
     const generation = this.#generation;
     const value = await read();
-    if (generation === this.#generation) {
+    if (generation === this.#generation && this.keeps(value)) {
       this.#entries.set(projectId, { value, expiresAt: this.now() + this.ttlMs });
     }
     return value;

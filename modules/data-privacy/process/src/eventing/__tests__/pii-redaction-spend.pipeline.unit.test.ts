@@ -13,6 +13,7 @@ import { EventStoreMemory } from "@langwatch/eventing/testing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { MemoryPiiRedactionSpendTotalRepository } from "../../repositories/memory/memory.pii-redaction-spend-total.repository.ts";
 import type { PiiRedactionSpendService } from "../../services/pii-redaction-spend.service.ts";
 import { buildPiiRedactionSpendPipeline } from "../pii-redaction-spend.pipeline.ts";
 
@@ -40,6 +41,7 @@ function harness() {
   });
   const registered = eventing.register(
     buildPiiRedactionSpendPipeline({
+      spendTotals: MemoryPiiRedactionSpendTotalRepository.create(),
       spend: createApiFixture<Pick<PiiRedactionSpendService, "recordKept">>(),
       pruneRecorded: async () => void 0,
     }),

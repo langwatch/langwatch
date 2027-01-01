@@ -7,6 +7,8 @@ import { MemoryPiiModelFinancingRepository } from "./memory.pii-model-financing.
 import { MemoryPiiPieceAnswerRepository } from "./memory.pii-piece-answer.repository.ts";
 import { MemoryPiiReadAroundCountRepository } from "./memory.pii-read-around-count.repository.ts";
 import { MemoryPiiRedactionOutcomeRepository } from "./memory.pii-redaction-outcome.repository.ts";
+import { MemoryPiiRedactionSpendTotalRepository } from "./memory.pii-redaction-spend-total.repository.ts";
+import { MemoryPiiRedactionUsageBillingRepository } from "./memory.pii-redaction-usage-billing.repository.ts";
 
 export class MemoryDataPrivacyRepositories {
   static readonly requires = [] as const;
@@ -19,6 +21,8 @@ export class MemoryDataPrivacyRepositories {
       outcomes: MemoryPiiRedactionOutcomeRepository.create(),
       financing: MemoryPiiModelFinancingRepository.create(),
       pieceAnswers: MemoryPiiPieceAnswerRepository.create(),
+      spendTotals: MemoryPiiRedactionSpendTotalRepository.create(),
+      usageBilling: MemoryPiiRedactionUsageBillingRepository.create(),
       dailySpend: MemoryPiiDailySpendRepository.create(),
       readAroundCounts: MemoryPiiReadAroundCountRepository.create(),
     };

@@ -6,9 +6,13 @@ import { PrismaDataPrivacyProjectScopeRepository } from "./prisma.data-privacy-p
 import { PrismaDataPrivacyPolicyRepository } from "./prisma.data-privacy.repository.ts";
 import { PrismaPiiModelFinancingRepository } from "./prisma.pii-model-financing.repository.ts";
 import { PrismaPiiRedactionOutcomeRepository } from "./prisma.pii-redaction-outcome.repository.ts";
+import { PrismaPiiRedactionSpendTotalRepository } from "./prisma.pii-redaction-spend-total.repository.ts";
+import { PrismaPiiRedactionUsageBillingRepository } from "./prisma.pii-redaction-usage-billing.repository.ts";
 
 const policyRepositories = prismaRepositories({
   policies: PrismaDataPrivacyPolicyRepository,
+  spendTotals: PrismaPiiRedactionSpendTotalRepository,
+  usageBilling: PrismaPiiRedactionUsageBillingRepository,
 });
 
 /**

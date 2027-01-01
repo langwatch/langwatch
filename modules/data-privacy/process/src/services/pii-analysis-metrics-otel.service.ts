@@ -106,6 +106,8 @@ export type PiiRedactionModelFallbackReason =
   | "not_accepted"
   /** Cloud, priced, credits released, and neither credits nor the monthly bill pays (ADR-250). */
   | "no_credits"
+  /** Cloud, a free organization whose Strict free allowance is used (data-privacy ADR 002). */
+  | "free_allowance_used"
   /** Cloud, paid by LangWatch, and this month's cost passed the cap (pii-model-financing). */
   | "financing_capped"
   /** Around patterns: the organization's 0.90 USD of the day is used, or could not be read. */

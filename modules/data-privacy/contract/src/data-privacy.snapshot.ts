@@ -84,6 +84,25 @@ export const dataPrivacyAudienceOptionsSchema: DataPrivacyAudienceOptionsSchema 
   dataPrivacyAudienceOptionsSchemaDefinition;
 export type DataPrivacyAudienceOptions = z.infer<typeof dataPrivacyAudienceOptionsSchema>;
 
+/**
+ * The Strict free allowance a free organisation on Cloud is shown (ADR 002): its whole allowance
+ * and what is left, both in nano USD; `none` where it does not apply.
+ */
+const piiStrictFreeAllowanceShownSchemaDefinition = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("none") }),
+  z.object({
+    kind: z.literal("free"),
+    allowanceNanoUsd: z.number().int().nonnegative(),
+    leftNanoUsd: z.number().int().nonnegative(),
+  }),
+]);
+export interface PiiStrictFreeAllowanceShownSchema extends Named<
+  typeof piiStrictFreeAllowanceShownSchemaDefinition
+> {}
+export const piiStrictFreeAllowanceShownSchema: PiiStrictFreeAllowanceShownSchema =
+  piiStrictFreeAllowanceShownSchemaDefinition;
+export type PiiStrictFreeAllowanceShown = z.infer<typeof piiStrictFreeAllowanceShownSchema>;
+
 /** Everything one render of the data-privacy settings page is built from. */
 const dataPrivacySnapshotSchemaDefinition = z
   .object({
@@ -124,6 +143,8 @@ const dataPrivacySnapshotSchemaDefinition = z
      * False for a personal-account project, which has no organization to accept it.
      */
     piiRedactionModelAccepted: z.boolean(),
+    /** The Strict free allowance shown to a free organisation on Cloud (ADR 002). */
+    piiStrictFreeAllowance: piiStrictFreeAllowanceShownSchema,
     /** Whether LangWatch pays for the organization's PII model; absent reads as `none`. */
     piiModelFinancing: piiModelFinancingSchema.optional(),
   })

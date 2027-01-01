@@ -21,6 +21,7 @@ import type { DataPrivacyPermissionsService } from "./data-privacy-permissions.s
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
+import type { PiiStrictFreeAllowanceService } from "./pii-strict-free-allowance.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:snapshot");
 
@@ -52,6 +53,8 @@ type DataPrivacySnapshotDependencies = {
   permissions: DataPrivacyPermissionsService;
   apiKeys: OrganizationApiKeys;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
+  /** The Strict free allowance a free organization on Cloud is shown (ADR 002). */
+  allowance: Pick<PiiStrictFreeAllowanceService, "shownAllowanceOf">;
   financing: Pick<PiiModelFinancingService, "describe">;
   clock?: () => Instant;
 };
@@ -67,6 +70,7 @@ export class DataPrivacySnapshotService {
   private readonly permissions: DataPrivacyPermissionsService;
   private readonly apiKeys: OrganizationApiKeys;
   private readonly acceptance: DataPrivacySnapshotDependencies["acceptance"];
+  private readonly allowance: DataPrivacySnapshotDependencies["allowance"];
   private readonly financing: DataPrivacySnapshotDependencies["financing"];
   private readonly clock: () => Instant;
 
@@ -77,6 +81,7 @@ export class DataPrivacySnapshotService {
     this.permissions = options.permissions;
     this.apiKeys = options.apiKeys;
     this.acceptance = options.acceptance;
+    this.allowance = options.allowance;
     this.financing = options.financing;
     this.clock = options.clock;
   }
@@ -196,6 +201,7 @@ export class DataPrivacySnapshotService {
         canAddApiKeys: canManageOrganization,
       },
       piiRedactionModelAccepted,
+      piiStrictFreeAllowance: await this.allowance.shownAllowanceOf({ organizationId }),
       piiModelFinancing,
     };
   }
@@ -431,6 +437,7 @@ export class DataPrivacySnapshotService {
       audienceOptions: { groups: [], apiKeys: [], canAddApiKeys: false },
       // No organization, so nobody can accept the model's price for it.
       piiRedactionModelAccepted: false,
+      piiStrictFreeAllowance: { kind: "none" },
     };
   }
 }

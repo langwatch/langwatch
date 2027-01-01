@@ -9,6 +9,9 @@ export const PII_REDACTION_MODEL_FLAG = "release_pii_redaction_model_enabled";
 /** The organizations whose model calls are recorded at a price of zero (ADR-201 decision 7). */
 export const PII_REDACTION_MODEL_FREE_FLAG = "release_pii_redaction_model_free";
 
+/** The organizations whose free plan is capped at Strict's first $1.00 (data-privacy ADR 002). */
+export const PII_STRICT_FREE_ALLOWANCE_FLAG = "release_pii_strict_free_allowance";
+
 /** The organizations whose PII evaluators, guardrails and /v1/pii calls need a payer. */
 export const PII_CHECKS_NEED_PAYER_FLAG = "release_pii_checks_need_payer";
 

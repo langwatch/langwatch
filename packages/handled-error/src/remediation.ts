@@ -1329,6 +1329,13 @@ const registry = {
     ],
   },
 
+  pii_free_allowance_used: {
+    tips: [
+      "A free organization's first $1.00 of PII Redaction 1 is free; this one is used",
+      "Upgrade to Growth in Settings, then Plan & billing, and send the same call again",
+    ],
+  },
+
   pii_names_payment_required: {
     tips: [
       "Rules that already hide names keep working and can still be edited",

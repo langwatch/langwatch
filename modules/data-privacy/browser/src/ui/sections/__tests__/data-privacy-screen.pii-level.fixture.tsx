@@ -126,6 +126,7 @@ export function snapshotWith({
   canWriteOrganization = true,
   accepted = true,
   organizationId = "org-1",
+  allowance = { kind: "none" },
   financing,
 }: {
   level?: PiiLevel;
@@ -136,6 +137,8 @@ export function snapshotWith({
   accepted?: boolean;
   /** The organization the shown project belongs to. */
   organizationId?: string;
+  /** The Strict free allowance a free organisation on Cloud is shown. */
+  allowance?: DataPrivacySnapshot["piiStrictFreeAllowance"];
   /** Whether LangWatch pays the model for the organization, and what it would pay. */
   financing?: DataPrivacySnapshot["piiModelFinancing"];
 } = {}): DataPrivacySnapshot {
@@ -155,6 +158,7 @@ export function snapshotWith({
     effectiveOrganization: resolved(level, entities),
     rules,
     piiRedactionModelAccepted: accepted,
+    piiStrictFreeAllowance: allowance,
     piiModelFinancing: financing,
   };
 }

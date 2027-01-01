@@ -350,6 +350,29 @@ describe("BillingLifecycleAnnouncerService", () => {
       ]);
     });
 
+    /** @scenario "Billing's usage-billed fact says whether the organisation is on a paying plan" */
+    it("says a paying organisation the meter does not bill is on a paying plan", async () => {
+      const paying = announcerOver({
+        remaining: true,
+        lookup: async () => ({ outcome: "not_usage_billed" }),
+      });
+      const free = announcerOver({
+        remaining: false,
+        pending: true,
+        lookup: async () => ({ outcome: "not_usage_billed" }),
+      });
+
+      await paying.service.usageBillingChanged({ organizationId: "org-1" });
+      await free.service.usageBillingChanged({ organizationId: "org-1" });
+
+      expect(paying.usageBilling).toEqual([
+        expect.objectContaining({ usageBilled: false, paidPlan: true }),
+      ]);
+      expect(free.usageBilling).toEqual([
+        expect.objectContaining({ usageBilled: false, paidPlan: false }),
+      ]);
+    });
+
     it("records the answer billing reads after a cancellation", async () => {
       const { service, usageBilling } = announcerOver({
         remaining: false,

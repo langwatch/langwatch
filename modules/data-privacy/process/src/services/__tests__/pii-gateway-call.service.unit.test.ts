@@ -38,6 +38,7 @@ function gatewayOver({
     featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
     selfHosted: false,
     payers: { paymentOf },
+    allowance: { capOf: async () => "uncapped" },
     checkPayers: { coverOf: async () => cover },
     outcomes: { record: ({ outcome }) => void outcomes.push(outcome) },
     spend: {

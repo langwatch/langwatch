@@ -19,6 +19,10 @@ import type { PiiCheckPayerService } from "./pii-check-payer.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
 import type { UsageLogger } from "./pii-redaction-model-usage.service.ts";
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
+import type {
+  PiiStrictFreeAllowanceCap,
+  PiiStrictFreeAllowanceService,
+} from "./pii-strict-free-allowance.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 import { ProjectLookupCacheService } from "./project-lookup-cache.service.ts";
 
@@ -42,6 +46,8 @@ export type PiiRedactionModelRouting =
   | (Refused & Readonly<{ kind: "not_licensed" }>)
   | (Refused & Readonly<{ kind: "not_accepted" }>)
   | (Refused & Readonly<{ kind: "no_credits" }>)
+  /** Cloud, a free organization whose Strict free allowance is used (ADR 002). */
+  | (Refused & Readonly<{ kind: "free_allowance_used" }>)
   | (Refused & Readonly<{ kind: "financing_capped" }>)
   /** A read failed: Presidio, counted by the caller, tallied when the organization was read. */
   | Readonly<{ kind: "routing_error"; organizationId: string | undefined }>;
@@ -73,6 +79,8 @@ type RoutingDependencies = {
   /** Self-hosted, the model comes with the Enterprise license; Cloud prices it. */
   selfHosted: boolean;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
+  /** Whether a free organization's priced Strict may still run (ADR 002). */
+  allowance: Pick<PiiStrictFreeAllowanceService, "capOf">;
   /** Who pays for a priced Strict batch once credits are released (ADR-250). */
   payers: Pick<PiiRedactionPayerService, "paymentOf">;
   /** Whether LangWatch pays for the organization's model, and until when. */
@@ -96,6 +104,8 @@ export class PiiRedactionModelRoutingService {
   readonly #acceptances: ProjectLookupCacheService<boolean>;
   /** Whether each organization is on a paid plan, keyed by organization id; Cloud evaluations. */
   readonly #paid: ProjectLookupCacheService<boolean>;
+  /** Each organization's Strict free allowance cap, keyed by organization id; Cloud only. */
+  readonly #caps: ProjectLookupCacheService<PiiStrictFreeAllowanceCap>;
   private readonly deps: RoutingDependencies;
 
   private constructor(deps: RoutingDependencies) {
@@ -106,6 +116,12 @@ export class PiiRedactionModelRoutingService {
     this.#licences = cache<boolean>();
     this.#acceptances = cache<boolean>();
     this.#paid = cache<boolean>();
+    // Allowance left is read per batch, so the batch after the crossing one is capped (ADR 002).
+    this.#caps = ProjectLookupCacheService.create<PiiStrictFreeAllowanceCap>({
+      ttlMs: ORGANIZATION_TTL_MS,
+      now: deps.now,
+      keeps: (cap) => cap !== "allowance_left",
+    });
   }
 
   /**
@@ -190,9 +206,9 @@ export class PiiRedactionModelRoutingService {
   }
 
   /**
-   * Cloud: a financed organization is unpriced until the month's cap, an accepted one priced when
-   * someone pays (ADR-250), any other on Presidio. Read once, here: a call is priced as it was
-   * routed, never by a read made after it answered (ADR-201). A failed payer read throws.
+   * Cloud: a financed organization is unpriced until the month's cap; an accepted one priced when
+   * someone pays (ADR-250), else while a free one has allowance left (ADR 002); else Presidio.
+   * Read once: priced as routed, never by a later read (ADR-201). A failed payer read throws.
    */
   async #cloudRoutingOf({
     organizationId,
@@ -220,8 +236,25 @@ export class PiiRedactionModelRoutingService {
     if (!accepted) return { kind: "not_accepted", organizationId, firstInAMinute };
 
     const payment = await this.deps.payers.paymentOf({ organizationId });
-    if (payment.kind !== "unpaid") return { kind: "model", organizationId, priced: true };
-    return { kind: "no_credits", organizationId, firstInAMinute: payment.firstInAMinute };
+    if (payment.kind === "paid") return { kind: "model", organizationId, priced: true };
+    // An unknown payer is never free (ADR-250 decision 8), so only `none` reaches the allowance.
+    if (payment.kind === "unpaid" && payment.payer !== "none") {
+      return { kind: "no_credits", organizationId, firstInAMinute: payment.firstInAMinute };
+    }
+
+    let capRead = false;
+    const cap = await this.#caps.get(organizationId, () => {
+      capRead = true;
+      return this.deps.allowance.capOf({ organizationId });
+    });
+    if (payment.kind === "unpaid") {
+      return cap === "allowance_left"
+        ? { kind: "model", organizationId, priced: true }
+        : { kind: "no_credits", organizationId, firstInAMinute: payment.firstInAMinute };
+    }
+    return cap === "allowance_used"
+      ? { kind: "free_allowance_used", organizationId, firstInAMinute: capRead }
+      : { kind: "model", organizationId, priced: true };
   }
 
   /**

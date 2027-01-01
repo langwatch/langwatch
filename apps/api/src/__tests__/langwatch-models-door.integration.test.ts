@@ -360,4 +360,66 @@ describe.skipIf(!stores)("given a LangWatch key on the live api's gateway doors"
       expect(await pricedFactCount()).toBe(chargedBefore);
     }, 90_000);
   });
+  describe("when a free organisation that accepted the price has used its free $1.00", () => {
+    let api: LiveApi;
+    beforeAll(async () => {
+      api = await bootLiveApi({
+        environment: {
+          ...GATEWAY_ENVIRONMENT,
+          IS_SAAS: "true",
+          FEATURE_FLAG_FORCE_ENABLE: [
+            MODELS_FLAG,
+            "release_pii_redaction_model_enabled",
+            "release_pii_strict_free_allowance",
+          ].join(","),
+        },
+      });
+      await seedTenant();
+      await prisma.organization.update({
+        where: { id: organizationId },
+        data: { piiRedactionModelAcceptedAt: new Date() },
+      });
+      await prisma.piiRedactionSpendTotal.create({
+        data: {
+          organizationId,
+          spentNanoUsd: 1_000_000_000n,
+          createdAt: 0,
+          updatedAt: 0,
+          occurredAt: 0,
+          acceptedAt: 0,
+          lastEventId: "door-test",
+          projectionVersion: "door-test",
+        },
+      });
+    }, 240_000);
+    afterAll(async () => {
+      await prisma.piiRedactionSpendTotal.deleteMany({ where: { organizationId } });
+      await api?.close();
+    });
+
+    // supports: "A detect call from a free organisation past its allowance is refused before
+    // the model runs"
+    it.each(["pii-detect", "pii-redact"])(
+      "answers %s with 402 pii_free_allowance_used and charges nothing",
+      async (door) => {
+        const chargedBefore = await pricedFactCount();
+        const call = await signedPost({
+          api,
+          path: `/api/internal/gateway/models/${door}`,
+          body: {
+            virtual_key_id: `lwm_${projectId}`,
+            organization_id: organizationId,
+            project_id: projectId,
+            payload: { text: "Call me on 555-0100" },
+          },
+        });
+
+        expect({ status: call.status, code: codeOf(call.answer) }).toEqual({
+          status: 402,
+          code: "pii_free_allowance_used",
+        });
+        expect(await pricedFactCount()).toBe(chargedBefore);
+      },
+    );
+  });
 });
