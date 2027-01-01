@@ -712,6 +712,7 @@ export function useOnlineEvaluationForm({
     dailyCap,
     judge,
     sample: sentSampleOf({ isBatch: what.isBatch, sample }),
+    isBatch: what.isBatch,
   });
   const refusal = useQueryRefusal({
     statement: what.statement,

@@ -122,6 +122,14 @@ Feature: The evaluator editor
     Then that row is judged and compared with the expected answer
 
   @integration
+  Scenario: Saving a shared judge as an agent judge says what it does to those that run it
+    Given a judge a guardrail and an online evaluation on every match without a daily cap run
+    When the member picks Agent judge and opens the save dialog
+    Then the guardrail's row says it stops working
+    And the evaluation's row says it judges every match, with up to 8 model calls each
+    And a row that keeps its version says neither
+
+  @integration
   Scenario: Run judges the rows with the unsaved evaluator
     Given the member changed the prompt and did not save
     When the member presses Run

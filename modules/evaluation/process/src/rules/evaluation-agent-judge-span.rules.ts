@@ -11,12 +11,16 @@ import {
   type RecordSpanCommandData,
 } from "@langwatch/trace-contract";
 
-/** The most characters of what a tool was asked that a step's span holds. */
-const ASKED_CHARACTERS = 1_000;
+/** What a step's span calls a tool the run does not have: its name is the model's own text. */
+const UNKNOWN_TOOL = "unknown tool";
 const NANOS_PER_MS = 1_000_000n;
 
-/** One tool call of a step: what it was asked, and how much it answered. */
-export type JudgeSpanCall = Readonly<{ tool: string; asked: string; characters: number }>;
+/** One tool call of a run: the size of its arguments and of its answer, never their text. */
+export type JudgeSpanCall = Readonly<{
+  tool: string;
+  argumentCharacters: number;
+  answerCharacters: number;
+}>;
 
 export type AgentJudgeSpansInput = Readonly<{
   projectId: string;
@@ -29,6 +33,8 @@ export type AgentJudgeSpansInput = Readonly<{
   outcome: string;
   steps: readonly JudgeStep[];
   calls: ReadonlyMap<string, JudgeSpanCall>;
+  /** The names of the tools the judge was offered, the only ones a span repeats. */
+  offered: ReadonlySet<string>;
   startedAt: number;
   endedAt: number;
   /** A new span id, 16 hex characters. */
@@ -41,21 +47,22 @@ const text = (key: string, stringValue: string): Attribute => ({ key, value: { s
 const count = (key: string, intValue: number): Attribute => ({ key, value: { intValue } });
 const nanosOf = (ms: number): string => String(BigInt(Math.round(ms)) * NANOS_PER_MS);
 
-/** A step's calls as its span holds them: what was read is not among them. */
-function callsAttributeOf({
-  step,
-  calls,
-}: {
-  step: JudgeStep;
-  calls: AgentJudgeSpansInput["calls"];
-}): string {
+type StepCalls = Readonly<{ step: JudgeStep }> & Pick<AgentJudgeSpansInput, "calls" | "offered">;
+
+const toolNamesOf = ({ step, offered }: Omit<StepCalls, "calls">): string[] =>
+  step.toolCalls.map(({ name }) => (offered.has(name) ? name : UNKNOWN_TOOL));
+
+/** A step's calls as its span holds them: neither the arguments nor the answer is among them. */
+function callsAttributeOf({ step, calls, offered }: StepCalls): string {
+  const names = toolNamesOf({ step, offered });
   return JSON.stringify(
-    step.toolCalls.map(({ id, name }) => {
+    step.toolCalls.map(({ id }, at) => {
       const call = calls.get(id);
       return {
-        tool: name,
-        asked: call?.asked.slice(0, ASKED_CHARACTERS) ?? "",
-        characters: call?.characters ?? 0,
+        tool: names[at],
+        id,
+        argument_characters: call?.argumentCharacters ?? 0,
+        answer_characters: call?.answerCharacters ?? 0,
       };
     }),
   );
@@ -63,7 +70,7 @@ function callsAttributeOf({
 
 /** The run's span, then one for each step. A step's cost is in the spend ledger, not here. */
 export function agentJudgeSpansOf(input: AgentJudgeSpansInput): RecordSpanCommandData[] {
-  const { projectId, parent, depth, steps, calls } = input;
+  const { projectId, parent, depth, steps, calls, offered } = input;
   const runSpanId = input.newSpanId();
   const marks = [
     text("langwatch.origin", "evaluation"),
@@ -105,6 +112,7 @@ export function agentJudgeSpansOf(input: AgentJudgeSpansInput): RecordSpanComman
     instrumentationScope: { name: AGENT_JUDGE_SCOPE_NAME, version: null },
     piiRedactionLevel: DEFAULT_PII_REDACTION_LEVEL,
     occurredAt: input.endedAt,
+    unbilled: true,
   });
   return [
     spanOf({
@@ -126,7 +134,7 @@ export function agentJudgeSpansOf(input: AgentJudgeSpansInput): RecordSpanComman
         parentSpanId: runSpanId,
         name:
           step.toolCalls.length > 0
-            ? `Step ${step.number}: ${step.toolCalls.map(({ name }) => name).join(", ")}`
+            ? `Step ${step.number}: ${toolNamesOf({ step, offered }).join(", ")}`
             : `Step ${step.number}: answer`,
         startedAt: step.startedAt,
         endedAt: step.endedAt,
@@ -134,7 +142,7 @@ export function agentJudgeSpansOf(input: AgentJudgeSpansInput): RecordSpanComman
           text("langwatch.span.type", "span"),
           count("langwatch.agent_judge.step", step.number),
           ...(step.toolCalls.length > 0
-            ? [text("langwatch.agent_judge.calls", callsAttributeOf({ step, calls }))]
+            ? [text("langwatch.agent_judge.calls", callsAttributeOf({ step, calls, offered }))]
             : []),
         ],
       }),

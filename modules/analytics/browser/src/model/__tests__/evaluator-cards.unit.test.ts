@@ -29,6 +29,32 @@ describe("given a monitor at the thread level and a monitor at the trace level",
   });
 });
 
+describe("given monitors that run an agent judge", () => {
+  describe("when the Evaluators tab builds their cards", () => {
+    /** @scenario "An agent judge draws the chart of its result" */
+    it("draws verdicts, scores or labels by the result its settings name", () => {
+      const monitor = { name: "Truth", checkType: "langwatch/agent_judge", enabled: true };
+      const saved = (resultType: string) => ({ config: { settings: { resultType } } });
+      const cards = evaluatorCardsOf({
+        monitors: [
+          { ...monitor, id: "passes", evaluator: saved("pass_fail") },
+          { ...monitor, id: "scores", evaluator: saved("score"), parameters: {} },
+          { ...monitor, id: "sorts", evaluator: null, parameters: { resultType: "category" } },
+        ],
+        evaluators: [],
+        withVerdicts: [],
+        withScores: [],
+      });
+
+      expect(cards.map((card) => [card.id, card.chart])).toEqual([
+        ["passes", "verdict"],
+        ["scores", "score"],
+        ["sorts", "label"],
+      ]);
+    });
+  });
+});
+
 describe("given evaluators that are no monitor", () => {
   describe("when their cards are built from what their results carry", () => {
     /** @scenario "An evaluator that is no monitor draws the chart its results carry" */

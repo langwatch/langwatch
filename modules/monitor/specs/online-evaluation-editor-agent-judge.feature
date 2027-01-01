@@ -46,6 +46,19 @@ Feature: The agent judge in the online evaluation editor
     Then the evaluation judges 2% of its matches
 
   @unit
+  Scenario: A saved agent judge picked by name starts on a share of its matches too
+    Given a new evaluation on every match
+    When the member picks a saved agent judge
+    Then the evaluation judges 2% of its matches
+
+  @unit
+  Scenario: Leaving Agent judge gives a new evaluation its share back
+    Given a new evaluation that Agent judge moved to 2% of its matches
+    When the member picks another way to judge
+    Then the evaluation judges every match again
+    And a share the member set stays
+
+  @unit
   Scenario: Picking an agent judge keeps a share the member already chose
     Given a new evaluation on half of its matches
     When the member picks Agent judge
@@ -63,6 +76,7 @@ Feature: The agent judge in the online evaluation editor
     Then the editor says to set a daily cap or judge a share of the matches
     And nothing is saved
     And with a cap, or on a share of the matches, it can be saved
+    And a batch, which has no share, is asked for a cap alone
 
   @integration
   Scenario: The cost strip shows no price it cannot know
@@ -92,6 +106,12 @@ Feature: The agent judge in the online evaluation editor
     When a member opens it in the editor
     Then the editor names no model of its own and takes the project's default
     And picked by name for another evaluation, it needs no model
+
+  @integration
+  Scenario: The list names an agent judge
+    Given an online evaluation that runs an agent judge
+    When the list of online evaluations shows it
+    Then it reads "Agent judge" and not the evaluator's id
 
   @unit
   Scenario: An agent judge turned into an LLM judge keeps no tools

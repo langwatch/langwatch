@@ -28,7 +28,7 @@ import {
   sourceWithRename,
   type JudgeSource,
 } from "./online-evaluation-judge-source.ts";
-import { asksLanguageModel, type JudgeDraft } from "./online-evaluation-judge.ts";
+import { asksLanguageModel, type JudgeDraft, judgeRunOf } from "./online-evaluation-judge.ts";
 import type { QuerySelection } from "./online-evaluation-prompt-over-query.ts";
 import {
   partsAcrossLevels,
@@ -170,7 +170,11 @@ export function setName({ draft, name }: { draft: EditorDraft; name: string }): 
 }
 
 export function setSample({ draft, sample }: { draft: EditorDraft; sample: number }): EditorDraft {
-  return withForm({ draft, change: { sample } });
+  // Set by hand to what it already was, the share changes no field and is the member's from now on.
+  const { filledSample, ...form } = draft.form;
+  const own =
+    filledSample === undefined ? draft : { ...draft, form: { ...form, filledSample: undefined } };
+  return withForm({ draft: own, change: { sample } });
 }
 
 export function setDailyCap({
@@ -228,15 +232,13 @@ export function editJudge({
   const changed = changedKeysOf(now, edited);
   if (changed.length === 0) return draft;
   const judge = sourceAfterEdit({ source, next: edited, selection });
-  const startsSampled =
-    changed.includes("engine") && edited.engine === "agent" && startsWhole(draft);
-  const sample = startsSampled ? AGENT_JUDGE_START_SAMPLE : draft.form.sample;
+  const share = shareAfter({ draft, from: now, to: edited });
   return marked({
     before: draft,
-    after: { ...draft, form: { ...draft.form, judge, sample } },
+    after: { ...draft, form: { ...draft.form, judge, ...share } },
     fields: [
       ...changed.map((key) => `judge.${key}` as const),
-      ...(startsSampled ? (["sample"] as const) : []),
+      ...(share.sample === draft.form.sample ? [] : (["sample"] as const)),
     ],
   });
 }
@@ -244,9 +246,29 @@ export function editJudge({
 /** The share of matches a new agent judge starts on: a run may take eight model calls (ADR-293). */
 export const AGENT_JUDGE_START_SAMPLE = 0.02;
 
-/** Whether the draft is a new evaluation on every match, which an agent judge starts lower than. */
-function startsWhole({ what, form }: EditorDraft): boolean {
-  return !what.isSaved && !what.isBatch && form.sample === 1;
+/**
+ * The share a new evaluation moves to with its judge: lower once it runs an agent judge, whether
+ * edited here or picked by name, and back to every match once it does not.
+ */
+function shareAfter({
+  draft: { what, form },
+  from,
+  to,
+}: {
+  draft: EditorDraft;
+  from: JudgeDraft;
+  to: JudgeDraft;
+}): Pick<EditorDraft["form"], "sample" | "filledSample"> {
+  const wasAgent = judgeRunOf(from).engine === "agent";
+  const isAgent = judgeRunOf(to).engine === "agent";
+  const { sample, filledSample } = form;
+  const kept = { sample, filledSample };
+  if (what.isSaved || what.isBatch || wasAgent === isAgent) return kept;
+  if (isAgent && sample === 1) {
+    return { sample: AGENT_JUDGE_START_SAMPLE, filledSample: AGENT_JUDGE_START_SAMPLE };
+  }
+  if (wasAgent && sample === filledSample) return { sample: 1, filledSample: undefined };
+  return kept;
 }
 
 /** A renamed variable read under its new name by the prompt and the code. */

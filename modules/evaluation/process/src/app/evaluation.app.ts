@@ -796,7 +796,7 @@ export class EvaluationModule implements EvaluationApiContract {
         models: dependencies.modelProviders,
         traces: dependencies.traces,
         analytics: dependencies.analytics,
-        links: channels.mediaLinks,
+        links: channels.pageLinks,
       },
     });
     const execution = EvaluationExecutionService.create({

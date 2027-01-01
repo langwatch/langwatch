@@ -68,7 +68,7 @@ Feature: A judge calls tools before it submits its verdict
     Given a model that takes no forced tool and writes text instead of a verdict
     When the judge runs
     Then it is asked once for its verdict
-    And a judge that writes text again answers that it gave none
+    And a judge that writes text again answers that it wrote no verdict, with its steps left over
 
   @unit
   Scenario: A model that takes no tools is refused with the reason
@@ -87,3 +87,4 @@ Feature: A judge calls tools before it submits its verdict
     Given a model that takes only its default temperature
     When the judge asks for temperature 0
     Then it asks again with temperature 1
+    And a model that then writes text is asked once for its verdict, at temperature 1 too

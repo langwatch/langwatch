@@ -310,7 +310,10 @@ describe("ModelProviderJudgeWithToolsService", () => {
       expect(answered.provider.doGenerateCalls[0]?.toolChoice).toEqual({ type: "auto" });
 
       const silent = harness({ answers: [writing()], model: UNFORCEABLE_MODEL });
-      await expect(silent.judge()).resolves.toMatchObject({ outcome: "no_verdict" });
+      await expect(silent.judge()).resolves.toMatchObject({
+        outcome: "no_verdict",
+        reason: "no_verdict_written",
+      });
       expect(silent.provider.doGenerateCalls).toHaveLength(2);
     });
   });
@@ -359,6 +362,18 @@ describe("ModelProviderJudgeWithToolsService", () => {
 
       await expect(judge({ temperature: 0 })).resolves.toMatchObject({ outcome: "verdict" });
       expect(provider.doGenerateCalls.map(({ temperature }) => temperature)).toEqual([0, 1]);
+    });
+
+    /** @scenario "A temperature the provider refuses to a judge with tools is asked again at its default" */
+    it("still asks once for the verdict a model wrote as text", async () => {
+      const refused = refusing("temperature supports only the default (1) value.");
+      const { judge, provider } = harness({
+        answers: [refused, writing(), judging()],
+        model: "acme/in-house-judge",
+      });
+
+      await expect(judge({ temperature: 0 })).resolves.toMatchObject({ outcome: "verdict" });
+      expect(provider.doGenerateCalls.map(({ temperature }) => temperature)).toEqual([0, 1, 1]);
     });
   });
 });

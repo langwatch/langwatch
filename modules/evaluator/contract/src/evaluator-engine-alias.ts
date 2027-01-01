@@ -5,6 +5,7 @@
 import { CODE_EVALUATOR_CHECK_PREFIX } from "./code-evaluator.ts";
 import {
   AGENT_JUDGE_EVALUATOR_TYPE,
+  AGENT_JUDGE_MAX_STEPS,
   agentEngineOfSettings,
   decisionAsksOf,
   evaluatorEngineSchema,
@@ -109,6 +110,8 @@ export type EvaluatorPaidSettings = Readonly<{
   embeddingsModel: string;
   /** The most tokens of text the judge reads. */
   textLimit: number;
+  /** The most model calls one run can make. */
+  mostCalls: number;
 }>;
 
 /** What a saved evaluator pays for on each run, as its config says it. */
@@ -123,6 +126,7 @@ export function evaluatorPaidSettingsOf({
     model: typeof model === "string" ? model : "",
     embeddingsModel: typeof embeddings_model === "string" ? embeddings_model : "",
     textLimit: isLimit ? max_tokens : unsetTextLimitOf(fields.evaluatorType),
+    mostCalls: fields.evaluatorType === AGENT_JUDGE_EVALUATOR_TYPE ? AGENT_JUDGE_MAX_STEPS : 1,
   };
 }
 
@@ -153,6 +157,11 @@ export function paidSettingsChangeWords({
       : [
           `raise the text limit of the judge${of} from ${tokens(from.textLimit)} to ` +
             `${tokens(to.textLimit)} tokens`,
+        ]),
+    ...(to.mostCalls <= from.mostCalls
+      ? []
+      : [
+          `let the judge${of} make up to ${to.mostCalls} model calls a run instead of ${from.mostCalls}`,
         ]),
   ];
 }

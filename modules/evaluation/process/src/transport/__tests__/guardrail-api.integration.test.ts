@@ -432,6 +432,23 @@ describe("given the evaluator a guardrail call names", () => {
     expect(body).toMatchObject({ code: "engine_not_realtime" });
   });
 
+  /** @scenario "A saved agent judge called over REST says that it runs as an online evaluation" */
+  it.each([true, false])("says where an agent judge runs, with the editor on: %s", async (isOn) => {
+    const { post, runEvaluator } = door({
+      resolveSavedEvaluator: async () => ({ ...JUDGE, checkType: "langwatch/agent_judge" }),
+      isOn,
+    });
+
+    const { status, body } = await post("/api/evaluations/evaluators/truth/evaluate", {
+      data: { output: "No" },
+    });
+
+    expect(status).toBe(422);
+    expect(body).toMatchObject({ code: "engine_not_realtime", meta: { engine: "agent" } });
+    expect(JSON.stringify(body)).toContain("runs as an online evaluation");
+    expect(runEvaluator).not.toHaveBeenCalled();
+  });
+
   it("answers a batch evaluation with the same 422 on the evaluate door", async () => {
     const batch = { findMonitorBySlug: async () => ({ ...MONITOR, level: "batch" }) };
     const call = { data: { output: "No" } };

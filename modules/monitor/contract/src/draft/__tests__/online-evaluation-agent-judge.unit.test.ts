@@ -101,6 +101,26 @@ describe("given Agent judge is picked", () => {
     expect(picked(opened({ isSaved: true })).form.sample).toBe(1);
   });
 
+  /** @scenario "A saved agent judge picked by name starts on a share of its matches too" */
+  it("judges 2% when a saved agent judge is picked by name", () => {
+    const { config } = judgeWriteOf({ judge: AGENT, variables: VARIABLES });
+    const saved = { id: "evaluator_1", name: "Truth", type: "evaluator" as const, config };
+    const draft = opened();
+    const shown = shownOf(draft);
+    const next = { ...shown, engine: "specialised" as const, saved };
+
+    expect(editJudge({ draft, shown, next, selection: SELECTION }).form.sample).toBe(0.02);
+  });
+
+  /** @scenario "Leaving Agent judge gives a new evaluation its share back" */
+  it("judges every match again once another engine is picked, unless a member set the share", () => {
+    const agent = picked(opened());
+
+    expect(picked(agent, "llm_judge").form.sample).toBe(1);
+    const set = setSample({ draft: agent, sample: 0.02 });
+    expect(picked(set, "llm_judge").form.sample).toBe(0.02);
+  });
+
   it("leaves the share alone when another engine is picked", () => {
     expect(picked(opened(), "llm_judge").form.sample).toBe(1);
   });
@@ -121,6 +141,16 @@ describe("given an agent judge on every match", () => {
     ]);
     expect(issuesOf(setDailyCap({ draft: uncapped, dailyCap: "2" }))).toEqual([]);
     expect(issuesOf(setSample({ draft: uncapped, sample: 0.5 }))).toEqual([]);
+  });
+
+  /** @scenario "An agent judge on every match needs a daily cap" */
+  it("asks a batch, which has no share, for a cap alone", () => {
+    const batch = { ...uncapped, what: { ...uncapped.what, isBatch: true } };
+
+    expect(issuesOf(batch)).toContainEqual({
+      field: "dailyCapUsd",
+      message: "An agent judge in a batch needs a daily cap. Set one.",
+    });
   });
 
   /** @scenario "An agent judge on every match needs a daily cap" */

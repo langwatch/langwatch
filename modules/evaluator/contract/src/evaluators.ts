@@ -5,7 +5,11 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
-import { AGENT_JUDGE_EVALUATOR_TYPE, type EvaluatorJudgeEngine } from "./evaluator-engine.ts";
+import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
+  type EvaluatorJudgeEngine,
+  QUERY_EVALUATOR_TYPE,
+} from "./evaluator-engine.ts";
 import type { EvaluatorCategory, EvaluatorDefinition } from "./evaluator.ts";
 import {
   AVAILABLE_EVALUATORS as CATALOGUE_EVALUATORS,
@@ -131,6 +135,18 @@ export const findFieldDefinitions = (evaluatorType: string): EvaluatorDefinition
   findEvaluatorDefinitions(
     evaluatorType === AGENT_JUDGE_EVALUATOR_TYPE ? "langevals/llm_boolean" : evaluatorType,
   );
+
+/** The engines no catalogue entry describes, by the name their cards carry. */
+const ENGINE_TYPE_NAMES: Readonly<Record<string, string>> = {
+  [QUERY_EVALUATOR_TYPE]: "Deterministic",
+  [AGENT_JUDGE_EVALUATOR_TYPE]: "Agent judge",
+};
+
+/** What a person calls this evaluator type; a type nothing here knows keeps its id. */
+export const evaluatorTypeNameOf = (evaluatorType: string): string =>
+  findEvaluatorDefinitions(evaluatorType)[0]?.name ??
+  ENGINE_TYPE_NAMES[evaluatorType] ??
+  evaluatorType;
 
 /** The checks the evaluator page writes from plain choices: Exact match and Text rules. */
 export const PLAIN_CHECK_TYPES: ReadonlySet<string> = new Set([

@@ -146,7 +146,7 @@ export class EvaluationAgentJudgeService {
   private async leaveSpans({
     asked: { call, trace, monitorId },
     steps,
-    toolbox: { calls },
+    toolbox: { calls, tools },
     startedAt,
     outcome,
     model,
@@ -170,6 +170,7 @@ export class EvaluationAgentJudgeService {
       outcome,
       steps,
       calls,
+      offered: new Set(tools.map(({ name }) => name)),
       startedAt,
       endedAt: this.now(),
       newSpanId: () => randomBytes(8).toString("hex"),
@@ -186,7 +187,10 @@ export class EvaluationAgentJudgeService {
 function unansweredOf({
   reason,
   costUsd,
-}: Readonly<{ reason: "steps_used" | "timed_out"; costUsd: number | null }>): AgentJudgeAnswer {
+}: Readonly<{
+  reason: Parameters<typeof agentJudgeUnansweredOf>[0];
+  costUsd: number | null;
+}>): AgentJudgeAnswer {
   return {
     kind: "unanswered",
     result: {

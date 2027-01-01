@@ -8,6 +8,7 @@ import type { SaveEvaluatorInput } from "../../behavior/use-evaluator-form.ts";
 import {
   type AssignedLabel,
   type EvaluatorUse,
+  agentJudgeWordsOf,
   type UseAfterSave,
   usesAfterSaveOf,
 } from "../../model/evaluator-uses.ts";
@@ -16,6 +17,26 @@ import {
 function useWordsOf({ use, next }: { use: UseAfterSave; next: string }): string {
   const version = use.getsNewVersion ? `gets ${next}` : `stays on v${use.version ?? "?"}`;
   return use.isQueryChanged ? `${version}, query changes` : version;
+}
+
+/** What to know before this use gets the new version. */
+function UseWarnings({ use, isAgentJudge }: { use: UseAfterSave; isAgentJudge: boolean }) {
+  if (!use.getsNewVersion) return null;
+  const agentWords = isAgentJudge ? agentJudgeWordsOf(use) : undefined;
+  return (
+    <>
+      {use.missing.length > 0 && (
+        <Text textStyle="xs" color="orange.fg">
+          Its query does not select {use.missing.map((name) => `{{${name}}}`).join(", ")}
+        </Text>
+      )}
+      {agentWords && (
+        <Text textStyle="xs" color="orange.fg">
+          {agentWords}
+        </Text>
+      )}
+    </>
+  );
 }
 
 export function SaveEvaluatorDialog({
@@ -29,6 +50,7 @@ export function SaveEvaluatorDialog({
   variables,
   examplesWords,
   editedQueries,
+  isAgentJudge,
   canMoveLabels,
   isSaving,
   onSave,
@@ -49,6 +71,8 @@ export function SaveEvaluatorDialog({
   examplesWords: string;
   /** The variables of each query this save changes too, by online evaluation. */
   editedQueries: Readonly<Record<string, readonly string[]>>;
+  /** Whether the new version is an agent judge. */
+  isAgentJudge: boolean;
   /** Whether the member holds `evaluators:deploy`. */
   canMoveLabels: boolean;
   isSaving: boolean;
@@ -129,11 +153,7 @@ export function SaveEvaluatorDialog({
                     {useWordsOf({ use, next })}
                   </Text>
                 </HStack>
-                {use.getsNewVersion && use.missing.length > 0 && (
-                  <Text textStyle="xs" color="orange.fg">
-                    Its query does not select {use.missing.map((name) => `{{${name}}}`).join(", ")}
-                  </Text>
-                )}
+                <UseWarnings use={use} isAgentJudge={isAgentJudge} />
               </VStack>
             ))}
           </VStack>

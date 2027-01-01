@@ -207,6 +207,7 @@ function SaveVersion({
         editedQueries={Object.fromEntries(
           form.changedQueries.map(({ origin, variables }) => [origin.monitor.id, variables]),
         )}
+        isAgentJudge={form.judge.engine === "agent"}
         canMoveLabels={host.hasPermission("evaluators:deploy")}
         isSaving={form.isSaving}
         onSave={onSave}

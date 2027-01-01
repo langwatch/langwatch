@@ -369,6 +369,7 @@ export class EventingRecordSpanAdapter implements CommandHandler<
         resource,
         instrumentationScope: commandData.instrumentationScope,
         piiRedactionLevel,
+        ...(commandData.unbilled ? { unbilled: true as const } : {}),
       },
       metadata: { traceId, spanId },
       occurredAt: commandData.occurredAt,

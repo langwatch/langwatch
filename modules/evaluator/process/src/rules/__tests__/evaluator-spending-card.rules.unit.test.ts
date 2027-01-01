@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { spendingChangeWords } from "../evaluator-spending-card.rules.ts";
 
-const settings = { model: "", embeddingsModel: "", textLimit: 128_000 };
+const settings = { model: "", embeddingsModel: "", textLimit: 128_000, mostCalls: 1 };
 
 describe("spendingChangeWords", () => {
   /** @scenario "Another workflow version of an evaluator that runs waits for a click" */

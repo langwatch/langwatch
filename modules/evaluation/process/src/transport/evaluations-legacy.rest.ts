@@ -975,7 +975,7 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
   });
 }
 
-/** An evaluation that reads stored traces, refused by name where the editor's rules apply. */
+/** An evaluation that reads stored traces, refused by name; an older kind keeps its old answer. */
 async function refuseStoredResultsEngine({
   app,
   projectId,
@@ -991,7 +991,9 @@ async function refuseStoredResultsEngine({
 }): Promise<void> {
   const engine = deriveStoredResultsEngine({ checkType, level: monitor?.level });
   if (engine === null) return;
-  if (!failsClosed && !(await failsClosedInTime({ app, projectId }))) return;
+  const isRefused =
+    engine === "agent" || failsClosed || (await failsClosedInTime({ app, projectId }));
+  if (!isRefused) return;
 
   throw new EngineNotRealtimeError({ engine });
 }

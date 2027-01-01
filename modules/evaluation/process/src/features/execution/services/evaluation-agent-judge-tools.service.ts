@@ -31,6 +31,7 @@ import {
   viewsTextOf,
 } from "../../../rules/evaluation-agent-judge-answer.rules.ts";
 import { judgePageOf } from "../../../rules/evaluation-agent-judge-page.rules.ts";
+import type { JudgeSpanCall } from "../../../rules/evaluation-agent-judge-span.rules.ts";
 import {
   AGENT_JUDGE_MAX_TOOL_CALLS,
   linksOf,
@@ -97,14 +98,11 @@ export type AgentJudgeToolsDeps = Readonly<{
   links: EvaluationMediaLinkChannel;
 }>;
 
-/** One tool call as the run's spans keep it: never what the tool answered, only how much. */
-export type AgentJudgeCall = Readonly<{ tool: string; asked: string; characters: number }>;
-
 /** The tools of one run, and what its judge did with them. */
 export type AgentJudgeToolbox = Readonly<{
   tools: JudgeTool[];
   /** Each call by the id the model gave it. */
-  calls: ReadonlyMap<string, AgentJudgeCall>;
+  calls: ReadonlyMap<string, JudgeSpanCall>;
   /** The spans whose content the judge was shown. */
   shown: ReadonlySet<string>;
   /** What the project's rules hid from the span tools; empty when none was used. */
@@ -116,7 +114,7 @@ type SpanReading = Readonly<{ spans: Span[]; protections: Protections }>;
 type AgentJudgeRun = Readonly<{
   projectId: string;
   traceId: string;
-  calls: Map<string, AgentJudgeCall>;
+  calls: Map<string, JudgeSpanCall>;
   shown: Set<string>;
   hidden: Set<string>;
 }>;
@@ -142,7 +140,7 @@ export class EvaluationAgentJudgeToolsService {
     /** What the judge is given to judge, whose addresses it may open. */
     content: unknown;
   }): Promise<AgentJudgeToolbox> {
-    const calls = new Map<string, AgentJudgeCall>();
+    const calls = new Map<string, JudgeSpanCall>();
     const shown = new Set<string>();
     const hidden = new Set<string>();
     const run = { projectId, traceId: traceId ?? "", calls, shown, hidden };
@@ -176,13 +174,13 @@ export class EvaluationAgentJudgeToolsService {
         if (calls.size >= AGENT_JUDGE_MAX_TOOL_CALLS) {
           return "No more tools can be called in this run. Submit your verdict.";
         }
-        const asked = JSON.stringify(input) ?? "";
-        calls.set(id, { tool: name, asked, characters: 0 });
+        const argumentCharacters = (JSON.stringify(input) ?? "").length;
+        calls.set(id, { tool: name, argumentCharacters, answerCharacters: 0 });
         const text = cutToEnds({
           text: await answer(inputSchema.parse(input), abortSignalOf(signal)),
           max: AGENT_JUDGE_ANSWER_CHARACTERS,
         });
-        calls.set(id, { tool: name, asked, characters: text.length });
+        calls.set(id, { tool: name, argumentCharacters, answerCharacters: text.length });
         return text;
       },
     };

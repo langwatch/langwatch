@@ -30,6 +30,8 @@ const recordSpanCommandDataSchemaDefinition = z.object({
   piiRedactionLevel: piiRedactionLevelSchema.optional(),
   occurredAt: z.number(),
   spoolRef: z.string().optional(),
+  /** A span the platform made about the trace. Only a module sets it; ingestion never does. */
+  unbilled: z.literal(true).optional(),
 });
 export interface RecordSpanCommandDataSchema extends Named<
   typeof recordSpanCommandDataSchemaDefinition

@@ -3,7 +3,11 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
  * The memory twin of the stored traces a background job walks.
  * @see modules/trace/specs/trace-candidates.feature
  */
-import { RESERVED_CAUSALITY_DEPTH, type SpanInsertData } from "@langwatch/trace-contract";
+import {
+  AGENT_JUDGE_SCOPE_NAME,
+  RESERVED_CAUSALITY_DEPTH,
+  type SpanInsertData,
+} from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import type { TraceRemovalRow } from "../../../features/removal/rules/trace-removal.rules.ts";
@@ -79,6 +83,26 @@ describe("MemoryTraceCandidateRepository", () => {
       },
     ]);
     expect(await candidates.count(range)).toBe(1);
+  });
+
+  /** @scenario "A trace an agent judge left its spans in stays listed" */
+  /** @scenario "A judged trace can be judged again by a later run over old traces" */
+  it("keeps a trace whose only deeper spans are an agent judge's", async () => {
+    const spans = MemoryTraceSpanStore.create();
+    const stored = { tenantId: projectId, traceId: "judged", startTimeUnixMs: 1 };
+    spans.put(createApiFixture<SpanInsertData>({ ...stored, spanId: "root", spanAttributes: {} }));
+    spans.put(
+      createApiFixture<SpanInsertData>({
+        ...stored,
+        spanId: "judge",
+        instrumentationScope: { name: AGENT_JUDGE_SCOPE_NAME, version: null },
+        spanAttributes: { [RESERVED_CAUSALITY_DEPTH]: "1" },
+      }),
+    );
+    const removals = MemoryTraceRemovalRepository.create();
+    const candidates = MemoryTraceCandidateRepository.create({ spans, removals });
+
+    expect(idsOf(await candidates.findPage({ ...range, limit: 9 }))).toEqual(["judged"]);
   });
 
   it("lists the traces whose latest vote is a thumbs down, the latest first", async () => {

@@ -6,6 +6,7 @@ import {
 import type { AppendStore, Event, MapProjectionDefinition } from "@langwatch/eventing";
 import { METRIC_DATA_POINT_RECEIVED_EVENT_TYPE } from "@langwatch/metric-contract";
 import { toEpochMs } from "@langwatch/time";
+import { isUnbilledSpan } from "@langwatch/trace-contract";
 
 import type { BillableEventRecord } from "../repositories/billable-events-meter.repository.ts";
 import { BILLABLE_EVENT_TYPES, metricSeriesHourKey } from "../rules/billable-event.rules.ts";
@@ -21,10 +22,11 @@ export const BILLABLE_EVENTS_METER_PROJECTION_NAME = "orgBillableEventsMeter";
  * The store resolves the organization and writes through its organization-keyed ClickHouse
  * client, so a private-instance customer's rows stay on their own cluster.
  */
-const UNBILLED_REPORTS = [
+const UNBILLED = [
   isUnreactedEvaluationReport,
   isSystemCreatedEvaluationReport,
   isSpendLimitSkippedEvaluationReport,
+  isUnbilledSpan,
 ] as const;
 
 export class BillableEventsMeterProjection {
@@ -71,9 +73,9 @@ export class BillableEventsMeterProjection {
       },
 
       // A backfill or audit result, one from an evaluation the system created, or one skipped by
-      // the daily cap with nothing judged, is not billed.
+      // the daily cap with nothing judged, is not billed. Neither is an agent judge's own span.
       map: (event: Event): BillableEventRecord | null =>
-        UNBILLED_REPORTS.some((isUnbilled) => isUnbilled(event))
+        UNBILLED.some((isUnbilled) => isUnbilled(event))
           ? null
           : {
               organizationId: "", // resolved by the store

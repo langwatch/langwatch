@@ -35,7 +35,7 @@ const catalog: Record<string, CatalogDefinition> = {
   "langwatch/agent_judge": {
     name: "Agent judge",
     description:
-      "Looks things up with read-only tools before it judges. Settings: model, prompt, resultType (pass_fail, score or category), tools (spans, lwql, links), categories, min, max.",
+      "Looks things up with read-only tools before it judges. Settings: model, prompt, resultType (pass_fail, score or category), tools (spans, lwql, links; spans when left out), categories (at least two of name and description), min, max.",
     category: "custom",
     isGuardrail: false,
   },

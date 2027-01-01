@@ -43,6 +43,10 @@ export class HttpEvaluationChannels {
           verifyTls: config.isSaas,
         },
       }),
+      // Strangers write the address, so no deployment setting opens the network to it.
+      pageLinks: HttpEvaluationMediaLinkChannel.create({
+        policy: { blockLocal: true, allowedHosts: [], verifyTls: config.isSaas },
+      }),
     };
   }
 }

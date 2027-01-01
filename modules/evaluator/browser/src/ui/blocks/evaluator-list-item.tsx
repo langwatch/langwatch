@@ -2,8 +2,8 @@ import type { WireOf } from "@langwatch/api/web";
 import { Menu } from "@langwatch/design-system/menu";
 import { Box, chakra, HStack, IconButton, Text, VStack } from "@langwatch/design-system/primitives";
 import {
-  findEvaluatorDefinitions,
   evaluatorDisplayName,
+  evaluatorTypeNameOf,
   type Evaluator,
 } from "@langwatch/evaluator-contract";
 import { CheckCircle, Code, Workflow } from "lucide-react";
@@ -22,10 +22,7 @@ export type EvaluatorListItemProps = {
 function getEvaluatorDisplayName(evaluatorType: string): string {
   if (!evaluatorType) return "";
 
-  const [evaluatorDefinition] = findEvaluatorDefinitions(evaluatorType);
-  if (!evaluatorDefinition) return evaluatorType;
-
-  return evaluatorDisplayName(evaluatorDefinition.name);
+  return evaluatorDisplayName(evaluatorTypeNameOf(evaluatorType));
 }
 
 function evaluatorKindDisplayName(

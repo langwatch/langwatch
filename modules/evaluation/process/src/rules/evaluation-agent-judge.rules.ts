@@ -66,16 +66,21 @@ export function agentJudgeNoteOf({
 
 type Unanswered = Readonly<{ details: string; reason: EvaluatorFailureCause }>;
 
-const UNANSWERED: Readonly<Record<"steps_used" | "timed_out", Unanswered>> = {
-  steps_used: {
-    details: `The agent judge gave no verdict in ${AGENT_JUDGE_MAX_STEPS} steps`,
-    reason: "evaluator_no_verdict",
-  },
-  timed_out: {
-    details: `The agent judge took over ${AGENT_JUDGE_TIMEOUT_MS / 1000} seconds and was stopped`,
-    reason: "evaluator_timeout",
-  },
-};
+const UNANSWERED: Readonly<Record<"steps_used" | "no_verdict_written" | "timed_out", Unanswered>> =
+  {
+    steps_used: {
+      details: `The agent judge gave no verdict in ${AGENT_JUDGE_MAX_STEPS} steps`,
+      reason: "evaluator_no_verdict",
+    },
+    no_verdict_written: {
+      details: "The agent judge's model answered without giving a verdict",
+      reason: "evaluator_no_verdict",
+    },
+    timed_out: {
+      details: `The agent judge took over ${AGENT_JUDGE_TIMEOUT_MS / 1000} seconds and was stopped`,
+      reason: "evaluator_timeout",
+    },
+  };
 
 /** Why a run without a verdict is an error. */
 export const agentJudgeUnansweredOf = (why: keyof typeof UNANSWERED): Unanswered => UNANSWERED[why];

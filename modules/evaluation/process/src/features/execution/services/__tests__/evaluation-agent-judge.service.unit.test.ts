@@ -160,6 +160,27 @@ describe("given the limits of a run", () => {
     });
   });
 
+  /** @scenario "A judge whose model answers in words alone says so" */
+  it("says the model gave no verdict when it only wrote text", async () => {
+    const run = agentJudgeHarness({
+      judgeWithTools: async () => ({
+        outcome: "no_verdict",
+        reason: "no_verdict_written",
+        model: MODEL,
+        costUsd: STEP_COST * 2,
+      }),
+    });
+
+    expect(await run.judge()).toMatchObject({
+      result: {
+        status: "error",
+        details: "The agent judge's model answered without giving a verdict",
+        reason: "evaluator_no_verdict",
+        cost: { amount: STEP_COST * 2, currency: "USD" },
+      },
+    });
+  });
+
   /** @scenario "A judge that takes over 60 seconds is stopped" */
   it("records an error with what the finished steps cost when the time is up", async () => {
     const run = agentJudgeHarness({
@@ -545,6 +566,8 @@ describe("given content that gives the judge orders", () => {
 });
 
 describe("given what a run leaves in the judged trace", () => {
+  /** Words of the judged input, as a judge quotes them in what it asks a tool. */
+  const QUOTED = "my-card-ends-in-4421";
   const LOOKS: Script = [
     calling("search_spans", { text: "refund" }),
     calling("get_span", { span_id: EARLIER_SPAN }),
@@ -657,8 +680,8 @@ describe("given what a run leaves in the judged trace", () => {
     });
   });
 
-  /** @scenario "A step's span holds what was asked and not what was read" */
-  it("holds the tool, what it was asked and how much came back, and none of what it read", async () => {
+  /** @scenario "A step's span holds the tool and the sizes, never what was asked or read" */
+  it("holds the tool, the call's id and both sizes, and none of what it read", async () => {
     const run = agentJudgeHarness({ script: LOOKS });
 
     await run.judge();
@@ -669,12 +692,50 @@ describe("given what a run leaves in the judged trace", () => {
     expect(JSON.parse(stringValue)).toEqual([
       {
         tool: "get_span",
-        asked: JSON.stringify({ span_id: EARLIER_SPAN }),
-        characters: run.answers[1]?.length,
+        id: "call-2-1",
+        argument_characters: JSON.stringify({ span_id: EARLIER_SPAN }).length,
+        answer_characters: run.answers[1]?.length,
       },
     ]);
     expect(run.answers[1]).toContain("I sent order 812 back");
     expect(JSON.stringify(run.recorded)).not.toContain("I sent order 812 back");
+  });
+
+  /** @scenario "A step's span holds the tool and the sizes, never what was asked or read" */
+  it.each([
+    ["search_spans", { text: QUOTED }],
+    ["run_query", { sql: `SELECT count() AS n FROM traces WHERE Input = '${QUOTED}'` }],
+    ["open_link", { url: `https://docs.example.com/${QUOTED}` }],
+  ])("keeps the quoted words in a call of %s out of every span", async (name, input) => {
+    const run = agentJudgeHarness({ script: [calling(name, input), DONE] });
+    const content = { input: QUOTED, output: `See https://docs.example.com/${QUOTED}` };
+
+    const judged = await run.judge({ data: { type: "default", data: content } });
+
+    expect(run.answers).toHaveLength(1);
+    expect(run.recorded).toHaveLength(3);
+    expect(JSON.stringify(run.recorded)).toContain(name);
+    expect(JSON.stringify([run.recorded, judged])).not.toContain(QUOTED);
+  });
+
+  /** @scenario "A tool name the judge made up is not recorded" */
+  it("calls a tool the judge was not offered unknown", async () => {
+    const run = agentJudgeHarness({ script: [calling(QUOTED, {}), DONE] });
+
+    await run.judge();
+
+    expect(run.recorded[1]?.span.name).toBe("Step 1: unknown tool");
+    expect(JSON.stringify(run.recorded)).not.toContain(QUOTED);
+  });
+
+  /** @scenario "The judge's own spans are not billed" */
+  it("marks each of its spans as unbilled", async () => {
+    const run = agentJudgeHarness({ script: LOOKS });
+
+    await run.judge();
+
+    expect(run.recorded.length).toBeGreaterThan(1);
+    expect(run.recorded.every(({ unbilled }) => unbilled === true)).toBe(true);
   });
 
   /** @scenario "A step that could not be recorded changes no verdict" */

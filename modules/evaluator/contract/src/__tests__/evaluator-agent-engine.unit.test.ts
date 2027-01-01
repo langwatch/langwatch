@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { agentJudgeSettingsSchema } from "../evaluator-engine.ts";
 import {
   AGENT_JUDGE_EVALUATOR_TYPE,
   createEvaluatorInputSchema,
@@ -50,6 +51,17 @@ describe("the agent engine", () => {
       });
       expect(evaluatorRunsAgentJudge(version)).toBe(true);
       expect(evaluatorModelsOf(version)).toEqual(["openai/gpt-6-luna"]);
+    });
+
+    /** @scenario An agent judge written without tools can read the trace */
+    it("reads the spans tool where the settings name none, and no tool for an empty list", () => {
+      const { tools: _tools, ...without } = SETTINGS;
+      const toolsOf = (settings: Record<string, unknown>) =>
+        readEvaluatorEngine({ ...agentJudge(settings), isDecisionModel });
+
+      expect(toolsOf(without)).toMatchObject({ engine: { tools: ["spans"] } });
+      expect(toolsOf({ ...without, tools: [] })).toMatchObject({ engine: { tools: [] } });
+      expect(agentJudgeSettingsSchema.parse(without).tools).toEqual(["spans"]);
     });
 
     it("keeps the stored failing answers while the result stays the same", () => {

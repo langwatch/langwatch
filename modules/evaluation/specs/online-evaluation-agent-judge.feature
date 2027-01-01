@@ -72,6 +72,13 @@ Feature: An agent judge looks up what it needs before it judges
     And what its steps cost is recorded
 
   @unit
+  Scenario: A judge whose model answers in words alone says so
+    Given a model that writes text twice instead of giving its verdict
+    When a matched trace is judged
+    Then the run is an error that says the model answered without a verdict
+    And it names no steps the judge did not use
+
+  @unit
   Scenario: A judge that takes over 60 seconds is stopped
     When the judge's model or a tool is still working after 60 seconds
     Then the run is an error that says it took over 60 seconds
@@ -172,7 +179,7 @@ Feature: An agent judge looks up what it needs before it judges
   Scenario: A link in the judged content is opened when the judge asks
     Given a version with the "links" tool and content holding "https://docs.example.com/returns"
     When the judge opens that address
-    Then it is given the page's text, read through the deployment's outbound fence
+    Then it is given the page's text
 
   @unit
   Scenario: An address the content does not hold is refused
@@ -197,6 +204,13 @@ Feature: An agent judge looks up what it needs before it judges
     When the judge opens an address over 1 MB, one inside the network, or an image
     Then the tool says the page could not be read
     And the judge goes on
+
+  @unit
+  Scenario: The judge opens public addresses alone, whatever the deployment allows elsewhere
+    Given a deployment that lets its other calls reach private addresses
+    When the judge opens a private, loopback, link-local or cloud metadata address
+    Or a name that resolves to one, or a page that redirects to one
+    Then the page is not read and that address gets no request
 
   # Content that gives orders
 
@@ -241,10 +255,30 @@ Feature: An agent judge looks up what it needs before it judges
     And no online evaluation runs because of them
 
   @unit
-  Scenario: A step's span holds what was asked and not what was read
-    When a step reads another trace's content
-    Then its span holds the tool, what it was asked and how much came back
-    And none of the content it read
+  Scenario: A step's span holds the tool and the sizes, never what was asked or read
+    Given a judge that quotes the judged input in a search, a query and an address
+    When its steps are recorded
+    Then each step's span holds the tool, the call's id and the size of what was asked and answered
+    And no span, log, error or detail of the run holds the quoted words
+
+  @unit
+  Scenario: A tool name the judge made up is not recorded
+    Given a model that calls a tool it was not offered
+    When its step is recorded
+    Then the span says an unknown tool was called
+
+  @unit
+  Scenario: The judge's own spans are not billed
+    Given a run that leaves spans in the judged trace
+    When the month's events are counted
+    Then none of those spans is counted
+    And a span the customer sent under the same scope name is
+
+  @unit
+  Scenario: A judged trace can be judged again by a later run over old traces
+    Given a trace an agent judge left its spans in
+    When stored traces are listed for a run over old traces
+    Then the trace is still among them
 
   @unit
   Scenario: A step that could not be recorded changes no verdict

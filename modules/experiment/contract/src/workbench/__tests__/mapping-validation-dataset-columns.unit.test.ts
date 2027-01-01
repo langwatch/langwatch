@@ -61,6 +61,25 @@ const datasetsWith = (...names: string[]): DatasetColumnsReference[] => [
   { id: DATASET_ID, columns: names.map((name) => ({ name })) },
 ];
 
+describe("given an agent judge on the workbench", () => {
+  /** @scenario "An agent judge on the workbench says where it runs" */
+  it("says that it runs as an online evaluation", () => {
+    const evaluator: EvaluatorConfig = {
+      id: "evaluator_1",
+      evaluatorType: "langwatch/agent_judge",
+      inputs: [],
+      mappings: {},
+    };
+
+    const gaps = evaluatorMappingGaps({ evaluator, datasetId: DATASET_ID, targetId: "target" });
+
+    expect(gaps.isValid).toBe(false);
+    expect(gaps.missingMappings.map(({ fieldName }) => fieldName)).toEqual([
+      "An agent judge runs as an online evaluation, not in an experiment",
+    ]);
+  });
+});
+
 describe("given a runner mapped to a dataset column", () => {
   describe("when the column exists but no row has a value in it", () => {
     /** @scenario "A mapping to a column that is empty in every row is valid" */

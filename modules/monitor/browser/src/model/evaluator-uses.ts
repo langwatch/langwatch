@@ -3,6 +3,7 @@
  * use it, the version each one runs, and the queries among them Test it can read. Pure.
  * @see modules/monitor/specs/evaluator-editor.feature
  */
+import { AGENT_JUDGE_MAX_STEPS } from "@langwatch/evaluator-contract";
 import { partsFromPlan } from "@langwatch/monitor-contract/draft";
 
 import {
@@ -23,6 +24,8 @@ export type EvaluatorUse = Readonly<{
   version: number | null;
   /** The variables its query selects; undefined where no query gives them. */
   queryVariables: readonly string[] | undefined;
+  /** Whether it judges every match and nothing stops its spend. */
+  isUncapped: boolean;
 }>;
 
 /** A label that points at a version. */
@@ -58,6 +61,7 @@ export function evaluatorUsesOf({
         label,
         version: pinned ?? latest,
         queryVariables: selectedVariablesOf(monitor),
+        isUncapped: monitor.sample === 1 && !monitor.dailyCapUsd,
       };
     });
 }
@@ -79,6 +83,20 @@ export function sharedQueriesOf({
     const reading = editReadingOf(monitor);
     return reading.kind === "editable" ? [reading.edit.origin] : [];
   });
+}
+
+/** What an agent judge as the new version means for a use that gets it, or undefined. */
+export function agentJudgeWordsOf({
+  isGuardrail,
+  isUncapped,
+}: Pick<EvaluatorUse, "isGuardrail" | "isUncapped">): string | undefined {
+  if (isGuardrail)
+    return "An agent judge cannot check live requests, so this guardrail stops working";
+  if (!isUncapped) return undefined;
+  return (
+    "It judges every match with no daily cap, and an agent judge makes up to " +
+    `${AGENT_JUDGE_MAX_STEPS} model calls a match`
+  );
 }
 
 /** What a new version means for one use: the version it will run, and what its query misses. */

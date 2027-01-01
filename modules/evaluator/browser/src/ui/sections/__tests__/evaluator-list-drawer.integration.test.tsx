@@ -116,6 +116,22 @@ describe("EvaluatorListDrawer", () => {
     });
   });
 
+  describe("given a saved agent judge", () => {
+    /** @scenario EvaluatorListDrawer leaves out a saved agent judge */
+    it("lists the other evaluators alone", async () => {
+      const config = { evaluatorType: "langwatch/agent_judge", caseSensitive: false };
+      const [first] = mockEvaluators;
+      evaluatorsQueryData = [
+        ...mockEvaluators,
+        { ...first!, id: "evaluator-3", name: "Truth judge", config },
+      ];
+      renderDrawer();
+
+      expect(await screen.findByText("Exact Match")).toBeInTheDocument();
+      expect(screen.queryByText("Truth judge")).not.toBeInTheDocument();
+    });
+  });
+
   describe("when selecting an evaluator", () => {
     /** @scenario Select evaluator from drawer */
     it("calls onSelect with the chosen evaluator", async () => {

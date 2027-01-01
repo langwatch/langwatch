@@ -1491,6 +1491,21 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     expect(written("evaluators.assignLabel")).toEqual([]);
   });
 
+  /** @scenario "Saving a shared judge as an agent judge says what it does to those that run it" */
+  it("says which guardrail stops and which evaluation has no cap once it is an agent judge", async () => {
+    store.monitors = [monitorOf({ sample: 1, dailyCapUsd: null }), GUARDRAIL];
+    renderSaved();
+    await user().click(await screen.findByTestId("engine-agent"));
+    await save();
+
+    const uncapped = await screen.findByTestId("save-use-monitor_1");
+    const guardrail = screen.getByTestId("save-use-guardrail_1");
+    expect(uncapped).toHaveTextContent("up to 8 model calls a match");
+    expect(guardrail).not.toHaveTextContent("stops working");
+    await user().click(screen.getByTestId("move-label-production"));
+    expect(guardrail).toHaveTextContent("this guardrail stops working");
+  });
+
   /** @scenario "The evaluator page asks the price before a version starts PII detection" */
   it("asks the price of PII detection before the version", async () => {
     store.monitors = [monitorOf({ enabled: true }), GUARDRAIL];

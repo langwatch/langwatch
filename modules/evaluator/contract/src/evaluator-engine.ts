@@ -340,6 +340,9 @@ export const agentJudgeToolSchema = z.enum(AGENT_JUDGE_TOOLS);
 export const AGENT_JUDGE_MAX_STEPS = 8;
 export type AgentJudgeTool = z.infer<typeof agentJudgeToolSchema>;
 
+/** What an agent judge may use when its settings name no tools; an empty list takes them away. */
+const AGENT_JUDGE_DEFAULT_TOOLS: AgentJudgeTool[] = ["spans"];
+
 /** The tools a list names, each once and in one order; names there is no tool for are dropped. */
 export function agentJudgeToolsOf(names: unknown): AgentJudgeTool[] {
   const listed: unknown[] = Array.isArray(names) ? names : [];
@@ -363,7 +366,7 @@ const agentJudgeSettingsSchemaDefinition = z
     prompt: z.string().trim().min(1),
     model: z.string().min(1).optional(),
     resultType: evaluatorJudgeResultTypeSchema.default("pass_fail"),
-    tools: z.array(agentJudgeToolSchema).default([]),
+    tools: z.array(agentJudgeToolSchema).default(AGENT_JUDGE_DEFAULT_TOOLS),
     categories: z.array(agentJudgeCategorySchema).min(2).optional(),
     min: z.number().optional(),
     max: z.number().optional(),
@@ -440,7 +443,7 @@ export function agentEngineOfSettings(settings: unknown): EvaluatorAgentEngine {
   return {
     kind: "agent",
     resultType: named.success ? named.data : "pass_fail",
-    tools: agentJudgeToolsOf(tools),
+    tools: agentJudgeToolsOf(tools ?? AGENT_JUDGE_DEFAULT_TOOLS),
   };
 }
 

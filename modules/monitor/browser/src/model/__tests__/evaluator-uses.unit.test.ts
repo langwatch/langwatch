@@ -6,7 +6,12 @@
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
-import { sharedQueriesOf, startsPiiIn } from "../evaluator-uses.ts";
+import {
+  agentJudgeWordsOf,
+  evaluatorUsesOf,
+  sharedQueriesOf,
+  startsPiiIn,
+} from "../evaluator-uses.ts";
 import type { SavedMonitor } from "../online-evaluation-edit.ts";
 
 function planOf(...selections: { text: string; alias: string | null }[]) {
@@ -68,6 +73,26 @@ describe("given online evaluations and guardrails that run the evaluator", () =>
         monitorOf({ evaluatorId: "evaluator_2" }),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("given a shared judge that becomes an agent judge", () => {
+  const wordsFor = (overrides: Partial<SavedMonitor>) =>
+    evaluatorUsesOf({
+      monitors: [monitorOf(overrides)],
+      evaluatorId: "evaluator_1",
+      labels: [],
+      latest: 1,
+    }).map(agentJudgeWordsOf);
+
+  /** @scenario "Saving a shared judge as an agent judge says what it does to those that run it" */
+  it("warns of a guardrail and of every match without a cap, and of nothing else", () => {
+    expect(wordsFor({ executionMode: "AS_GUARDRAIL" })).toEqual([
+      "An agent judge cannot check live requests, so this guardrail stops working",
+    ]);
+    expect(wordsFor({})).toEqual([expect.stringContaining("up to 8 model calls a match")]);
+    expect(wordsFor({ sample: 0.1 })).toEqual([undefined]);
+    expect(wordsFor({ dailyCapUsd: 5 })).toEqual([undefined]);
   });
 });
 

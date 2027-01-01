@@ -68,6 +68,8 @@ const ASK_FOR_VERDICT = `Give your judgement now by calling the ${VERDICT_TOOL} 
 const TOOLS_REFUSED = "tools_refused";
 
 type LoopStep = StepResult<ToolSet>;
+/** What a loop ended with: the verdicts submitted, and the turns it added. */
+type LoopEnd = { verdict: unknown[]; messages: ModelMessage[] };
 type LoopCall = Pick<
   Parameters<typeof generateText>[0],
   "model" | "system" | "providerOptions" | "maxRetries" | "temperature"
@@ -242,7 +244,10 @@ export class ModelProviderJudgeWithToolsService {
       });
       if (ended === TOOLS_REFUSED) throw toolsRefused(model);
       const ran = { model, ...costOf(steps) };
-      if (ended.length === 0) return { ...ran, outcome: "no_verdict", reason: "steps_used" };
+      if (ended.length === 0) {
+        const reason = steps.length < input.maxSteps ? "no_verdict_written" : "steps_used";
+        return { ...ran, outcome: "no_verdict", reason };
+      }
       // The SDK parsed the verdict with the schema and types a generic one's as unknown.
       return { ...ran, outcome: "verdict", object: ended[0] as z.infer<Schema> };
     } catch (error) {
@@ -281,21 +286,37 @@ export class ModelProviderJudgeWithToolsService {
     steps: JudgeStep[];
   }): Promise<unknown[] | typeof TOOLS_REFUSED> {
     try {
-      const first = await this.#loopOf({ input, loop, steps });
+      const { first, taken } = await this.#firstLoopOf({ input, loop, steps });
       if (first.verdict.length > 0 || steps.length >= input.maxSteps) return first.verdict;
       // The model wrote text and stopped, which only one that cannot be forced does.
       const asked: ModelMessage = { role: "user", content: ASK_FOR_VERDICT };
-      const messages = [...loop.messages, ...first.messages, asked];
-      const second = await this.#loopOf({ input, loop: { ...loop, messages }, steps });
+      const messages = [...taken.messages, ...first.messages, asked];
+      const second = await this.#loopOf({ input, loop: { ...taken, messages }, steps });
       return second.verdict;
     } catch (error) {
       if (isToolRefusedForReasoning(error)) return TOOLS_REFUSED;
+      throw error;
+    }
+  }
+
+  /** The first loop, and the request the model took: a refused temperature is asked again at 1. */
+  async #firstLoopOf<Schema extends z.ZodType>({
+    input,
+    loop,
+    steps,
+  }: {
+    input: ModelProviderJudgeWithToolsInput<Schema>;
+    loop: Loop;
+    steps: JudgeStep[];
+  }): Promise<{ first: LoopEnd; taken: Loop }> {
+    try {
+      return { first: await this.#loopOf({ input, loop, steps }), taken: loop };
+    } catch (error) {
       const { temperature } = loop.call;
       const isFirst = steps.length === 0;
       if (!isFirst || temperature === undefined || !isTemperatureRefused(error)) throw error;
-      const call = { ...loop.call, temperature: 1 };
-      const retried = await this.#loopOf({ input, loop: { ...loop, call }, steps });
-      return retried.verdict;
+      const taken = { ...loop, call: { ...loop.call, temperature: 1 } };
+      return { first: await this.#loopOf({ input, loop: taken, steps }), taken };
     }
   }
 
@@ -307,7 +328,7 @@ export class ModelProviderJudgeWithToolsService {
     input: ModelProviderJudgeWithToolsInput<Schema>;
     loop: Loop;
     steps: JudgeStep[];
-  }): Promise<{ verdict: unknown[]; messages: ModelMessage[] }> {
+  }): Promise<LoopEnd> {
     loop.signal.throwIfAborted();
     let startedAt = this.#deps.clock();
     const result = await generateText({

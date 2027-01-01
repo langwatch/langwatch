@@ -14,6 +14,7 @@ import { Temporal } from "@langwatch/time";
 import {
   LOG_CONTRIBUTED_EVENT_TYPE,
   LOG_RECORD_RECEIVED_EVENT_TYPE,
+  SPAN_RECEIVED_EVENT_TYPE,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
@@ -71,6 +72,29 @@ function epochMs(instant: string): number {
 const keyOf = (event: Event) => BillableEventsMeterProjection.deduplicationKey(event);
 
 describe("BillableEventsMeterProjection.deduplicationKey", () => {
+  describe("given a span the platform added to a trace", () => {
+    const spanWith = (data: object) =>
+      eventOf({
+        type: SPAN_RECEIVED_EVENT_TYPE,
+        data: { instrumentationScope: { name: "langwatch-agent-judge" }, ...data },
+        idempotencyKey: "project_a:trace_1:span_1",
+        at: "2026-12-30T14:00:00Z",
+      });
+
+    /** @scenario "A span the platform added to a trace is not billed" */
+    /** @scenario "The judge's own spans are not billed" */
+    it("counts nothing for it, and counts one the customer sent under the same scope", () => {
+      const projection = BillableEventsMeterProjection.create(
+        MemoryBillableEventsMeterAppendStore.create(),
+      ).build();
+
+      expect(projection.map(spanWith({ unbilled: true }))).toBeNull();
+      expect(projection.map(spanWith({}))).toMatchObject({
+        deduplicationKey: "project_a:trace_1:span_1",
+      });
+    });
+  });
+
   describe("given log record events", () => {
     /** @scenario "Each OTel log record is one billable event" */
     it("bills each record under its producer's key, and a redelivery under the same one", () => {

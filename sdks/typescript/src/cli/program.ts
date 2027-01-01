@@ -1713,7 +1713,7 @@ function registerEvaluatorCommands(program: Command): void {
       )
       .option(
         "--type <evaluatorType>",
-        "Built-in evaluator type (e.g. langevals/llm_boolean; see `langwatch evaluator types`). langwatch/query judges by a column of the online evaluation's own query, with no model. langwatch/agent_judge looks things up with read-only tools before it judges",
+        "Built-in evaluator type (e.g. langevals/llm_boolean; see `langwatch evaluator types`). langwatch/query judges by a column of the online evaluation's own query, with no model. langwatch/agent_judge looks things up with read-only tools before it judges: settings model, prompt, resultType, tools (spans when left out), categories for a category, min and max for a score",
       )
       .option("--settings <json>", EVALUATOR_SETTINGS_HELP)
       .option("--fail-on <answers>", EVALUATOR_FAIL_ON_HELP)

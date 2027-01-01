@@ -47,6 +47,7 @@ const spanReceivedEventDataSchemaDefinition = z.object({
   resource: resourceSchema.nullable(),
   instrumentationScope: instrumentationScopeSchema.nullable(),
   piiRedactionLevel: piiRedactionLevelSchema,
+  unbilled: z.literal(true).optional(),
 });
 export interface SpanReceivedEventDataSchema extends Named<
   typeof spanReceivedEventDataSchemaDefinition

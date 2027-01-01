@@ -118,6 +118,8 @@ export type DraftIssue = Readonly<{ field: string; message: string }>;
 
 const AGENT_NEEDS_CAP =
   "An agent judge on every match needs a daily cap. Set one, or judge a share of the matches.";
+/** A batch judges every match, so it has no share to lower. */
+const AGENT_BATCH_NEEDS_CAP = "An agent judge in a batch needs a daily cap. Set one.";
 
 /**
  * The daily cap a save writes. One that calls no model has none (ADR-247), and an agent judge on
@@ -127,11 +129,13 @@ export function sentDailyCapOf({
   dailyCap,
   judge,
   sample,
+  isBatch,
 }: {
   dailyCap: string;
   judge: JudgeDraft;
   /** The share of matches the save writes. */
   sample: number;
+  isBatch: boolean;
 }): {
   usd: number | null;
   /** Why the cap cannot be written; nothing else may be written then either. */
@@ -141,7 +145,7 @@ export function sentDailyCapOf({
   if (callsNoModel(run)) return { usd: null, issue: undefined };
   const cap = readDailyCap(dailyCap);
   if (cap.kind === "none" && run.engine === "agent" && sample === 1) {
-    return { usd: null, issue: AGENT_NEEDS_CAP };
+    return { usd: null, issue: isBatch ? AGENT_BATCH_NEEDS_CAP : AGENT_NEEDS_CAP };
   }
   return {
     usd: cap.kind === "amount" ? cap.usd : null,
@@ -221,7 +225,12 @@ export function monitorDraftOf({
   const judge = shownJudgeOf({ draft, variables });
   const isPicked = judge.engine === "specialised";
   const sample = sentSampleOf({ isBatch: what.isBatch, sample: form.sample });
-  const cap = sentDailyCapOf({ dailyCap: form.dailyCap, judge, sample });
+  const cap = sentDailyCapOf({
+    dailyCap: form.dailyCap,
+    judge,
+    sample,
+    isBatch: what.isBatch,
+  });
   const fields = {
     ...sentWhatOf(what),
     name: form.name.trim(),
@@ -283,6 +292,7 @@ export function openedDraftOf({
       fittedTo: undefined,
       filledModel: undefined,
       sample: form.sample ?? 1,
+      filledSample: undefined,
       dailyCap: dailyCapUsd ? String(dailyCapUsd) : "",
       label: form.label,
       conditions: form.conditions ?? NO_CONDITIONS,

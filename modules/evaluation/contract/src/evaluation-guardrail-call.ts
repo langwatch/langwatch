@@ -27,7 +27,7 @@ export type StoredResultsEngine = "deterministic" | "agent" | "topic_clustering"
 
 const READS: Readonly<Record<StoredResultsEngine, string>> = {
   deterministic: "A Deterministic evaluation reads stored traces with a query",
-  agent: "An agent judge looks up stored traces before it answers",
+  agent: "An agent judge looks up stored traces before it answers and runs as an online evaluation",
   topic_clustering: "Topic clustering reads a whole window of stored traces",
   batch: "A batch evaluation judges a whole window of stored traces",
 };

@@ -1049,7 +1049,7 @@ export type ModelProviderJudgeWithToolsResult<Output> = Readonly<{
 }> &
   (
     | Readonly<{ outcome: "verdict"; object: Output }>
-    | Readonly<{ outcome: "no_verdict"; reason: "steps_used" | "timed_out" }>
+    | Readonly<{ outcome: "no_verdict"; reason: "steps_used" | "no_verdict_written" | "timed_out" }>
   );
 
 /** The verdict parsed by the caller's schema, what the call used, and what it cost. */

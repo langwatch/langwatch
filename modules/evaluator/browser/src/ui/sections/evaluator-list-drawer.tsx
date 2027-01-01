@@ -9,7 +9,11 @@ import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { Drawer } from "@langwatch/design-system/drawer";
 import { HStack, Spinner, VStack } from "@langwatch/design-system/primitives";
 import { evaluatorClient } from "@langwatch/evaluator-client";
-import type { Evaluator, EvaluatorWithFields } from "@langwatch/evaluator-contract";
+import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
+  type Evaluator,
+  type EvaluatorWithFields,
+} from "@langwatch/evaluator-contract";
 import {
   COMPARISON_EVALUATOR_TYPE,
   LEGACY_PAIRWISE_EVALUATOR_TYPE,
@@ -88,7 +92,9 @@ export function EvaluatorListDrawer(props: EvaluatorListDrawerProps) {
           ?.evaluatorType;
         return (
           evaluatorType !== COMPARISON_EVALUATOR_TYPE &&
-          evaluatorType !== LEGACY_PAIRWISE_EVALUATOR_TYPE
+          evaluatorType !== LEGACY_PAIRWISE_EVALUATOR_TYPE &&
+          // It runs as an online evaluation only, and that editor picks it itself.
+          evaluatorType !== AGENT_JUDGE_EVALUATOR_TYPE
         );
       });
 

@@ -157,6 +157,12 @@ Feature: The public API creates every kind of evaluator the editor can
     When I POST an evaluator with evaluatorType "langwatch/agent_judge", instructions, a model and two tools
     Then the application is asked to create it with those settings
 
+  @unit
+  Scenario: An agent judge written without tools can read the trace
+    When an evaluator with evaluatorType "langwatch/agent_judge" is written without tools
+    Then its judge is given the spans tool, as the editor gives it
+    And one written with an empty list of tools is given none
+
   @integration
   Scenario: The REST API refuses a tool an agent judge does not have
     When I POST or PUT an evaluator with evaluatorType "langwatch/agent_judge" and the tool "run_code"
