@@ -66,6 +66,8 @@ function mount({
   const browser: ProjectBrowserApi = {
     projects: () => application,
     legacyKeys: (input) => requests.findLegacyKeys(input),
+    legacyKeyNotice: async () => ({ due: false }),
+    closeLegacyKeyNotice: async () => {},
     revokeProjectApiKey,
     getLegacyKeyStatus,
     probePermission: probe,
@@ -108,9 +110,11 @@ describe("the project tRPC namespace", () => {
       expect(Object.keys(router._def.procedures).toSorted()).toEqual([
         "aggregateMemberCandidates",
         "archiveById",
+        "closeLegacyKeyNotice",
         "create",
         "getHasFirstMessage",
         "getLegacyKeyStatus",
+        "legacyKeyNotice",
         "legacyKeys",
         "personalPrivacy",
         "revokeProjectApiKey",

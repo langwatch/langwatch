@@ -26,7 +26,7 @@ export const retentionDriftSchema = z
     category: retentionCategorySchema,
     /** The period the project resolves to now; 0 keeps forever. */
     expectedDays: z.number().int().nonnegative(),
-    /** The other stamps found in the sampled windows, with their sampled row counts. */
+    /** The other stamps found, with their row counts over every table of the category. */
     found: z.array(storedRetentionStampSchema).min(1),
     /** Absent on facts recorded before drifts were told apart. */
     kind: retentionDriftKindSchema.default("unexpected"),

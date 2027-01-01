@@ -4,7 +4,8 @@
  * threads.
  */
 
-import { createLogger, errorFacts, type Logger } from "@langwatch/observability";
+import { redactUrlForLog } from "@langwatch/egress";
+import { createLogger, errorFacts, type Logger, markForeignText } from "@langwatch/observability";
 import { injectTraceContextHeaders } from "@langwatch/observability/tracing";
 import type { AgentInput } from "@langwatch/scenario";
 import { AgentRole } from "@langwatch/scenario";
@@ -40,6 +41,8 @@ export interface ScenarioHttpResponse {
 export interface ScenarioHttp {
   fetch(input: {
     url: string;
+    /** What log lines call the address. */
+    logName: string;
     init: { method: string; headers: Record<string, string>; body?: string };
   }): Promise<ScenarioHttpResponse>;
 }
@@ -87,12 +90,8 @@ function flattenErrorMessages(error: unknown): string {
   return parts.join(": ");
 }
 
-/**
- * Strip query string before logging. URL templates can interpolate
- * user-supplied secrets (?api_key=…, ?access_token=…) and CloudWatch
- * persists every log line — drop the query so credentials don't leak.
- */
-function redactUrlForLogs(url: string): string {
+/** The address as a run's own error names it: its query can hold a key. */
+function urlForMessage(url: string): string {
   try {
     const parsed = new URL(url);
     return `${parsed.origin}${parsed.pathname}`;
@@ -215,6 +214,18 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
     return ScenarioSecretReferenceAdapter.redact({ message, secrets: this.secrets });
   }
 
+  /** An address with its secrets replaced: a parsed URL writes the host in lower case. */
+  private scrubAddress(address: string): string {
+    const lowered = Object.entries(this.secrets).map(([name, value]) => [
+      name,
+      value.toLowerCase(),
+    ]);
+    return ScenarioSecretReferenceAdapter.redact({
+      message: this.scrub(address),
+      secrets: Object.fromEntries(lowered),
+    });
+  }
+
   /**
    * Header values for a log line: masked by name, then scrubbed by value. The name list only covers
    * the headers that carry a credential by convention.
@@ -296,13 +307,13 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
    */
   private async failOnErrorResponse({
     response,
-    loggedUrl,
+    url,
     method,
     durationMs,
     redactedHeaders,
   }: {
     response: Awaited<ReturnType<ScenarioHttp["fetch"]>>;
-    loggedUrl: string;
+    url: string;
     method: string;
     durationMs: number;
     redactedHeaders: Record<string, string>;
@@ -313,7 +324,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
     const upstreamRequestId = pickUpstreamRequestId(response.headers);
     this.logger.warn(
       {
-        url: loggedUrl,
+        url: this.scrubAddress(redactUrlForLog(url)),
         method,
         statusCode: response.status,
         durationMs,
@@ -323,11 +334,12 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
       },
       "http call failed",
     );
-    throw new Error(
-      `HTTP ${response.status}: ${response.statusText} from ${loggedUrl} (request-id: ${
+    const refusal = new Error(
+      `HTTP ${response.status}: ${response.statusText} from ${this.scrubAddress(urlForMessage(url))} (request-id: ${
         upstreamRequestId ?? "none"
       }): ${previewErrorBody(responseBody)}`,
     );
+    throw markForeignText(Object.assign(refusal, { httpStatus: response.status }));
   }
 
   private async executeHttpRequest(
@@ -337,7 +349,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
   ): Promise<unknown> {
     const method = this.config.method.toUpperCase();
     const startedAt = nowInstant().epochMilliseconds;
-    const loggedUrl = this.scrub(redactUrlForLogs(url));
+    const loggedUrl = this.scrubAddress(redactUrlForLog(url));
     const redactedHeaders = this.headersForLogs(headers);
     let response;
     try {
@@ -346,6 +358,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
       }
       response = await this.httpPort.fetch({
         url,
+        logName: loggedUrl,
         init: {
           method,
           headers,
@@ -366,7 +379,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
         "http call failed",
       );
       throw new HttpAgentTransportError({
-        host: hostForMessage(url),
+        host: this.scrubAddress(hostForMessage(url)),
         reason: this.scrub(flattenErrorMessages(error)),
         cause: error,
       });
@@ -377,7 +390,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
     if (!response.ok) {
       await this.failOnErrorResponse({
         response,
-        loggedUrl,
+        url,
         method,
         durationMs,
         redactedHeaders,

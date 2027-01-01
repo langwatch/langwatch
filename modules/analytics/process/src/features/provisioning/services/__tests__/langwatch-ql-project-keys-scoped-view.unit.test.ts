@@ -47,6 +47,11 @@ describe("given the scoped project-keys copy", () => {
     ]);
   });
 
+  /** @scenario "Every upgrade removes the key rows of projects that are gone" */
+  it("leaves out an archived project in both of its bodies", () => {
+    expect(view.match(/"m"\."archivedAt" IS NULL/g)).toHaveLength(2);
+  });
+
   /** @scenario "The Postgres scoped schema carries a row-scoped copy of each project's key capability" */
   it("hashes exactly as the app's key map does, so the ClickHouse comparison matches", () => {
     const secret = "sk-lw-example";

@@ -64,6 +64,70 @@ Feature: The control plane evaluates guardrails for the gateway
       And the reason is "PII detected: email"
       And policies_triggered names the guardrail
 
+    @unit
+    Scenario: a refused answer is not quoted in its refusal
+      Given a guardrail on the answer or on a streamed chunk
+      And its evaluator returns passed=false, with a text that quotes the answer
+      When the gateway posts the check
+      Then the decision is "block"
+      And the reason is that the guardrail, by its name, blocked the answer
+      And failed_open is empty
+      And no part of the evaluator's own text is in the verdict
+
+    @unit
+    Scenario Outline: an answer without a verdict is refused without the evaluator's text
+      Given a fail-closed guardrail on the answer, set up on its evaluator
+      And the evaluator <outcome>, with a text that quotes the answer
+      When the gateway posts the check
+      Then the decision is "block"
+      And the reason names the guardrail and says that it "<reason>"
+      And failed_open is empty
+      And no part of the evaluator's own text is in the verdict
+
+      Examples:
+        | outcome                      | reason                         |
+        | errors                       | could not run                  |
+        | skips the answer             | did not judge the call         |
+        | gives no pass, fail or score | got no pass, fail or score     |
+
+    @unit
+    Scenario Outline: a streamed chunk without a verdict goes through without the evaluator's text
+      Given a guardrail on streamed chunks, set up on its evaluator
+      And the evaluator <outcome>, with a text that quotes the chunk
+      When the gateway posts the check
+      Then the decision is "allow"
+      And the reason names the guardrail and says that it "<reason>"
+      And failed_open names the guardrail with the same reason
+      And no part of the evaluator's own text is in the verdict
+
+      Examples:
+        | outcome                      | reason                         |
+        | errors                       | could not run                  |
+        | skips the chunk              | did not judge the call         |
+        | gives no pass, fail or score | got no pass, fail or score     |
+
+    @unit
+    Scenario: an answer that a monitor's evaluator skips goes through without a reason
+      Given a guardrail on the answer or on a streamed chunk, set up on a monitor
+      And its evaluator skips, with a text that quotes the answer
+      When the gateway posts the check
+      Then the decision is "allow"
+      And there is no reason and failed_open is empty
+
+    @unit
+    Scenario: PII detection that is not paid for keeps LangWatch's own text on an answer
+      Given a guardrail that runs PII detection on the answer or on a streamed chunk
+      And PII detection is skipped because it is not paid for
+      When the gateway posts the check
+      Then the decision is "allow"
+      And the reason and failed_open have LangWatch's fixed text
+
+    @unit
+    Scenario: a refused request keeps the evaluator's reason
+      Given a guardrail on the request whose evaluator fails it with a reason
+      When the gateway posts the check
+      Then the reason is the evaluator's own text
+
     @integration
     Scenario: an evaluator that passes allows the request
       Given the bound evaluator returns passed=true
@@ -99,6 +163,14 @@ Feature: The control plane evaluates guardrails for the gateway
       And the reason holds no part of the key or the provider's message
 
     @unit
+    Scenario: a guardrail whose check cannot run on the server names what is missing
+      Given the guardrail's failure mode is FAIL_CLOSED
+      And the server has no NLP service, no Python, or running code switched off
+      When the gateway posts a request-direction check
+      Then the decision is "block"
+      And the reason says what the server is missing
+
+    @unit
     Scenario: a fail-open guardrail whose judge key is rejected lets the request through
       Given the guardrail's failure mode is FAIL_OPEN
       And the bound evaluator returns an error saying its provider rejected the API key
@@ -111,6 +183,19 @@ Feature: The control plane evaluates guardrails for the gateway
       And the bound evaluator returns status "error"
       When the gateway posts a request-direction check
       Then the decision is "allow"
+
+    @unit
+    Scenario: a guardrail that failed open is reported with its allow
+      Given the control plane allows a check and names a guardrail that failed open, with the reason
+      When the data plane reads the verdict
+      Then it is an allow that carries the guardrail's id and the reason
+
+    @unit
+    Scenario: a guardrail that failed open is recorded on the span
+      Given a verdict that allows because a guardrail failed open
+      When the data plane applies it
+      Then the request proceeds
+      And the span carries "langwatch.guardrail.fail_open" and the reason
 
   Rule: Several guardrails aggregate into one verdict
 
@@ -143,6 +228,7 @@ Feature: The control plane evaluates guardrails for the gateway
       And the virtual key has not opted into fail-open for the request direction
       When the data plane evaluates request-direction guardrails
       Then the request is blocked
+      And the error says the request may be retried
       # Guardrails that silently stop enforcing when the control plane is down
       # are worse than no guardrails, because the UI still shows them as on.
 

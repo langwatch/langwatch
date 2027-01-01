@@ -27,6 +27,7 @@ import {
 import { useState } from "react";
 
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
+import { useLabelPriceAsk } from "../../behavior/use-label-price-ask.tsx";
 import { useEvaluatorHost } from "../../model/evaluator-host.ts";
 
 const ACTION_META = {
@@ -71,6 +72,7 @@ export function EvaluatorHistoryPanel({
     { enabled: !!projectId && !!evaluatorId },
   );
   const versions = useEvaluatorVersions({ projectId: projectId ?? "", evaluatorId });
+  const piiPrice = useLabelPriceAsk({ projectId: projectId ?? "", evaluatorId });
   const [deployOpen, setDeployOpen] = useState(false);
   const hasVersions = versions.versions.length > 0;
 
@@ -98,13 +100,20 @@ export function EvaluatorHistoryPanel({
       )}
       <DeployLabelsDialog
         open={deployOpen}
-        onClose={() => setDeployOpen(false)}
+        onClose={() => {
+          piiPrice.cancel();
+          setDeployOpen(false);
+        }}
         entityName={evaluatorName}
         entityNoun="evaluator"
-        state={versions}
+        state={{
+          ...versions,
+          save: async () => (await piiPrice.ask(versions)) && (await versions.save()),
+        }}
         checkLabel={checkEvaluatorLabel}
         testIdPrefix="evaluator-deploy"
       />
+      {piiPrice.question}
       {hasVersions && (
         <Text fontWeight="semibold" fontSize="sm" paddingTop={4} paddingBottom={2}>
           Activity
@@ -128,7 +137,7 @@ export function EvaluatorHistoryPanel({
             {
               kind: "docs",
               label: "Saved evaluators",
-              href: "https://docs.langwatch.ai/evaluations/evaluators/saved-evaluators",
+              href: "https://langwatch.ai/docs/evaluations/evaluators/saved-evaluators",
             },
           ]}
         />

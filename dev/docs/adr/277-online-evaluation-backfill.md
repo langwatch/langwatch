@@ -102,7 +102,8 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
 9. **Which evaluations.** Turned on, judging arriving traces, with a query, at trace level, or at
    conversation level over the `conversations` view. Refused, each with its reason: batch level
    (its windows are its backfill), an evaluation that runs after another one (its input is a result
-   the past may not have), and an evaluation without a query, which cannot be counted.
+   the past may not have), an evaluation without a query, which cannot be counted, and PII
+   detection whose price no admin accepted (ADR-274 decision 13).
    A trace at the span cap (512 spans) is judged by no arriving evaluation, so it is not counted or
    sent here either.
 10. **Retention.** The start date is moved up to the oldest day the project keeps.
@@ -120,7 +121,8 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
   counted all the same, and the amount, a spent budget or 50 errors in a row still stop the rest. If that trace spent the amount, its redelivery is refused: the call is
   charged and counted, and its result is lost.
 - A cost is missing from the spend only when the row itself cannot be written after the judge
-  answered: the database is away, or the worker dies in between. A failed write is logged with its cost.
+  answered: the database is away, or the worker dies in between. For a call that left no result, the
+  failed `addSpend` is logged with its cost. A failed `settle`, for a trace that has one, is not.
 - "Last ran" is the time a result was written, so a rebuild of the projection moves it. So does a
   topic move that fills in the results of past windows, as those carry the origin `backfill` too.
 - A backfill checks at most 5,000 traces a minute, so passing a million already judged ones takes

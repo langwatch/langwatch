@@ -80,6 +80,11 @@ export abstract class DataPrivacyHostApi {
   /** Reads the currency again, for a save waiting on the currency; settles when the read does. */
   abstract refreshBillingCurrency(): Promise<void>;
 
+  /** Whether a LangWatch Cloud organization is on a free plan; false where it cannot be read. */
+  isOnFreePlan(): boolean {
+    return false;
+  }
+
   /** Sends the reader to another page of the application, such as Add credits on Plan & billing. */
   abstract navigate(to: string): void;
 

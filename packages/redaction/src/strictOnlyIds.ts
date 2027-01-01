@@ -48,7 +48,7 @@ function isWordEdge({ text, at }: { text: string; at: number }): boolean {
 }
 
 /** Whether one of the words, or its plural, stands near the range as a word of its own. */
-function isNamedNearby({
+export function isNamedNearby({
   text,
   range,
   words,

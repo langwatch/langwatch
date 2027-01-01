@@ -1,7 +1,10 @@
 /** A Slack trigger's connection claim, moved across each trigger write. */
 import type { Trigger } from "@langwatch/automation-contract";
 
-import type { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
+import {
+  type AutomationSlackConnectionService,
+  claimedConnectionIds,
+} from "../features/slack/services/automation-slack-connection.service.ts";
 import type { TriggerRepository } from "../repositories/trigger.repository.ts";
 
 type SlackConnections = Pick<AutomationSlackConnectionService, "updateConnectionClaim">;
@@ -87,7 +90,7 @@ export class AutomationSlackClaimService {
     let stored = await readOr(input.known);
     for (let pass = 0; pass < FOLLOW_PASSES; pass++) {
       await this.move({ before: claimed, after: stored ?? undefined });
-      await this.releaseMoved({ claimed, off: stored ?? input.known });
+      await this.releaseMoved({ claimed, off: stored ?? input.known, readOr });
       const latest = await readOr(stored);
       if (isSameClaim(stored, latest)) return;
       if (stored !== null && isClaiming(stored)) claimed = stored;
@@ -95,11 +98,23 @@ export class AutomationSlackClaimService {
     }
   }
 
-  /** Releases the connection of a row that is off, when a save moved it there before the pause. */
-  private async releaseMoved({ claimed, off }: { claimed: Trigger; off: Trigger }): Promise<void> {
-    if (isClaiming(off)) return;
+  /**
+   * Releases the connection of a row that is off, when a save moved it there before the pause. The
+   * row is read once more right before: one switched on again on that connection keeps its claim.
+   */
+  private async releaseMoved({
+    claimed,
+    off,
+    readOr,
+  }: {
+    claimed: Trigger;
+    off: Trigger;
+    readOr: (known: Trigger) => Promise<Trigger | null>;
+  }): Promise<void> {
     const wasOn: Trigger = { ...off, active: true, deleted: false };
-    if (!isSameClaim(claimed, wasOn)) await this.move({ before: wasOn, after: off });
+    if (isClaiming(off) || isSameClaim(claimed, wasOn)) return;
+    if (isSameClaim(await readOr(off), wasOn)) return;
+    await this.move({ before: wasOn, after: off });
   }
 }
 
@@ -108,8 +123,10 @@ function isClaiming(row: Trigger | null): boolean {
   return row !== null && row.active && !row.deleted && row.action === "SEND_SLACK_MESSAGE";
 }
 
-/** Whether both rows hold the same claim, or both none. */
+/** Whether both rows hold the same Slack connection, or both none. */
 function isSameClaim(one: Trigger | null, other: Trigger | null): boolean {
-  if (!isClaiming(one) || !isClaiming(other)) return isClaiming(one) === isClaiming(other);
-  return JSON.stringify(one?.actionParams) === JSON.stringify(other?.actionParams);
+  const [held, otherHeld] = [one, other].map((row) =>
+    row !== null && isClaiming(row) ? claimedConnectionIds(row) : [],
+  );
+  return JSON.stringify(held) === JSON.stringify(otherHeld);
 }

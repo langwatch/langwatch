@@ -20,8 +20,12 @@ import type {
   ExperimentRunEventStreamRepository,
   ExperimentRunStreamMessage,
 } from "../../../repositories/experiment-run-event-stream.repository.ts";
-import type { ExperimentRunFoldRepository } from "../../../repositories/experiment-run-fold.repository.ts";
+import type {
+  ExperimentRunFoldRepository,
+  ExperimentRunProgressState,
+} from "../../../repositories/experiment-run-fold.repository.ts";
 import type { ExperimentRunRefusals } from "../../../rules/experiment-run-availability.rules.ts";
+import { endsRun } from "../../../rules/experiment-run-frames.rules.ts";
 import type { ExperimentAgentOwnershipService } from "../../../services/experiment-agent-ownership.service.ts";
 import { ExperimentCarriedBoardService } from "../../../services/experiment-carried-board.service.ts";
 import type {
@@ -33,6 +37,7 @@ import { ExperimentRunDatasetVersionService } from "../../../services/experiment
 import type { ExperimentService } from "../../../services/experiment.service.ts";
 import type { ExperimentRunCommandDispatcherService } from "../../run/services/experiment-run-command-dispatcher.service.ts";
 import type { ExperimentRunConcurrencyService } from "../../run/services/experiment-run-concurrency.service.ts";
+import { ExperimentRunFrameSequenceService } from "./experiment-run-frame-sequence.service.ts";
 import type { ExperimentWorkbenchObserver } from "./experiment-workbench-observer.service.ts";
 
 const logger = createLogger("langwatch:experiments-v3");
@@ -129,11 +134,11 @@ export class ExperimentWorkbenchPipelineRunService {
 
   /**
    * A streamed run: subscribed before the start is sent, so no frame is missed, and ended on done,
-   * stopped or the run's own error. A dropped stream is not resumed; the client polls
-   * `GET /runs/:runId` (spec section 7).
+   * stopped or the run's own error. The page follows a dropped stream's run with `followRun`; any
+   * other client polls `GET /runs/:runId` (spec section 7).
    */
   async *streamRun(run: PipelineRunStart): AsyncGenerator<EvaluationV3Event> {
-    const sent = { start: false };
+    const sent = { start: false, runId: false };
     try {
       // A personal development agent runs on one person's machine; only they may send it a turn.
       await this.runs.ownership.assertConnectedAgentsRunnable({
@@ -151,7 +156,45 @@ export class ExperimentWorkbenchPipelineRunService {
       if (!sent.start) await this.#releaseClaim(run);
       logger.error({ error, ...run.reportContext }, "Pipeline run error");
       this.observer.reportError(error, run.reportContext);
-      yield mapThrownErrorEvent({ error });
+      if (!sent.start || !run.ran) {
+        yield mapThrownErrorEvent({ error });
+        return;
+      }
+      // Only this stream failed: the run goes on, so its page is left to follow it by its id.
+      if (!sent.runId) yield startedFrameOf(run.start);
+    }
+  }
+
+  /**
+   * A run already started, streamed again from where it is: the results it has, then its next
+   * frames until it ends. A failure here breaks the stream and says nothing about the run.
+   */
+  async *followRun({
+    runId,
+    total,
+  }: {
+    runId: string;
+    total: number;
+  }): AsyncGenerator<EvaluationV3Event> {
+    // Subscribed before the progress is read, so no frame falls between the two.
+    const held: ExperimentRunStreamMessage[] = [];
+    let sequence: ExperimentRunFrameSequenceService | undefined;
+    const unsubscribe = await this.runs.stream.subscribe({
+      runId,
+      onMessage: (message) => (sequence ? sequence.accept(message) : held.push(message)),
+    });
+    try {
+      const progress = await this.#findProgress({ runId });
+      const findProgress = () => this.#findProgress({ runId });
+      sequence = progress
+        ? ExperimentRunFrameSequenceService.resume({ progress, findProgress })
+        : ExperimentRunFrameSequenceService.create({ findProgress });
+      for (const message of held) sequence.accept(message);
+
+      yield startedFrameOf({ runId, total });
+      yield* framesUntilEnd(sequence);
+    } finally {
+      await unsubscribe();
     }
   }
 
@@ -187,20 +230,18 @@ export class ExperimentWorkbenchPipelineRunService {
     await this.runs.concurrency.release({ projectId: run.start.tenantId, runId: run.start.runId });
   }
 
-  /** The run's frames in `seq` order, a redelivered one dropped, until the run ends. */
+  /** The run's frames in `seq` order however they arrive, each once, until the run ends. */
   async *#frames(
     run: PipelineRunStart,
-    sent: { start: boolean },
+    sent: { start: boolean; runId: boolean },
   ): AsyncGenerator<EvaluationV3Event> {
     const { runId } = run.start;
-    const queued: ExperimentRunStreamMessage[] = [];
-    let wake: (() => void) | null = null;
+    const sequence = ExperimentRunFrameSequenceService.create({
+      findProgress: () => this.#findProgress({ runId }),
+    });
     const unsubscribe = await this.runs.stream.subscribe({
       runId,
-      onMessage: (message) => {
-        queued.push(message);
-        wake?.();
-      },
+      onMessage: (message) => sequence.accept(message),
     });
     try {
       await this.runs.commands.startExperimentRun(run.start);
@@ -210,31 +251,23 @@ export class ExperimentWorkbenchPipelineRunService {
       // The page polls the moment a frame names the run; the run API answers for it first.
       await this.#recordStart({ run });
 
-      let seen = 0;
-      let ended = false;
-      while (!ended) {
-        const next = queued.shift();
-        if (next === undefined) {
-          await new Promise<void>((resolve) => {
-            wake = resolve;
-          });
-          wake = null;
-          continue;
-        }
-        // Never folded, so it repeats the last seq; only folded frames are deduplicated.
-        if (next.frame.type === "cell_started") {
-          yield next.frame;
-          continue;
-        }
-        if (next.seq <= seen) continue;
-
-        seen = next.seq;
-        yield next.frame;
-        ended = endsRun(next.frame);
-      }
+      // Sent before the worker folds the start, so a stream lost early can still be followed.
+      sent.runId = true;
+      yield startedFrameOf(run.start);
+      yield* framesUntilEnd(sequence);
     } finally {
       await unsubscribe();
     }
+  }
+
+  /** The run as its progress fold keeps it; none before the fold holds the run. */
+  async #findProgress({
+    runId,
+  }: {
+    runId: string;
+  }): Promise<ExperimentRunProgressState | undefined> {
+    const progress = await this.runs.folds.readRunProgress({ runId });
+    return progress.kind === "folded" ? progress.state : undefined;
   }
 
   /** The run completed failed before it started, with the refusal when it is handled. */
@@ -299,9 +332,22 @@ export class ExperimentWorkbenchPipelineRunService {
   }
 }
 
-/** A run ends on done, stopped, or an error frame naming no cell, which only the run sends. */
-function endsRun(frame: EvaluationV3Event): boolean {
-  if (frame.type === "done" || frame.type === "stopped") return true;
+/** The frame that names the run, which a stream sends itself, first. */
+function startedFrameOf({ runId, total }: { runId: string; total: number }): EvaluationV3Event {
+  return { type: "execution_started", runId, total };
+}
 
-  return frame.type === "error" && frame.rowIndex === undefined && frame.targetId === undefined;
+/** The sequence's frames until the one that ends the run, without the run's own start again. */
+async function* framesUntilEnd(
+  sequence: ExperimentRunFrameSequenceService,
+): AsyncGenerator<EvaluationV3Event> {
+  let ended = false;
+  while (!ended) {
+    for (const frame of await sequence.nextFrames()) {
+      if (frame.type === "execution_started") continue;
+      yield frame;
+      ended = endsRun(frame);
+      if (ended) break;
+    }
+  }
 }

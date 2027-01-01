@@ -26,6 +26,14 @@ export const RETENTION_TABLE_CATEGORY_MAP = {
   eval_results_by_question: "traces",
   langy_analytics_events: "traces",
   dspy_steps: "traces",
+  coding_agent_sessions: "traces",
+  coding_agent_trace_sessions: "traces",
+  coding_agent_session_events: "traces",
+  coding_agent_session_declarations: "traces",
+  session_metric_series: "traces",
+  automation_audit: "traces",
+  // Written by no code any more; its old rows still expire on their own days.
+  stored_metric_records: "traces",
   simulation_runs: "scenarios",
   suite_runs: "scenarios",
   experiment_runs: "experiments",
@@ -95,15 +103,31 @@ export const INDEFINITE_DEFAULT_RETENTION_TABLES = [
 export type IndefiniteDefaultRetentionTable = (typeof INDEFINITE_DEFAULT_RETENTION_TABLES)[number];
 
 /**
- * Every table the TTL reconciler manages; wider than RETENTION_MANAGED_TABLES
- * to include indefinite-default tables.
+ * Managed tables the TTL reconciler leaves alone: their own migration writes the delete rule, with
+ * no cold storage; `stored_metric_records` has one only where an earlier release wrote it.
  */
+export const RETENTION_TABLES_OUTSIDE_RECONCILER = [
+  "coding_agent_sessions",
+  "coding_agent_trace_sessions",
+  "coding_agent_session_events",
+  "coding_agent_session_declarations",
+  "session_metric_series",
+  "automation_audit",
+  "stored_metric_records",
+] as const satisfies readonly RetentionManagedTable[];
+
+const outsideReconciler = new Set<string>(RETENTION_TABLES_OUTSIDE_RECONCILER);
+
+/** Every table the TTL reconciler manages, the indefinite-default ones too. */
 export const RETENTION_TTL_MANAGED_TABLES: readonly string[] = [
-  ...RETENTION_MANAGED_TABLES,
+  ...RETENTION_MANAGED_TABLES.filter((table) => !outsideReconciler.has(table)),
   ...INDEFINITE_DEFAULT_RETENTION_TABLES,
 ];
 
+/** Retained by category, but not counted in the storage a project is shown. */
 const SHADOW_METER_TABLES = new Set<RetentionManagedTable>([
+  "automation_audit",
+  "stored_metric_records",
   "metric_data_points",
   "metric_series",
   "metric_time_rollups",
@@ -119,6 +143,11 @@ const TABLES_WITHOUT_SIZE_COLUMN = new Set<RetentionManagedTable>([
   "evaluation_analytics_rollup",
   "eval_results",
   "eval_results_by_question",
+  "coding_agent_sessions",
+  "coding_agent_trace_sessions",
+  "coding_agent_session_events",
+  "coding_agent_session_declarations",
+  "session_metric_series",
 ]);
 
 export const PRODUCTION_STORAGE_METER_TABLES = RETENTION_MANAGED_TABLES.filter(

@@ -4,6 +4,8 @@ import type { Authorization } from "@langwatch/authorization";
 import {
   AuthorizedClickHouse,
   type ClickHouseQueryClient,
+  COUNT_SETTINGS,
+  type RequestedMutation,
   idIndexName,
   indexWindow,
   type TenantScopedReader,
@@ -473,6 +475,12 @@ function toRecord({
   };
 }
 
+interface SessionDeletion {
+  tenantId: string;
+  sessionId: string;
+  erasureId: string;
+}
+
 export class CodingAgentSessionClickHouseRepository implements SessionRepository {
   private readonly clickhouse: ClickHouseQueryClient;
   /** The same client behind the proof-checked reader a fenced read goes through (ADR-177). */
@@ -499,6 +507,18 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     this.defaultTraceRetentionDays = defaultTraceRetentionDays;
     this.metrics = metrics;
     this.clock = clock;
+  }
+
+  /** The deletes of one session's row and its id-index row, as one erasure sends them. */
+  static deletesOf({ tenantId, sessionId, erasureId }: SessionDeletion): RequestedMutation[] {
+    return [TABLE_NAME, `${TABLE_NAME}_id_index`].map((table) => ({
+      tenantId,
+      table,
+      change: "DELETE",
+      where: "TenantId = {tenantId:String} AND SessionId = {sessionId:String}",
+      params: { tenantId, sessionId },
+      requestId: erasureId,
+    }));
   }
 
   private reader(authorization: Authorization): TenantScopedReader {
@@ -532,7 +552,12 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
       if (whenNotReady === "refuse") throw new SessionIdIndexNotReadyError({ read });
       return UNBOUNDED;
     }
-    const span = await this.sessionSpan({ tenants, overlapping, excludeSessionIds });
+    const span = await this.sessionSpan({
+      tenants,
+      overlapping,
+      excludeSessionIds,
+      isUsageCount: read === "usage_count",
+    });
     return span.n === 0 ? null : startedAtWithin(span);
   }
 
@@ -563,10 +588,12 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     tenants,
     overlapping,
     excludeSessionIds,
+    isUsageCount,
   }: {
     tenants: SpanTenants;
     overlapping?: { fromMs: number; toMs?: number };
     excludeSessionIds?: string[];
+    isUsageCount: boolean;
   }): Promise<SessionSpan> {
     const { tenantId, tenantIds } = tenants;
     const tenantPredicate =
@@ -611,6 +638,7 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
         ...(overlapping === undefined ? {} : { overlapFrom: overlapping.fromMs }),
         ...(overlapping?.toMs === undefined ? {} : { overlapTo: overlapping.toMs }),
       },
+      ...(isUsageCount ? { settings: COUNT_SETTINGS, retryOnTimeout: false as const } : {}),
     });
     return sessionSpanRowsSchema.parse(rows)[0] ?? { n: 0, fromMs: 0, toMs: 0 };
   }
@@ -796,23 +824,10 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     return record ? toShownSession(record) : null;
   }
 
-  async deleteSession({
-    tenantId,
-    sessionId,
-  }: {
-    tenantId: string;
-    sessionId: string;
-  }): Promise<void> {
-    for (const table of [TABLE_NAME, `${TABLE_NAME}_id_index`]) {
-      await this.clickhouse.command({
-        tenantId,
-        table,
-        kind: "write",
-        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND SessionId = {sessionId:String}`,
-        params: { tenantId, sessionId },
-        settings: { mutations_sync: 2 },
-      });
-    }
+  async deleteSession(input: SessionDeletion): Promise<void> {
+    await this.clickhouse.mutateOnce({
+      mutations: CodingAgentSessionClickHouseRepository.deletesOf(input),
+    });
   }
 
   /**
@@ -1347,6 +1362,8 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
                   ...lifetime.params,
                   ...(since === undefined ? {} : { since }),
                 },
+                settings: COUNT_SETTINGS,
+                retryOnTimeout: false,
               })
             ).rows,
           )[0];

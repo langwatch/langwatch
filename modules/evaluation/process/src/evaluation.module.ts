@@ -10,6 +10,7 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 import { EvaluationModule } from "./app/evaluation.app.ts";
 import { evaluationChannels } from "./channels/evaluation-channels.registry.ts";
 import { evaluationBatchEventing } from "./eventing/evaluation-batch.pipeline.ts";
+import { evaluationCorrectionEventing } from "./eventing/evaluation-correction.pipeline.ts";
 import { evaluationLifecycleEventing } from "./eventing/evaluation-lifecycle.pipeline.ts";
 import { evaluationMicrobatchEventing } from "./eventing/evaluation-microbatch.pipeline.ts";
 import { evaluationProcessingEventing } from "./eventing/evaluation-processing.pipeline.ts";
@@ -22,9 +23,11 @@ import { evaluationRepositories } from "./repositories/evaluation-repositories.r
 import { EvaluationStoredErrorRedactionService } from "./services/evaluation-stored-error-redaction.service.ts";
 import { EvaluationStoredSizeService } from "./services/evaluation-stored-size.service.ts";
 import { EvaluationRedactStoredErrorsTask } from "./tasks/evaluation-redact-stored-errors.task.ts";
+import { evaluationReviewTrpcTransport } from "./transport/evaluation-review.trpc.ts";
 import { evaluationTrpcTransport } from "./transport/evaluation.trpc.ts";
 import { evaluationsLegacyRest } from "./transport/evaluations-legacy.rest.ts";
 import { onlineEvaluationEstimateRest } from "./transport/online-evaluation-estimate.rest.ts";
+import { onlineEvaluationResultsRest } from "./transport/online-evaluation-results.rest.ts";
 
 export const evaluationProcessModule: PublishedProcessModule<
   "evaluation",
@@ -34,9 +37,15 @@ export const evaluationProcessModule: PublishedProcessModule<
   .withRepositories(evaluationRepositories)
   .withChannels(evaluationChannels)
   .withApi(EvaluationModule)
-  .withTransports(evaluationTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest)
+  .withTransports(
+    evaluationTrpcTransport,
+    evaluationReviewTrpcTransport,
+    evaluationsLegacyRest,
+    onlineEvaluationEstimateRest,
+    onlineEvaluationResultsRest,
+  )
   .provideMiddlewareContext({
-    onlineEvaluationEstimateCredential: (request) =>
+    onlineEvaluationReaderCredential: (request) =>
       credentialPrincipalOfToken(projectCredentialOfRequest(request)),
     guardrailCallCredential: (request) => ({
       principal: principalOfCredential(projectCredentialOfRequest(request)),
@@ -47,6 +56,7 @@ export const evaluationProcessModule: PublishedProcessModule<
   .withEventing(evaluationMicrobatchEventing)
   .withEventing(evaluationBatchEventing)
   .withEventing(evaluationProviderSpendEventing)
+  .withEventing(evaluationCorrectionEventing)
   .withMigrations(({ repositories, dependencies }) => [
     defineMigrationStep({
       id: "evaluation:redact-stored-evaluator-errors",

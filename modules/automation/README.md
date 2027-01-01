@@ -50,6 +50,6 @@ Anything else automation needs belongs to another module and is reached through 
 
 ## Who depends on automation
 
-[account-suspension](../account-suspension/README.md), [dashboard](../dashboard/README.md), [ops](../ops/README.md), [platform-health](../platform-health/README.md), [staff-access](../staff-access/README.md) (as a peer).
+[account-suspension](../account-suspension/README.md), [dashboard](../dashboard/README.md), [ops](../ops/README.md), [platform-health](../platform-health/README.md), [staff-access](../staff-access/README.md), [topic](../topic/README.md) (as a peer).
 
 <!-- readme:generated:end -->

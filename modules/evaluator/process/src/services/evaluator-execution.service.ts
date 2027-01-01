@@ -7,6 +7,7 @@ import {
   parseEvaluatorAddress,
   resolvedEvaluatorExecutionSchema,
   readVerdictEngine,
+  savedEvaluatorSettingsOf,
   type Evaluator,
   type EvaluatorIdOrSlugInput,
   type ResolvedEvaluatorExecution,
@@ -82,7 +83,7 @@ export class EvaluatorExecutionService {
       checkType: config.success
         ? (config.data.evaluatorType ?? `evaluators/${input.idOrSlug}`)
         : `evaluators/${input.idOrSlug}`,
-      settings,
+      settings: config.success ? savedEvaluatorSettingsOf(evaluator.config).settings : undefined,
       version,
       verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     });

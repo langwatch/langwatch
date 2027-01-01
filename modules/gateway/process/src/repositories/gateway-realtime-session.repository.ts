@@ -11,6 +11,18 @@ export type ReserveResult =
   | { ok: true }
   | { ok: false; reason: "session_limit"; open: number; limit: number };
 
+/** Which sessions with no usage report to count. A field left out narrows nothing. */
+export type UnreportedSessionFilter = Readonly<{
+  projectIds: readonly string[];
+  since: Instant;
+  virtualKeyIds?: readonly string[] | undefined;
+  modelProviderId?: string | undefined;
+  /** One end user's sessions. */
+  endUserId?: string | undefined;
+  /** Every named end user's sessions on this key, or in this project. */
+  endUsersOf?: string | undefined;
+}>;
+
 /** The columns a mint writes onto a new session row. */
 export type NewGatewayRealtimeSession = {
   id: string;
@@ -121,17 +133,24 @@ export abstract class GatewayRealtimeSessionRepository {
     mintedBefore: Instant;
     limit: number;
   }): Promise<GatewayRealtimeSession[]>;
+  /** Sessions only their client can measure that have no usage report, open or closed. */
+  abstract countUnreported(input: UnreportedSessionFilter): Promise<number>;
   abstract findForReport(input: {
     sessionId: string;
     projectId: string;
     virtualKeyId: string;
   }): Promise<GatewayRealtimeSession | null>;
-  /** Closes an OPEN or EXPIRED session. Answers how many rows it closed. */
+  /**
+   * Closes an OPEN or EXPIRED session, or one already closed for a reason in `restates`; with
+   * `unreportedOnly`, only while it has no usage report. Answers how many rows it closed.
+   */
   abstract close(input: {
     sessionId: string;
     projectId: string;
     closedAt: Instant;
     closeReason: string;
+    restates?: readonly string[];
+    unreportedOnly?: boolean;
     vendorCostRaw?: unknown;
     /** What the session's own record confirmed, added to its recorded total by the same write. */
     settledCostNanoUsd?: number;

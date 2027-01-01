@@ -28,6 +28,7 @@ Anything else hosted-mcp needs belongs to another module and is reached through 
 
 | Name            | Token               | Module                                                      |
 | --------------- | ------------------- | ----------------------------------------------------------- |
+| `apiKeys`       | `ApiKeyApi`         | [api-key](../api-key/README.md)                             |
 | `authorization` | `AuthzApi`          | [authz](../authz/README.md)                                 |
 | `featureFlags`  | `FeatureFlagApi`    | [feature-flag](../feature-flag/README.md)                   |
 | `governance`    | `GovernanceRestApi` | [governance](../../enterprise/modules/governance/README.md) |

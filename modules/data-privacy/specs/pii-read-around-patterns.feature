@@ -297,6 +297,7 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Given a text that writes a capitalised word in small letters elsewhere
     When its likely names are masked
     Then that word, labels and markers of earlier redaction are left
+    And a first name beside a greeting or a closing line is masked, though it is an ordinary word too
 
   @unit
   Scenario: A likely name in brackets is masked, a marker is not
@@ -372,7 +373,7 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
   Scenario: A rule without patterns redacts as before
     Given a Strict rule without patterns
     When a trace comes in
-    Then its whole texts go to the model, or to Presidio when the model is refused
+    Then its whole texts go to the model, or are checked in the process when the model is refused
 
   @unit
   Scenario: Count mode leaves the redaction as it was

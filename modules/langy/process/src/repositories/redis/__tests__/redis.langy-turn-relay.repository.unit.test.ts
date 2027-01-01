@@ -1577,7 +1577,10 @@ describe("LangyTurnRelayAdapter", () => {
           expect.objectContaining({ status }),
         );
         expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ turnId: IDENTITY.turnId, error: "redis is down" }),
+          expect.objectContaining({
+            turnId: IDENTITY.turnId,
+            error: expect.objectContaining({ message: "redis is down" }),
+          }),
           expect.stringContaining("could not mark the turn finished"),
         );
       });

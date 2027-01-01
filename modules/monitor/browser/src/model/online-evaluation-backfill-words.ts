@@ -117,6 +117,7 @@ const REFUSALS: Record<OnlineEvaluationBackfillRefusal, string> = {
   outdated_query: "Save the evaluation again to backfill it",
   batch_level: "A batch evaluation cannot be backfilled",
   runs_after_another: "An evaluation that waits for another one cannot be backfilled",
+  pii_price_not_accepted: "An admin has to accept the price of PII checks before a backfill",
 };
 
 export function refusalText(refusal: OnlineEvaluationBackfillRefusal): string {

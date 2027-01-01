@@ -551,30 +551,46 @@ func TestDirectAudioEndpoint(t *testing.T) {
 
 	got, ok := router.directAudioEndpoint(audioCall{cred: openAIAudioCredential(), model: "gpt-4o-mini-tts"}, "speech")
 	require.True(t, ok)
-	assert.Equal(t, audioEndpoint{"https://api.openai.com/v1/audio/speech", "Authorization", "Bearer sk-secret"}, got)
+	assert.Equal(t, audioEndpoint{url: "https://api.openai.com/v1/audio/speech", authHeader: "Authorization", authValue: "Bearer sk-secret"}, got)
 
 	got, ok = router.directAudioEndpoint(audioCall{cred: azure, model: "gpt-4o-mini-tts"}, "speech")
 	require.True(t, ok)
-	assert.Equal(t, audioEndpoint{"https://acme.openai.azure.com/openai/v1/audio/speech", "api-key", "az-key"}, got)
+	assert.Equal(t, audioEndpoint{url: "https://acme.openai.azure.com/openai/v1/audio/speech", authHeader: "api-key", authValue: "az-key"}, got)
 
 	got, ok = router.directAudioEndpoint(audioCall{cred: azure, model: "gpt-4o-transcribe"}, "transcriptions")
 	require.True(t, ok)
 	assert.Equal(t, "https://acme.openai.azure.com/openai/deployments/transcribe-prod/audio/transcriptions"+
-		"?api-version="+azureAudioAPIVersion, got.url)
+		"?api-version="+azureDefaultAPIVersion, got.url)
 
-	// A proxy in front of OpenAI and every other provider answer through
+	// Transcription on a compatible server and every other provider answer through
 	// Bifrost. A keyless or blank Azure credential gets no direct audio
 	// endpoint and is refused by credentialGap.
 	proxied := openAIAudioCredential()
 	proxied.Extra = map[string]string{"base_url": "https://proxy.acme.test/v1"}
+	_, ok = router.directAudioEndpoint(audioCall{cred: proxied, model: "whisper-1"}, "transcriptions")
+	assert.False(t, ok, "openai transcription behind a base url")
 	for name, cred := range map[string]domain.Credential{
-		"openai behind a base url": proxied,
-		"azure without a key":      {ProviderID: domain.ProviderAzure, Extra: azure.Extra},
-		"azure with a blank key":   {ProviderID: domain.ProviderAzure, APIKey: "   ", Extra: azure.Extra},
-		"anthropic":                {ProviderID: domain.ProviderAnthropic, APIKey: "sk-ant"},
+		"azure without a key":    {ProviderID: domain.ProviderAzure, Extra: azure.Extra},
+		"azure with a blank key": {ProviderID: domain.ProviderAzure, APIKey: "   ", Extra: azure.Extra},
+		"anthropic":              {ProviderID: domain.ProviderAnthropic, APIKey: "sk-ant"},
 	} {
 		_, ok := router.directAudioEndpoint(audioCall{cred: cred, model: "m"}, "speech")
 		assert.False(t, ok, name)
+	}
+}
+
+// @scenario "Speech on an OpenAI credential goes to the address the credential names"
+func TestOpenAISpeechGoesToTheCredentialAddress(t *testing.T) {
+	t.Parallel()
+
+	for _, address := range []string{"https://eu.api.openai.com/v1", "https://eu.api.openai.com"} {
+		cred := openAIAudioCredential()
+		cred.Extra = map[string]string{"base_url": address}
+
+		got, ok := (&BifrostRouter{}).directAudioEndpoint(audioCall{cred: cred, model: "gpt-4o-mini-tts"}, "speech")
+
+		require.True(t, ok)
+		assert.Equal(t, audioEndpoint{url: "https://eu.api.openai.com/v1/audio/speech", authHeader: "Authorization", authValue: "Bearer sk-secret"}, got)
 	}
 }
 

@@ -10,6 +10,8 @@ import { redisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import type { LangyUiActionRepository } from "../../../../repositories/langy-ui-action.repository.ts";
+import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
 import {
   RedisLangyUiActionRepository,
   type UiActionBlockingRedis,
@@ -127,6 +129,7 @@ function makeService({
     kind: string;
     payload: unknown;
     experimentSlug?: string;
+    canReadDatasets: boolean;
   }) => Promise<unknown>;
 }) {
   const dispatcher = LangyUiActionService.create({
@@ -145,8 +148,8 @@ function makeService({
     actions: new FakeUiActionCatalog(),
     ...(backendRunner
       ? {
-          backendRunner: ({ kind, payload, experimentSlug }) =>
-            backendRunner({ kind, payload, experimentSlug }),
+          backendRunner: ({ kind, payload, experimentSlug, canReadDatasets }) =>
+            backendRunner({ kind, payload, experimentSlug, canReadDatasets }),
         }
       : {}),
   });
@@ -164,6 +167,7 @@ const DISPATCH = {
   projectId: "project-1",
   userId: "user-1",
   conversationId: "conv-1",
+  canReadDatasets: false,
 };
 
 describe("LangyUiActionService", () => {
@@ -512,6 +516,50 @@ describe("LangyUiActionService", () => {
       });
     });
 
+    describe("when a tab claims again because the answer was lost", () => {
+      let uiActions: LangyUiActionRepository;
+      let claim: (attemptId?: string) => ReturnType<LangyUiActionPageService["claim"]>;
+
+      beforeEach(async () => {
+        uiActions = MemoryLangyRepositories.create().uiActions;
+        await uiActions.publishPending({
+          actionId: "a1",
+          pending: {
+            projectId: "project-1",
+            conversationId: "conv-1",
+            turnId: "turn-1",
+            kind: "workbench.duplicateTarget",
+            userId: "user-1",
+          },
+          ttlSeconds: 60,
+        });
+        const page = LangyUiActionPageService.create({ uiActions });
+        claim = (attemptId) =>
+          page.claim({
+            projectId: "project-1",
+            conversationId: "conv-1",
+            userId: "user-1",
+            actionId: "a1",
+            attemptId,
+          });
+      });
+
+      /** @scenario "Asking again wins nothing from another tab" */
+      it("confirms the attempt that won, for its own user alone", async () => {
+        expect(await claim("tab-1")).toEqual({ isClaimed: true });
+        expect(await claim("tab-1")).toEqual({ isClaimed: true });
+        expect(await claim("tab-2")).toEqual({ isClaimed: false });
+        expect(await claim()).toEqual({ isClaimed: false });
+      });
+
+      /** @scenario "Asking again after the backend took the action is refused" */
+      it("refuses an attempt once the claim is the backend's", async () => {
+        await uiActions.claim({ actionId: "a1", claimant: "langy:backend", ttlSeconds: 60 });
+
+        expect(await claim("tab-1")).toEqual({ isClaimed: false });
+      });
+    });
+
     describe("when a claim names another project or conversation", () => {
       /** @scenario A claim naming another project or conversation is refused */
       it("refuses a claim whose pin does not match", async () => {
@@ -762,6 +810,28 @@ describe("LangyUiActionService", () => {
   });
 
   describe("when the published action goes unclaimed", () => {
+    it.each([true, false])(
+      "tells the backend whether the key may see dataset rows: %s",
+      async (canReadDatasets) => {
+        const { redis } = makeRedis(["wait-empty"]);
+        const allowed: boolean[] = [];
+        const service = makeService({
+          redis,
+          backendRunner: async (args) => void allowed.push(args.canReadDatasets),
+        });
+
+        await service.dispatch({
+          ...DISPATCH,
+          canReadDatasets,
+          kind: "workbench.duplicateTarget",
+          payload: { targetId: "t1" },
+          experimentSlug: "my-exp",
+        });
+
+        expect(allowed).toEqual([canReadDatasets]);
+      },
+    );
+
     /** @scenario An action no page picks up is still carried out, once */
     it("deletes the pending record first, then executes on the backend", async () => {
       const { redis, store } = makeRedis(["wait-empty"]);

@@ -228,6 +228,43 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
     });
   });
 
+  describe("when the provider answers a dead key with a 400", () => {
+    /** @scenario "A dead Gemini key answered with a 400 names the key as the reason" */
+    it("skips as classifier_key_invalid after one attempt, without reading the message", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(400, {
+          error: {
+            code: 400,
+            message: "API key not valid: the-customer-key",
+            status: "INVALID_ARGUMENT",
+            details: [
+              { "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "API_KEY_INVALID" },
+            ],
+          },
+        });
+
+      const judgement = await classify();
+
+      expect(judgement.skippedReason).toBe("classifier_key_invalid");
+      expect(waits).toEqual([]);
+      expect(JSON.stringify(judgement)).not.toContain("the-customer-key");
+    });
+
+    /** @scenario "Any other 400 stays a failed read" */
+    it("keeps any other 400 as classifier_failed", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(400, { error: { code: 400, status: "INVALID_ARGUMENT", details: [] } });
+
+      const judgement = await classify();
+
+      expect(judgement.skippedReason).toBe("classifier_failed");
+    });
+  });
+
   describe("when the provider rate limits every attempt", () => {
     /** @scenario "A rate limited provider is retried, then named as rate limited" */
     it("retries, then skips as classifier_rate_limited", async () => {
@@ -418,6 +455,40 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
       const judgement = await classify();
 
       expect(judgement.skippedReason).toBe("classifier_provider_unavailable");
+    });
+  });
+
+  describe("when the text is longer than the model's budget", () => {
+    /** @scenario "An own decision model's answer carries the size of a text it was given cut" */
+    it("carries the size before and after the cut, and none for a text that fits", async () => {
+      let sent = "";
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(200, (options) => {
+          sent = typeof options.body === "string" ? options.body : "";
+          return {
+            answers: { annoyed: { type: "noul", noul: 0.8 } },
+            usage: { input_tokens: 9, output_tokens: 1 },
+          };
+        });
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(200, {
+          answers: { annoyed: { type: "noul", noul: 0.8 } },
+          usage: { input_tokens: 9, output_tokens: 1 },
+        });
+      const text = `first ${"middle ".repeat(400_000)} last`;
+
+      const cut = await channel().classify({ text, questions: [QUESTION], decisionModel: MODEL });
+      const whole = await classify();
+
+      expect(cut.isTextTruncated).toBe(true);
+      expect(cut.textFitting?.originalTokens).toBe(estimateJudgedTextTokens({ text }));
+      expect(cut.textFitting?.fittedTokens).toBeLessThan(cut.textFitting?.originalTokens ?? 0);
+      expect(sent.length).toBeLessThan(text.length);
+      expect(whole).not.toHaveProperty("textFitting");
     });
   });
 });

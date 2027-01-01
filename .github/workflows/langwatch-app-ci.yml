@@ -65,6 +65,7 @@ jobs:
       relevant: ${{ steps.detect.outputs.relevant }}
       feature-parity: ${{ steps.detect.outputs.feature-parity }}
       sdk-clients: ${{ steps.detect.outputs.sdk-clients }}
+      ci-scripts: ${{ steps.detect.outputs.ci-scripts }}
       # Drafts and release-please PRs (rewritten on every merge) get lint, typecheck and
       # feature-parity only; `ci:full` lifts that. merge_group is never a draft and main
       # runs the full suite, so nothing lands without it.
@@ -164,6 +165,8 @@ jobs:
               - '.github/workflows/release-please-sdks.yml'
               # Read by .github/scripts/guard-breaking-change-scope.test.ts.
               - '.github/workflows/pr-conventions.yml'
+              # Read by .github/scripts/cve-monitor-deps.test.ts.
+              - '.github/workflows/pr-auto-approve.yml'
               # Read by .github/scripts/pr-workflow-filters.test.ts.
               - '.github/workflows/e2e-ci.yml'
               - '.github/workflows/langwatch-nlp-ci.yml'
@@ -209,6 +212,9 @@ jobs:
               - 'tools/waitcontainers/**'
               - 'cmd/packagesuites/**'
               - 'tools/packagesuites/**'
+              # What `pnpm check:readmes` runs.
+              - 'cmd/readmegen/**'
+              - 'tools/readmegen/**'
             # The parity scanner binds @scenario annotations from test files
             # across many roots, not just specs/. This list MUST
             # cover every root the scanner reads (DEFAULT_TEST_ROOTS,
@@ -248,6 +254,22 @@ jobs:
               - 'sdks/python/openapi-templates/**'
               - 'sdks/python/scripts/**'
               - 'sdks/python/src/langwatch/generated/**'
+            # The change detector and check-lwql-views.sh, and the filters their
+            # tests read. Each path is in `relevant` too, so this starts nothing alone.
+            ci-scripts:
+              - '.github/scripts/**'
+              - '.github/actions/detect-changes/**'
+              - 'modules/analytics/process/src/rules/lwql-view-catalog.rules.ts'
+              - '.github/workflows/langwatch-app-ci.yml'
+              - '.github/workflows/e2e-ci.yml'
+              - '.github/workflows/langwatch-nlp-ci.yml'
+              - '.github/workflows/langevals-ci.yml'
+              - '.github/workflows/mcp-javascript-ci.yml'
+              - '.github/workflows/sdk-go-ci.yml'
+              - '.github/workflows/sdk-javascript-ci.yml'
+              - '.github/workflows/docs-ci.yml'
+              - '.github/workflows/codeql.yml'
+              - '.github/workflows/clickhouse-serverless.yml'
 
   # Which applications a change actually reaches, from the Nx project graph
   # (ADR-150) rather than from path globs.
@@ -298,7 +320,9 @@ jobs:
       apps: ${{ steps.guard.outputs.apps }}
       narrowed: ${{ steps.pick.outputs.narrowed }}
       # Only on a narrowed pull request; empty means package-suites runs all.
-      projects: ${{ steps.pick.outputs.projects }}
+      projects: ${{ steps.reach.outputs.projects || steps.pick.outputs.projects }}
+      # The shards those projects need; empty means all eight.
+      shards: ${{ steps.reach.outputs.shards }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
@@ -419,7 +443,46 @@ jobs:
 
           echo "apps=$PICKED" >> "$GITHUB_OUTPUT"
           echo "narrowed=true" >> "$GITHUB_OUTPUT"
-          echo "projects=$RAW" >> "$GITHUB_OUTPUT"
+          {
+            echo "projects=$RAW"
+            echo "base=$BASE"
+          } >> "$GITHUB_OUTPUT"
+
+      # Nx lists every dependant of a package whose tests, lint inputs or read files changed.
+      # These two steps keep the ones the change can reach and count the shards they need; if
+      # either fails, package-suites runs Nx's list over eight shards.
+      # Spec: specs/ci/package-suites-reach.feature
+      - name: Set up Go for the package suite selection
+        if: steps.pick.outputs.narrowed == 'true'
+        continue-on-error: true
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
+
+      - name: Select the package suites this change can reach
+        id: reach
+        if: steps.pick.outputs.narrowed == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          BASE: ${{ steps.pick.outputs.base }}
+          PACKAGE_SUITES_ONLY: ${{ steps.pick.outputs.projects }}
+          PACKAGE_SUITES_CONCURRENCY: "2"
+          PACKAGE_SUITES_FIRST_SHARD_SECONDS: "30"
+        run: |
+          set -euo pipefail
+          git -c core.quotePath=false diff --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed.txt"
+          pnpm exec nx graph --file="$RUNNER_TEMP/graph.json"
+          go run ./cmd/packagesuites -select -graph "$RUNNER_TEMP/graph.json" \
+            -changed "$RUNNER_TEMP/changed.txt" -max-shards 8 > "$RUNNER_TEMP/selection.txt"
+          cat "$RUNNER_TEMP/selection.txt" >> "$GITHUB_OUTPUT"
+          {
+            echo ""
+            echo "### Package suites this change can reach"
+            echo ""
+            sed 's/^/- /' "$RUNNER_TEMP/selection.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # continue-on-error above means a failed step still arrives here with
       # empty outputs. Nothing downstream may read an empty matrix, so the
@@ -436,10 +499,11 @@ jobs:
           fi
 
   # The static checks on one runner with one install: the CI script tests,
-  # workspace invariants, format, architecture, the untyped lint, feature parity
-  # and the CI self-test. Each check is its own step and every step runs even
-  # when an earlier one failed, so one run reports every failure. typecheck,
-  # lint-types and clients run beside it on runners of their own.
+  # workspace invariants, architecture, the untyped lint, feature parity and the
+  # CI self-test. Each check is its own step and every step runs even when an
+  # earlier one failed, so one run reports every failure. typecheck, lint-types
+  # and clients run beside it on runners of their own. Formatting is
+  # format-ci.yml, which has no path filter.
   checks:
     needs: changes
     if: needs.changes.outputs.relevant == 'true' || needs.changes.outputs.feature-parity == 'true'
@@ -493,11 +557,11 @@ jobs:
         run: bash .github/scripts/__tests__/nearest-ancestor-tag.test.sh
 
       - name: Test detect-changes-source.sh
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.ci-scripts == 'true' }}
         run: bash .github/scripts/__tests__/detect-changes-source.test.sh
 
       - name: Test detect-changes-by-sha.sh
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.ci-scripts == 'true' }}
         run: bash .github/scripts/__tests__/detect-changes-by-sha.test.sh
 
       - name: Test pull-request-diff-base.sh
@@ -505,7 +569,7 @@ jobs:
         run: bash .github/scripts/__tests__/pull-request-diff-base.test.sh
 
       - name: Test the change detector's pathspec parity with dorny's matcher
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.ci-scripts == 'true' }}
         run: |
           picomatch_dir="$(mktemp -d)"
           npm install --prefix "$picomatch_dir" --no-save --no-audit --no-fund picomatch@^2.3.1
@@ -591,21 +655,6 @@ jobs:
         if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.setup.outcome == 'success' }}
         run: pnpm --filter @langwatch/server run test:invariants
 
-      # On a format failure, print the fix as a diff so it can be applied by hand.
-      - name: Oxfmt (blocking)
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.setup.outcome == 'success' }}
-        run: |
-          if pnpm format:check; then exit 0; fi
-          format_ok=1
-          pnpm format || format_ok=0
-          git --no-pager diff --stat || true
-          git --no-pager diff | head -n 2000 || true
-          git checkout -- . || true
-          test -z "$(git status --porcelain)" || { git status --porcelain; echo "::error::could not restore the worktree after pnpm format"; exit 1; }
-          if [ "$format_ok" = 0 ]; then echo "::error::pnpm format failed, so there is no fix diff to show; run it locally"; exit 1; fi
-          echo "::error::oxfmt found unformatted files; the diff above is the fix (cut at 2000 lines)"
-          exit 1
-
       - name: Architecture policy tests (blocking)
         if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.setup.outcome == 'success' }}
         run: |
@@ -689,7 +738,7 @@ jobs:
         run: node --disable-warning=ExperimentalWarning --experimental-transform-types packages/upgrade/scripts/image-code-steps.ts --check
 
       - name: Test check-lwql-views.sh
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.prepare.outcome == 'success' }}
+        if: ${{ !cancelled() && needs.changes.outputs.ci-scripts == 'true' && steps.prepare.outcome == 'success' }}
         run: bash .github/scripts/__tests__/check-lwql-views.test.sh
 
       - name: Changed LWQL views have a blocking refresh step
@@ -835,6 +884,7 @@ jobs:
       - uses: ./.github/actions/prepare-generated-files
 
       - name: Run typecheck (every workspace package)
+        id: types
         run: pnpm run typecheck
 
       # The required `typecheck` check, as soon as this job knows it (specs/ci/one-pull-request-workflow.feature).
@@ -872,6 +922,21 @@ jobs:
           COMMIT_SUBJECT: ${{ github.event.head_commit.message }}
           COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
         run: go run ./cmd/slacknotify -job typecheck
+
+      # The pull request has to change anyway, so its suites and e2e stop taking runners.
+      # ci-complete still reports the run. The ci:full label keeps it all running.
+      - name: Stop the run
+        if: >-
+          failure() && steps.types.outcome == 'failure' &&
+          github.event_name == 'pull_request' && needs.changes.outputs.heavy == 'true' &&
+          !contains(github.event.pull_request.labels.*.name, 'ci:full')
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::The typecheck failed, so the rest of this run is stopped."
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   # Type-aware rules, one cached `lint:types` task per TypeScript project. No typecheck runs
   # first: tsgolint reads a referenced dependency's source, so the typecheck job alone gates
@@ -917,6 +982,7 @@ jobs:
       - uses: ./.github/actions/prepare-generated-files
 
       - name: Oxlint type-aware, every project (blocking)
+        id: lint
         run: pnpm lint:types
 
       # What the Nx cache server logged, plus a warning when it failed requests (ADR-206).
@@ -944,6 +1010,21 @@ jobs:
           COMMIT_SUBJECT: ${{ github.event.head_commit.message }}
           COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
         run: go run ./cmd/slacknotify -job lint-types
+
+      # The pull request has to change anyway, so its suites and e2e stop taking runners.
+      # ci-complete still reports the run. The ci:full label keeps it all running.
+      - name: Stop the run
+        if: >-
+          failure() && steps.lint.outcome == 'failure' &&
+          github.event_name == 'pull_request' && needs.changes.outputs.heavy == 'true' &&
+          !contains(github.event.pull_request.labels.*.name, 'ci:full')
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::The type-aware lint failed, so the rest of this run is stopped."
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   # The SDK clients and the docs site copy against the OpenAPI document the
   # routes generate: regenerate them with `make sync-all-openapi` and fail
@@ -1215,10 +1296,11 @@ jobs:
     # Parallel across legs: over two hundred package suites run one after
     # another take well past two hours, so the list is split by measured weight
     # (PACKAGE_SUITES_SHARD, .github/package-suites.weights) over separate runners.
+    # A narrowed pull request uses the shards its suites need (the affected job).
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: ${{ fromJSON(needs.affected.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
     name: package-suites (${{ matrix.shard }}/${{ strategy.job-total }})
     #
     # It DOES stand up datastores, so the package suites' integration halves run
@@ -1227,6 +1309,11 @@ jobs:
     timeout-minutes: 45
 
     steps:
+      - name: Give container interfaces no IPv6 address
+        # specs/ci/browser-test-lane.feature: a container's address coming or going
+        # makes Chromium abort requests that are connecting (ERR_NETWORK_CHANGED).
+        run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
+
       # In the background: the image pulls overlap the checkout and install, and
       # "Wait for Postgres and Redis" (cmd/waitcontainers) holds the first step that reads them.
       # The Postgres check uses TCP: its first-boot init server listens only on the socket.
@@ -1657,7 +1744,9 @@ jobs:
       # boots. Serve the built output and load it in a headless browser to
       # catch runtime boot failures (white screens from chunk-init errors).
       # Uses the runner's preinstalled Google Chrome (no browser download).
+      # A pull request gets this from e2e-ci, which loads the built bundle.
       - name: Boot smoke test
+        if: github.event_name != 'pull_request'
         timeout-minutes: 8
         working-directory: apps/ui
         env:
@@ -1731,7 +1820,7 @@ jobs:
         package-suites,
         build,
       ]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: re-actors/alls-green@05ac9388f0aebcb5727afa17fcccfecd6f8ec5fe # v1.2.2

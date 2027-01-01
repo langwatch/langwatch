@@ -136,6 +136,20 @@ describe("annotation's facts", () => {
     });
   });
 
+  /** @scenario "A deleted annotation is recorded with what it was on" */
+  it("names the result a deleted correction was on", async () => {
+    const { app, facts } = anApp();
+    await app.create({ ...annotation, anchorKind: "evaluation", anchorId: "evaluation-1" });
+
+    await app.delete({ id: "annotation-1", projectId: "project-1" });
+
+    expect(facts.events().at(-1)?.data).toMatchObject({
+      annotationId: "annotation-1",
+      anchorKind: "evaluation",
+      anchorId: "evaluation-1",
+    });
+  });
+
   /** @scenario "A refused annotation write records no fact" */
   it("records nothing for a write the contract refuses or one naming a missing annotation", async () => {
     const { app, facts } = anApp();

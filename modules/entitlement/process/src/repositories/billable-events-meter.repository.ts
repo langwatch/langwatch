@@ -26,6 +26,14 @@ export type DayMeterCount = { day: string; count: number };
 /** One event type's distinct billable events in a window. */
 export type EventTypeMeterCount = { eventType: string; count: number };
 
+/** One project's distinct billable events of one type on one UTC day. */
+export type ProjectDayMeterCount = Readonly<{
+  projectId: string;
+  eventType: string;
+  day: string;
+  count: number;
+}>;
+
 /** The `billable_events` table, keyed by organization so private instances keep their cluster. */
 export abstract class BillableEventsMeterRepository {
   abstract insert(input: { record: BillableEventRecord; organizationId: string }): Promise<void>;
@@ -58,6 +66,12 @@ export abstract class BillableEventsMeterRepository {
     projectIds: readonly string[];
     window: MeterWindow;
   }): Promise<DayMeterCount[]>;
+  /** Approximate distinct keys per project, event type and UTC day; absent when none. */
+  abstract countDaysByProject(input: {
+    organizationId: string;
+    projectIds: readonly string[];
+    fromDay: string;
+  }): Promise<ProjectDayMeterCount[]>;
   /** Approximate distinct keys per event type across the named projects; absent when none. */
   abstract countByType(input: {
     organizationId: string;

@@ -43,6 +43,7 @@ Feature: An Instant Evals pass reads only the traces it holds through a latest-i
     When the pass composes a read the cut cannot change
     Then the view inside the window is read through its twin, and the window stays as it was
     And a trace subquery whose view is inside a window is cut the same way
+    And a window that also reads an attribute map without its restricted keys is cut the same way
     And a FROM subquery that selects columns, groups, orders, limits, joins or nests another is left as written
 
   @integration

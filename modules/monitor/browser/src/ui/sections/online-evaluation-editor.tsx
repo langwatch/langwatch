@@ -6,42 +6,47 @@
  */
 import { UnsavedChangesGuard } from "@langwatch/browser-host/unsaved-changes-guard";
 import { PageLayout } from "@langwatch/design-system/page-layout";
+import { Alert, Box, Flex, Grid, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { isLangWatchDecisionModelId } from "@langwatch/model-provider-contract";
 import {
-  Alert,
-  Box,
-  Field,
-  Flex,
-  Grid,
-  HStack,
-  IconButton,
-  Input,
-  Separator,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
-import { ChevronRight, History, Pencil } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+  callsNoModel,
+  hasModelCalls,
+  describeBatchLimit,
+  describeBatchOverlap,
+  isExactCheck,
+  judgeRunOf,
+  sentenceReadingOf,
+  sentSampleOf,
+  unreadVariablesOf,
+} from "@langwatch/monitor-contract/draft";
+import { History } from "lucide-react";
+import { useRef, useState } from "react";
 
+import { type LangyMark, langyMarksOf } from "../../behavior/langy/langy-marks.ts";
+import { useLangyEdit } from "../../behavior/langy/use-langy-edit.ts";
+import { useLangyMonitorActions } from "../../behavior/langy/use-langy-monitor-actions.ts";
 import {
   LentFollowUpActions,
   useFollowUpSave,
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
-import { monitorApi } from "../../behavior/monitor-api.ts";
+import { useEvaluationDraft } from "../../behavior/open-drafts.store.ts";
+import { scrollToFirstIssue } from "../../behavior/scroll-to-first-issue.ts";
 import { useEvaluatorSharers } from "../../behavior/use-evaluator-sharers.ts";
+import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
 import { useEvaluatorsLeft, type EvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
+import { useFollowedElsewhere } from "../../behavior/use-followed-elsewhere.ts";
+import { modelPriceOf, useJudgeEstimate } from "../../behavior/use-judge-estimate.ts";
 import { useListedImages } from "../../behavior/use-listed-images.ts";
 import { useMissingConversationIds } from "../../behavior/use-missing-conversation-ids.ts";
-import {
-  useOnlineEvaluationEstimate,
-  type CostEstimate,
-} from "../../behavior/use-online-evaluation-estimate.ts";
+import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import {
   useOnlineEvaluationForm,
   type OnlineEvaluationForm,
 } from "../../behavior/use-online-evaluation-form.ts";
 import { useOnlineEvaluationPreview } from "../../behavior/use-online-evaluation-preview.ts";
 import { useOnlineEvaluationTest } from "../../behavior/use-online-evaluation-test.ts";
+import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { usePromptCacheShare } from "../../behavior/use-prompt-cache-share.ts";
 import { useTestReads } from "../../behavior/use-test-reads.ts";
 import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
@@ -50,67 +55,52 @@ import {
   useUpstreamEvaluationChoices,
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
+import { runsOnExamples } from "../../model/judge-examples.ts";
+import { verdictReadingOf } from "../../model/judge-verdict.ts";
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testBatchLineOf } from "../../model/online-evaluation-batch-words.ts";
-import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluation-batch.ts";
-import { sharedEvaluatorNoteOf, type EditContext } from "../../model/online-evaluation-edit.ts";
-import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import {
-  estimateEngineOf,
-  judgeRunOf,
-  sentenceReadingOf,
-  unreadVariablesOf,
-} from "../../model/online-evaluation-judge.ts";
+  sharedEvaluatorNoteOf,
+  type EditContext,
+  type EditOrigin,
+} from "../../model/online-evaluation-edit.ts";
+import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
+import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
+import { openedEvaluationOf } from "../../model/online-evaluation-opened-draft.ts";
 import { optionalInputsOf } from "../../model/online-evaluation-own-inputs.ts";
 import {
+  checkedConditionsOf,
   conditionsApplyOf,
   hasKeptConditions,
 } from "../../model/online-evaluation-preconditions.ts";
-import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import {
   testBlockedReason,
   versionBlockedReason,
 } from "../../model/online-evaluation-test-gate.ts";
 import {
+  testCheckedWordsOf,
   testCutNoteOf,
   type TestEstimate,
   testPlanLineOf,
 } from "../../model/online-evaluation-test-range.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
 import { OnlyWhenConditions } from "../blocks/only-when-conditions.tsx";
-import { KeptConditionsTestNote } from "../blocks/own-inputs-note.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
-import { MonitorLink } from "../elements/monitor-link.tsx";
+import { EditableName } from "../elements/editable-name.tsx";
+import { EditorCrumbs } from "../elements/editor-crumbs.tsx";
+import { LangyLight } from "../elements/langy-light.tsx";
+import { SaveIssues } from "../elements/save-issues.tsx";
+import { SectionRule } from "../elements/section-rule.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
+import { PiiPriceDialog } from "./pii-price-dialog.tsx";
+import { SavePiiVersionDialog } from "./save-pii-version-dialog.tsx";
 import { TemplateOriginSection } from "./template-origin.tsx";
 import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { type UsesVersion, VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
 import { WhenItRunsSection } from "./when-it-runs.tsx";
-
-function useVersions({
-  projectId,
-  evaluatorId,
-}: {
-  projectId: string;
-  evaluatorId: string | undefined;
-}) {
-  const query = monitorApi.evaluators.listVersions.useQuery(
-    { projectId, evaluatorId: evaluatorId ?? "" },
-    { enabled: !!evaluatorId },
-  );
-  const versions = query.data?.versions ?? [];
-  const latest = versions.reduce<number | null>(
-    (max, row) => (max === null || row.version > max ? row.version : max),
-    null,
-  );
-  const labels = (query.data?.labels ?? []).flatMap((row) =>
-    row.version === null ? [] : [{ label: row.label, version: row.version }],
-  );
-  return { latest, labels, isLoaded: !!query.data };
-}
 
 /** The notice a failed save shows; a title of its own wins over the error's. */
 function failureNoticeOf(
@@ -126,13 +116,24 @@ function savedTitleOf({ version }: { version: number | null }): string {
   return version === null ? "Online evaluation saved" : `Saved as v${version}`;
 }
 
+/** The evaluator an edit goes on writing to; none for a new one. */
+function keptEvaluatorIdOf({
+  form,
+  edit,
+}: {
+  form: OnlineEvaluationForm;
+  edit: EditContext | undefined;
+}): string | undefined {
+  return form.keepsEvaluator ? edit?.origin.evaluatorId : undefined;
+}
+
 /** The version of a picked evaluator that runs, and what picks another one. */
 function usesVersionOf({
   form,
   versions,
 }: {
   form: OnlineEvaluationForm;
-  versions: ReturnType<typeof useVersions>;
+  versions: ReturnType<typeof useEvaluatorVersions>;
 }): UsesVersion {
   return {
     value: form.label,
@@ -140,17 +141,6 @@ function usesVersionOf({
     labels: versions.labels,
     latestVersion: versions.latest,
   };
-}
-
-/** The code a saved code evaluator runs; Test it runs that version, never unsaved code. */
-function savedCodeOf(edit: EditContext | undefined): string | undefined {
-  const code = edit?.origin.base.type === "code" ? edit.origin.base.config.code : undefined;
-  return typeof code === "string" ? code : undefined;
-}
-
-/** The faint line between two sections. */
-function SectionRule() {
-  return <Separator borderColor="border.muted" marginX={3} />;
 }
 
 /**
@@ -180,38 +170,57 @@ function scoreRangeOf(judge: OnlineEvaluationForm["judge"]) {
   return { min: judge.scoreMin, max: judge.scoreMax };
 }
 
+type EstimatedDraft = Extract<CostEstimate, { status: "estimated" }>["estimate"];
+
 /** Whether results carry a score or a pass or fail; undefined for an engine that may do either. */
 function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | undefined {
   if (judge.engine === "query") return judge.query.resultType === "score" ? "score" : "verdict";
+  if (isExactCheck(judge.engine)) return "verdict";
   const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
   if (!isJudge) return undefined;
   return judge.resultType === "score" ? "score" : "verdict";
 }
 
+/** What the cost strip counted, for the row under Langy's statement; none when it could not. */
+function matchedItemsOf(estimate: CostEstimate): MatchedItems | undefined {
+  if (estimate.status === "estimated") return estimate.estimate.matched;
+  const isCounting = estimate.status === "waiting" || estimate.status === "counting";
+  return isCounting ? "counting" : undefined;
+}
+
+/**
+ * A call's price for Test it. An own decision model's provider bills its calls and a skipped call
+ * costs nothing, so nothing is said of either; any other call is billed at a price not known here.
+ */
+function pricedAs({
+  costPerCallUsd,
+  detail,
+  judge,
+}: Pick<EstimatedDraft, "costPerCallUsd"> &
+  Pick<EstimatedDraft["pricing"], "detail"> & {
+    judge: OnlineEvaluationForm["judge"];
+  }): TestEstimate {
+  if (costPerCallUsd !== null) return { costPerCallUsd };
+  const isOwnModel =
+    judge.engine === "decision" && !isLangWatchDecisionModelId(judge.decisionModel);
+  return isOwnModel || detail === "hosted_off" ? {} : { isUnpriced: true };
+}
+
 /** What the cost strip counted, as Test it reuses it: its match count and the engine's price. */
 function testEstimateOf({
   estimate,
-  engine,
+  judge,
 }: {
   estimate: CostEstimate;
-  engine: OnlineEvaluationForm["judge"]["engine"];
+  judge: OnlineEvaluationForm["judge"];
 }): TestEstimate {
   if (estimate.status !== "estimated") return {};
-  const { matched, window, costPerCallUsd } = estimate.estimate;
+  const { matched, window, costPerCallUsd, pricing } = estimate.estimate;
   const isWholeCount = window.days === 7 && !matched.isAtLeast;
+  const isPriced = estimate.engine === judge.engine && !estimate.withheld;
   return {
     ...(isWholeCount ? { matchedPerDay: matched.perDay } : {}),
-    ...(estimate.engine === engine && costPerCallUsd !== null ? { costPerCallUsd } : {}),
-  };
-}
-
-/** How Test it reads a verdict: the failing answers and whether answers are categories. */
-function readingOf(judge: OnlineEvaluationForm["judge"]) {
-  const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
-  return {
-    failOn: isJudge && judge.resultType !== "score" ? judge.failOn : [],
-    isCategory: isJudge && judge.resultType === "category",
-    isDeterministic: judge.engine === "query",
+    ...(isPriced ? pricedAs({ costPerCallUsd, detail: pricing.detail, judge }) : {}),
   };
 }
 
@@ -220,22 +229,49 @@ function pickedEvaluatorOf({ engine, saved }: OnlineEvaluationForm["judge"]) {
   return engine === "specialised" ? saved : null;
 }
 
+/** The labels that point at a version; undefined until they are read, or when they cannot be. */
+function knownLabelsOf({ labels, isRead, isFailed }: ReturnType<typeof useEvaluatorVersions>) {
+  return isRead && !isFailed ? labels.map((row) => row.label) : undefined;
+}
+
+/** The versions of the evaluator the edit opened, and of the one picked. */
+type RunVersions = Record<"kept" | "picked", ReturnType<typeof useEvaluatorVersions>>;
+
+/** Whether the version a save runs holds examples to name; older servers refuse the field. */
+function isTaughtBy({
+  form,
+  versions,
+  origin,
+}: {
+  form: OnlineEvaluationForm;
+  versions: RunVersions;
+  origin: EditOrigin | undefined;
+}): boolean {
+  const { label, keepsEvaluator } = form;
+  if (!keepsEvaluator) return runsOnExamples({ ...versions.picked, label });
+  const opened = origin?.judge.examples ?? [];
+  return opened.length > 0 || runsOnExamples({ ...versions.kept, label });
+}
+
 /** Test it for the editor: the run, why it cannot start, and how to start it. */
 function useEditorTest({
   projectId,
-  edit,
   what,
   form,
   estimate,
   uses,
+  versions,
+  origin,
 }: {
   projectId: string;
-  edit: EditContext | undefined;
   what: WhatToEvaluate;
   form: OnlineEvaluationForm;
   estimate: TestEstimate;
   /** The version of the evaluator picked that a save runs. */
   uses: UsesVersion;
+  versions: RunVersions;
+  /** The saved evaluation an edit opened, whose evaluator it may go on running. */
+  origin: EditOrigin | undefined;
 }) {
   const test = useOnlineEvaluationTest({ projectId });
   const picks = useTestReads({ isBatch: what.isBatch });
@@ -243,6 +279,7 @@ function useEditorTest({
   const level = what.savedLevel;
   const schedule = what.isBatch ? what.schedule : undefined;
   const parses = what.isConfirmed && picks.issue === undefined;
+  const preconditions = checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch });
   // With nothing for the judge to read the listing is refused; How to judge says what is missing.
   const isRead = form.ownInputs !== undefined || form.variables.length > 0;
   const preview = useOnlineEvaluationPreview({
@@ -251,6 +288,7 @@ function useEditorTest({
     level,
     schedule,
     ownInputs: form.ownInputs,
+    preconditions,
     ...reads,
     parses: parses && isRead,
   });
@@ -267,43 +305,49 @@ function useEditorTest({
     readsText: !what.isBatch && (engine === "llm_judge" || engine === "decision"),
   });
   const picked = pickedEvaluatorOf(form.judge);
-  const savedCode = picked ? undefined : savedCodeOf(edit);
-  const ownCodeEvaluatorId = savedCode === undefined ? undefined : edit?.origin.evaluatorId;
-  const savedCodeEvaluatorId = picked ? picked.id : ownCodeEvaluatorId;
   const blockedReason =
     testBlockedReason({
       isQueryConfirmed: what.isConfirmed,
       hasJudgeIssues: form.issues.judge.length > 0,
-      write: form.write,
-      savedCodeEvaluatorId,
-      isCodeChanged: savedCode !== undefined && savedCode !== form.judge.code,
     }) ?? (picked ? versionBlockedReason({ version: picked.version, uses }) : undefined);
-  const savedCodeVersion = (picked ?? edit?.origin.monitor.evaluator)?.version ?? undefined;
+  const evaluatorId = form.keepsEvaluator ? origin?.evaluatorId : picked?.id;
+  const isTaught = isTaughtBy({ form, versions, origin });
   const draft = {
     statement: what.sentStatement,
     write: form.write,
     level,
     schedule,
     mappings: form.ownInputs?.mappings,
-    savedCodeEvaluatorId,
-    savedCodeVersion,
+    preconditions,
     workflowId: picked?.workflowId ?? undefined,
+    evaluatorId,
+    examplesOf: evaluatorId && isTaught ? { evaluatorId, label: form.label } : undefined,
   };
+  // Examples changed and not saved yet are the draft's own, so the test reads those.
+  const tested =
+    form.keepsEvaluator && form.isExamplesChanged ? { ...draft, examplesOf: undefined } : draft;
   const listed = previewOf({
     parses: parses && isRead,
     traces: preview.data?.traces,
     isError: preview.isError,
     retry: () => void preview.refetch(),
   });
-  const input = { draft, reads };
+  const input = { draft: tested, reads };
   const run = test.runFor(input);
   const batchWindow = run.status === "done" ? run.result.window : preview.data?.window;
   const isLatestBatch = schedule !== undefined && reads.window === undefined;
   const noun = level === "conversation" ? "conversations" : "traces";
   return {
     run,
-    rows: test.rowsOf(draft),
+    rows: test.rowsOf(tested),
     preview: listed,
+    hasMore: preview.data?.hasMore ?? false,
+    runsWith: {
+      reads,
+      version: picked?.version,
+      examplesOf: tested.examplesOf,
+      examples: form.judge.examples.map(({ annotationId }) => annotationId),
+    },
     hasNoConversationIds,
     hasUnreadImages,
     reads: {
@@ -323,8 +367,13 @@ function useEditorTest({
       planLine: testPlanLineOf({
         listed: preview.data?.traces.length ?? 0,
         hasMore: preview.data?.hasMore ?? false,
+        checkedMatches: preview.data?.checkedMatches,
         range,
         estimate,
+      }),
+      checkedWords: testCheckedWordsOf({
+        listed: preview.data?.traces.length ?? 0,
+        checkedMatches: preview.data?.checkedMatches,
       }),
       cutNote: testCutNoteOf(preview.data?.cutToDays),
     },
@@ -341,77 +390,6 @@ function useEditorTest({
   };
 }
 
-/**
- * The evaluation's name as the page title, the breadcrumb's size at rest and as a field, with an
- * Edit button that turns it into one. A new evaluation with no name opens as the field.
- */
-function EditableName({
-  form,
-  nameError,
-}: {
-  form: OnlineEvaluationForm;
-  nameError: string | undefined;
-}) {
-  const [isEditing, setIsEditing] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (isEditing) field.current?.focus();
-  }, [isEditing]);
-  const isField = isEditing || form.name.trim() === "" || !!nameError;
-  if (!isField) {
-    return (
-      <HStack gap={1} minWidth={0}>
-        <Box minWidth={0} flex="0 1 auto" data-testid="evaluation-title">
-          <PageLayout.Heading textStyle="sm" fontWeight="medium">
-            {form.name}
-          </PageLayout.Heading>
-        </Box>
-        <IconButton
-          size="xs"
-          variant="ghost"
-          color="fg.muted"
-          aria-label="Edit name"
-          onClick={() => setIsEditing(true)}
-          data-testid="edit-evaluation-name"
-        >
-          <Pencil size={14} />
-        </IconButton>
-      </HStack>
-    );
-  }
-  return (
-    <Field.Root invalid={!!nameError} width="auto" flex={1} minWidth={0} maxWidth="420px">
-      <HStack gap={2} width="full">
-        <Input
-          ref={field}
-          size="xs"
-          aria-label="Name"
-          placeholder="Name this evaluation"
-          borderColor={nameError ? undefined : "transparent"}
-          bg="transparent"
-          paddingX={2}
-          textStyle="sm"
-          _hover={{ borderColor: "border" }}
-          _placeholder={{ color: "fg.subtle" }}
-          value={form.name}
-          onChange={(event) => form.setName(event.target.value)}
-          onFocus={() => setIsEditing(true)}
-          onBlur={() => setIsEditing(false)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === "Escape") setIsEditing(false);
-          }}
-          data-testid="evaluation-name"
-        />
-        {nameError && (
-          <Field.ErrorText whiteSpace="nowrap" marginTop={0}>
-            {nameError}
-          </Field.ErrorText>
-        )}
-      </HStack>
-    </Field.Root>
-  );
-}
-
 function EditorHeader({
   listHref,
   form,
@@ -419,6 +397,7 @@ function EditorHeader({
   hasHistory,
   evaluatorsLeft,
   nameError,
+  nameMark,
   onHistory,
   onSave,
 }: {
@@ -429,32 +408,29 @@ function EditorHeader({
   hasHistory: boolean;
   evaluatorsLeft: EvaluatorsLeft | null;
   nameError: string | undefined;
+  nameMark: LangyMark;
   onHistory: () => void;
   onSave: () => void;
 }) {
   return (
     <PageLayout.Header>
-      <HStack gap={1.5} minWidth={0} flex={1}>
-        <Text as="span" textStyle="sm" color="fg.muted" whiteSpace="nowrap">
-          <MonitorLink href={listHref}>Online evaluations</MonitorLink>
-        </Text>
-        <Box color="fg.subtle" flexShrink={0}>
-          <ChevronRight size={14} aria-hidden />
-        </Box>
-        {!isEdit && (
-          <>
-            <Text as="span" textStyle="sm" color="fg.muted" whiteSpace="nowrap">
-              <MonitorLink href={`${listHref}/templates`}>New online evaluation</MonitorLink>
-            </Text>
-            <Box color="fg.subtle" flexShrink={0}>
-              <ChevronRight size={14} aria-hidden />
-            </Box>
-          </>
-        )}
-        <EditableName form={form} nameError={nameError} />
-      </HStack>
+      <EditorCrumbs
+        links={[
+          { href: listHref, label: "Online evaluations" },
+          ...(isEdit ? [] : [{ href: `${listHref}/templates`, label: "New online evaluation" }]),
+        ]}
+      >
+        <LangyLight mark={nameMark} label="name" testId="langy-name">
+          <EditableName
+            name={form.name}
+            onChange={form.setName}
+            nameError={nameError}
+            placeholder="Name this evaluation"
+          />
+        </LangyLight>
+      </EditorCrumbs>
       <HStack gap={1}>
-        {evaluatorsLeft && (
+        {evaluatorsLeft && !form.reusesEvaluator && (
           <Text
             textStyle="xs"
             color="fg.muted"
@@ -495,10 +471,12 @@ function VersionDialogs({
   isHistoryOpen,
   onHistoryClose,
   uses,
+  versions,
 }: {
   projectId: string;
   evaluatorId: string;
   uses: UsesVersion;
+  versions: ReturnType<typeof useEvaluatorVersions>;
   form: OnlineEvaluationForm;
   nextVersion: number | null;
   isVersionOpen: boolean;
@@ -507,21 +485,33 @@ function VersionDialogs({
   onHistoryClose: () => void;
 }) {
   const canMoveLabel = useMonitorHost().hasPermission("evaluators:deploy");
+  const saveVersion: Parameters<typeof SaveVersionDialog>[0] = {
+    open: isVersionOpen,
+    onClose: onVersionClose,
+    nextVersion,
+    examplesWords: form.examplesWords,
+    isComparing: form.isReadingLatest,
+    label: form.label,
+    canMoveLabel,
+    isSaving: form.isSaving,
+    onSave: (input) => {
+      void form.save(input).then((ok) => {
+        if (ok) onVersionClose();
+      });
+    },
+  };
   return (
     <>
-      <SaveVersionDialog
-        open={isVersionOpen}
-        onClose={onVersionClose}
-        nextVersion={nextVersion}
-        label={form.label}
-        canMoveLabel={canMoveLabel}
-        isSaving={form.isSaving}
-        onSave={(input) => {
-          void form.save(input).then((ok) => {
-            if (ok) onVersionClose();
-          });
-        }}
-      />
+      {form.judge.engine === "pii" && !form.asksPiiPrice ? (
+        <SavePiiVersionDialog
+          {...saveVersion}
+          projectId={projectId}
+          evaluatorId={evaluatorId}
+          versions={versions}
+        />
+      ) : (
+        <SaveVersionDialog {...saveVersion} />
+      )}
       <VersionHistoryDialog
         open={isHistoryOpen}
         onClose={onHistoryClose}
@@ -531,22 +521,6 @@ function VersionDialogs({
       />
     </>
   );
-}
-
-const ISSUE_LINE = '[role="alert"]:not([data-testid="save-issues"])';
-const MARKED_FIELD = '[aria-invalid="true"], [data-invalid]';
-
-/** After a refused Save, centres the first issue line, or the first marked field without one. */
-function scrollToFirstIssue(pane: HTMLElement | null): void {
-  requestAnimationFrame(() => {
-    const target = pane?.querySelector(ISSUE_LINE) ?? pane?.querySelector(MARKED_FIELD);
-    target?.scrollIntoView?.({ block: "center", behavior: "smooth" });
-  });
-}
-
-/** A batch judges every item it matched, so its estimate is never sampled (ADR-261). */
-function judgedShareOf({ what, sample }: { what: WhatToEvaluate; sample: number }): number {
-  return what.isBatch ? 1 : sample;
 }
 
 /** At batch level, what one batch judges as a plural noun; undefined at the other levels. */
@@ -565,33 +539,53 @@ function batchLimitNoteFor({
 }): string | undefined {
   const items = batchItemsOf(what);
   if (!items || estimate.status !== "estimated") return undefined;
-  return batchLimitNoteOf({
+  return describeBatchLimit({
     schedule: what.schedule,
     matchedPerDay: estimate.estimate.matched.perDay,
     items,
   });
 }
 
-function batchOverlapNoteFor(what: WhatToEvaluate): string | undefined {
-  if (!what.isBatch) return undefined;
-  return batchOverlapNoteOf({ schedule: what.schedule, item: what.level });
+/** What a refused Save says over the form. */
+function saveMessageOf(form: OnlineEvaluationForm): string | undefined {
+  if (!form.hasAttempted || (form.canSave && !hasIssues(form.issues))) return undefined;
+  return form.issues.query ?? "Fix the marked fields to save.";
 }
 
-/** Says why Save did nothing, once Save was pressed. */
-function SaveIssues({ form }: { form: ReturnType<typeof useOnlineEvaluationForm> }) {
-  if (!form.hasAttempted || (form.canSave && !hasIssues(form.issues))) return null;
-  return (
-    <Text
-      role="alert"
-      textStyle="sm"
-      color="fg.error"
-      marginX={3}
-      marginBottom={2}
-      data-testid="save-issues"
-    >
-      {form.issues.query ?? "Fix the marked fields to save."}
-    </Text>
-  );
+function batchOverlapNoteFor(what: WhatToEvaluate): string | undefined {
+  if (!what.isBatch) return undefined;
+  return describeBatchOverlap({ schedule: what.schedule, item: what.level });
+}
+
+/** Whether Save would go through and needs a yes to the PII price first. */
+function asksPrice({
+  canSave,
+  asksPiiPrice,
+}: Pick<ReturnType<typeof useOnlineEvaluationForm>, "canSave" | "asksPiiPrice">): boolean {
+  return canSave && asksPiiPrice;
+}
+
+type SavePrice = {
+  projectId: string;
+  form: OnlineEvaluationForm;
+  origin: EditContext["origin"] | undefined;
+  asked: ReturnType<typeof usePiiPriceConfirm>;
+};
+
+function SavePriceDialog(props: SavePrice) {
+  return props.asked.pending ? <OpenSavePriceDialog {...props} /> : null;
+}
+
+/** Offers to save it switched off, unless the judge this save writes would start elsewhere. */
+function OpenSavePriceDialog({ projectId, form, origin, asked }: SavePrice) {
+  const writesVersion = form.keepsEvaluator && form.isJudgeChanged;
+  const isFollowedElsewhere = useFollowedElsewhere({
+    projectId,
+    monitorId: origin?.monitor.id,
+    evaluatorId: writesVersion ? origin?.evaluatorId : undefined,
+  });
+  const pending = asked.pending && { ...asked.pending, offersOff: !isFollowedElsewhere };
+  return <PiiPriceDialog projectId={projectId} asked={{ ...asked, pending }} />;
 }
 
 /** What to know before saving an evaluation set up before this editor. */
@@ -624,30 +618,18 @@ function shownIssuesOf({
   return { judge: isPicked ? form.issues.judge : [] };
 }
 
-/** What a thousand calls of the judge's model cost, once estimated for this judge. */
-function modelPriceOf({
-  estimate,
-  engine,
-}: {
-  estimate: ReturnType<typeof useOnlineEvaluationEstimate>;
-  engine: string | null;
-}) {
-  if (estimate.status !== "estimated" || estimate.engine !== engine) return undefined;
-  if (estimate.engine === "code") return undefined;
-  return pricePerThousand(estimate.estimate.costPerCallUsd);
-}
-
-/** Whether the judge's call is sized, but no cost rule or catalogue entry prices it. */
+/** Whether the model picked for an LLM judge has no price: its call is sized, but has no rate. */
 function isUnpricedJudge({
   estimate,
-  engine,
+  judge,
 }: {
-  estimate: ReturnType<typeof useOnlineEvaluationEstimate>;
-  engine: string | null;
+  estimate: CostEstimate;
+  judge: OnlineEvaluationForm["judge"];
 }): boolean {
-  if (estimate.status !== "estimated" || estimate.engine !== "llm_judge") return false;
+  if (judge.engine !== "llm_judge" || judge.llmModel === "") return false;
+  if (estimate.status !== "estimated" || estimate.withheld) return false;
   const { basis, tokensPerCall } = estimate.estimate.pricing;
-  return engine === "llm_judge" && basis === "unpriced" && tokensPerCall !== null;
+  return estimate.engine === "llm_judge" && basis === "unpriced" && tokensPerCall !== null;
 }
 
 export function OnlineEvaluationEditor({
@@ -666,18 +648,17 @@ export function OnlineEvaluationEditor({
   const canViewCost = host.hasPermission("cost:view");
   const origin = edit?.origin;
   const listHref = `/${projectSlug}/online-evaluations`;
-  const what = useWhatToEvaluate({
+  const held = useEvaluationDraft({
     projectId,
-    initialStatement: origin?.monitor.query ?? start?.statement,
-    isSaved: origin !== undefined,
-    initialLevel: origin?.monitor.level ?? start?.level,
-    initialEndRule: origin?.monitor.endRule,
-    initialSchedule: origin?.monitor.schedule,
+    monitorId: origin?.monitor.id,
+    opens: () => openedEvaluationOf({ projectId, origin, start }),
   });
+  const what = useWhatToEvaluate({ projectId, held });
+  const langy = useLangyEdit({ what, held, firstTab: "plain" });
   const evaluatorsLeft = useEvaluatorsLeft({ projectId, enabled: !origin });
   const followUps = useFollowUpSave();
   const hasFollowUps = useHasLentFollowUpActions();
-  const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
+  const versions = useEvaluatorVersions({ projectId, evaluatorId: origin?.evaluatorId });
   const isLeavingSaved = useRef(false);
   const leaveTo = (href: string) => {
     isLeavingSaved.current = true;
@@ -685,9 +666,10 @@ export function OnlineEvaluationEditor({
   };
   const form = useOnlineEvaluationForm({
     projectId,
+    held,
     what,
     origin,
-    assignedLabels: versions.labels.map((row) => row.label),
+    assignedLabels: knownLabelsOf(versions),
     start,
     onSaved: async ({ monitorId, isNew, version }) => {
       // The follow-up actions save after the evaluation, which stays saved if they fail; a new
@@ -705,27 +687,57 @@ export function OnlineEvaluationEditor({
     onFailed: (...failure) => host.failed(failureNoticeOf(...failure)),
     isFollowUpBlocked: hasFollowUps && followUps.isBlocked,
   });
-  const estimate = useOnlineEvaluationEstimate({
+  const estimate = useJudgeEstimate({
     projectId,
+    judge: form.judge,
     statement: what.sentStatement,
     level: what.savedLevel,
     parses: what.isConfirmed,
-    engine: estimateEngineOf(form.judge),
-    sample: judgedShareOf({ what, sample: form.sample }),
+    sample: sentSampleOf({ isBatch: what.isBatch, sample: form.sample }),
+    preconditions: checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch }),
   });
   // What the judge is once it runs: a picked evaluator this editor can read is that judge.
   const running = judgeRunOf(form.judge);
   const picked = pickedEvaluatorOf(form.judge);
-  const pickedVersions = useVersions({ projectId, evaluatorId: picked?.id });
+  const pickedVersions = useEvaluatorVersions({ projectId, evaluatorId: picked?.id });
   const pickedUses = usesVersionOf({ form, versions: pickedVersions });
-  const testEstimate = testEstimateOf({ estimate, engine: running.engine });
+  const testEstimate = testEstimateOf({ estimate, judge: running });
   const test = useEditorTest({
     projectId,
-    edit,
     what,
     form,
     estimate: testEstimate,
     uses: pickedUses,
+    versions: { kept: versions, picked: pickedVersions },
+    origin,
+  });
+  const matched = matchedItemsOf(estimate);
+  const [isVersionOpen, setIsVersionOpen] = useState(false);
+  const piiPrice = usePiiPriceConfirm();
+  useLangyMonitorActions({
+    projectId,
+    origin,
+    held,
+    what,
+    form,
+    isSaving: [form.isSaving, isVersionOpen, piiPrice.pending !== null].includes(true),
+    matched,
+    test: {
+      tested: test,
+      listed: test.preview,
+      hasMore: test.hasMore,
+      noun: test.noun,
+      estimate: testEstimate,
+      blockedReason: test.runBlockedReason,
+      runsWith: test.runsWith,
+      onRun: test.onRun,
+    },
+  });
+  const marks = langyMarksOf({
+    held,
+    selection: form.selection,
+    origin,
+    followExamples: form.followExamples,
   });
   const sharedNote = sharedEvaluatorNoteOf(
     useEvaluatorSharers({
@@ -735,7 +747,6 @@ export function OnlineEvaluationEditor({
     }),
   );
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
-  const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const issues = shownIssuesOf({ form, isPicked: Boolean(picked) });
   const formPane = useRef<HTMLDivElement>(null);
@@ -744,18 +755,29 @@ export function OnlineEvaluationEditor({
   const unsaved = useUnsavedChanges({
     written: form.written,
     persisted: form.persisted,
-    isFollowUpChanged: hasFollowUps && followUps.isChanged,
+    hasMore: hasFollowUps && followUps.isChanged,
+    isDraftEdited: held.draft.revision > 0,
   });
 
-  const onSave = () => {
+  const save = () => {
     // The version dialog opens only on a form that can save; otherwise Save marks what is missing.
     if (origin && form.isJudgeChanged && form.canSave) {
+      form.refreshLatest();
       setIsVersionOpen(true);
       return;
     }
     void form.save();
     if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
+  const onSave = () =>
+    piiPrice.ask({
+      isPii: asksPrice(form),
+      offersOff: true,
+      run: (answer) => {
+        form.answerPrice(answer);
+        save();
+      },
+    });
 
   return (
     <UpstreamEvaluationsProvider value={upstream}>
@@ -768,6 +790,7 @@ export function OnlineEvaluationEditor({
           hasHistory={form.keepsEvaluator}
           evaluatorsLeft={picked ? null : evaluatorsLeft}
           nameError={issues.name}
+          nameMark={marks.name}
           onHistory={() => setIsHistoryOpen(true)}
           onSave={onSave}
         />
@@ -789,7 +812,7 @@ export function OnlineEvaluationEditor({
               paddingTop={3}
               paddingBottom={24}
             >
-              <SaveIssues form={form} />
+              <SaveIssues message={saveMessageOf(form)} />
               {origin && (
                 <SaveNotes notes={[...origin.notes, ...(sharedNote ? [sharedNote] : [])]} />
               )}
@@ -800,34 +823,46 @@ export function OnlineEvaluationEditor({
                   reading={sentenceReadingOf(form.judge)}
                   endRuleIssues={form.issues.endRule}
                   unreadNames={unreadVariablesOf({ judge: form.judge, variables: form.variables })}
+                  matched={matched}
+                  langy={langy}
                 />
                 {hasKeptConditions(form.conditions) && (
                   <OnlyWhenConditions
-                    conditions={form.conditions.conditions}
+                    kept={form.conditions}
                     onChange={form.setConditions}
                     issue={issues.conditions}
                     apply={conditionsApplyOf({ origin, isBatch: what.isBatch })}
                   />
                 )}
                 <SectionRule />
-                <HowToJudgeSection
-                  projectId={projectId}
-                  judge={form.judge}
-                  onChange={form.setJudge}
-                  defaultModel={form.defaultModel}
-                  variables={form.variables}
-                  ownInputs={form.ownInputs}
-                  issues={issues.judge}
-                  savedNote={form.keepsEvaluator ? edit?.judgeReadOnlyReason : undefined}
-                  uses={pickedUses}
-                  isBatch={what.isBatch}
-                  modelPrice={modelPriceOf({ estimate, engine: running.engine })}
-                />
+                <LangyLight
+                  mark={marks.judge}
+                  label="how to judge"
+                  words="Langy changed how to judge"
+                  testId="langy-judge"
+                >
+                  <HowToJudgeSection
+                    projectId={projectId}
+                    evaluatorId={keptEvaluatorIdOf({ form, edit })}
+                    judge={form.judge}
+                    onChange={form.setJudge}
+                    onEvaluatorRead={form.readEvaluator}
+                    defaultModel={form.defaultModel}
+                    variables={form.variables}
+                    ownInputs={form.ownInputs}
+                    issues={issues.judge}
+                    savedNote={form.keepsEvaluator ? edit?.judgeReadOnlyReason : undefined}
+                    uses={pickedUses}
+                    isBatch={what.isBatch}
+                    modelPrice={modelPriceOf({ estimate, engine: running.engine })}
+                  />
+                </LangyLight>
                 <SectionRule />
                 <WhenItRunsSection
                   sample={form.sample}
                   onSampleChange={form.setSample}
                   sampleError={issues.sample}
+                  sampleMark={marks.sample}
                   batchItems={batchItemsOf(what)}
                   batchLimitNote={batchLimitNoteFor({ what, estimate })}
                   batchOverlapNote={batchOverlapNoteFor(what)}
@@ -859,7 +894,7 @@ export function OnlineEvaluationEditor({
                 reads={test.reads}
                 canViewCost={canViewCost}
                 blockedReason={test.runBlockedReason}
-                reading={readingOf(running)}
+                reading={verdictReadingOf(running)}
                 judgedOn={judgedOnOf({ judge: running, statement: what.statement })}
                 statement={what.statement}
                 onRun={test.onRun}
@@ -879,27 +914,29 @@ export function OnlineEvaluationEditor({
                   noun: test.noun,
                 }}
               />
-              <KeptConditionsTestNote conditions={form.conditions} />
             </Box>
           </Grid>
           <CostStrip
             estimate={estimate}
+            hasModelCalls={hasModelCalls(running)}
             promptCacheShare={promptCacheShare}
             dailyCap={
-              // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
-              running.engine === "query"
+              // An exact check calls no model, so it has no spend to cap (ADR-247).
+              callsNoModel(running)
                 ? undefined
                 : {
                     value: form.dailyCap,
                     onChange: form.setDailyCap,
                     error: issues.dailyCap,
+                    mark: marks.dailyCap,
                     isWorkflow: picked?.type === "workflow",
-                    isUnpriced: isUnpricedJudge({ estimate, engine: running.engine }),
+                    isUnpriced: isUnpricedJudge({ estimate, judge: running }),
                   }
             }
           />
         </Flex>
 
+        <SavePriceDialog projectId={projectId} form={form} origin={origin} asked={piiPrice} />
         {form.keepsEvaluator && origin?.evaluatorId && (
           <VersionDialogs
             projectId={projectId}
@@ -911,6 +948,7 @@ export function OnlineEvaluationEditor({
             isHistoryOpen={isHistoryOpen}
             onHistoryClose={() => setIsHistoryOpen(false)}
             uses={usesVersionOf({ form, versions })}
+            versions={versions}
           />
         )}
       </Box>

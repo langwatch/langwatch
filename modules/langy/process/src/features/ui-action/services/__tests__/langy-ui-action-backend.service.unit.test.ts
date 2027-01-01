@@ -40,7 +40,10 @@ class FakeBackend implements LangyUiActionBackend {
   runResult: LangyBackendRunResult = { started: true, runId: "run-1", total: 1 };
   readonly runs: { target: string; payload: unknown; actor: LangyBackendActor }[] = [];
 
-  async project({ payload }: { payload: unknown }) {
+  readonly rowsAllowed: boolean[] = [];
+
+  async project({ payload, canReadDatasets }: { payload: unknown; canReadDatasets: boolean }) {
+    this.rowsAllowed.push(canReadDatasets);
     return {
       version: this.version,
       projection: { name: "My experiment", requested: payload } as Record<string, unknown>,
@@ -85,7 +88,12 @@ const definition = (overrides: Partial<LangyUiActionDefinition>): LangyUiActionD
   ...overrides,
 });
 
-const CALLER = { projectId: "project-1", projectSlug: "acme", userId: "user-1" };
+const CALLER = {
+  projectId: "project-1",
+  projectSlug: "acme",
+  userId: "user-1",
+  canReadDatasets: false,
+};
 
 let backend: FakeBackend;
 
@@ -194,6 +202,21 @@ describe("LangyUiActionBackendService", () => {
     });
   });
 
+  describe("when a read says whether the key may see dataset rows", () => {
+    it.each([true, false])("hands %s on to the saved read", async (canReadDatasets) => {
+      await service().run({
+        ...CALLER,
+        canReadDatasets,
+        kind: "workbench.getState",
+        definition: definition({ backend: "read", requiredPermission: "experiments:view" }),
+        payload: {},
+        experimentSlug: "my-exp",
+      });
+
+      expect(backend.rowsAllowed).toEqual([canReadDatasets]);
+    });
+  });
+
   describe("when the run action falls back to the saved state", () => {
     it("returns the run it started, attributed to Langy", async () => {
       const result = await service().run({
@@ -229,6 +252,25 @@ describe("LangyUiActionBackendService", () => {
         code: "langy_ui_handler_failed",
         meta: expect.objectContaining({ errorCode: "no_dataset" }),
       });
+    });
+  });
+
+  describe("when the online evaluation editor is not open", () => {
+    /** @scenario "Without the editor open Langy gets a link to it" */
+    it("answers a link to a new evaluation and writes nothing", async () => {
+      const result = await service().run({
+        ...CALLER,
+        kind: "monitor.update",
+        definition: definition({ backend: "transform", requiredPermission: "evaluations:manage" }),
+        payload: { name: "Apology check" },
+      });
+
+      expect(result).toEqual({
+        note: expect.stringContaining("nothing was read or written"),
+        href: `/${CALLER.projectSlug}/online-evaluations/new`,
+        label: "Open the online evaluation editor",
+      });
+      expect(backend.saves).toHaveLength(0);
     });
   });
 });

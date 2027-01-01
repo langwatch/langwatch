@@ -9,7 +9,10 @@ import {
 import { generate } from "@langwatch/ksuid";
 import { nowInstant, toDate } from "@langwatch/time";
 
-import type { DataRetentionRepository } from "../data-retention.repository.ts";
+import type {
+  DataRetentionRepository,
+  SeenRetentionSetting,
+} from "../data-retention.repository.ts";
 
 const RETENTION_POLICY_KSUID_RESOURCE = "retention";
 
@@ -20,6 +23,23 @@ function sameRule(
 ): boolean {
   return (
     row.scopeType === scope.scopeType && row.scopeId === scope.scopeId && row.category === category
+  );
+}
+
+function isAsSeen({
+  standing,
+  seen,
+  organizationId,
+}: {
+  standing: RetentionPolicy | undefined;
+  seen: SeenRetentionSetting["seen"];
+  organizationId: string;
+}): boolean {
+  if (!standing || !seen) return standing === undefined && seen === undefined;
+  return (
+    standing.organizationId === organizationId &&
+    standing.retentionDays === seen.retentionDays &&
+    standing.updatedAt.getTime() === seen.updatedAt.getTime()
   );
 }
 
@@ -94,6 +114,43 @@ export class MemoryDataRetentionRepository implements DataRetentionRepository {
     this.#rows = [...this.#rows.filter((existing) => existing.id !== row.id), row];
 
     return structuredClone(row);
+  }
+
+  async createIfAbsentForScope(input: {
+    organizationId: string;
+    scope: ScopeAssignment;
+    category: RetentionCategory;
+    retentionDays: number;
+  }): Promise<RetentionPolicy> {
+    const standing = this.#rows.find((row) => sameRule(row, input.scope, input.category));
+    return standing ? structuredClone(standing) : this.upsertForScope(input);
+  }
+
+  async saveWhereUnchanged({
+    organizationId,
+    scope,
+    retentionDays,
+    settings,
+  }: {
+    organizationId: string;
+    scope: ScopeAssignment;
+    retentionDays: number;
+    settings: readonly SeenRetentionSetting[];
+  }): Promise<RetentionCategory[]> {
+    const before = this.#rows;
+    const saved: RetentionCategory[] = [];
+    try {
+      for (const { category, seen } of settings) {
+        const standing = this.#rows.find((row) => sameRule(row, scope, category));
+        if (!isAsSeen({ standing, seen, organizationId })) continue;
+        await this.upsertForScope({ organizationId, scope, category, retentionDays });
+        saved.push(category);
+      }
+    } catch (error) {
+      this.#rows = before;
+      throw error;
+    }
+    return saved;
   }
 
   async deleteForScope(input: {

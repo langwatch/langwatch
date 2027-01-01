@@ -13,6 +13,7 @@ import { nowInstant } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { clickHouseHttpDriver } from "../../__tests__/support/clickhouse-http-driver.ts";
+import { EventingClickHouseEventRepository } from "../../adapters/clickhouse/event-repository.clickhouse.ts";
 import { EventLogErasure } from "../event-log-erasure.ts";
 
 const tenantId = `${randomUUID()}-event-log-erasure`;
@@ -203,6 +204,73 @@ describe("EventLogErasure.eraseEventsOfTraces", () => {
         }),
       ).rejects.toThrow(/payload path/);
     });
+  });
+});
+
+describe("reading an aggregate's history while the server still runs its erase", () => {
+  /** @scenario "A rebuild leaves out events whose delete the server has not finished" */
+  it("leaves the erased events out only when asked to apply the delete", async () => {
+    const tenant = `${randomUUID()}-event-log-erasure-running`;
+    const history = { tenantId: tenant, aggregateType: "session", aggregateId: "s1" };
+    const events = EventingClickHouseEventRepository.createForEventReads({
+      resolveClient: async () => ({
+        query: async ({ query, query_params, SKIP_COLD_SCAN_CHECK }) => ({
+          json: async <Row>() =>
+            (
+              await clickhouse.query<Row>({
+                tenantId: tenant,
+                sql: query,
+                params: query_params,
+                SKIP_COLD_SCAN_CHECK,
+              })
+            ).rows,
+        }),
+        insert: async () => undefined,
+      }),
+    });
+    const read = async (request: { shouldApplyDeletes?: boolean }) =>
+      (await events.getEventRecords({ ...history, ...request })).map(({ EventId }) => EventId);
+    await clickhouse.insert({
+      tenantId: tenant,
+      table: "event_log",
+      rows: ["erased-trace", "kept-trace"].map((traceId, index) =>
+        eventRow({
+          tenant,
+          aggregateType: "session",
+          aggregateId: "s1",
+          index,
+          payload: { traceId },
+        }),
+      ),
+    });
+    const merges = (state: "START" | "STOP") =>
+      clickhouse.command({
+        tenantId: tenant,
+        table: "event_log",
+        kind: "write",
+        sql: `SYSTEM ${state} MERGES event_log`,
+        // Holds every mutation of this suite's own table, whoever's rows it names.
+        SKIP_TENANT_CHECK: true,
+      });
+
+    await merges("STOP");
+    try {
+      await clickhouse.command({
+        tenantId: tenant,
+        table: "event_log",
+        kind: "write",
+        sql:
+          "ALTER TABLE event_log DELETE WHERE TenantId = {tenantId:String} " +
+          "AND JSONExtractString(EventPayload, 'traceId') IN {traceIds:Array(String)}",
+        params: { tenantId: tenant, traceIds: ["erased-trace"] },
+        settings: { mutations_sync: 0 },
+      });
+
+      expect(await read({})).toEqual(["s1-0", "s1-1"]);
+      expect(await read({ shouldApplyDeletes: true })).toEqual(["s1-1"]);
+    } finally {
+      await merges("START");
+    }
   });
 });
 
