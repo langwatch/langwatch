@@ -32,6 +32,11 @@ export class JudgePreviewModelParametersService {
     private readonly langwatchEndpoint: string,
   ) {}
 
+  /** Asked once per run, so a run that started keeps its answer. */
+  isFullTraceOn(input: { projectId: string }): Promise<boolean> {
+    return this.availability.isFullTraceOn(input);
+  }
+
   /** Refused before the run starts where the judge may not answer, with what to do instead. */
   async prepare({
     projectId,

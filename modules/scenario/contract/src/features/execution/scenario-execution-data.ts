@@ -563,6 +563,8 @@ const ChildProcessJobDataSchemaDefinition = z
     /** Model params for the judge agent — same resolution and same pre-split
      *  fallback as the simulator, from the scenarios.judge default. */
     judgeModelParams: LiteLLMParamsSchema.optional(),
+    /** LangWatch Judge (preview) is shown a long trace's contents; absent is false. */
+    judgeFullTrace: z.boolean().optional(),
     nlpServiceUrl: z.string(),
     /** Absent on a job queued before the route existed: the child posts to `nlpServiceUrl`. */
     executeSyncRoute: ExecuteSyncRouteSchema.optional(),

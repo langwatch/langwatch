@@ -206,7 +206,10 @@ function buildRunCast({
     nlpInternalSecret,
     privateEndpointsHeaders,
   });
-  const traceView = judgeTraceViewOf({ judgeParams: roleModelParams.judge });
+  const traceView = judgeTraceViewOf({
+    judgeParams: roleModelParams.judge,
+    isFullTrace: jobData.judgeFullTrace === true,
+  });
   const baseJudge = ScenarioRunner.judgeAgent({
     criteria: scenario.criteria,
     model: judgeModel,

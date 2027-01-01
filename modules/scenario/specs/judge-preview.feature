@@ -9,8 +9,9 @@ Feature: LangWatch Judge (preview) as the scenario judge
   prefetch points the judge at that endpoint with the run's own key, the endpoint turns the
   judge's call into a judge-leaf call (modules/instant-eval-judge/specs/
   instant-eval-scenario-judge.feature) and answers with the tool call the judge asked for. It is
-  offered behind release_langwatch_judge_preview, on LangWatch Cloud only. A verdict is never made
-  up: when nothing can answer, the run ends as an error.
+  offered behind release_langwatch_judge_preview, on LangWatch Cloud only. A long trace's contents
+  are shown to it behind release_langwatch_judge_full_trace. A verdict is never made up: when
+  nothing can answer, the run ends as an error.
 
   @unit
   Scenario: The judge's verdict call becomes one leaf call with a criterion per tool property
@@ -91,7 +92,7 @@ Feature: LangWatch Judge (preview) as the scenario judge
 
   @unit
   Scenario: A verdict read from a shortened call says so
-    Given a judged verdict whose call was cut to fit the judge
+    Given the full trace flag on and a judged verdict whose call was cut to fit the judge
     When the answer is formatted
     Then the completion carries input_fitted with the size before and after, in estimated tokens
     And the verdict's reasoning says how much of the run was read and that the middle was left out
@@ -99,14 +100,14 @@ Feature: LangWatch Judge (preview) as the scenario judge
 
   @integration @regression
   Scenario: LangWatch Judge (preview) is shown a long trace with its contents
-    Given a run judged by LangWatch Judge (preview) whose trace digest is past the scenario SDK's limit of 8192 tokens
+    Given a run with the full trace on, judged by LangWatch Judge (preview), whose trace digest is past the scenario SDK's limit of 8192 tokens
     When the scenario SDK's judge asks for its verdict
     Then the request holds every span's contents, a tool call's arguments and result included
     And it offers finish_test alone, no tool to read the trace with
 
   @integration
   Scenario: A huge tool result gives up its middle, and no other span
-    Given a run judged by LangWatch Judge (preview) whose tool results are 3 MB each
+    Given a run with the full trace on, judged by LangWatch Judge (preview), whose tool results are 3 MB each
     When the scenario SDK's judge asks for its verdict
     Then the longest texts are cut until the trace digest fits 200,000 bytes, both their ends kept
     And each cut says in place how much is missing and not to read it as absent
@@ -134,10 +135,44 @@ Feature: LangWatch Judge (preview) as the scenario judge
 
   @integration @regression
   Scenario: A trace past what the endpoint takes is shown as its structure, and says so
-    Given a run judged by LangWatch Judge (preview) whose trace digest is past 2.4 MB
+    Given a run with the full trace on, judged by LangWatch Judge (preview), whose trace digest is past 2.4 MB
     When the scenario SDK's judge asks for its verdict
     Then the request stays within the endpoint's body limit
     And it says that only the span structure is shown, so unread contents are never read as absent
+
+  @unit
+  Scenario: The full trace flag is off by default, on Cloud and self-hosted
+    Given the feature flag registry
+    When release_langwatch_judge_full_trace is read
+    Then it is a product flag that is off by default, on a self-hosted install too
+
+  @unit
+  Scenario: The full trace flag is read once per run and travels with it
+    Given a run judged by LangWatch Judge (preview) and the full trace flag on
+    When the run is prefetched
+    Then the flag is read once, for the project and its organization
+    And the run carries the answer, so changing the flag reaches the next run and not this one
+    And a run on any other judge model does not read it
+
+  @unit @regression
+  Scenario: A full trace flag that is off or cannot be read leaves the run as it was
+    Given a run judged by LangWatch Judge (preview)
+    When the full trace flag is off, or reading it fails
+    Then the run starts as usual and carries nothing about the full trace
+
+  @integration @regression
+  Scenario: With the full trace off the judge is sent exactly what it was sent before
+    Given a run judged by LangWatch Judge (preview) with the full trace off, or from a version that does not know it
+    And a trace that is short, 60 KB, 240 KB or 6 MB
+    When the scenario SDK's judge asks for its verdict or whether the run goes on
+    Then the request is, byte for byte, the one the scenario SDK's judge sends with its own settings
+
+  @unit @regression
+  Scenario: With the full trace off a verdict's words stay as they were
+    Given the full trace flag off or unreadable, and a judged verdict whose call was cut to fit the judge
+    When the endpoint answers it
+    Then the verdict's reasoning is the judge's own, with nothing added
+    And the completion carries input_fitted as before
 
   @integration
   Scenario: Every other judge model keeps the scenario SDK's own digest limit

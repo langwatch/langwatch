@@ -473,6 +473,7 @@ export class ScenarioPrefetchCompletionService {
         modelParams,
         simulatorModelParams: prepared.simulator.params,
         judgeModelParams: prepared.judge.params,
+        ...(prepared.isJudgeFullTrace ? { judgeFullTrace: true } : {}),
         nlpServiceUrl: this.options.config.nlpServiceUrl,
         executeSyncRoute: resolveExecuteSyncRoute({
           perProjectEngines: this.options.workflows.hasPerProjectEngines(),

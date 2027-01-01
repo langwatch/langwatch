@@ -1,6 +1,6 @@
 /**
- * What a run's judge sends of a long trace, from the job to the request: LangWatch Judge (preview)
- * gets the contents, another judge model gets the scenario SDK's span list and its reading tools.
+ * What a run's judge sends of a long trace, from the job to the request: with the full trace on,
+ * LangWatch Judge (preview) gets the contents; else the SDK's own judge request is sent unchanged.
  * @vitest-environment node
  * @see modules/scenario/specs/judge-preview.feature
  */
@@ -19,6 +19,8 @@ import { TracerProvider } from "@opentelemetry/sdk-trace";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ScenarioHttp } from "../channels/http/http.serialized-http-agent.channel.ts";
+import { litellmModelChannels } from "../channels/litellm-model-channels.registry.ts";
+import { ChangeBlindSpanCollector } from "../services/change-blind-span-collector.service.ts";
 import { executeScenarioChild } from "../services/scenario-child-execution.service.ts";
 
 vi.mock("@langwatch/scenario", async (importOriginal) => ({
@@ -32,6 +34,8 @@ const TOOL_ARGUMENT = "return-label-for-order-4471";
 const TOOL_RESULT = "label-sent-to-the-old-address";
 
 interface SentRequest {
+  /** The request as it went out. */
+  raw: string;
   bytes: number;
   text: string;
   tools: string[];
@@ -53,6 +57,7 @@ beforeAll(async () => {
         tools: { function: { name: string } }[];
       };
       sent.push({
+        raw: raw.toString("utf8"),
         bytes: raw.length,
         text: body.messages.map(({ content }) => JSON.stringify(content)).join("\n"),
         tools: body.tools.map((tool) => tool.function.name),
@@ -106,17 +111,22 @@ function recordTurn({ threadId, filler }: { threadId: string; filler: Filler }):
   searchTo(half, filler.values);
 }
 
-/** Runs a job up to the SDK's run, then asks the judge it built for its verdict. */
-async function verdictRequestOf({
+const CRITERIA = ["The agent sends the label"];
+
+const paramsOf = (judgeModel: string) => ({
+  model: judgeModel,
+  api_key: "run-key",
+  api_base: "https://judge.test/v1",
+});
+
+/** Runs a job up to the SDK's run, and gives the judge it built. */
+async function judgeOfRun({
   judgeModel,
-  filler,
+  judgeFullTrace,
 }: {
   judgeModel: string;
-  filler: Filler;
-}): Promise<SentRequest> {
-  const threadId = `thread-${judgeModel}-${filler.values}-${filler.bytesEach}`;
-  recordTurn({ threadId, filler });
-  const params = { model: judgeModel, api_key: "run-key", api_base: "https://judge.test/v1" };
+  judgeFullTrace?: boolean | undefined;
+}): Promise<ScenarioRunner.AgentAdapter> {
   await executeScenarioChild({
     jobData: ChildProcessJobDataSchema.parse({
       context: { projectId: "proj_1", scenarioId: "scen_1", setId: "set_1", batchRunId: "batch_1" },
@@ -124,7 +134,7 @@ async function verdictRequestOf({
         id: "scen_1",
         name: "Return label",
         situation: "A customer asks for a return label",
-        criteria: ["The agent sends the label"],
+        criteria: CRITERIA,
         labels: [],
       },
       adapterData: {
@@ -134,7 +144,8 @@ async function verdictRequestOf({
         method: "POST",
         headers: [],
       },
-      modelParams: params,
+      modelParams: paramsOf(judgeModel),
+      ...(judgeFullTrace === undefined ? {} : { judgeFullTrace }),
       nlpServiceUrl: engineUrl,
       target: { type: "http", referenceId: "agent_1" },
     }),
@@ -151,17 +162,45 @@ async function verdictRequestOf({
     },
   });
 
-  const scenarioConfig: ScenarioRunner.ScenarioConfig = {
-    name: "Return label",
-    description: "A customer asks for a return label",
-    agents: [],
-  };
   const agents = vi.mocked(ScenarioRunner.run).mock.calls.at(-1)?.[0].agents ?? [];
   const judge = agents.find(
     (agent): agent is ScenarioRunner.AgentAdapter =>
       "role" in agent && agent.role === ScenarioRunner.AgentRole.JUDGE,
   );
   if (!judge) throw new Error("the run has no judge");
+  return judge;
+}
+
+/** The judge with nothing of LangWatch's own view of a trace: only the scenario SDK's settings. */
+function plainJudge(judgeModel: string): ScenarioRunner.AgentAdapter {
+  return ScenarioRunner.judgeAgent({
+    criteria: CRITERIA,
+    model: litellmModelChannels.live.create().judgeModel({
+      litellmParams: paramsOf(judgeModel),
+      nlpServiceUrl: engineUrl,
+      nlpInternalSecret: undefined,
+      privateEndpointsHeaders: undefined,
+    }),
+    spanCollector: ChangeBlindSpanCollector.create(),
+  });
+}
+
+/** Asks the judge for its verdict, or whether the run goes on, and gives what it sent. */
+async function requestOf({
+  judge,
+  threadId,
+  isVerdict = true,
+}: {
+  judge: ScenarioRunner.AgentAdapter;
+  threadId: string;
+  isVerdict?: boolean;
+}): Promise<SentRequest> {
+  sent.length = 0;
+  const scenarioConfig: ScenarioRunner.ScenarioConfig = {
+    name: "Return label",
+    description: "A customer asks for a return label",
+    agents: [],
+  };
   await Promise.resolve(
     judge.call({
       threadId,
@@ -171,7 +210,7 @@ async function verdictRequestOf({
       ],
       newMessages: [],
       requestedRole: ScenarioRunner.AgentRole.JUDGE,
-      judgmentRequest: {},
+      ...(isVerdict ? { judgmentRequest: {} } : {}),
       scenarioConfig,
       scenarioState: new ScenarioRunner.ScenarioExecutionState(scenarioConfig),
     }),
@@ -179,6 +218,20 @@ async function verdictRequestOf({
   const request = sent[0];
   if (!request) throw new Error("the judge sent nothing");
   return request;
+}
+
+async function verdictRequestOf({
+  judgeModel,
+  filler,
+  judgeFullTrace = true,
+}: {
+  judgeModel: string;
+  filler: Filler;
+  judgeFullTrace?: boolean;
+}): Promise<SentRequest> {
+  const threadId = `thread-${judgeModel}-${filler.values}-${filler.bytesEach}`;
+  recordTurn({ threadId, filler });
+  return requestOf({ judge: await judgeOfRun({ judgeModel, judgeFullTrace }), threadId });
 }
 
 describe("given a run whose trace digest is past the scenario SDK's limit", () => {
@@ -195,7 +248,7 @@ describe("given a run whose trace digest is past the scenario SDK's limit", () =
     vi.mocked(ScenarioRunner.run).mockReset();
   });
 
-  describe("when LangWatch Judge (preview) is asked for its verdict", () => {
+  describe("when LangWatch Judge (preview) is asked for its verdict with the full trace on", () => {
     /** @scenario "LangWatch Judge (preview) is shown a long trace with its contents" */
     it("sends every span's contents and no tool to read the trace with", async () => {
       const request = await verdictRequestOf({
@@ -238,6 +291,35 @@ describe("given a run whose trace digest is past the scenario SDK's limit", () =
       expect(request.bytes).toBeLessThan(ENDPOINT_MAX_BYTES);
       expect(request.text).toContain("Only the span structure is shown");
     });
+  });
+
+  describe("when LangWatch Judge (preview) judges a run that started with the full trace off", () => {
+    const traces = [
+      { trace: "a short", filler: { values: 1, bytesEach: 500 }, isList: false },
+      { trace: "a 60 KB", filler: { values: 1, bytesEach: 60_000 }, isList: true },
+      { trace: "a 240 KB", filler: { values: 4, bytesEach: 60_000 }, isList: true },
+      { trace: "a 6 MB", filler: { values: 2, bytesEach: 3_000_000 }, isList: true },
+    ];
+    const runs = [{ judgeFullTrace: undefined }, { judgeFullTrace: false }];
+
+    /** @scenario "With the full trace off the judge is sent exactly what it was sent before" */
+    it.each(traces.flatMap((trace) => runs.map((run) => ({ ...trace, ...run }))))(
+      "sends the SDK's own requests, byte for byte, for $trace trace and $judgeFullTrace",
+      async ({ trace, filler, isList, judgeFullTrace }) => {
+        const threadId = `thread-off-${trace}-${String(judgeFullTrace)}`;
+        recordTurn({ threadId, filler });
+        const judge = await judgeOfRun({ judgeModel: JUDGE_PREVIEW_LITELLM_MODEL, judgeFullTrace });
+        const plain = plainJudge(JUDGE_PREVIEW_LITELLM_MODEL);
+
+        for (const isVerdict of [true, false]) {
+          const request = await requestOf({ judge, threadId, isVerdict });
+          const before = await requestOf({ judge: plain, threadId, isVerdict });
+          expect(request.raw).toBe(before.raw);
+          expect(request.text.includes("Only the span structure is shown")).toBe(isList);
+          expect(request.text.includes(TOOL_RESULT)).toBe(!isList);
+        }
+      },
+    );
   });
 
   describe("when a provider's model is asked for its verdict", () => {

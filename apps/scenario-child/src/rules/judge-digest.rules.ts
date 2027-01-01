@@ -22,13 +22,18 @@ interface JudgeTraceView {
   digestLimit: { tokenThreshold?: number };
 }
 
-/** What LangWatch Judge (preview) is shown of a trace; any other model keeps the SDK's own view. */
+/**
+ * What LangWatch Judge (preview) is shown of a trace in a run that started with the full trace on.
+ * Any other run or model keeps the SDK's own view.
+ */
 export function judgeTraceViewOf({
   judgeParams,
+  isFullTrace,
 }: {
   judgeParams: Pick<LiteLLMParams, "model">;
+  isFullTrace: boolean;
 }): JudgeTraceView {
-  return judgeParams.model === JUDGE_PREVIEW_LITELLM_MODEL
+  return isFullTrace && judgeParams.model === JUDGE_PREVIEW_LITELLM_MODEL
     ? { fit: fitSpansForJudge, digestLimit: { tokenThreshold: JUDGE_PREVIEW_DIGEST_MAX_TOKENS } }
     : { digestLimit: {} };
 }

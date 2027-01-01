@@ -10,6 +10,8 @@ export type PreparedModels = {
   adapter: ModelParamsResult | undefined;
   simulator: ModelParamsResult;
   judge: ModelParamsResult;
+  /** Whether LangWatch Judge (preview) is shown a long trace's contents in this run. */
+  isJudgeFullTrace: boolean;
 };
 
 /** The parameters each model of a run calls with, prepared side by side. */
@@ -37,16 +39,18 @@ export class ScenarioPrefetchModelsService {
     models: Readonly<{ adapter: string | undefined; simulator: string; judge: string }>;
     runKey: string;
   }): Promise<PreparedModels> {
-    const [adapter, simulator, judge] = await Promise.all([
+    const isJudgePreview = isLangWatchJudgeModelId(models.judge);
+    const [adapter, simulator, judge, isJudgeFullTrace] = await Promise.all([
       models.adapter !== void 0
         ? this.modelParameters.prepare({ projectId, model: models.adapter })
         : Promise.resolve(void 0),
       this.modelParameters.prepare({ projectId, model: models.simulator }),
-      isLangWatchJudgeModelId(models.judge)
+      isJudgePreview
         ? this.judgePreview.prepare({ projectId, runKey })
         : this.modelParameters.prepare({ projectId, model: models.judge }),
+      isJudgePreview ? this.judgePreview.isFullTraceOn({ projectId }) : false,
     ]);
 
-    return { adapter, simulator, judge };
+    return { adapter, simulator, judge, isJudgeFullTrace };
   }
 }

@@ -316,6 +316,7 @@ describe("judgePreviewChatCompletionOf", () => {
         call,
         id: "chatcmpl_1",
         createdAtSeconds: 1_760_000_000,
+        saysWhatWasCut: true,
       });
 
     expect(completionOf({ originalTokens: 100_000, fittedTokens: 13_500 }).input_fitted).toEqual({

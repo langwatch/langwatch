@@ -41,11 +41,13 @@ function chat({
   isSaas = true,
   isFlagOn = true,
   isConfigured = true,
+  fullTrace = "off",
 }: {
   answer?: InstantEvalScenarioJudgeAnswer;
   isSaas?: boolean;
   isFlagOn?: boolean;
   isConfigured?: boolean;
+  fullTrace?: "on" | "off" | "failing";
 } = {}) {
   const asked: InstantEvalScenarioJudgeCall[] = [];
   const flagChecks: unknown[][] = [];
@@ -56,7 +58,13 @@ function chat({
         return answer;
       },
     }),
-    availability: judgePreviewAvailabilityFixture({ isSaas, isFlagOn, isConfigured, flagChecks }),
+    availability: judgePreviewAvailabilityFixture({
+      isSaas,
+      isFlagOn,
+      isConfigured,
+      fullTrace,
+      flagChecks,
+    }),
     ids: { next: () => "id-1" },
     clock: { now: () => Temporal.Instant.fromEpochMilliseconds(1_760_000_000_500) },
   });
@@ -104,6 +112,36 @@ describe("JudgePreviewChatService", () => {
       expect(asked).toHaveLength(1);
       expect(judged.choices[0]?.message.tool_calls[0]?.function.name).toBe("finish_test");
     });
+
+    const cut: InstantEvalScenarioJudgeAnswer = {
+      ...JUDGED,
+      reasoning: "Both criteria are met.",
+      textFitting: { originalTokens: 100_000, fittedTokens: 13_500 },
+    };
+    const reasoningOf = (completion: Awaited<ReturnType<ReturnType<typeof chat>["complete"]>>) =>
+      JSON.parse(completion.choices[0]?.message.tool_calls[0]?.function.arguments ?? "{}")
+        .reasoning as string;
+
+    /** @scenario "A verdict read from a shortened call says so" */
+    it("says in the verdict that the call was cut, with the full trace flag on", async () => {
+      const completion = await chat({ answer: cut, fullTrace: "on" }).complete();
+
+      expect(reasoningOf(completion)).toMatch(/^Both criteria are met\.\n\n.*13,500 of 100,000/);
+    });
+
+    /** @scenario "With the full trace off a verdict's words stay as they were" */
+    it.each(["off", "failing"] as const)(
+      "keeps the verdict's words when the full trace flag is %s",
+      async (fullTrace) => {
+        const completion = await chat({ answer: cut, fullTrace }).complete();
+
+        expect(reasoningOf(completion)).toBe("Both criteria are met.");
+        expect(completion.input_fitted).toEqual({
+          original_tokens: 100_000,
+          fitted_tokens: 13_500,
+        });
+      },
+    );
 
     /** @scenario "A caller that disconnects stops the judge's legs" */
     it("passes the request's stop signal to the judge leaf", async () => {

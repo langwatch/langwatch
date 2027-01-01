@@ -81,18 +81,32 @@ export class JudgePreviewChatService {
       ...call,
       ...(signal ? { signal } : {}),
     });
+    const judged = judgedOrThrow(answer);
     return judgePreviewChatCompletionOf({
-      answer: judgedOrThrow(answer),
+      answer: judged,
       call,
       id,
       createdAtSeconds,
+      saysWhatWasCut: await this.saysWhatWasCut({ projectId, judged }),
     });
+  }
+
+  /** The flag is read only for a verdict whose call was cut, the one answer it changes. */
+  private async saysWhatWasCut({
+    projectId,
+    judged,
+  }: {
+    projectId: string;
+    judged: JudgedScenario;
+  }): Promise<boolean> {
+    if (judged.phase !== "verdict" || !judged.textFitting) return false;
+    return this.deps.availability.isFullTraceOn({ projectId });
   }
 }
 
-function judgedOrThrow(
-  answer: InstantEvalScenarioJudgeAnswer,
-): Extract<InstantEvalScenarioJudgeAnswer, { outcome: "judged" }> {
+type JudgedScenario = Extract<InstantEvalScenarioJudgeAnswer, { outcome: "judged" }>;
+
+function judgedOrThrow(answer: InstantEvalScenarioJudgeAnswer): JudgedScenario {
   if (answer.outcome === "judged") return answer;
   if (answer.outcome === "unavailable" || answer.code === "instant_eval_hosted_unreadable") {
     throw new JudgePreviewUnavailableError();

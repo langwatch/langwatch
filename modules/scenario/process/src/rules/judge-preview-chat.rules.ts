@@ -162,18 +162,21 @@ export function judgePreviewChatCompletionOf({
   call,
   id,
   createdAtSeconds,
+  saysWhatWasCut = false,
 }: {
   answer: JudgedAnswer;
   call: JudgePreviewLeafCall;
   id: string;
   createdAtSeconds: number;
+  /** Whether the verdict's reasoning says that the call itself was cut to fit the judge. */
+  saysWhatWasCut?: boolean;
 }): JudgePreviewChatCompletion {
   const toolCall =
     answer.phase === "decision"
       ? { name: INSTANT_EVAL_SCENARIO_DECISION_TOOLS[answer.decision], arguments: {} }
       : {
           name: INSTANT_EVAL_SCENARIO_VERDICT_TOOL,
-          arguments: verdictArgumentsOf({ answer, call }),
+          arguments: verdictArgumentsOf({ answer, call, saysWhatWasCut }),
         };
   const { textFitting } = answer.phase === "verdict" ? answer : { textFitting: undefined };
   return completionOf({
@@ -263,9 +266,11 @@ function completionOf({
 function verdictArgumentsOf({
   answer,
   call,
+  saysWhatWasCut,
 }: {
   answer: Extract<JudgedAnswer, { phase: "verdict" }>;
   call: JudgePreviewLeafCall;
+  saysWhatWasCut: boolean;
 }) {
   const textByKey = new Map(call.criteria.map(({ key, text }) => [key, text]));
   return {
@@ -281,7 +286,7 @@ function verdictArgumentsOf({
     ),
     reasoning: [
       answer.reasoning ?? summaryOf({ answer, call }),
-      ...shortenedNotesOf({ answer, call }),
+      ...shortenedNotesOf({ answer, call, saysWhatWasCut }),
     ].join("\n\n"),
   };
 }
@@ -293,12 +298,15 @@ const VALUE_CUT_NOTE =
 function shortenedNotesOf({
   answer: { textFitting },
   call,
+  saysWhatWasCut,
 }: {
   answer: Extract<JudgedAnswer, { phase: "verdict" }>;
   call: JudgePreviewLeafCall;
+  saysWhatWasCut: boolean;
 }): readonly string[] {
   const valueNotes = isJudgePreviewValueCut(call.llmCall.user) ? [VALUE_CUT_NOTE] : [];
-  if (!textFitting) return valueNotes;
+  // A run with shortened values started with the full trace, whatever the flag says by now.
+  if (!textFitting || !(saysWhatWasCut || valueNotes.length > 0)) return valueNotes;
   const [read, whole] = [textFitting.fittedTokens, textFitting.originalTokens].map((tokens) =>
     tokens.toLocaleString("en-US"),
   );

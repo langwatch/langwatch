@@ -11,10 +11,14 @@ import {
   INSTANT_EVALS_HOSTED_DISABLED_FLAG,
   type InstantEvalJudgeApi,
 } from "@langwatch/instant-eval-judge-contract";
+import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { JudgePreviewUnavailableError } from "@langwatch/scenario-contract";
 
 export const JUDGE_PREVIEW_FLAG_KEY = "release_langwatch_judge_preview";
+export const JUDGE_FULL_TRACE_FLAG_KEY = "release_langwatch_judge_full_trace";
+
+const logger = createLogger("langwatch:scenario:judge-preview");
 
 const PICK_ANOTHER = "Pick another judge model on the scenario, the suite or in Default models.";
 /** The one refusal for an install that is not LangWatch Cloud, before a run or on a call. */
@@ -71,5 +75,19 @@ export class JudgePreviewAvailabilityService {
     // at its first turn, so the run is refused before it starts instead.
     const isConfigured = await this.deps.judges.isScenarioJudgeConfigured();
     return isConfigured ? { isAvailable: true } : { isAvailable: false, message: NOT_CONFIGURED };
+  }
+
+  /** Whether the judge is shown a long trace's contents; a flag that cannot be read is off. */
+  async isFullTraceOn({ projectId }: { projectId: string }): Promise<boolean> {
+    if (!this.deps.isSaas) return false;
+    try {
+      const organizationId = await this.deps.projects.findOrganizationId(projectId);
+      if (!organizationId) return false;
+      const target = { kind: "project", projectId, organizationId } as const;
+      return await this.deps.featureFlags.isEnabled(JUDGE_FULL_TRACE_FLAG_KEY, target);
+    } catch (error) {
+      logger.warn({ projectId, error }, "The full trace flag could not be read, so it is off");
+      return false;
+    }
   }
 }
