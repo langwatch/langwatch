@@ -36,6 +36,7 @@ import {
 import {
   fieldsNeededBy,
   isEmptyValue,
+  judgedValuesOf,
   unmappedFieldMessageOf,
 } from "../rules/evaluation-empty-field.rules.ts";
 import {
@@ -63,6 +64,21 @@ function placeholdersOf(values: Record<string, unknown> | undefined) {
 function givenValueOf({ value, source }: { value: unknown; source: string | undefined }): unknown {
   const isNullSource = value === "null" && source !== "input" && source !== "output";
   return isNullSource ? "" : (value ?? "");
+}
+
+function assertRequiredFieldsMapped({
+  evaluatorType,
+  evaluator,
+  mapped,
+}: {
+  evaluatorType: string;
+  evaluator: { name: string; requiredFields: readonly string[] };
+  mapped: string[];
+}): void {
+  const field = evaluator.requiredFields.find((required) => !mapped.includes(required));
+  if (!field) return;
+  const message = unmappedFieldMessageOf({ field, name: evaluator.name });
+  throw new EvaluatorConfigError(message, { meta: { evaluatorType, field } });
 }
 
 export class EvaluationDataService {
@@ -127,7 +143,9 @@ export class EvaluationDataService {
       protections = INTERNAL_PROTECTIONS,
       renderBudgetTokens,
     } = params;
-    if (params.variables) return this.selectedData({ evaluatorType, variables: params.variables });
+    if (params.variables) {
+      return this.selectedData({ projectId, evaluatorType, variables: params.variables });
+    }
     assertCustomInputsMapped({
       evaluatorType,
       mappings: params.mappings,
@@ -171,11 +189,7 @@ export class EvaluationDataService {
     const filtered = Object.fromEntries(
       fields.map((field) => [field, givenValueOf({ value: data[field], source: sourceOf(field) })]),
     );
-    const field = evaluator.requiredFields.find((required) => !mapped.includes(required));
-    if (field) {
-      const message = unmappedFieldMessageOf({ field, name: evaluator.name });
-      throw new EvaluatorConfigError(message, { meta: { evaluatorType, field } });
-    }
+    assertRequiredFieldsMapped({ evaluatorType, evaluator, mapped });
     const isEmpty = (field: string) =>
       isEmptyValue({ field, value: filtered[field], source: sourceOf(field) });
     // Only a field the check gives no verdict without skips the trace; any other may be empty.
@@ -186,25 +200,54 @@ export class EvaluationDataService {
     const variables = promptVariablesOf(prompt);
     const unmapped = variables.filter((name) => !mapped.includes(name));
     const empty = variables.filter((name) => mapped.includes(name) && isEmpty(name));
+    const judged = await this.judgedValues({
+      projectId,
+      evaluatorType,
+      data: filtered,
+      source: sourceOf("expected_output"),
+    });
     return {
       type: "default",
-      data: filtered,
+      ...judged,
       ...placeholdersOf(params.upstream),
       ...(unmapped.length === 0 ? {} : { unmapped }),
       ...(empty.length === 0 ? {} : { empty }),
     };
   }
 
+  /** With the editor off a judge reads the mapped values as they are. */
+  private async judgedValues({
+    projectId,
+    evaluatorType,
+    data,
+    source,
+  }: {
+    projectId: string;
+    evaluatorType: string;
+    data: Record<string, unknown>;
+    source?: string | undefined;
+  }): Promise<ReturnType<typeof judgedValuesOf>> {
+    if (!isLlmJudgeEvaluator(evaluatorType)) return { data };
+    const judged = judgedValuesOf({ data, source });
+    if (judged.data === data && !judged.isNullText) return { data };
+    // The flag is read only for a run it changes.
+    return (await this.deps.editorFlag?.isOn(projectId)) ? judged : { data };
+  }
+
   /** The statement's variables as the evaluator reads them; a selected empty string stays one. */
-  private selectedData({
+  private async selectedData({
+    projectId,
     evaluatorType,
     variables,
   }: {
+    projectId: string;
     evaluatorType: string;
     variables: Record<string, unknown>;
-  }): DataForEvaluation {
+  }): Promise<DataForEvaluation> {
     const built = evaluatorDataOfVariables({ evaluatorType, variables });
-    return built.type === "default" ? { ...built, ...placeholdersOf(variables) } : built;
+    if (built.type !== "default") return built;
+    const judged = await this.judgedValues({ projectId, evaluatorType, data: built.data });
+    return { ...built, ...judged, ...placeholdersOf(variables) };
   }
 
   private async buildTraceData({

@@ -3,7 +3,7 @@ import type { OnlineEvaluationTestInput } from "@langwatch/evaluation-contract";
 import { isLlmJudgeEvaluator, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
 import { callFreeDraftResultOf } from "../../../rules/evaluation-call-free.rules.ts";
-import { evaluatorDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
+import { draftDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
 import type { DraftTestTraceInput } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
@@ -44,7 +44,7 @@ export async function judgeDraftTrace({
       deps.runner.runDraft({
         projectId,
         evaluatorType,
-        data: mapped?.data ?? evaluatorDataOfVariables({ evaluatorType, variables }),
+        data: mapped?.data ?? draftDataOfVariables({ evaluatorType, variables }),
         droppedCategories,
         systemInstructions,
         traceMedia,

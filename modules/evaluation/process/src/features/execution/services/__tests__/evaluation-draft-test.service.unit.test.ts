@@ -594,6 +594,15 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
   });
 
   describe("given a project with a per-minute LangWatchQL limit", () => {
+    /** @scenario "The word null in a trace is judged in a test as in the live run" */
+    it("reads an output that is the word null as text", async () => {
+      const { service, runs } = harness({ traces: { "trace-a": { input: "hi", output: "null" } } });
+
+      await service.test({ input: inputOf(), by: USER });
+
+      expect(runs[0]?.data).toMatchObject({ data: { output: "null" }, isNullText: true });
+    });
+
     /** @scenario "Each trace read counts against the project's LangWatchQL limit" */
     it("counts the keys pass and the page pass for the project", async () => {
       const { service, counted } = harness();

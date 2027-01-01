@@ -104,21 +104,20 @@ type JudgeReads = Readonly<{
   prompt: string;
   data: Readonly<Record<string, unknown>>;
   traceMedia?: JudgeTraceMedia | undefined;
+  isNullText?: boolean | undefined;
 }>;
 
 /** The names a prompt reads that this run has no value for. */
-export function unreadJudgeNamesOf({ prompt, data, traceMedia }: JudgeReads): {
+export function unreadJudgeNamesOf({ prompt, ...run }: JudgeReads): {
   /** Those it reads whatever else is there. */
   blank: string[];
   hasNoContent: boolean;
   /** Every name it has no value for, one only a condition reads too. */
   unread: string[];
 } {
-  const lacksValue = (name: string) => !hasJudgedValue({ name, data, traceMedia });
+  const lacksValue = (name: string) => !hasJudgedValue({ name, ...run });
   const named = promptVariablesOf(prompt);
-  const blank = promptVariablesOf(settledJudgePromptOf({ prompt, data, traceMedia })).filter(
-    lacksValue,
-  );
+  const blank = promptVariablesOf(settledJudgePromptOf({ prompt, ...run })).filter(lacksValue);
   const unread = named.filter(lacksValue);
   return { blank, hasNoContent: named.length > 0 && unread.length === named.length, unread };
 }

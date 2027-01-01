@@ -224,7 +224,7 @@ export function findMissingGuardrailVariables({
 }
 
 /** What a judge reads as the conversation of a thread that starts with this request. */
-const NO_EARLIER_MESSAGES = "(no earlier messages in this conversation)";
+export const NO_EARLIER_MESSAGES = "(no earlier messages in this conversation)";
 
 const textOf = (value: unknown): string =>
   typeof value === "string" ? value : JSON.stringify(value);

@@ -111,6 +111,13 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And with the new editor on the run ends as it does for any moved check
 
   @integration
+  Scenario: The new editor decides how a moved check reads an empty list and the word null
+    Given a moved check whose question no member changed
+    When a run gives it an empty conversation, an expected output from an empty list, or an output that is the word null
+    Then with release_online_evaluations_editor off the run ends as it did by the old id
+    And with it on an empty conversation and an empty list skip the run, and the word null on a trace is judged as text
+
+  @integration
   Scenario: With the new editor off a guardrail on a moved check answers without the field
     Given a project with release_online_evaluations_editor off and a moved check whose question a member changed
     When a guardrail call over the API or the gateway leaves out a field the check required
@@ -147,6 +154,20 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When a scenario grades with it, a dataset row is evaluated with it, or a member tests it in the editor
     Then the result is an error that names the field and no model is asked
     And with the new editor on an online evaluation skips the trace and says why
+
+  @unit
+  Scenario: A guardrail on a moved check reads the conversation it was sent
+    Given a project with the new editor on and a moved query resolution on an ordinary model
+    When a guardrail call sends a conversation with a turn
+    Then its judge is asked, and the call is not answered as an empty conversation
+    And a call without a conversation, or with one that has no turn, is still skipped
+
+  @unit
+  Scenario: A moved check judges an output that is the word null
+    Given a project with the new editor on and an online evaluation of a moved answer match
+    When a trace's output is the word null
+    Then its judge is asked
+    And an expected output read from metadata as null is still no value, so the trace is skipped
 
   @unit
   Scenario: A moved check online with the new editor off is judged as before

@@ -23,6 +23,7 @@ import {
   TRACE,
 } from "../../../../__tests__/support/moved-judge-runs.fixtures.ts";
 import { INTERNAL_PROTECTIONS } from "../../../../rules/evaluation-read-protections.rules.ts";
+import { guardrailDataOf } from "../../../../rules/guardrail-call.rules.ts";
 import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 
 type Fields = Record<string, unknown>;
@@ -94,6 +95,11 @@ const atGateway: Run = ({ service, saved, sent }) => {
     data: { type: "default", data },
   });
 };
+/** A guardrail over the API with the editor on, where a judge gets the conversation beside its fields. */
+const failsClosed: Run = ({ service, saved, sent }) => {
+  const data = guardrailDataOf({ checkType: saved.evaluatorType, settings: saved.settings, sent });
+  return service.executeForData({ ...lineage, ...saved, isGuardrail: true, data });
+};
 /** The API refuses a call by the old id without a required field before it runs the check. */
 const overApi =
   (isGuardrail: boolean): Run =>
@@ -131,17 +137,20 @@ async function endOf({
   writtenFor,
   saved,
   lack,
+  sent = sentWithout(lack),
+  isEditorOn = false,
 }: {
   run: Run;
   writtenFor: string[];
   saved: Saved;
   lack: Lack;
+  sent?: Fields;
+  isEditorOn?: boolean;
 }) {
-  const sent = sentWithout(lack);
   // The hosted product never judged moderation, before or after.
   const isSaas = ![saved.evaluatorType, ...writtenFor].includes("openai/moderation");
   const trace = traceOf(sent);
-  const { service, sent: asked } = setup({ writtenFor, isSaas, isEditorOn: false, trace });
+  const { service, sent: asked } = setup({ writtenFor, isSaas, isEditorOn, trace });
   const ended = await run({ service, saved, sent }).then(
     (result) => {
       const { status, details } = result as { status: string; details?: string };
@@ -205,6 +214,44 @@ describe("a run that lacks a field, with the new editor off", () => {
         asked: [],
       });
     }
+  });
+
+  const judged = { status: "processed", details: undefined };
+  const noTurns = skipped("Skipped: the conversation is empty.");
+  const [asGuardrail, mapped] = [{ off: overApi(true), on: failsClosed }, online(ALL_MAPPED)];
+  const fromList = online(EXPECTED_FROM_LIST);
+  /** @scenario "The new editor decides how a moved check reads an empty list and the word null" */
+  it.each([
+    ["langevals/query_resolution", { conversation: [] }, asGuardrail, noTurns, noTurns],
+    ["langevals/query_resolution", {}, asGuardrail, judged, judged],
+    [
+      "ragas/bleu_score",
+      { contexts: [] },
+      { off: fromList, on: fromList },
+      refused("expected_output"),
+      refused("expected_output"),
+    ],
+    [
+      "langevals/llm_answer_match",
+      { output: "null" },
+      { off: mapped, on: mapped },
+      judged,
+      judged,
+    ],
+  ])("%s with %j: as its old id with the editor off", async (type, given, run, off, on) => {
+    const { before, after } = savedOf(type, {});
+    const sent = { ...ALL, ...given };
+    const shared = { lack: { fields: [], how: "missing" } as Lack, sent };
+    const asMoved = { ...shared, saved: after, writtenFor: [type] };
+
+    const old = await endOf({ ...shared, run: run.off, saved: before, writtenFor: [] });
+    const moved = await endOf({ ...asMoved, run: run.off });
+    const withEditor = await endOf({ ...asMoved, run: run.on, isEditorOn: true });
+
+    expect(moved).toEqual(old);
+    expect(moved.ended).toEqual(off);
+    expect(withEditor.ended).toEqual(on);
+    expect(withEditor.asked).toHaveLength(on === judged ? 1 : 0);
   });
 
   /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
