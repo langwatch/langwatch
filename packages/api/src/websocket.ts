@@ -410,16 +410,16 @@ async function admitThroughDoor({
   request: IncomingMessage;
   path: string;
 }): Promise<Admission<WebSocketCaller>> {
-  const asked = requestOf(request);
-  recordRouteTemplate(asked, `GET ${path}`);
-  const question = {
-    request: asked,
-    permission: door.permission,
-    permissions: [door.permission],
-    ...(door.keyKinds ? { keyKinds: door.keyKinds } : {}),
-    ...(door.legacyKeyScopes ? { legacyKeyScopes: door.legacyKeyScopes } : {}),
-  };
   try {
+    const asked = requestOf(request);
+    recordRouteTemplate(asked, `GET ${path}`);
+    const question = {
+      request: asked,
+      permission: door.permission,
+      permissions: [door.permission],
+      ...(door.keyKinds ? { keyKinds: door.keyKinds } : {}),
+      ...(door.legacyKeyScopes ? { legacyKeyScopes: door.legacyKeyScopes } : {}),
+    };
     const caller = await identity.authenticate(question);
     const credential = projectCredentialOfRequest(asked);
     // The door is told the admitted kinds; the protocol still refuses one it let through.

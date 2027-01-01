@@ -1,4 +1,5 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
+import { connect } from "node:net";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
@@ -63,6 +64,33 @@ function upgradeStatus(port: number, path: string): Promise<number | undefined> 
     req.once("upgrade", () => resolve(101));
     req.once("error", reject);
     req.end();
+  });
+}
+
+/** Upgrades with the target as written; answers the status line and the first short text frame. */
+function upgradeReadingFirstFrame(
+  port: number,
+  target: string,
+): Promise<{ statusLine: string; firstFrame: string }> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ port, host: "127.0.0.1" });
+    let received = Buffer.alloc(0);
+    socket.on("data", (chunk: Buffer) => {
+      received = Buffer.concat([received, chunk]);
+      const frameAt = received.indexOf("\r\n\r\n") + 4;
+      const length = received[frameAt + 1] ?? 0;
+      if (frameAt < 4 || received.length < frameAt + 2 + length) return;
+      resolve({
+        statusLine: received.subarray(0, received.indexOf("\r\n")).toString("utf8"),
+        firstFrame: received.subarray(frameAt + 2, frameAt + 2 + length).toString("utf8"),
+      });
+      socket.destroy();
+    });
+    socket.once("error", reject);
+    socket.write(
+      `GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n` +
+        "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+    );
   });
 }
 
@@ -263,6 +291,28 @@ describe("WebSocketHost", () => {
           app: "agent",
           refused: { projects: [{ id: "project_1", name: "Project" }] },
         });
+      } finally {
+        await stop();
+      }
+    });
+
+    /** @scenario "An upgrade to a project-door socket whose address cannot be read opens for a refusal" */
+    it("opens the socket for a refusal when the address carries credentials, and admits the next upgrade", async () => {
+      const { port, stop } = await serve(true);
+      try {
+        const { statusLine, firstFrame: refusal } = await upgradeReadingFirstFrame(
+          port,
+          "//a:b@x/doored",
+        );
+
+        expect(statusLine).toBe("HTTP/1.1 101 Switching Protocols");
+        expect(JSON.parse(refusal)).toEqual({ app: "agent" });
+        await expect(
+          firstFrame(`ws://127.0.0.1:${port}/doored`, {
+            authorization: "Bearer key",
+            "x-project-id": "project_1",
+          }),
+        ).resolves.toEqual({ app: "agent", admitted: "project_1" });
       } finally {
         await stop();
       }
