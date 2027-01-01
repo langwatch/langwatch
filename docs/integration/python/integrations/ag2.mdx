@@ -1,0 +1,140 @@
+---
+title: AG2 Instrumentation
+sidebarTitle: AG2
+description: Send AG2 agent traces to LangWatch with the built-in telemetry middleware to see agent turns, model calls and tool executions.
+keywords: ag2, python, sdk, instrumentation, opentelemetry, langwatch, tracing, multi-agent
+---
+
+LangWatch integrates with [AG2](https://docs.ag2.ai/) through its built-in `TelemetryMiddleware`, which records agent turns, model calls and tool executions as OpenTelemetry spans.
+
+<Info>
+  This page covers AG2 1.0 and later (`import ag2`). If your code has `import autogen`, see [AutoGen](/integration/python/integrations/autogen).
+</Info>
+
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
+## Installation
+
+<CodeGroup>
+```bash pip
+pip install langwatch "ag2[openai,tracing]"
+```
+
+```bash uv
+uv add langwatch "ag2[openai,tracing]"
+```
+
+</CodeGroup>
+
+## Usage
+
+Set your keys in the environment:
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
+
+Call `langwatch.setup()` first, then add `TelemetryMiddleware` to your agent. The middleware uses the tracer provider that LangWatch sets up.
+
+```python
+import asyncio
+
+import langwatch
+from ag2 import Agent
+from ag2.config import OpenAIResponsesConfig
+from ag2.middleware.builtin import TelemetryMiddleware
+
+langwatch.setup()
+
+agent = Agent(
+    "assistant",
+    prompt="You are a helpful assistant.",
+    config=OpenAIResponsesConfig(model="gpt-6-luna"),
+    middleware=[TelemetryMiddleware(agent_name="assistant")],
+)
+
+
+async def main():
+    reply = await agent.ask("What is the capital of France?")
+    print(await reply.content())
+
+
+asyncio.run(main())
+```
+
+Add the middleware to every agent you want to trace.
+
+## Without the LangWatch SDK
+
+If your application already configures OpenTelemetry, export the spans to LangWatch over OTLP instead. Install the HTTP exporter:
+
+```bash
+pip install opentelemetry-exporter-otlp-proto-http
+```
+
+Then pass your tracer provider to the middleware:
+
+```python
+import asyncio
+import os
+
+from ag2 import Agent
+from ag2.config import OpenAIResponsesConfig
+from ag2.middleware.builtin import TelemetryMiddleware
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+tracer_provider = TracerProvider()
+tracer_provider.add_span_processor(
+    BatchSpanProcessor(
+        OTLPSpanExporter(
+            endpoint="https://app.langwatch.ai/api/otel/v1/traces",
+            headers={"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"},
+        )
+    )
+)
+
+agent = Agent(
+    "assistant",
+    prompt="You are a helpful assistant.",
+    config=OpenAIResponsesConfig(model="gpt-6-luna"),
+    middleware=[
+        TelemetryMiddleware(tracer_provider=tracer_provider, agent_name="assistant")
+    ],
+)
+
+
+async def main():
+    reply = await agent.ask("What is the capital of France?")
+    print(await reply.content())
+
+
+asyncio.run(main())
+```
+
+## Leave message content out
+
+AG2 records messages, tool arguments and tool results in the spans by default. To send the spans without them, turn content capture off:
+
+```python
+TelemetryMiddleware(agent_name="assistant", capture_content=False)
+```
+
+Error messages are still sent.
+
+## Check it worked
+
+Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the agent turn and its model calls.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the script runs in, and that the agent has `TelemetryMiddleware` in its `middleware` list.
+
+## Related
+
+- [Capturing RAG](/integration/python/tutorials/capturing-rag) - Learn how to capture RAG data from retrievers and tools
+- [Capturing Metadata and Attributes](/integration/python/tutorials/capturing-metadata) - Add custom metadata and attributes to your traces and spans
+- [Capturing Evaluations & Guardrails](/integration/python/tutorials/capturing-evaluations-guardrails) - Log evaluations and implement guardrails in your AG2 applications

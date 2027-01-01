@@ -100,8 +100,8 @@ otel:
 
 ```java
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -112,8 +112,8 @@ class ChatController {
     this.chatClient = builder.build();
   }
 
-  @GetMapping("/chat")
-  String chat(@RequestParam String message) {
+  @PostMapping("/chat")
+  String chat(@RequestBody String message) {
     return chatClient.prompt().user(message).call().content();
   }
 }

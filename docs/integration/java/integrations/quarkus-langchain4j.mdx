@@ -1,0 +1,125 @@
+---
+title: Quarkus LangChain4j (Java) Integration
+sidebarTitle: Quarkus LangChain4j
+description: Send Quarkus LangChain4j traces to LangWatch over OpenTelemetry to see AI service calls, model calls and tool executions.
+keywords: java, quarkus, langchain4j, quarkus langchain4j, opentelemetry, langwatch, tracing, observability
+---
+
+[Quarkus LangChain4j](https://docs.quarkiverse.io/quarkus-langchain4j/dev/) creates spans for AI services, model calls and tools when the `quarkus-opentelemetry` extension is part of your application. Point its OTLP exporter at LangWatch to see them there.
+
+## Prerequisites
+
+- A Quarkus application with a Quarkus LangChain4j model extension, such as `quarkus-langchain4j-openai`
+- An API key for your model provider
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
+## Setup
+
+<Steps>
+<Step title="Add the OpenTelemetry extension">
+
+```xml pom.xml
+<dependency>
+  <groupId>io.quarkus</groupId>
+  <artifactId>quarkus-opentelemetry</artifactId>
+</dependency>
+```
+
+</Step>
+
+<Step title="Set the environment variables">
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
+
+</Step>
+
+<Step title="Point the exporter at LangWatch">
+  Use the base endpoint. Quarkus adds `/v1/traces` to it.
+
+```properties application.properties
+quarkus.langchain4j.openai.api-key=${OPENAI_API_KEY}
+quarkus.langchain4j.openai.chat-model.model-name=gpt-6-luna
+
+quarkus.otel.exporter.otlp.traces.protocol=http/protobuf
+quarkus.otel.exporter.otlp.traces.endpoint=https://app.langwatch.ai/api/otel
+quarkus.otel.exporter.otlp.traces.headers=Authorization=Bearer ${LANGWATCH_API_KEY}
+
+# Quarkus 4 sends 10% of the traces in production by default. This sends all of them
+quarkus.otel.traces.sampler.arg=1.0
+
+# Without these two lines, Quarkus also sends logs and metrics to a collector on localhost
+quarkus.otel.logs.enabled=false
+quarkus.otel.metrics.enabled=false
+```
+
+</Step>
+
+<Step title="Turn on message content">
+  Quarkus LangChain4j leaves prompts, completions and tool content out of its spans by default. Add these properties to see them in LangWatch:
+
+```properties application.properties
+quarkus.langchain4j.tracing.include-prompt=true
+quarkus.langchain4j.tracing.include-completion=true
+quarkus.langchain4j.tracing.include-tool-arguments=true
+quarkus.langchain4j.tracing.include-tool-result=true
+```
+
+  <Warning>
+    This content can hold personal data and secrets. Leave the properties out to keep it out of the spans. Names, timings and token counts are still sent.
+  </Warning>
+</Step>
+
+<Step title="Call an AI service">
+  Each method of an AI service creates its own span. A minimal service and an endpoint that calls it:
+
+```java
+import dev.langchain4j.service.SystemMessage;
+import dev.langchain4j.service.UserMessage;
+import io.quarkiverse.langchain4j.RegisterAiService;
+
+@RegisterAiService
+public interface PoemAiService {
+
+  @SystemMessage("You are a professional poet")
+  @UserMessage("Write a poem about {topic}. The poem should be {lines} lines long.")
+  String writeAPoem(String topic, int lines);
+}
+```
+
+```java
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+
+@Path("/poem")
+public class PoemResource {
+
+  private final PoemAiService service;
+
+  public PoemResource(PoemAiService service) {
+    this.service = service;
+  }
+
+  @GET
+  public String poem() {
+    return service.writeAPoem("Quarkus", 4);
+  }
+}
+```
+
+</Step>
+</Steps>
+
+## Check it worked
+
+Start the application and open `/poem`. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the HTTP request, the `langchain4j.aiservices.PoemAiService.writeAPoem` span and the model call under it.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the application runs in, and that the endpoint ends at `/api/otel`. Check the key itself too: with the default log level, Quarkus does not report a refused key. If only some traces appear, check `quarkus.otel.traces.sampler.arg`.
+
+## Related
+
+- [OpenTelemetry Integration Guide](/integration/opentelemetry/guide) - The endpoint and headers for any OpenTelemetry exporter
+- [Capturing Metadata and Attributes](/integration/python/tutorials/capturing-metadata) - Add custom metadata and attributes to your traces and spans
+- [Capturing Evaluations & Guardrails](/integration/python/tutorials/capturing-evaluations-guardrails) - Log evaluations and implement guardrails
