@@ -97,6 +97,9 @@ func buildMessagesResponsesRequest(
 	case mistral:
 		toolDocuments = prepareMistralDocuments(anthReq.Messages)
 	default:
+		if err := prepareTranslatedContentDocuments(anthReq.Messages); err != nil {
+			return nil, err
+		}
 		noteToolResultDocuments(bfCtx, anthReq.Messages)
 	}
 
