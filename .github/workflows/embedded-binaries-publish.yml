@@ -65,7 +65,11 @@ jobs:
           # from a glibc-arm64 host — added complexity we'll only invest in
           # if real Alpine-arm64 demand surfaces. Alpine x64 covers the
           # common dev-container case.
-          - { platform: linux-x64-musl, runner: ubuntu-latest, container: "mirror.gcr.io/library/alpine:3.19" }
+          - {
+              platform: linux-x64-musl,
+              runner: ubuntu-latest,
+              container: "mirror.gcr.io/library/alpine:3.19",
+            }
 
     env:
       AWS_REGION: eu-central-1
