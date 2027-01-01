@@ -72,7 +72,7 @@ function queriesOver({
   return TriggerQueryService.create({
     analytics: createApiFixture<AnalyticsApi>({ describeLangWatchQLStatement }),
     monitors: createApiFixture<MonitorApi>({
-      findById: async ({ id }) => followUpMonitor({ id }),
+      findById: async ({ id }) => ({ ...followUpMonitor({ id }), evaluator: null }),
     }),
     triggers: {
       findAllByProjectId: async () => [],
