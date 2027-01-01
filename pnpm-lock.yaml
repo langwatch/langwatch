@@ -17143,6 +17143,9 @@ importers:
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
+      '@langwatch/automation-contract':
+        specifier: workspace:*
+        version: link:../../automation/contract
       '@langwatch/data-retention-contract':
         specifier: workspace:*
         version: link:../../data-retention/contract
