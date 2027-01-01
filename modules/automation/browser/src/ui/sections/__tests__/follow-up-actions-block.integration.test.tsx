@@ -21,6 +21,7 @@ const reads = vi.hoisted(() => ({
   save: vi.fn(),
   testFire: vi.fn(),
   count: 0,
+  hidesVariables: false,
   setTriggerById: vi.fn(),
   invalidateTriggerById: vi.fn(),
 }));
@@ -45,6 +46,9 @@ vi.mock("../../../behavior/automation-api.ts", () => {
             return { data: reads.followUps };
           },
         }),
+      },
+      getFollowUpPrivacy: {
+        useQuery: () => settled({ hidesVariables: reads.hidesVariables }),
       },
       countFollowUpActions: { useQuery: () => settled({ count: reads.count }) },
       saveFollowUpActions: { useMutation: () => ({ mutateAsync: reads.save, isPending: false }) },
@@ -207,6 +211,7 @@ function renderBlock(
 describe("FollowUpActionsBlock", () => {
   beforeEach(() => {
     reads.followUps = [];
+    reads.hidesVariables = false;
     reads.refetchFails = false;
     reads.refetchGate = undefined;
     reads.slack = [{ id: "slack-1", name: "#refunds", kind: "INCOMING_WEBHOOK" }];
@@ -1046,6 +1051,32 @@ describe("FollowUpActionsBlock", () => {
           input,
           notes: { source: "matched_result", key: "Reason" },
         });
+      });
+
+      /** @scenario "A mapped variable says why its column stays empty in a project with restricted data" */
+      it.each([
+        {
+          hidesVariables: true,
+          lines: ["Some data is restricted in this project, so these columns stay empty: input."],
+        },
+        { hidesVariables: false, lines: [] },
+      ])("names the empty columns when hidden is $hidesVariables", async (given) => {
+        reads.hidesVariables = given.hidesVariables;
+        reads.datasets = [{ id: "ds-1", name: "Fails", columnTypes: columnsOf("input", "reason") }];
+        const mapping = {
+          input: { source: "matched_result", key: "input" },
+          reason: { source: "matched_result", key: "Reason" },
+        };
+        reads.followUps = [toDataset({ datasetMapping: { mapping, expansions: [] } })];
+        renderBlock();
+        await userEvent.click(screen.getByRole("button", { name: "Change Add to dataset" }));
+        await waitFor(() => expect(valueOf("input")).toBeInTheDocument());
+
+        const lines = screen.queryAllByTestId("follow-up-restricted-columns");
+        expect(lines.map((line) => line.textContent)).toEqual(given.lines);
+
+        await userEvent.selectOptions(valueOf("input"), "Score");
+        expect(screen.queryByTestId("follow-up-restricted-columns")).toBeNull();
       });
 
       /** @scenario "A saved dataset action with no mapping shows what it fills today" */

@@ -42,6 +42,18 @@ export interface AutomationFollowUpCountSchema extends Named<
 export const automationFollowUpCountSchema: AutomationFollowUpCountSchema =
   automationFollowUpCountSchemaDefinition;
 
+/** What the project's privacy rules keep out of a follow-up's dataset rows. */
+const automationFollowUpPrivacySchemaDefinition = z.object({
+  /** Any restricted trace content or attribute leaves the evaluation's variables empty. */
+  hidesVariables: z.boolean(),
+});
+export interface AutomationFollowUpPrivacySchema extends Named<
+  typeof automationFollowUpPrivacySchemaDefinition
+> {}
+export const automationFollowUpPrivacySchema: AutomationFollowUpPrivacySchema =
+  automationFollowUpPrivacySchemaDefinition;
+export type AutomationFollowUpPrivacy = z.infer<typeof automationFollowUpPrivacySchema>;
+
 /** A statement to describe while the author types; monitorId checks it names that evaluation. */
 const automationApiDescribeQueryInputSchemaDefinition = z.object({
   projectId: z.string(),

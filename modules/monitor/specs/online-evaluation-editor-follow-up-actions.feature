@@ -158,6 +158,13 @@ Feature: Follow-up actions in the online evaluation editor
       And the save keeps the other columns as they were
 
     @integration
+    Scenario: A mapped variable says why its column stays empty in a project with restricted data
+      Given the project restricts some data, so a follow-up leaves the evaluation's variables empty
+      When a column is filled from a variable
+      Then "Some data is restricted in this project, so these columns stay empty: input." shows
+      And nothing shows once no column takes a variable, or in a project with no restricted data
+
+    @integration
     Scenario: A saved dataset action with no mapping shows what it fills today
       Given an "Add to dataset" action saved before columns could be mapped
       When the member opens it

@@ -194,6 +194,10 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
       }),
     }))
 
+    .procedure("getFollowUpPrivacy")
+    .withPermission("triggers:view")
+    .handle(({ app, input }) => app.getFollowUpPrivacy({ projectId: input.projectId }))
+
     // The save removes every live action left out of the set, so it asks delete beside update.
     .procedure("saveFollowUpActions")
     .sendsToUrl({ when: savesWebhookFollowUp })

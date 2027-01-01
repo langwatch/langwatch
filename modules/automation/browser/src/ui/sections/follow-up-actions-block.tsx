@@ -26,11 +26,13 @@ import {
   useFollowUpActions,
   useFollowUpDestinations,
   useFollowUpParticipants,
+  useHidesFollowUpVariables,
   useSaveFollowUpActions,
 } from "../../behavior/use-follow-up-actions.ts";
 import {
   matchedResultFieldsOf,
   startingResultMapping,
+  variableColumnsOf,
 } from "../../features/authoring/model/dataset-mapping.ts";
 import { AddParticipants } from "../../features/authoring/ui/sections/add-participants.tsx";
 import { DatasetMappingEditor } from "../../features/authoring/ui/sections/dataset-mapping-editor.tsx";
@@ -198,12 +200,14 @@ function AlertSettings({
 }
 
 function DatasetSettings({
+  projectId,
   state,
   onChange,
   datasets,
   variables,
   onDone,
 }: {
+  projectId: string;
   state: FollowUpBlockState;
   onChange: (state: FollowUpBlockState) => void;
   datasets: readonly FollowUpDatasetRef[];
@@ -213,6 +217,9 @@ function DatasetSettings({
 }) {
   const { datasetId, kept } = state.dataset;
   const fields = matchedResultFieldsOf(variables);
+  const mapping = keptMappingOf(kept);
+  const hidesVariables = useHidesFollowUpVariables({ projectId });
+  const emptyColumns = hidesVariables && mapping ? variableColumnsOf(mapping) : [];
   const columnsOfDataset = (id: string) => datasets.find((d) => d.id === id)?.columns ?? [];
   const columns = columnsOfDataset(datasetId);
   const setDataset = (dataset: Partial<FollowUpBlockState["dataset"]>) =>
@@ -242,12 +249,16 @@ function DatasetSettings({
           <DatasetMappingEditor
             key={datasetId}
             columns={[...columns]}
-            mapping={
-              keptMappingOf(kept) ?? startingResultMapping({ columns, fields, readsTrace: false })
-            }
+            mapping={mapping ?? startingResultMapping({ columns, fields, readsTrace: false })}
             matchedResultFields={fields}
             onMappingChange={(datasetMapping) => setDataset({ kept: { ...kept, datasetMapping } })}
           />
+          {emptyColumns.length > 0 && (
+            <Text textStyle="xs" color="fg.muted" data-testid="follow-up-restricted-columns">
+              Some data is restricted in this project, so these columns stay empty:{" "}
+              {emptyColumns.join(", ")}.
+            </Text>
+          )}
         </Box>
       )}
     </FollowUpSettings>
@@ -456,6 +467,7 @@ function FollowUpChips({
       )}
       {open === "dataset" && state.dataset.on && (
         <DatasetSettings
+          projectId={projectId}
           state={state}
           onChange={setState}
           datasets={datasets}

@@ -111,6 +111,13 @@ Feature: A dataset trigger on a query appends the columns its query selects
       When the project hides trace output, or restricts an attribute
       Then the row holds the matched result, with the variables' columns empty
 
+    @unit
+    Scenario: The editor learns when a privacy rule empties the evaluation's variables
+      Given a project that hides trace output, or restricts an attribute
+      When the follow-up's editor asks what the privacy rules keep out
+      Then the answer says the evaluation's variables stay empty
+      And in a project with no such rule it says they are filled
+
   Rule: A sample rate keeps a stable share of matches
 
     @unit

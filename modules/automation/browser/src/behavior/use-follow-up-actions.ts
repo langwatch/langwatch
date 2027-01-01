@@ -31,6 +31,15 @@ export function useFollowUpActions({
   );
 }
 
+/** Whether a privacy rule leaves the evaluation's variables out of a follow-up's dataset rows. */
+export function useHidesFollowUpVariables({ projectId }: { projectId: string }): boolean {
+  const privacy = api.automation.getFollowUpPrivacy.useQuery(
+    { projectId },
+    { enabled: !!projectId },
+  );
+  return privacy.data?.hidesVariables === true;
+}
+
 /** How many live follow-up actions an evaluation has, for its delete prompt. */
 export function useFollowUpActionCount({
   projectId,

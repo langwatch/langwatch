@@ -52,6 +52,17 @@ describe("given a member who may view automations but not edit them", () => {
     expect(await caller.countFollowUpActions(SCOPE)).toEqual({ count: 2 });
   });
 
+  it("is told whether a privacy rule empties the variables", async () => {
+    const caller = mount({
+      permits: viewer,
+      app: { getFollowUpPrivacy: async () => ({ hidesVariables: true }) },
+    });
+
+    expect(await caller.getFollowUpPrivacy({ projectId: SCOPE.projectId })).toEqual({
+      hidesVariables: true,
+    });
+  });
+
   it("describes a query and lists the follow-up actions", async () => {
     const caller = mount({
       permits: viewer,

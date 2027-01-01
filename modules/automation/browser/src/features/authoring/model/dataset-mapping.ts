@@ -90,6 +90,14 @@ export function matchedResultFieldsOf(variables: readonly string[]): readonly Ma
   ];
 }
 
+/** The columns filled from one of the evaluation's variables, not from the result's own values. */
+export function variableColumnsOf(mapping: DatasetMapping): string[] {
+  const own = new Set(RESULT_FIELDS.map(({ key }) => key));
+  return Object.entries(mapping.mapping)
+    .filter(([, { source, key }]) => source === MATCHED_RESULT_SOURCE && !own.has(key ?? ""))
+    .map(([column]) => column);
+}
+
 /** "TraceId", "trace_id" and "trace id" read as one name, as the dataset writer matches them. */
 function looseNameOf(name: string): string {
   return name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
