@@ -48,6 +48,8 @@ const store = vi.hoisted(() => ({
   failNext: [] as string[],
   tested: [] as unknown[],
   testFails: false,
+  /** What each tested row costs, or null when that is not known. */
+  testRowCostUsd: 0.0004 as number | null,
   /** A row whose test answers only once `until` does. */
   held: undefined as { rowId: string; until: Promise<void> } | undefined,
   /** A write that answers only once this does. */
@@ -190,7 +192,7 @@ function answerRow({ id, variables, expected }: SentRow, prompt: string) {
     score: null,
     label: null,
     details: passed ? "It says when it ships." : "It does not say when.",
-    costUsd: 0.0004,
+    costUsd: store.testRowCostUsd,
     expected,
     agrees: expected === null ? null : expected === (passed ? "pass" : "fail"),
   };
@@ -203,7 +205,7 @@ async function answerTest(input: TestInput) {
   return {
     rows: input.rows.map((row) => answerRow(row, input.draft.settings.prompt ?? "")),
     agreement: { matched: 0, compared: 0 },
-    totalCostUsd: 0.0004 * input.rows.length,
+    totalCostUsd: store.testRowCostUsd === null ? null : store.testRowCostUsd * input.rows.length,
     hasLateCosts: false,
   };
 }
@@ -494,6 +496,7 @@ beforeEach(() => {
   store.failNext = [];
   store.tested = [];
   store.testFails = false;
+  store.testRowCostUsd = 0.0004;
   store.held = undefined;
   store.writesUntil = undefined;
   store.previewed = [];
@@ -1092,6 +1095,20 @@ describe("given a saved evaluator no online evaluation uses", () => {
     expect(summary).toHaveTextContent("Fail 1");
     await waitFor(() => expect(summary).toHaveTextContent(/\$0\.0008 · \d+\.\d s/));
     expect(store.writes).toEqual([]);
+  });
+
+  /** @scenario "A run whose cost is not known says so" */
+  it.each([
+    { grants: GRANTS, says: /cost not known · \d+\.\d s/ },
+    { grants: GRANTS.filter((grant) => grant !== "cost:view"), says: /Fail 1\d+\.\d s/ },
+  ])("ends the line with $says", async ({ grants, says }) => {
+    store.testRowCostUsd = null;
+    renderPage({ evaluatorId: "evaluator_1" }, grants);
+    await row("trace_1");
+    await run();
+    await answerIn("trace_2");
+    const summary = screen.getByTestId("judge-test-summary");
+    await waitFor(() => expect(summary).toHaveTextContent(says));
   });
 
   /** @scenario "Run judges the rows with the examples the evaluator learns from" */

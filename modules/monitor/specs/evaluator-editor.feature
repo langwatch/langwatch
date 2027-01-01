@@ -129,6 +129,13 @@ Feature: The evaluator editor
     And the line over the table counts the answers, with what the run cost and took
 
   @integration
+  Scenario: A run whose cost is not known says so
+    Given a member who holds cost:view and a judge that answers without a cost
+    When the member presses Run
+    Then the line over the table reads "cost not known"
+    And a member who does not hold cost:view reads nothing about the cost
+
+  @integration
   Scenario: Run judges the rows with the examples the evaluator learns from
     Given a saved judge that holds an example of a corrected result
     When the member changes the prompt and presses Run

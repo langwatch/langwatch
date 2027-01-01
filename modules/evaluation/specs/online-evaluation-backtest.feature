@@ -97,6 +97,12 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     Then every row's cost and the total cost are empty
 
   @unit
+  Scenario: A backtest whose judge answers at no known price has no total, never 0
+    Given a draft whose judge answers without a cost, as an own decision model does
+    When a member who holds cost:view backtests it
+    Then every row has its verdict and the total cost is null
+
+  @unit
   Scenario: A failing call is that row's error, not the whole backtest's
     Given the evaluator call fails on one row
     When the member backtests the draft

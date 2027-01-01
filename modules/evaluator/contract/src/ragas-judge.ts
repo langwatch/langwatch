@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 import type { EvaluatorJudgeEngine } from "./evaluator-engine.ts";
-import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
+import { AVAILABLE_EVALUATORS, isLlmJudgeEvaluator, isRetiredEvaluatorType } from "./evaluators.ts";
 import {
   contextPrecisionPrompt,
   contextRecallPrompt,
@@ -242,4 +242,10 @@ export function ragasJudgesOf({
 }): RagasJudge[] {
   const judgeOf = Object.hasOwn(JUDGES, evaluatorType) ? JUDGES[evaluatorType] : undefined;
   return judgeOf ? [judgeOf({ settings: settings ?? {} })] : [];
+}
+
+/** Whether a judge model answers this type: an LLM judge, a retired check or a RAGAS evaluator. */
+export function asksJudgeModel(evaluatorType: string): boolean {
+  if (isLlmJudgeEvaluator(evaluatorType) || isRetiredEvaluatorType(evaluatorType)) return true;
+  return ragasJudgesOf({ evaluatorType, settings: {} }).length > 0;
 }

@@ -184,7 +184,7 @@ export function traceBacktestProgressOf({
       matched: answers.reduce((sum, { agreement }) => sum + agreement.matched, 0),
       compared: answers.reduce((sum, { agreement }) => sum + agreement.compared, 0),
     },
-    // One hidden cost hides them all: the member may not see costs.
+    // One null cost leaves the total null: it is hidden from the member, or not known.
     totalCostUsd: costs.length < answers.length ? null : costs.reduce((sum, cost) => sum + cost, 0),
     hasLateCosts: answers.some((answer) => answer.hasLateCosts),
   };

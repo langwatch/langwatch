@@ -100,6 +100,36 @@ type JudgedAnswer = {
   judgedOn?: JudgeMediaView["judgedOn"];
 };
 
+/** The call's price; none for an own model, whose provider bills it at a price not known here. */
+function pricedAs({
+  resolved,
+  answer: { priceUsd },
+}: {
+  resolved: DecisionResolution;
+  answer: Readonly<{ priceUsd: number }>;
+}): { priceUsd?: number } {
+  return resolved.kind === "own" ? {} : { priceUsd };
+}
+
+/** The verdict a judge's answer reads as, with its price and the files the judge did not read. */
+function answeredResultOf({
+  resolved,
+  answer,
+  note,
+  ...asked
+}: {
+  resolved: DecisionResolution;
+  answer: Readonly<{ judgement: InstantEvalJudgement; priceUsd: number }>;
+  note: string;
+} & Pick<
+  Parameters<typeof instantEvalJudgeResult>[0],
+  "judge" | "fitting"
+>): SingleEvaluationResult {
+  const { judgement } = answer;
+  const result = instantEvalJudgeResult({ ...asked, judgement, ...pricedAs({ resolved, answer }) });
+  return decisionJudgeResultOf({ resolved, result: withUnreadNote({ result, note }) });
+}
+
 /** A verdict with the files its judge did not read named after its details. */
 function withUnreadNote({
   result,
@@ -391,12 +421,10 @@ export class EvaluationJudgingService {
       return { result: await this.refusals.resultOf({ answer, projectId, organizationOf }) };
     }
     await this.keepMissed({ recall, answer });
-    const { judgement, priceUsd } = answer;
-    const result = instantEvalJudgeResult({ judge, judgement, priceUsd, fitting: request.fitting });
-    const noted = withUnreadNote({ result, note: view.note });
+    const { fitting } = request;
     return {
-      result: decisionJudgeResultOf({ resolved, result: noted }),
-      judgement,
+      result: answeredResultOf({ resolved, answer, judge, fitting, note: view.note }),
+      judgement: answer.judgement,
       judgedOn: view.judgedOn,
     };
   }

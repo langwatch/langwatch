@@ -58,7 +58,8 @@ export function instantEvalJudgeResult({
 }: {
   judge: InstantEvalJudge;
   judgement: InstantEvalJudgement;
-  priceUsd: number;
+  /** Absent for an own decision model: its provider bills the call, at a price not known. */
+  priceUsd?: number | undefined;
   /** The cut the request builder made before the judge saw the text, if any. */
   fitting?: InstantEvalTextFitting | undefined;
 }): SingleEvaluationResult {
@@ -162,9 +163,9 @@ function billedSkipOf({
   priceUsd,
 }: {
   result: EvaluationResultSkipped | EvaluationResultError;
-  priceUsd: number;
+  priceUsd: number | undefined;
 }): SingleEvaluationResult {
-  if (priceUsd <= 0) return result;
+  if (priceUsd === undefined || priceUsd <= 0) return result;
   const billed: (EvaluationResultSkipped | EvaluationResultError) & { cost: Money } = {
     ...result,
     cost: { currency: "USD", amount: priceUsd },
@@ -188,7 +189,7 @@ function verdictResultOf({
 }: {
   judge: InstantEvalJudge;
   judgement: InstantEvalJudgement;
-  /** Absent for a recalled verdict, which costs nothing and records no cost row. */
+  /** Absent for a recalled verdict or an own model's, which record no cost row. */
   priceUsd?: number | undefined;
 }): SingleEvaluationResult {
   if (judgement.skippedReason) return instantEvalSkipResultOf(judgement.skippedReason);

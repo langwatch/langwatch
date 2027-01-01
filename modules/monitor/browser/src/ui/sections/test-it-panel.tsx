@@ -85,13 +85,21 @@ function costText({
   costUsd: number | null;
   canViewCost: boolean;
 }): string {
-  return canViewCost && costUsd !== null ? USD.format(costUsd) : "cost hidden";
+  if (!canViewCost) return "cost hidden";
+  return costUsd === null ? "cost not known" : USD.format(costUsd);
 }
 
-/** The cost of the rows judged on their own, or null when none reported one. */
-function rowsCostOf(traces: readonly OnlineEvaluationTestTrace[]): number | null {
-  const costs = traces.flatMap((trace) => (trace.costUsd === null ? [] : [trace.costUsd]));
-  return costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0);
+/** The cost of the rows judged on their own, or null when a judge's price for one is not known. */
+function rowsCostOf({
+  traces,
+  reading,
+}: {
+  traces: readonly OnlineEvaluationTestTrace[];
+  reading: VerdictReading;
+}): number | null {
+  const isUnknown = traces.some((one) => one.status === "processed" && one.costUsd === null);
+  if (reading.asksJudge && isUnknown) return null;
+  return traces.reduce((sum, { costUsd }) => sum + (costUsd ?? 0), 0);
 }
 
 /** Opens the trace, or at conversation level the conversation, over the editor. */
@@ -610,7 +618,7 @@ function YourTraces({
   const hasNoMatch = result
     ? result.traces.length === 0
     : run.status !== "running" && listed.status === "ready" && listed.traces.length === 0;
-  const totalCost = result ? result.totalCostUsd : rowsCostOf(judged);
+  const totalCost = result ? result.totalCostUsd : rowsCostOf({ traces: judged, reading });
   const toggleDisagree = (one: OnlineEvaluationTestTrace) =>
     setDisagreed((current) => toggled({ disagreed: current, judged: one }));
   const disagreements = judged.filter((one) => isDisagreedWith({ disagreed, judged: one }));

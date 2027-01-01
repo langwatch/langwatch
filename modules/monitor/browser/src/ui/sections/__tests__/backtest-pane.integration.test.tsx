@@ -29,6 +29,8 @@ const store = vi.hoisted(() => ({
   failing: [] as string[],
   /** Holds each request until its first trace is released. */
   held: undefined as Map<string, () => void> | undefined,
+  /** What each judged trace costs, or null when that is not known. */
+  traceCostUsd: 0.001 as number | null,
   traceRows: [] as { traceId: string; agrees: boolean | null }[],
 }));
 
@@ -49,7 +51,7 @@ async function answerTraces(input: { traceIds: string[] }) {
       matched: compared.filter(({ agrees }) => agrees).length,
       compared: compared.length,
     },
-    totalCostUsd: 0.001 * rows.length,
+    totalCostUsd: store.traceCostUsd === null ? null : store.traceCostUsd * rows.length,
     hasLateCosts: false,
   };
 }
@@ -168,6 +170,7 @@ const STORED_FAIL = { status: "processed", passed: false, score: null, label: nu
 
 beforeEach(() => {
   store.traceSent = [];
+  store.traceCostUsd = 0.001;
   store.traceRefusal = undefined;
   store.failing = [];
   store.held = undefined;
@@ -248,6 +251,23 @@ describe("given the Backtest tab", () => {
     expect(screen.getByTestId("backtest-notes")).toHaveTextContent(
       "Ran on the first 2 of 60 rows.",
     );
+  });
+
+  /** @scenario "A backtest says a cost is not known when the judge's provider bills it" */
+  it("says the cost is not known under each source's rows", async () => {
+    store.traceCostUsd = null;
+    store.result = { ...(store.result as object), totalCostUsd: null };
+    renderPane();
+    await user().click(screen.getByTestId("run-backtest"));
+    await screen.findByTestId("backtest-row-trace_2");
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-notes")).toHaveTextContent("Cost not known."),
+    );
+
+    await pickDataset();
+    await user().click(screen.getByTestId("run-backtest"));
+    await screen.findByTestId("backtest-row-row_2");
+    expect(screen.getByTestId("backtest-notes")).toHaveTextContent("Cost not known.");
   });
 
   /** @scenario "A variable's column can be cleared" */

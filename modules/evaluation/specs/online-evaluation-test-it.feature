@@ -244,6 +244,15 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And the total cost is null, while the Cost rows are still written
 
   @unit
+  Scenario: A test whose judge answers at no known price has no total, never 0
+    Given a draft whose judge answers without a cost, as an own decision model does
+    When a member who holds cost:view tests it
+    Then each trace's verdict is answered with its cost null
+    And the total cost is null and no Cost row is written
+    And a retired check and a RAGAS evaluator, which a judge model answers, have no total either
+    And a draft that calls no judge model still answers a total of 0
+
+  @unit
   Scenario: A test reports nothing and never counts toward the daily cap
     When the member tests a draft
     Then no evaluation result is reported for any trace
@@ -278,6 +287,12 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And the grouping finds topics from scratch and keeps none for the evaluation
     And each trace answers with its topic, or Other when it fits none
     And the call's cost is written once as an EVALUATION_TEST cost row
+
+  @unit
+  Scenario: A topic clustering draft whose models have no known price has no total
+    Given a batch level topic clustering draft and a grouping that answers no cost
+    When the member tests it
+    Then the total is not known, never 0
 
   @unit
   Scenario: Testing one listed trace of a topic clustering draft groups the whole window

@@ -321,7 +321,10 @@ const onlineEvaluationTestResultSchemaDefinition = z.object({
   traces: z.array(onlineEvaluationTestTraceSchema),
   /** Whether the query matched more traces than the test ran on. */
   hasMore: z.boolean(),
-  /** The cost of the calls that answered in time; null for a member without `cost:view`. */
+  /**
+   * The cost of the calls that answered in time; null for a member without `cost:view`, and when
+   * a judge answered at a price that is not known.
+   */
   totalCostUsd: z.number().nullable(),
   /** Whether a call still running at the deadline may write its cost row after this answer. */
   hasLateCosts: z.boolean(),
@@ -386,7 +389,10 @@ const onlineEvaluationBacktestResultSchemaDefinition = z.object({
     matched: z.number().int().nonnegative(),
     compared: z.number().int().nonnegative(),
   }),
-  /** The cost of the calls that answered in time; null for a member without `cost:view`. */
+  /**
+   * The cost of the calls that answered in time; null for a member without `cost:view`, and when
+   * a judge answered at a price that is not known.
+   */
   totalCostUsd: z.number().nullable(),
   hasLateCosts: z.boolean(),
 });
@@ -504,7 +510,10 @@ const onlineEvaluationTraceBacktestResultSchemaDefinition = z.object({
     matched: z.number().int().nonnegative(),
     compared: z.number().int().nonnegative(),
   }),
-  /** The cost of the calls that answered in time; null for a member without `cost:view`. */
+  /**
+   * The cost of the calls that answered in time; null for a member without `cost:view`, and when
+   * a judge answered at a price that is not known.
+   */
   totalCostUsd: z.number().nullable(),
   hasLateCosts: z.boolean(),
 });

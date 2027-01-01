@@ -29,6 +29,7 @@ import {
   DRAFT_TEST_CONCURRENCY,
   DRAFT_TEST_DEADLINE_MS,
   draftTestTraceOf,
+  draftTestTotalOf,
   OUT_OF_TIME,
   TIMED_OUT,
 } from "../../../rules/evaluation-draft-test.rules.ts";
@@ -83,9 +84,11 @@ type RowRun = Readonly<{
 
 /** The rows as the member may see them, with how many agreed and what they cost. */
 function answerOf({
+  evaluatorType,
   rows,
   protections,
 }: {
+  evaluatorType: string;
   rows: OnlineEvaluationBacktestRow[];
   protections: Protections;
 }): EvaluatorTestResult {
@@ -93,7 +96,7 @@ function answerOf({
   return {
     rows: canSeeCosts ? rows : rows.map((row) => ({ ...row, costUsd: null })),
     agreement: backtestTallyOf(rows.map((row) => row.agrees)),
-    totalCostUsd: canSeeCosts ? rows.reduce((sum, row) => sum + (row.costUsd ?? 0), 0) : null,
+    ...(canSeeCosts ? draftTestTotalOf({ evaluatorType, rows }) : { totalCostUsd: null }),
     hasLateCosts: rows.some((row) => row.details === TIMED_OUT.details),
   };
 }
@@ -147,7 +150,8 @@ export class EvaluationDraftBacktestService {
       signal,
       inputs,
     });
-    return { ...answerOf({ rows, protections }), rowCount: page.count };
+    const { evaluatorType } = draft;
+    return { ...answerOf({ evaluatorType, rows, protections }), rowCount: page.count };
   }
 
   /**
@@ -178,7 +182,8 @@ export class EvaluationDraftBacktestService {
         captured,
       })),
     });
-    return answerOf({ rows, protections });
+    const { evaluatorType } = draft;
+    return answerOf({ evaluatorType, rows, protections });
   }
 
   /** The deadline and what the member may see, read before any call is paid for. */

@@ -30,6 +30,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TopicWindowClusteringResult } from "@langwatch/topic-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -808,6 +809,51 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.traces.map((trace) => trace.costUsd)).toEqual([0.002, 0.002]);
     });
 
+    /** @scenario "A test whose judge answers at no known price has no total, never 0" */
+    it("answers a null total when the judge's verdicts carry no cost", async () => {
+      const { service, costs } = harness({
+        run: async () => ({ status: "processed", passed: true }),
+      });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(result.traces).toMatchObject([{ status: "processed", passed: true, costUsd: null }]);
+      expect(result.totalCostUsd).toBeNull();
+      expect(costs).toEqual([]);
+    });
+
+    /** @scenario "A test whose judge answers at no known price has no total, never 0" */
+    it.each(["langevals/off_topic", "ragas/faithfulness"])(
+      "answers a null total for %s, which a judge model answers too",
+      async (evaluatorType) => {
+        const { service } = harness({ run: async () => ({ status: "processed", passed: true }) });
+        const engine = { kind: "specialised" as const, evaluatorType };
+
+        const input = inputOf({ evaluatorType, settings: {}, engine });
+        const result = await service.test({ input, by: USER });
+
+        expect(result.traces).toMatchObject([{ status: "processed", costUsd: null }]);
+        expect(result.totalCostUsd).toBeNull();
+      },
+    );
+
+    /** @scenario "A test whose judge answers at no known price has no total, never 0" */
+    it("answers a total of 0 for a draft that calls no judge model", async () => {
+      const { service } = harness({ run: async () => ({ status: "processed", passed: true }) });
+
+      const result = await service.test({
+        input: inputOf({
+          evaluatorType: "langevals/exact_match",
+          settings: {},
+          engine: { kind: "specialised", evaluatorType: "langevals/exact_match" },
+        }),
+        by: USER,
+      });
+
+      expect(result.traces).toMatchObject([{ status: "processed", costUsd: null }]);
+      expect(result.totalCostUsd).toBe(0);
+    });
+
     /** @scenario "A member without cost:view gets the verdicts with every cost hidden" */
     it("nulls each trace's cost and the total, and still writes the cost rows", async () => {
       const { service, costs } = harness({
@@ -1449,6 +1495,34 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(costs).toHaveLength(1);
       expect(costs[0]).toMatchObject({ costType: "EVALUATION_TEST" });
       expect(costs[0]?.amount).toBeCloseTo(0.012);
+    });
+
+    /** @scenario "A topic clustering draft whose models have no known price has no total" */
+    it.each([
+      {
+        name: "topics",
+        answer: {
+          kind: "clustered",
+          mode: "first",
+          topics: ["Refunds"],
+          assignments: Array.from({ length: 12 }, () => "Refunds"),
+          embeddingsModel: "memory",
+          costUsd: null,
+        },
+      },
+      {
+        name: "too few texts",
+        answer: { kind: "too_few_texts", count: 4, minimum: 10, costUsd: null },
+      },
+    ])("answers no total for $name at a price not known", async ({ answer }) => {
+      const { service, topics, costs } = harness({ traces: windowOf(12) });
+      topics.answerWith(async () => answer as TopicWindowClusteringResult);
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT, 5), by: USER });
+
+      expect(result.traces).toHaveLength(12);
+      expect(result.totalCostUsd).toBeNull();
+      expect(costs).toEqual([]);
     });
 
     /** @scenario "Testing one listed trace of a topic clustering draft groups the whole window" */

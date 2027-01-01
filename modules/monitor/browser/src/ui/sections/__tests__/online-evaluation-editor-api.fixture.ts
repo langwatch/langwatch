@@ -33,6 +33,8 @@ export const store = {
   releaseWrites: (() => {}) as () => void,
   /** The traces Test it lists. */
   listed: [LISTED] as readonly Readonly<Record<string, unknown>>[],
+  /** What Test it answers one judged trace cost; null when the price is not known. */
+  judgedCostUsd: 0 as number | null,
   /** What Edit with Langy answers, at once unless `held` is a list. */
   answer: undefined as unknown,
   held: undefined as (() => void)[] | undefined,
@@ -61,6 +63,7 @@ export function resetStore(): void {
   store.written = Promise.resolve();
   store.releaseWrites = () => {};
   store.listed = [LISTED];
+  store.judgedCostUsd = 0;
   store.estimate = undefined;
   store.answer = undefined;
   store.held = undefined;
@@ -198,9 +201,9 @@ export function monitorApiModule() {
             },
             testOnlineEvaluation: mutation("test", () => ({
               window: WINDOW,
-              traces: [verdict()],
+              traces: [{ ...verdict(), costUsd: store.judgedCostUsd }],
               hasMore: false,
-              totalCostUsd: 0,
+              totalCostUsd: store.judgedCostUsd,
               hasLateCosts: false,
             })),
             backtestOnlineEvaluation: mutation("backtest", () => BACKTESTED),

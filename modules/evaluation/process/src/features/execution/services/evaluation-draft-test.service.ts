@@ -15,6 +15,7 @@ import {
   DRAFT_TOPIC_TEST_TRACES,
   draftTestTraceOf,
   type DraftTestTraceInput,
+  draftTestTotalOf,
   OUT_OF_TIME,
   TIMED_OUT,
   TOO_LARGE,
@@ -228,8 +229,11 @@ export class EvaluationDraftTestService {
     // Run on one listed row, a topic draft still groups the window and answers for that row.
     const wanted = isTopics && traceIds !== undefined ? new Set(traceIds) : undefined;
     const traces = wanted ? judged.filter((trace) => wanted.has(trace.traceId)) : judged;
-    const totalCostUsd =
-      grouped?.costUsd ?? judged.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
+    const { totalCostUsd } = draftTestTotalOf({
+      evaluatorType: draft.evaluatorType,
+      rows: judged,
+      groupingCostUsd: grouped?.costUsd,
+    });
     const hasLateCosts = traces.some((trace) => trace.details === TIMED_OUT.details);
     return { window, traces, hasMore, totalCostUsd, hasLateCosts };
   }

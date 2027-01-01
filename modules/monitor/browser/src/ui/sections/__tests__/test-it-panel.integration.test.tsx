@@ -1,8 +1,10 @@
+import { DEFAULT_JUDGE } from "@langwatch/monitor-contract/draft";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
+import { verdictReadingOf } from "../../../model/judge-verdict.ts";
 import { LAST_SEVEN_DAYS } from "../../../model/online-evaluation-test-range.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import { TestItPanel, type TestReadsView } from "../test-it-panel.tsx";
@@ -140,6 +142,76 @@ describe("TestItPanel at trace level", () => {
       { drawer: "traceV2Details", params: expect.objectContaining({ traceId: TRACE_ID }) },
     ]);
     expect((host.overlays[0] as { params: object }).params).not.toHaveProperty("mode");
+  });
+});
+
+describe("TestItPanel on verdicts that carry no cost", () => {
+  const trace = {
+    traceId: TRACE_ID,
+    variables: { input: "hi" },
+    status: "processed" as const,
+    passed: true,
+    score: null,
+    label: null,
+    details: null,
+    costUsd: null,
+  };
+  const whole = (totalCostUsd: number | null) => ({
+    status: "done" as const,
+    result: { window: WINDOW, hasMore: false, totalCostUsd, hasLateCosts: false, traces: [trace] },
+  });
+  const oneRow = { [TRACE_ID]: { status: "done" as const, trace, hasLateCosts: false } };
+  const idle = { status: "idle" as const };
+
+  /** @scenario "Test it says a cost is not known when the judge's provider bills it" */
+  it.each([
+    { name: "a judge's whole run", asksJudge: true, run: whole(null), rows: {}, says: "not known" },
+    { name: "a judge's one trace", asksJudge: true, run: idle, rows: oneRow, says: "not known" },
+    { name: "a check's whole run", asksJudge: false, run: whole(0), rows: {}, says: "$0.00" },
+    { name: "a check's one trace", asksJudge: false, run: idle, rows: oneRow, says: "$0.00" },
+  ])("reads $says for $name", ({ asksJudge, run, rows, says }) => {
+    renderWithMonitorHost(
+      <TestItPanel
+        run={run}
+        rows={rows}
+        preview={{ status: "ready", traces: [{ traceId: TRACE_ID, variables: { input: "hi" } }] }}
+        reads={READS}
+        blockedReason={undefined}
+        reading={{ failOn: [], isCategory: false, asksJudge }}
+        canViewCost
+        onRun={() => undefined}
+        onRunOne={() => undefined}
+      />,
+      new FakeMonitorHost(),
+    );
+
+    const cost = asksJudge ? `cost ${says}` : says;
+    expect(screen.getByTestId("test-summary")).toHaveTextContent(`0 failed · ${cost}`);
+  });
+
+  /** @scenario "Test it says a cost is not known when the judge's provider bills it" */
+  it.each([
+    { evaluatorType: "ragas/faithfulness", says: "cost not known" },
+    { evaluatorType: "langevals/exact_match", says: "$0.00" },
+  ])("reads $says for a picked $evaluatorType", ({ evaluatorType, says }) => {
+    const config = { evaluatorType, settings: {} };
+    const saved = { id: "evaluator_1", name: "Saved", type: "evaluator", config };
+    renderWithMonitorHost(
+      <TestItPanel
+        run={idle}
+        rows={oneRow}
+        preview={{ status: "ready", traces: [{ traceId: TRACE_ID, variables: { input: "hi" } }] }}
+        reads={READS}
+        blockedReason={undefined}
+        reading={verdictReadingOf({ ...DEFAULT_JUDGE, engine: "specialised", saved })}
+        canViewCost
+        onRun={() => undefined}
+        onRunOne={() => undefined}
+      />,
+      new FakeMonitorHost(),
+    );
+
+    expect(screen.getByTestId("test-summary")).toHaveTextContent(`0 failed · ${says}`);
   });
 });
 

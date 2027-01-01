@@ -83,6 +83,11 @@ const USD = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 6,
 });
 
+/** What the backtest cost, said as not known when a judge answered at a price that is not known. */
+function costNoteOf({ totalCostUsd }: { totalCostUsd: number | null }): string {
+  return totalCostUsd === null ? "Cost not known." : `Cost ${USD.format(totalCostUsd)}.`;
+}
+
 export type BacktestPaneProps = Readonly<{
   projectId: string;
   /** The unsaved evaluation as Test it runs it. */
@@ -290,7 +295,7 @@ function RunResult({
     expectedColumn !== "" && result.agreement.compared === 0
       ? `No verdict could be compared with ${expectedColumn}.`
       : "",
-    canViewCost && result.totalCostUsd !== null ? `Cost ${USD.format(result.totalCostUsd)}.` : "",
+    canViewCost ? costNoteOf(result) : "",
   ].filter((note) => note !== "");
   return (
     <VStack align="stretch" gap={2}>
@@ -615,7 +620,7 @@ function TraceRunResult({
     !isRunning && notRun > 0 ? `${notRun} of them did not run. Run the backtest again.` : "",
     cutNote,
     result.hasLateCosts ? "Some calls ran out of time." : "",
-    canViewCost && result.totalCostUsd !== null ? `Cost ${USD.format(result.totalCostUsd)}.` : "",
+    canViewCost ? costNoteOf(result) : "",
   ].filter((note) => note !== "");
   return (
     <VStack align="stretch" gap={2}>

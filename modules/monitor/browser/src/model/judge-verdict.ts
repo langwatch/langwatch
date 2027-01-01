@@ -1,6 +1,7 @@
 /** How a judge's answer reads on screen: its words, and whether it is a good one. Pure. */
 import type { OnlineEvaluationTestTrace } from "@langwatch/evaluation-contract";
-import { callsNoModel, type JudgeDraft } from "@langwatch/monitor-contract/draft";
+import { asksJudgeModel } from "@langwatch/evaluator-contract";
+import { callsNoModel, savedRunTypeOf, type JudgeDraft } from "@langwatch/monitor-contract/draft";
 
 export type Verdict = Readonly<{ text: string; tone: "good" | "bad" | "neutral" }>;
 
@@ -13,9 +14,17 @@ export type VerdictReading = Readonly<{
   isCategory: boolean;
   /** Whether the result needs no model call, as a query result and an exact check do. */
   isDeterministic?: boolean;
+  /** Whether a judge model answers, so a verdict without a cost has one that is not known. */
+  asksJudge?: boolean;
 }>;
 
 export const VERDICT_PALETTE = { good: "green", bad: "red", neutral: "gray" } as const;
+
+/** Whether a model answers; a saved evaluator shown as it is tells by the type it runs. */
+function asksJudgeOf({ engine, saved }: JudgeDraft): boolean {
+  if (engine === "specialised") return saved !== null && asksJudgeModel(savedRunTypeOf(saved));
+  return engine === "llm_judge" || engine === "decision" || engine === "topics";
+}
 
 /** The failing answers of the judge being edited, and whether its answers are categories. */
 export function verdictReadingOf(judge: JudgeDraft): VerdictReading {
@@ -24,6 +33,7 @@ export function verdictReadingOf(judge: JudgeDraft): VerdictReading {
     failOn: isJudge && judge.resultType !== "score" ? judge.failOn : [],
     isCategory: isJudge && judge.resultType === "category",
     isDeterministic: callsNoModel(judge),
+    asksJudge: asksJudgeOf(judge),
   };
 }
 

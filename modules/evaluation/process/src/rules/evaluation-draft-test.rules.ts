@@ -16,7 +16,7 @@ import {
   type OnlineEvaluationTestTrace,
   type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { asksJudgeModel, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
   monitorScheduleSchema,
   readsConversationsView,
@@ -201,6 +201,23 @@ export function draftTestTraceOf({
     details: result.details ?? null,
     costUsd,
   };
+}
+
+/** What the rows cost together, or null when a judge answered one at a price not known: never 0. */
+export function draftTestTotalOf({
+  evaluatorType,
+  groupingCostUsd,
+  rows,
+}: {
+  evaluatorType: string;
+  /** What a topic draft's one call cost, null when not known: the total, whatever its rows say. */
+  groupingCostUsd?: number | null | undefined;
+  rows: readonly Pick<OnlineEvaluationTestTrace, "status" | "costUsd">[];
+}): Pick<OnlineEvaluationTestResult, "totalCostUsd"> {
+  if (groupingCostUsd !== undefined) return { totalCostUsd: groupingCostUsd };
+  const isUnknown = rows.some(({ status, costUsd }) => status === "processed" && costUsd === null);
+  if (isUnknown && asksJudgeModel(evaluatorType)) return { totalCostUsd: null };
+  return { totalCostUsd: rows.reduce((sum, { costUsd }) => sum + (costUsd ?? 0), 0) };
 }
 
 /** The answer of a call still running when the test's time ran out. */
