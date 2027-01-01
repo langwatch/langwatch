@@ -56,7 +56,7 @@ function attributeNamesOf(metadataKey: string): string[] {
 const MODEL_ATTRIBUTE_NAMES = ["model", "models"].flatMap(attributeNamesOf);
 
 /** A dotted name with every object it sits in: a rule on `event.details` covers all below it. */
-function pathsTo(name: string): string[] {
+export function pathsTo(name: string): string[] {
   const parts = name.split(".");
   return parts.map((_, index) => parts.slice(0, index + 1).join("."));
 }

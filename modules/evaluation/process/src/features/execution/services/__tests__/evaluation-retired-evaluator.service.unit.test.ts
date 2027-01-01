@@ -7,6 +7,7 @@ import { evaluatorResultFailureOf } from "@langwatch/evaluation-contract";
 import {
   LANGUAGE_DETECTION,
   readRetiredEvaluator,
+  retiredEvaluatorTypes,
   RIGHT_LANGUAGE_PROMPT,
   SAME_MEANING_PROMPT,
   type EvaluatorApi,
@@ -126,11 +127,13 @@ function setup({
   env = {},
   projectModel = null,
   isWrongLanguage = true,
-  // Cloud projects that asked for LangWatch Instant have the editor; self-hosted runs either way.
   isEditorOn = isSaas,
   callable = [],
   providers = {},
+  label = "other",
 }: {
+  /** The category a chat model answers. */
+  label?: string;
   /** The project's provider rows; every model of one that is on is served. */
   providers?: Awaited<ReturnType<ModelProviderApi["getExecutionProviders"]>>;
   /** The project has the new online evaluations editor. */
@@ -163,7 +166,7 @@ function setup({
     const object = input.schema.parse({
       reasoning: "Fine",
       result: isWrongLanguage,
-      label: "other",
+      label,
     });
     return { object, model: PROJECT_MODEL, usage, costUsd: 0 };
   };
@@ -180,7 +183,7 @@ function setup({
       readTracesWithSpans: async () => [TRACE],
       readThreadsTraces: async () => [TRACE],
     }),
-    spanDigest: createApiFixture(),
+    spanDigest: { format: async () => "", formatThread: async () => "" },
     modelEnvResolver: { resolveForEvaluator: async () => ({ env, headers: {} }) },
     langevalsClient: {
       evaluate: async () => {
@@ -197,7 +200,7 @@ function setup({
       judge: async (call) => {
         calls.push(call);
         // Only LangWatch's own model is unavailable in these cases.
-        return call.decisionModel ? answering(0.9)(call) : judge(call);
+        return call.decisionModel && judge === notSetUp ? answering(0.9)(call) : judge(call);
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
@@ -284,20 +287,21 @@ describe("a run that names a retired evaluator", () => {
       { probability: 0.97, passed: false, score: 0, label: "true" },
       { probability: 0.02, passed: true, score: 1, label: "false" },
     ])("answers passed $passed at $probability", async ({ probability, ...verdict }) => {
-      const { run, calls, instructions } = setup({ judge: answering(probability) });
+      const { run, calls, instructions } = setup({
+        judge: answering(probability),
+        ownColumn: true,
+      });
 
       const result = await run({ settings: { check_for: "input_matches_output" } });
 
       expect(instructions()).toEqual([RIGHT_LANGUAGE_PROMPT]);
-      expect(calls[0]?.decisionModel).toBeUndefined();
+      expect(calls[0]?.decisionModel?.model).toBe(OWN_MODEL);
       expect(calls[0]?.text).toContain(TEXTS.input);
       expect(calls[0]?.text).toContain(TEXTS.output);
       expect(result).toMatchObject({
         status: "processed",
         ...verdict,
-        details: expect.stringMatching(
-          /^Ran as langevals\/llm_boolean on langwatch\/instant-evals\./,
-        ),
+        details: expect.stringContaining(`Ran as langevals/llm_boolean on ${OWN_MODEL}.`),
         cost: { currency: "USD", amount: PRICE_USD },
       });
     });
@@ -428,6 +432,7 @@ describe("a run that names a retired evaluator", () => {
   describe("given no decision model, on either product", () => {
     const products = [
       { product: "Cloud with the editor off", isSaas: true, isEditorOn: false },
+      { product: "Cloud with the editor on", isSaas: true, isEditorOn: true },
       { product: "self-hosted", isSaas: false },
     ];
     const answered = [
@@ -552,18 +557,41 @@ describe("a run that names a retired evaluator", () => {
   });
 
   describe("given a Cloud project with the new editor on", () => {
-    /** @scenario "With the new editor on LangWatch Instant still answers first" */
-    it("asks LangWatch Instant, not the saved model", async () => {
-      const { run, calls, sent } = setup({ judge: answering(0.9), providers: ownAnthropic });
+    const saved = "anthropic/claude-sonnet-5-5";
+    const everyField = { ...TEXTS, expected_output: "Tomorrow.", conversation: "user: hi" };
+    const env = { AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme", AZURE_CONTENT_SAFETY_KEY: "k" };
+    // OpenAI's moderation API never had a key on Cloud, so that check is skipped there.
+    const judged = retiredEvaluatorTypes().filter((type) => type !== "openai/moderation");
 
-      await run({
-        evaluatorType: "langevals/competitor_llm",
-        settings: { model: "anthropic/claude-sonnet-5-5" },
+    /** @scenario "With the new editor on an older check keeps the model that answered it" */
+    it.each(judged)("asks %s's saved model, else the normal one, else none", async (type) => {
+      const check = { evaluatorType: type, data: everyField };
+      const label = type === "langevals/sentiment" ? "neutral" : "other";
+      const install = { judge: answering(0.9), env, label };
+      const own = setup({ ...install, callable: [saved], projectModel: PROJECT_MODEL });
+      const none = setup(install);
+
+      await own.run({ ...check, settings: { model: saved } });
+      await own.run(check);
+      const unanswered = await none.run(check);
+
+      expect(own.sent.map(({ model }) => model)).toEqual([saved, PROJECT_MODEL]);
+      expect(unanswered).toMatchObject({ status: "error", error_type: "model_not_configured" });
+      expect([...own.calls, ...none.calls, ...none.sent]).toEqual([]);
+    });
+
+    /** @scenario "A moved check goes on asking the project's default model" */
+    it("sends an online run of a moved check without a model to the project's", async () => {
+      const { runOnline, calls, sent } = setup({ judge: answering(0.9) });
+
+      await runOnline({
+        evaluatorType: "langevals/llm_boolean",
+        settings: { prompt: RIGHT_LANGUAGE_PROMPT },
       });
 
-      expect(calls).toHaveLength(1);
-      expect(calls[0]?.decisionModel).toBeUndefined();
-      expect(sent).toEqual([]);
+      expect(sent).toMatchObject([{ featureKey: "evaluator.create_default" }]);
+      expect(sent[0]).not.toHaveProperty("model");
+      expect(calls).toEqual([]);
     });
   });
 
@@ -652,12 +680,12 @@ describe("a run that names a retired evaluator", () => {
     });
   });
 
-  describe("given the organization's allowance is used", () => {
-    /** @scenario "A used-up allowance is an error, not a free answer" */
+  describe("given the project's decision model refuses", () => {
+    /** @scenario "A decision model that refuses is an error, not another model's answer" */
     it("answers an error and asks no other model", async () => {
       const { run, calls, sent } = setup({
         judge: allowanceUsed,
-        own: [OWN_MODEL],
+        ownColumn: true,
         projectModel: PROJECT_MODEL,
       });
 
@@ -687,7 +715,7 @@ describe("a run that names a retired evaluator", () => {
   describe("given an expected language for the output", () => {
     /** @scenario "The judge gets only the fields its question names" */
     it("sends the output and not the input", async () => {
-      const { run, calls } = setup({ judge: answering(0.02) });
+      const { run, calls } = setup({ judge: answering(0.02), ownColumn: true });
 
       await run({
         settings: { check_for: "output_matches_language", expected_language: "NL" },
@@ -698,7 +726,7 @@ describe("a run that names a retired evaluator", () => {
     });
 
     it("asks about the output alone when there is no input", async () => {
-      const { run, calls } = setup({ judge: answering(0.02) });
+      const { run, calls } = setup({ judge: answering(0.02), ownColumn: true });
 
       const result = await run({
         settings: { check_for: "output_matches_language", expected_language: "NL" },
@@ -742,7 +770,7 @@ describe("a run that names a retired evaluator", () => {
       { label: "orders", passed: true },
       { label: "other", passed: false },
     ])("answers passed $passed for $label", async ({ label, passed }) => {
-      const { run: evaluate, calls } = setup({ judge: labelled(label) });
+      const { run: evaluate, calls } = setup({ judge: labelled(label), ownColumn: true });
 
       const result = await evaluate({ ...run, settings });
 
@@ -773,7 +801,7 @@ describe("a run that names a retired evaluator", () => {
 
     /** @scenario "A check whose service was never set up still judges nothing" */
     it.each([
-      { evaluatorType: "azure/content_safety", env: AZURE },
+      { evaluatorType: "azure/content_safety", env: AZURE, ownColumn: true },
       { evaluatorType: "openai/moderation", env: OPENAI, isSaas: false, own: [OWN_MODEL] },
     ])("asks its judge for $evaluatorType where it was", async ({ evaluatorType, ...install }) => {
       const { run, calls } = setup({ judge: answering(0.9), ...install });
@@ -790,7 +818,7 @@ describe("a run that names a retired evaluator", () => {
       { evaluatorType: "azure/prompt_injection", env: AZURE },
       { evaluatorType: "langevals/competitor_llm" },
     ])("asks $evaluatorType about the input alone", async ({ evaluatorType, ...install }) => {
-      const { run, calls } = setup({ judge: answering(0.1), ...install });
+      const { run, calls } = setup({ judge: answering(0.1), ownColumn: true, ...install });
 
       const result = await run({ evaluatorType, data: { input: TEXTS.input } });
 
@@ -801,7 +829,7 @@ describe("a run that names a retired evaluator", () => {
     });
 
     /** @scenario "A moved check needs only the texts it needed before" */
-    it.each([{ isSaas: true }, { isSaas: false, own: [OWN_MODEL] }])(
+    it.each([{ ownColumn: true }, { isSaas: false, own: [OWN_MODEL] }])(
       "does not judge a run with neither text, on %j",
       async (install) => {
         const { run, calls } = setup({ judge: answering(0.1), ...install });
@@ -901,7 +929,10 @@ describe("a run that names a retired evaluator", () => {
       { evaluatorType: "ragas/bleu_score", probability: 0.96, passed: true, score: 1 },
       { evaluatorType: "ragas/rouge_score", probability: 0.03, passed: false, score: 0 },
     ])("answers $evaluatorType with $score", async ({ evaluatorType, probability, ...verdict }) => {
-      const { run, calls, instructions } = setup({ judge: answering(probability) });
+      const { run, calls, instructions } = setup({
+        judge: answering(probability),
+        ownColumn: true,
+      });
 
       const result = await run({ evaluatorType, data, settings: { rouge_type: "rougeL" } });
 

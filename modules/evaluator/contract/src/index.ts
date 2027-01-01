@@ -46,4 +46,5 @@ export * from "./evaluator-proposal.ts";
 export * from "./prompt-conditions.ts";
 export * from "./prompt-variables.ts";
 export * from "./ragas-judge.ts";
+export { mayBeRetiredQuestion } from "./retired-evaluators.langevals-prompts.ts";
 export { SAME_MEANING_PROMPT } from "./retired-evaluators.ragas.ts";

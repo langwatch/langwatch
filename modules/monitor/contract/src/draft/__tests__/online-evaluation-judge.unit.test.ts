@@ -20,6 +20,7 @@ import {
   sourceOverQuery,
   sourceWithRename,
 } from "../online-evaluation-judge-source.ts";
+import { judgeAfterUpdate, judgeUpdateSchema } from "../online-evaluation-judge-update.ts";
 import {
   answersOf,
   CONVERSATION_DEFAULT_PROMPTS,
@@ -35,6 +36,7 @@ import {
   withFailOnToggled,
   withResultType,
   type JudgeDraft,
+  withLlmModel,
   withMessages,
   withPrompt,
   withPromptMode,
@@ -266,6 +268,47 @@ describe("given a saved evaluator", () => {
     expect(answersOf(reading.judge)).toEqual(retired.answers);
     expect(reading.judge.failOn).toEqual(retired.failOn);
     expect(judgeIssuesOf({ judge: reading.judge, variables: ["input"] })).toEqual([]);
+  });
+
+  /** @scenario "A judge saved without a model stays on the project's default model" */
+  it("writes no model for a judge saved without one until a model is picked", () => {
+    const reading = judgeOfEvaluator({
+      id: "evaluator_1",
+      type: "evaluator",
+      config: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "Is {{output}} ok?" } },
+    });
+    if (reading.kind !== "editable") throw new Error("expected an editable judge");
+    // The page fills in the project's default model, so the member sees what answers.
+    const shown = { ...reading.judge, llmModel: "openai/gpt-6-luna" };
+    const settingsOf = (judge: JudgeDraft) =>
+      judgeWriteOf({ judge, variables: VARIABLES, base: reading.base }).settings;
+
+    expect(reading.judge.llmModel).toBe("");
+    expect(judgeIssuesOf({ judge: reading.judge, variables: VARIABLES })).toEqual([]);
+    expect(settingsOf({ ...shown, prompt: "Is {{output}} kind?" })).toEqual({
+      prompt: "Is {{output}} kind?",
+    });
+    expect(settingsOf(withLlmModel({ judge: shown, model: "openai/gpt-5" }))).toMatchObject({
+      model: "openai/gpt-5",
+    });
+  });
+
+  /** @scenario "A judge saved without a model stays on the project's default model" */
+  it("keeps the project's default model through a sent change that names no model", () => {
+    const onDefault: JudgeDraft = { ...DEFAULT_JUDGE, engine: "llm_judge", isOnProjectModel: true };
+    const after = (settings: Record<string, unknown>) =>
+      judgeAfterUpdate({
+        judge: onDefault,
+        update: judgeUpdateSchema.parse({ config: { settings } }),
+        now: {},
+      });
+
+    expect(after({ prompt: "Is {{output}} kind?" })).toMatchObject({
+      judge: { prompt: "Is {{output}} kind?", isOnProjectModel: true },
+    });
+    const picked = after({ model: "openai/gpt-5" });
+    expect(picked).toMatchObject({ kind: "judge", judge: { llmModel: "openai/gpt-5" } });
+    expect(picked.kind === "judge" && picked.judge.isOnProjectModel).toBeFalsy();
   });
 
   it("keeps the settings the form does not show when written back", () => {

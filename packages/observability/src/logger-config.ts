@@ -23,6 +23,8 @@ export interface LoggerConfiguration {
    * by the thread that writes the answer, so none lands inside a line longer than a pipe holds.
    */
   isStdoutShared?: boolean;
+  /** Stdout holds only the process's answer, so console lines are JSON on stderr. */
+  isConsoleOnStderr?: boolean;
   /** OTel transport level. */
   otelLevel?: string;
   /** Process service identity attached to log records and OTel resources. */
@@ -47,6 +49,7 @@ export interface ResolvedLoggerConfiguration {
   readonly otelExportEnabled: boolean;
   readonly consoleLevel: string;
   readonly isStdoutShared: boolean;
+  readonly isConsoleOnStderr: boolean;
   readonly otelLevel: string;
   readonly serviceName: string;
   readonly serviceVersion: string | undefined;
@@ -63,6 +66,7 @@ export const DEFAULT_LOGGER_CONFIGURATION: ResolvedLoggerConfiguration = {
   otelExportEnabled: false,
   consoleLevel: "info",
   isStdoutShared: false,
+  isConsoleOnStderr: false,
   otelLevel: "debug",
   serviceName: DEFAULT_SERVICE_NAME,
   serviceVersion: void 0,
@@ -91,6 +95,8 @@ export function resolveLoggerConfiguration(
       configuration.otelExportEnabled ?? DEFAULT_LOGGER_CONFIGURATION.otelExportEnabled,
     consoleLevel: configuration.consoleLevel ?? DEFAULT_LOGGER_CONFIGURATION.consoleLevel,
     isStdoutShared: configuration.isStdoutShared ?? DEFAULT_LOGGER_CONFIGURATION.isStdoutShared,
+    isConsoleOnStderr:
+      configuration.isConsoleOnStderr ?? DEFAULT_LOGGER_CONFIGURATION.isConsoleOnStderr,
     otelLevel: configuration.otelLevel ?? DEFAULT_LOGGER_CONFIGURATION.otelLevel,
     serviceName: configuration.serviceName ?? DEFAULT_LOGGER_CONFIGURATION.serviceName,
     serviceVersion: configuration.serviceVersion?.trim() || void 0,

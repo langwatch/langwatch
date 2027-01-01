@@ -33,6 +33,7 @@ Anything else topic needs belongs to another module and is reached through its `
 
 | Name             | Token              | Module                                        |
 | ---------------- | ------------------ | --------------------------------------------- |
+| `automations`    | `AutomationApi`    | [automation](../automation/README.md)         |
 | `evaluations`    | `EvaluationApi`    | [evaluation](../evaluation/README.md)         |
 | `evaluators`     | `EvaluatorApi`     | [evaluator](../evaluator/README.md)           |
 | `flags`          | `FeatureFlagApi`   | [feature-flag](../feature-flag/README.md)     |

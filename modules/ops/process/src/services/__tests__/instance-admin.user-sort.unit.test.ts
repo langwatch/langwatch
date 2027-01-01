@@ -23,6 +23,10 @@ class RecordingRepository extends InstanceAdminRepository {
   async findUserById(): Promise<AdminDataResult> {
     return { data: null };
   }
+
+  async findSubscriptionPlans(): Promise<[]> {
+    return [];
+  }
 }
 
 class SilentAudit extends AdminAuditSink {

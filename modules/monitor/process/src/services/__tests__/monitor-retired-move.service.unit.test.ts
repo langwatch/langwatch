@@ -138,6 +138,42 @@ describe("the step that moves retired evaluators", () => {
       expect(await step(installed)).toMatchObject({ report: { switchedOff: [] } });
     });
 
+    /** @scenario "A guardrail on a check that never judged stays on after the move" */
+    it.each([
+      "azure/content_safety",
+      "azure/jailbreak",
+      "azure/prompt_injection",
+      "openai/moderation",
+    ])("leaves a guardrail on %s as it was, on every pass", async (checkType) => {
+      const ran = { evaluatorId: "check", checkType };
+      const installed = await harness({
+        seed: [
+          monitorRow({ id: "online", ...ran }),
+          monitorRow({ id: "guardrail", ...ran, executionMode: "AS_GUARDRAIL" }),
+          monitorRow({ id: "off", ...ran, executionMode: "AS_GUARDRAIL", enabled: false }),
+        ],
+        evaluators: { check: { evaluatorType: checkType, settings: {} } },
+        isSaas: true,
+      });
+      const guardrails = () => Promise.all(["guardrail", "off"].map(installed.stored));
+      const before = await guardrails();
+
+      expect(await step(installed)).toMatchObject({
+        status: "finalized",
+        report: {
+          evaluators: [{ evaluatorId: "check", outcome: "left", reason: "never_judged" }],
+          switchedOff: ["online"],
+          changedDuringMove: [],
+        },
+      });
+      expect(await guardrails()).toEqual(before);
+      expect(await step(installed)).toMatchObject({
+        status: "finalized",
+        report: { switchedOff: [], changedDuringMove: [] },
+      });
+      expect(await guardrails()).toEqual(before);
+    });
+
     /** @scenario "A check that never judged is not switched on by the move" */
     it("keeps one on that is pinned to an older version which judges", async () => {
       const pinned = { evaluatorId: "azure", evaluatorLabel: "production" };

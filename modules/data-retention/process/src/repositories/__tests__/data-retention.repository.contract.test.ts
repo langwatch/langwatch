@@ -105,6 +105,20 @@ function contractCases(backend: Backend): void {
       ]);
     });
 
+    it("creates a policy only where the scope has none for the category", async () => {
+      const repository = backend.repository();
+      const rule = { organizationId: acme(), scope: team(), category: "traces" as const };
+
+      const created = await repository.createIfAbsentForScope({ ...rule, retentionDays: 63 });
+      const kept = await repository.createIfAbsentForScope({ ...rule, retentionDays: 91 });
+
+      expect(created.retentionDays).toBe(63);
+      expect(kept).toEqual(created);
+      await expect(repository.findAllInOrganization({ organizationId: acme() })).resolves.toEqual([
+        created,
+      ]);
+    });
+
     it("rewrites the same policy rather than adding a second one", async () => {
       const repository = backend.repository();
 
