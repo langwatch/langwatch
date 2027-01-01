@@ -580,3 +580,14 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given a row whose runs are not among the runs one list read carries
     When the list row is built from the server's run summary
     Then the row reports its run count and latest run instead of no runs
+
+  @unit
+  Scenario: An empty kind list filters nothing, matching Prisma's list page
+    Given a list query with an empty kind filter
+    Then every active experiment is kept, as Prisma's list page keeps it
+
+  @unit
+  Scenario: The status path names the list's filter set as ids before status or paging
+    Given experiments of several kinds and a search term
+    When the status path asks for the list's candidate ids
+    Then the ids carry the project, search and kind filters, before status filtering or paging
