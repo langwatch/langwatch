@@ -4,6 +4,7 @@
  * the upgrade moves that check, with the real evaluation, evaluator and monitor modules in memory.
  * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
  */
+import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
 import { movedGuardrailCheckOver } from "@langwatch/evaluation-process/testing";
 import { LANGUAGE_DETECTION, retiredEvaluatorTypes } from "@langwatch/evaluator-contract";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
@@ -131,5 +132,19 @@ describe("a guardrail made on a monitor of an older check", () => {
     expect(decision).toBe("block");
     expect(reason).toContain("expected_output");
     expect(reason).toContain("Exact Match");
+  });
+
+  /** @scenario "A gateway guardrail that fails for another known reason keeps its text to itself" */
+  it("does not repeat the text of any other known error", async () => {
+    const { check } = await guardrailOnMonitor({
+      checkType: "langevals/exact_match",
+      evaluators: evaluatorOverMemory({ azureSafety: true, isOpenAiKeySet: true }),
+      checkGuardrail: () => Promise.reject(new EvaluatorExecutionError("region-7 refused the run")),
+    });
+
+    expect(await check()).toMatchObject({
+      decision: "block",
+      reason: "guardrail evaluator failed to run",
+    });
   });
 });

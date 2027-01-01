@@ -11,6 +11,7 @@ import type {
 } from "@langwatch/gateway-contract";
 import { monitorSchema } from "@langwatch/monitor-contract";
 import { monitorsOverMemory } from "@langwatch/monitor-process/testing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { MemoryGatewayGuardrailRepository } from "../../repositories/memory/memory.gateway-guardrail.repository.ts";
 import { MemoryGatewayStore } from "../../repositories/memory/memory.gateway.store.ts";
@@ -107,7 +108,10 @@ export async function guardrailOnMonitor({
     repository: guardrailsOnMonitor(),
     guardrailEvaluators: guardrailEvaluatorsWith({ evaluators }),
     monitors,
-    evaluations: { isPiiGuardrailSwitchedOff: async () => false, checkGuardrail },
+    evaluations: createApiFixture<EvaluationApi>({
+      isPiiGuardrailSwitchedOff: async () => false,
+      checkGuardrail,
+    }),
   });
 
   /** What the gateway answers a call whose text on the checked side is a plain greeting. */

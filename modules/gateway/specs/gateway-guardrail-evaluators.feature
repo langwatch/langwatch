@@ -302,6 +302,12 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then the call is blocked, and the reason names the check and the field
 
     @unit
+    Scenario: A gateway guardrail that fails for another known reason keeps its text to itself
+      Given a fail-closed guardrail whose check fails with an error that describes what went wrong
+      When the gateway checks a request
+      Then the call is blocked with "guardrail evaluator failed to run", without the error's text
+
+    @unit
     Scenario: A code evaluator reads the variables the guardrail maps
       Given a guardrail on a code evaluator that maps "question" to the input
       When the gateway checks a request whose content is "hello"
