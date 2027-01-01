@@ -75,6 +75,7 @@ describe("given two versions of an LLM judge", () => {
   /** @scenario "A judge saved without a model stays on the project's default model" */
   it("names the project's default model for a version without a model", () => {
     const changes = evaluatorVersionChanges({
+      isJudgeRouted: false,
       before: judge({ prompt: "Same" }),
       after: judge({ model: "openai/gpt-5", prompt: "Same" }),
     });
