@@ -317,6 +317,68 @@ describe("traceRequest.utils", () => {
 
         expect(result["mixed.values"]).toEqual(["hello", 69, true]);
       });
+      /** @scenario "An attribute holding an array of objects" */
+      it("rebuilds kvlistValue items inside arrayValue as plain objects", () => {
+        const attributes = [
+          {
+            key: "items",
+            value: {
+              arrayValue: {
+                values: [
+                  { kvlistValue: { values: [{ key: "sku", value: { stringValue: "x" } }] } },
+                ],
+              },
+            },
+          },
+        ];
+        const result = OtlpTraceRequestService.normalizeOtlpAttributes(attributes);
+        expect(result.items).toEqual([{ sku: "x" }]);
+        expect(JSON.stringify(result)).not.toContain("kvlistValue");
+      });
+
+      describe("when the objects are not a uniform list", () => {
+        const normalizeItems = (values: OtlpAnyValue[]) =>
+          OtlpTraceRequestService.normalizeOtlpAttributes([
+            { key: "items", value: { arrayValue: { values } } },
+          ]).items;
+        const sku = (value: string) => ({ key: "sku", value: { stringValue: value } });
+
+        /** @scenario "An attribute holding an array of objects" */
+        it("keeps a scalar array inside an item as an array", () => {
+          const tags = { key: "tags", value: { arrayValue: { values: [{ stringValue: "a" }] } } };
+          expect(normalizeItems([{ kvlistValue: { values: [sku("x"), tags] } }])).toEqual([
+            { sku: "x", tags: ["a"] },
+          ]);
+        });
+
+        /** @scenario "An attribute holding an array of objects" */
+        it("keeps a nested array of objects nested", () => {
+          const inner = { arrayValue: { values: [{ kvlistValue: { values: [sku("x")] } }] } };
+          expect(normalizeItems([inner])).toEqual([[{ sku: "x" }]]);
+        });
+
+        /** @scenario "An attribute holding an array of objects" */
+        it("keeps objects with different fields, and scalars beside them, as one array", () => {
+          const quantity = { key: "quantity", value: { intValue: 2 } };
+          expect(
+            normalizeItems([
+              { kvlistValue: { values: [sku("x")] } },
+              { kvlistValue: { values: [sku("y"), quantity] } },
+              { stringValue: "z" },
+            ]),
+          ).toEqual([{ sku: "x" }, { sku: "y", quantity: 2 }, "z"]);
+        });
+
+        /** @scenario "An attribute holding an array of objects" */
+        it("keeps empty objects in their positions", () => {
+          expect(
+            normalizeItems([
+              { kvlistValue: { values: [] } },
+              { kvlistValue: { values: [sku("x")] } },
+            ]),
+          ).toEqual([{}, { sku: "x" }]);
+        });
+      });
     });
 
     describe("given multiple separate arrays in the same input", () => {
@@ -589,11 +651,7 @@ describe("traceRequest.utils", () => {
     });
 
     describe("when value is an arrayValue of objects (kvlistValue items)", () => {
-      it("JSON.stringifies instead of flattening to dot-paths", () => {
-        // BUG: scalar() intercepts arrayValue before walk()'s array branch.
-        // scalar() calls itself recursively on each item. For kvlistValue items,
-        // scalar() returns undefined, so the fallback `?? item` returns the raw
-        // OtlpAnyValue object. The whole array is then JSON.stringified.
+      it("stores the items as a JSON array of plain objects", () => {
         const result = OtlpTraceRequestService.normalizeOtlpAnyValue(
           {
             arrayValue: {
@@ -620,13 +678,12 @@ describe("traceRequest.utils", () => {
           "messages",
         );
 
-        // The result is a JSON string containing the raw OTLP kvlistValue structures,
-        // NOT the flattened key-value pairs one might expect.
-        const parsed = JSON.parse(result.messages as string);
-        expect(parsed).toHaveLength(2);
-        // Each item is the raw OtlpAnyValue because scalar() returns undefined for kvlist
-        expect(parsed[0]).toHaveProperty("kvlistValue");
-        expect(parsed[1]).toHaveProperty("kvlistValue");
+        expect(result).toEqual({
+          messages: JSON.stringify([
+            { role: "user", content: "Hi" },
+            { role: "assistant", content: "Hello!" },
+          ]),
+        });
       });
     });
 
@@ -915,10 +972,7 @@ describe("traceRequest.utils", () => {
     });
 
     describe("when receiving OTLP arrayValue of objects (e.g. chat messages)", () => {
-      it("stores entire array as JSON string via scalar()", () => {
-        // BUG: scalar() intercepts the arrayValue before walk()'s array branch.
-        // Each kvlistValue item returns undefined from scalar(), falling back to
-        // the raw OtlpAnyValue object. The entire thing is JSON.stringified.
+      it("stores the array as plain objects", () => {
         const attributes = [
           {
             key: "llm.messages",
@@ -944,17 +998,7 @@ describe("traceRequest.utils", () => {
 
         const result = OtlpTraceRequestService.normalizeOtlpAttributes(attributes);
 
-        // arrayValue of kvlistValue items: stored as array of raw OTLP structures
-        expect(result["llm.messages"]).toEqual([
-          {
-            kvlistValue: {
-              values: [
-                { key: "role", value: { stringValue: "user" } },
-                { key: "content", value: { stringValue: "Hello" } },
-              ],
-            },
-          },
-        ]);
+        expect(result["llm.messages"]).toEqual([{ role: "user", content: "Hello" }]);
       });
     });
 
