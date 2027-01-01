@@ -221,7 +221,7 @@ Feature: Evaluator templates
   Scenario: A question about what was said reads the words, not the whole trace
     When Langy is asked to propose an evaluation
     Then its instructions say to read the input and output, or the conversation, for what was said
-    And to read the whole trace only for a question about tool calls
+    And to read the whole trace only for a question about tool calls, or about something the agent looked up
 
   @unit
   Scenario: Every example is a whole answer

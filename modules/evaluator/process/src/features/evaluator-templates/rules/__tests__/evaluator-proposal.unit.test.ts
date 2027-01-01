@@ -95,13 +95,15 @@ describe("proposalSystemPrompt()", () => {
   });
 
   /** @scenario "A question about what was said reads the words, not the whole trace" */
-  it("keeps the whole trace for a question about tool calls", () => {
+  it("keeps the whole trace for a question about tool calls or what they returned", () => {
     const prompt = proposalSystemPrompt().replaceAll("\n", " ");
 
     expect(prompt).toContain(
       "about what was said, pick input_output for one answer, or conversation when it takes several turns.",
     );
-    expect(prompt).toContain("Pick whole_trace only when the question asks about tool calls.");
+    expect(prompt).toContain(
+      "Pick whole_trace only when the question asks about tool calls, or checks the agent against something it looked up, such as a policy or a document.",
+    );
   });
 
   /** @scenario "Describing what a shipped template checks proposes that template's words" */
