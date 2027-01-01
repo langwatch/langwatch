@@ -1,0 +1,45 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.langwatch/langwatch",
+  "title": "LangWatch",
+  "description": "Read traces and analytics, and manage prompts, datasets, scenarios and evaluators in LangWatch.",
+  "repository": {
+    "url": "https://github.com/langwatch/langwatch",
+    "source": "github",
+    "subfolder": "mcp/typescript"
+  },
+  "websiteUrl": "https://langwatch.ai/docs/integration/mcp",
+  "version": "3.5.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@langwatch/mcp-server",
+      "version": "3.5.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "LANGWATCH_API_KEY",
+          "description": "LangWatch API key. Documentation tools work without it; every other tool needs it.",
+          "isSecret": true
+        },
+        {
+          "name": "LANGWATCH_PROJECT_ID",
+          "description": "The project to work in; needed for a personal API key, which can reach several projects."
+        },
+        {
+          "name": "LANGWATCH_ENDPOINT",
+          "description": "LangWatch API endpoint, for self-hosted installs.",
+          "default": "https://app.langwatch.ai"
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://app.langwatch.ai/mcp"
+    }
+  ]
+}
