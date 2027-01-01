@@ -82,8 +82,17 @@ async function projectWithTwoGuardrails() {
       variables: { input: "input", output: "output" },
       readAt: fromDate(updatedAt),
     });
+  const moveBeforeCall = ({ id, updatedAt }: typeof attached) =>
+    repositories.guardrails.update({
+      id,
+      projectId: "project-1",
+      actorUserId: "user-1",
+      direction: "PRE",
+      variables: { input: "input" },
+      readAt: fromDate(updatedAt),
+    });
   const readBundle = vi.spyOn(repositories.guardrails, "findBundleEntries");
-  return { attached, other, tokenOf, readsRequest, readBundle };
+  return { attached, other, tokenOf, readsRequest, moveBeforeCall, readBundle };
 }
 
 describe("GatewayConfigMaterialiserService.versionToken", () => {
@@ -96,6 +105,16 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
     expect(await tokenOf([attached.id])).toBe(before);
 
     await readsRequest(attached);
+    expect(await tokenOf([attached.id])).not.toBe(before);
+  });
+
+  /** @scenario "A guardrail that changes sides reaches a gateway that already holds the key" */
+  it("moves when an attached guardrail changes sides", async () => {
+    const { attached, tokenOf, moveBeforeCall } = await projectWithTwoGuardrails();
+    const before = await tokenOf([attached.id]);
+
+    await moveBeforeCall(attached);
+
     expect(await tokenOf([attached.id])).not.toBe(before);
   });
 
