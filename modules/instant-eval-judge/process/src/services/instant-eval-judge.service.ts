@@ -258,12 +258,7 @@ export class InstantEvalJudgeService {
   }
 
   /** A capped organization's hold for one call: what is left, less every row posted since. */
-  callHoldOf({
-    organizationId,
-    spentNanoUsd,
-    posted,
-    monthlyMaximumNanoUsd,
-  }: {
+  callHoldOf(capped: {
     organizationId: string;
     spentNanoUsd: bigint;
     posted: InstantEvalJudgePosted | undefined;
@@ -271,10 +266,7 @@ export class InstantEvalJudgeService {
   }): InstantEvalJudgeCallHoldService {
     return InstantEvalJudgeCallHoldService.create({
       holds: this.deps.repositories.holds,
-      organizationId,
-      spentNanoUsd,
-      posted,
-      monthlyMaximumNanoUsd,
+      ...capped,
       ...(this.deps.mintHoldId ? { mintHoldId: this.deps.mintHoldId } : {}),
       ...this.pricing(),
       logger: this.logger,

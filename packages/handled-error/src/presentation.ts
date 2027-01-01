@@ -5075,6 +5075,10 @@ const presentations = {
   },
   instant_eval_free_budget_exhausted: {
     title: "Your free Instant Evals budget is used up",
+    titleFor: (error) =>
+      error.meta.isMonthly === true
+        ? "Your Instant Evals maximum for this month is used up"
+        : undefined,
     // Both numbers are on the error, and the reader is deciding whether to
     // upgrade, so the sentence says what the free allowance was and where
     // upgrading is done rather than leaving them to find the plan page.
