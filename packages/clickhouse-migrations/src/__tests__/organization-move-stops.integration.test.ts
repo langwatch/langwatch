@@ -138,7 +138,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     });
     const opened = harness.saidThat(/hold reached its limit of 12\.0 s/);
     const moving = driver.run();
-    await opened;
+    await Promise.race([opened, moving]);
     await vi.waitFor(
       async () => expect(await harness.ledger.read()).toMatchObject(SERVED_AS_BEFORE),
       {
@@ -265,7 +265,8 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     });
     const opened = harness.saidThat(/^Writes run again on the old server.* still run on /);
     const moving = driver.run();
-    await opened;
+    // A move that fails first ends the wait with its own error.
+    await Promise.race([opened, moving]);
     await harness.shared.command({ query: "SYSTEM START MERGES trace_summaries" });
     await moving;
 

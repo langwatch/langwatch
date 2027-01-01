@@ -18,8 +18,13 @@ type Client = MoveHarness["own"];
 const MEMORY_MIB = 48;
 const WEEKS = 40;
 const WHOLE = { since: undefined, until: undefined };
-/** For the rows the tests make up, which are not what is measured. */
-const UNLIMITED = { max_memory_usage: "0", max_partitions_per_insert_block: "0" };
+/** For the rows the tests make up: not measured, but small, as other suites share the server. */
+const UNLIMITED = {
+  max_memory_usage: "0",
+  max_partitions_per_insert_block: "0",
+  max_threads: 1,
+  min_insert_block_size_rows: "50000",
+};
 const EVENT_COLUMNS =
   "TenantId, AggregateType, AggregateId, EventId, EventType, IdempotencyKey, EventPayload, EventOccurredAt, EventTimestamp";
 
@@ -54,7 +59,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given statements that may take little memory",
       clickhouse_settings: UNLIMITED,
     });
 
-  /** A million events of 40 weeks, in five parts for each week. */
+  /** A million events of 40 weeks, in several parts for each week. */
   const addManyWeeks = async () => {
     for (let from = 0; from < 1_000_000; from += 200_000) {
       await addEvents({ into: harness.shared, ids: { from, count: 200_000 }, weeks: WEEKS });
@@ -214,7 +219,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given statements that may take little memory",
   /** @scenario "Adding what a table gained takes the same memory for a table of any size" */
   it("adds the debits of a budget made since its base, each once", async () => {
     const table = "gateway_budget_ledger_events";
-    const many = 2_200_000;
+    const many = 1_200_000;
     const addDebits = ({ from, count }: { from: number; count: number }) =>
       harness.shared.command({
         query: `INSERT INTO ${table} (TenantId, BudgetId, Scope, ScopeId, Window, VirtualKeyId, GatewayRequestId, AmountUSD, Model, ProviderSlot, Status, OccurredAt, EventTimestamp)

@@ -124,7 +124,7 @@ describe("IfElsePropertiesPanel", () => {
       expect(screen.getByTestId("add-variable-button")).toBeInTheDocument();
 
       await user.click(screen.getByTestId("add-variable-button"));
-      expect(screen.getByRole("menuitem", { name: /Image/ })).toBeInTheDocument();
+      expect(await screen.findByRole("menuitem", { name: /Image/ })).toBeInTheDocument();
     });
   });
 

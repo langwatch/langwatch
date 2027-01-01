@@ -36,6 +36,7 @@ import {
 } from "@langwatch/eventing";
 import { GATEWAY_SPEND_CONFIRMED_EVENT_TYPE } from "@langwatch/gateway-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { freePort } from "@langwatch/test-harness/free-port";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { nowInstant, Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -176,14 +177,6 @@ async function buildPaymentsim({ dir }: { dir: string }): Promise<string> {
     throw new Error(`go build ./cmd/paymentsim failed: ${stderr ?? String(error)}`);
   }
   return binary;
-}
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
 }
 
 async function waitForPaymentsim({ base }: { base: string }): Promise<void> {

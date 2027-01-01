@@ -1,8 +1,7 @@
 // @vitest-environment node
-import { createServer, type AddressInfo } from "node:net";
-
 import { processMetrics } from "@langwatch/observability/node";
 import { createTestLogger } from "@langwatch/test-harness";
+import { freePort } from "@langwatch/test-harness/free-port";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { processConfig } from "../config.ts";
@@ -14,14 +13,6 @@ const servers: { close(): Promise<void> }[] = [];
 afterEach(async () => {
   while (servers.length > 0) await servers.pop()?.close();
 });
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
-}
 
 /** A process composing prometheus metrics on its own pull port, scraped over HTTP. */
 async function serve(environment: Readonly<Record<string, string>>) {

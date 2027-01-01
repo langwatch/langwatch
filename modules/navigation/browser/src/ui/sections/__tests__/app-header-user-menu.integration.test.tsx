@@ -79,7 +79,7 @@ describe("given an account with no name", () => {
 
       await user.click(screen.getByRole("button", { name: /Open user menu/i }));
 
-      expect(screen.getByText("ada@example.com")).not.toBeNull();
+      expect(await screen.findByText("ada@example.com")).not.toBeNull();
       expect(screen.queryByText(/null/i)).toBeNull();
       expect(screen.queryByText(/^\s*\(/)).toBeNull();
     });
@@ -131,7 +131,7 @@ describe("the My Workspace entry's governance gate", () => {
 
       await user.click(screen.getByRole("button", { name: /Open user menu/i }));
 
-      expect(screen.getByText("My Workspace")).not.toBeNull();
+      expect(await screen.findByText("My Workspace")).not.toBeNull();
     });
   });
 
@@ -144,6 +144,7 @@ describe("the My Workspace entry's governance gate", () => {
       renderMenu({ organizations: [{ id: "org-1", name: "Acme", teams: [] }] });
 
       await user.click(screen.getByRole("button", { name: /Open user menu/i }));
+      await screen.findByRole("menu");
     });
 
     /** @scenario With a single governance organization, My Workspace links to /coding-agents */
@@ -179,6 +180,7 @@ describe("the My Workspace entry's governance gate", () => {
       });
 
       await user.click(screen.getByRole("button", { name: /Open user menu/i }));
+      await screen.findByRole("menu");
     });
 
     /** @scenario My Workspace nests under each governance-enabled organization */
@@ -215,7 +217,7 @@ describe("the My Workspace entry's governance gate", () => {
 
       await user.click(screen.getByRole("button", { name: /Open user menu/i }));
 
-      expect(screen.getByText("Acme")).not.toBeNull();
+      expect(await screen.findByText("Acme")).not.toBeNull();
       expect(screen.queryByText("Globex")).toBeNull();
       expect(screen.getAllByText("My Workspace")).toHaveLength(1);
     });

@@ -70,7 +70,7 @@ describe("given the Overview tab", () => {
 
       await user.click(screen.getByRole("button", { name: /Create/ }));
 
-      expect(screen.getByRole("menuitem", { name: "New automation" })).toBeInTheDocument();
+      expect(await screen.findByRole("menuitem", { name: "New automation" })).toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "New report" })).toBeInTheDocument();
       expect(screen.queryByRole("menuitem", { name: "New alert" })).not.toBeInTheDocument();
       await user.click(screen.getByRole("menuitem", { name: "New automation" }));

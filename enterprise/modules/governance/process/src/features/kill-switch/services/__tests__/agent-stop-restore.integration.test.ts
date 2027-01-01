@@ -579,7 +579,8 @@ describe("AgentStopService restore", () => {
         milestone: announced.milestone,
         restoreRound: 0,
         retryRound: 0,
-        occurredAt: announced.occurredAt,
+        // The webhook is dated one millisecond after the moment the announcement carries.
+        occurredAt: announced.occurredAt - 1,
         stop: announced.stop,
       });
 

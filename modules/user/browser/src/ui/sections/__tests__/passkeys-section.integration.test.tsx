@@ -250,7 +250,7 @@ describe("given an account holding both kinds of authenticator", () => {
 
       await waitFor(() => expect(screen.getByText("Work laptop")).toBeTruthy());
       await userEvent.click(screen.getByRole("button", { name: "Actions for Work laptop" }));
-      await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
       const input = await screen.findByTestId("passkey-name");
       await userEvent.clear(input);
       await userEvent.type(input, "Home desktop");
@@ -277,7 +277,7 @@ describe("given an account holding both kinds of authenticator", () => {
 
       await waitFor(() => expect(screen.getByText("Work laptop")).toBeTruthy());
       await userEvent.click(screen.getByRole("button", { name: "Actions for Work laptop" }));
-      await userEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
 
       expect(await screen.findByText("Remove Work laptop?")).toBeTruthy();
       await userEvent.click(screen.getByTestId("confirm-remove-passkey"));
@@ -299,7 +299,7 @@ describe("given an account holding both kinds of authenticator", () => {
 
       await waitFor(() => expect(screen.getByText("Work laptop")).toBeTruthy());
       await userEvent.click(screen.getByRole("button", { name: "Actions for Work laptop" }));
-      await userEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
 
       expect(await screen.findByText(/stays on your device/i)).toBeTruthy();
     });

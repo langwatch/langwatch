@@ -1,7 +1,6 @@
 // @vitest-environment node
-import { createServer } from "node:net";
-
 import { moduleApi } from "@langwatch/module";
+import { freePort } from "@langwatch/test-harness/free-port";
 import { describe, expect, it, vi } from "vitest";
 
 import { processConfig } from "../config.ts";
@@ -11,15 +10,6 @@ import { Server } from "../server.ts";
 
 /** Spec: specs/server/process-readiness.feature */
 const logger = { info: vi.fn(), error: vi.fn() };
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const address = probe.address();
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  if (address === null || typeof address === "string") throw new Error("no port bound");
-  return address.port;
-}
 
 async function eventually<T>(attempt: () => Promise<T>): Promise<T> {
   const deadline = Date.now() + 5_000;

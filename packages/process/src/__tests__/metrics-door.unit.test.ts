@@ -1,8 +1,7 @@
 // @vitest-environment node
-import { createServer, type AddressInfo } from "node:net";
-
 import { counter } from "@langwatch/observability/metrics";
 import { processMetrics, processTelemetry } from "@langwatch/observability/node";
+import { freePort } from "@langwatch/test-harness/free-port";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { processConfig } from "../config.ts";
@@ -13,14 +12,6 @@ const servers: { close(): Promise<void> }[] = [];
 afterEach(async () => {
   while (servers.length > 0) await servers.pop()?.close();
 });
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
-}
 
 /** A process with its health door and pull port, scraped as a kubelet or Prometheus does. */
 async function serve(environment: Readonly<Record<string, string>>) {

@@ -2,6 +2,7 @@ import net from "node:net";
 import type * as WorkerThreads from "node:worker_threads";
 
 import { Task } from "@langwatch/task";
+import { freePort } from "@langwatch/test-harness/free-port";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runModuleTask } from "../module-task.ts";
@@ -35,13 +36,6 @@ const listen = (port: number): Promise<net.Server> =>
 
 const close = (server: net.Server): Promise<void> =>
   new Promise((resolve) => server.close(() => resolve()));
-
-const freePort = async (): Promise<number> => {
-  const probe = await listen(0);
-  const { port } = probe.address() as net.AddressInfo;
-  await close(probe);
-  return port;
-};
 
 /** Runs inside the task: notes which ports the process had asked to listen on by then. */
 class PortProbeTask extends Task {

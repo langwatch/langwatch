@@ -33,7 +33,7 @@ describe("OutputsSection", () => {
         const { onChange } = renderSection([{ identifier: "output", type: "str" }]);
 
         await user.click(screen.getByTestId("add-output-button"));
-        await user.click(screen.getByRole("menuitem", { name: "Text" }));
+        await user.click(await screen.findByRole("menuitem", { name: "Text" }));
 
         expect(onChange).toHaveBeenCalledWith([
           { identifier: "output", type: "str" },
@@ -80,7 +80,7 @@ describe("OutputsSection", () => {
         );
 
         await user.click(screen.getByTestId("add-output-button"));
-        await user.click(screen.getByRole("menuitem", { name: "JSON Schema" }));
+        await user.click(await screen.findByRole("menuitem", { name: "JSON Schema" }));
 
         expect(onChange).toHaveBeenCalledWith([
           { identifier: "output", type: "str" },

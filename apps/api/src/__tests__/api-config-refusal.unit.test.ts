@@ -1,5 +1,6 @@
-import { connect, createServer } from "node:net";
+import { connect } from "node:net";
 
+import { freePort } from "@langwatch/test-harness/free-port";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { startApi } from "../main.ts";
@@ -46,14 +47,6 @@ describe("the api process boot", () => {
     });
   });
 });
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const address = probe.address();
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  if (address === null || typeof address === "string") throw new Error("no ephemeral port");
-  return address.port;
-}
 
 /** True when something accepts a connection on the port. */
 async function listensOn(port: number): Promise<boolean> {

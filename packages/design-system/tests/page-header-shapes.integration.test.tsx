@@ -51,7 +51,7 @@ describe("page header actions", () => {
     await userEvent.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
     expect(button.getAttribute("aria-controls")).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Dataset" })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "Dataset" })).toBeInTheDocument();
   });
 
   /** @scenario A header button submits a form elsewhere on the page */
