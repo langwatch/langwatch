@@ -61,6 +61,11 @@ export interface TraceSummaryListOptions {
   dateField?: TraceDateField;
   scrollId?: string | null;
   filterWhere?: { sql: string; params: Record<string, unknown> };
+  /**
+   * Updated axis only: lower bound (epoch ms) on `OccurredAt`, the partition key, so the read can
+   * prune old weekly partitions. A trace updated in the window but anchored before it is dropped.
+   */
+  occurredAtFloorMs?: number;
 }
 
 /** One keyset page of latest trace summaries; `updatedThrough` as on the list read. */
