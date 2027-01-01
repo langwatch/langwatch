@@ -9,7 +9,12 @@ import {
   traceLinksFor,
   ValidationError,
 } from "@langwatch/handled-error";
-import { createLogger, errorFacts, holdsForeignText } from "@langwatch/observability";
+import {
+  createLogger,
+  errorFacts,
+  holdsForeignText,
+  markOwnSentence,
+} from "@langwatch/observability";
 import { INVALID_TRACE_ID } from "@langwatch/observability/constants";
 import { nowInstant, toEpochMs } from "@langwatch/time";
 import { trace } from "@opentelemetry/api";
@@ -169,6 +174,7 @@ export abstract class HttpError extends Error {
     super(message);
     this.name = this.constructor.name;
     this.error = message;
+    markOwnSentence(this);
   }
 }
 

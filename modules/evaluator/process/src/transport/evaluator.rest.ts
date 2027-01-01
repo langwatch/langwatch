@@ -11,6 +11,8 @@ import {
   projectRequestContext,
   requestValidationErrorFrom,
   type RestDoorCredential,
+  type RestSpendingConfirmation,
+  type RestSpendingStart,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
 import {
@@ -25,7 +27,10 @@ import {
   evaluatorWireSchema,
   EvaluatorNotFoundError,
   EvaluatorTypeImmutableError,
+  type Evaluator,
   type EvaluatorCaller,
+  type EvaluatorConfig,
+  type EvaluatorSpendingPreview,
   type EvaluatorWithFields,
   isJudgeEngine,
   recordedEvaluatorEngineSchema,
@@ -34,7 +39,10 @@ import {
   evaluatorLabelRestBodySchema,
   evaluatorLabelRestParamsSchema,
   evaluatorRestGetQuerySchema,
+  evaluatorRestoreResponseSchema,
+  evaluatorRestoreRestBodySchema,
   evaluatorVersionListResponseSchema,
+  evaluatorVersionRestParamsSchema,
   evaluatorVersionsRestParamsSchema,
   updatedEvaluatorConfigSchema,
   updateEvaluatorInputSchema,
@@ -42,6 +50,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
+import { runningSentence, spendingChangeWords } from "../rules/evaluator-spending-card.rules.ts";
 import { evaluatorCallerOf } from "../rules/evaluator-version-caller.rules.ts";
 
 const logger = createLogger("langwatch:api:evaluators");
@@ -130,14 +139,112 @@ async function createEvaluator(params: {
   });
 }
 
+type UpdateInput = z.infer<typeof evaluatorIdParamsSchema> &
+  z.infer<typeof updateEvaluatorInputSchema>;
+
 /**
- * Applies a partial change, keeping every field the caller did not mention.
- * The evaluator type is fixed at creation: changing it would make every result
- * already stored under it mean something else.
+ * The config an update saves: the fields sent over the saved ones. The evaluator type is fixed at
+ * creation: changing it would make every result already stored under it mean something else.
  */
+function updatedConfigOf({
+  existing,
+  config,
+  input,
+}: {
+  existing: Evaluator;
+  config: Record<string, unknown>;
+  input: UpdateInput;
+}): EvaluatorConfig {
+  const existingConfig = (existing.config as Record<string, unknown> | null) ?? {};
+  const existingType = existingConfig.evaluatorType;
+  const changesType =
+    config.evaluatorType !== void 0 &&
+    typeof existingType === "string" &&
+    config.evaluatorType !== existingType;
+  if (changesType) throw new EvaluatorTypeImmutableError(existingType);
+
+  const updated = { ...existingConfig, ...config };
+  const checked = updatedEvaluatorConfigSchema.safeParse({ config: updated });
+  if (!checked.success) {
+    throw requestValidationErrorFrom({ target: "json", error: checked.error, input });
+  }
+  return updated;
+}
+
+/** The card of a change that reaches online evaluations that are on. */
+function startOf({
+  preview,
+  id,
+  label,
+}: {
+  preview: EvaluatorSpendingPreview;
+  id: string;
+  label?: string;
+}): RestSpendingStart {
+  return {
+    name: preview.name,
+    recordId: id,
+    change: spendingChangeWords({ preview, ...(label === undefined ? {} : { label }) }),
+    cost: runningSentence(preview),
+    runsOn: { evaluator: preview.runsOn, by: preview.running.map((each) => each.id).toSorted() },
+  };
+}
+
+/** Asks when an update lets online evaluations that are on cost more. */
+const updateSpends: RestSpendingConfirmation<EvaluatorApi> = {
+  resource: "evaluator",
+  action: "change",
+  starts: async ({ app, projectId, input: fields }) => {
+    const input = {
+      ...updateEvaluatorInputSchema.parse(fields),
+      ...evaluatorIdParamsSchema.parse(fields),
+    };
+    const { id, config, failOn, decisionAsks } = input;
+    if (config === undefined && decisionAsks === undefined) return null;
+    const existing = await app.findById({ id, projectId });
+    if (!existing) return null;
+
+    const preview = await app.previewUpdate({
+      id,
+      projectId,
+      data: config ? { config: updatedConfigOf({ existing, config, input }) } : {},
+      ...(failOn === undefined ? {} : { failOn }),
+      ...(decisionAsks === undefined ? {} : { decisionAsks }),
+    });
+    if (preview.running.length === 0) return null;
+    return startOf({ preview, id });
+  },
+};
+
+/** Asks when an older version puts online evaluations that are on back on one that costs more. */
+const restoreSpends: RestSpendingConfirmation<EvaluatorApi> = {
+  resource: "evaluator",
+  action: "change",
+  starts: async ({ app, projectId, input }) => {
+    const { evaluatorId, version } = evaluatorVersionRestParamsSchema.parse(input);
+    const preview = await app.previewRestore({ projectId, evaluatorId, version });
+    if (preview.running.length === 0) return null;
+    return startOf({ preview, id: evaluatorId });
+  },
+};
+
+/** Asks when a deploy label moves online evaluations that are on to a version that costs more. */
+const labelSpends: RestSpendingConfirmation<EvaluatorApi> = {
+  resource: "evaluator",
+  action: "change",
+  starts: async ({ app, projectId, input }) => {
+    const { evaluatorId, label } = evaluatorLabelRestParamsSchema.parse(input);
+    const { version } = evaluatorLabelRestBodySchema.parse(input);
+    const preview = await app.previewLabel({ projectId, evaluatorId, label, version });
+    if (preview.running.length === 0) return null;
+    return startOf({ preview, id: evaluatorId, label });
+  },
+};
+
+/** Applies a partial change, keeping every field the caller did not mention. */
 async function updateEvaluator(params: {
   app: EvaluatorApi;
-  input: z.infer<typeof evaluatorIdParamsSchema> & z.infer<typeof updateEvaluatorInputSchema>;
+  input: UpdateInput;
   project: ProjectContext;
   projectId: string;
   caller: EvaluatorCaller;
@@ -148,23 +255,10 @@ async function updateEvaluator(params: {
   const existing = await app.findById({ id: input.id, projectId });
   if (!existing) throw new EvaluatorNotFoundError(input.id);
 
-  const existingConfig = (existing.config as Record<string, unknown> | null) ?? {};
-  const existingType = existingConfig.evaluatorType;
-  const changesType =
-    input.config?.evaluatorType !== void 0 &&
-    typeof existingType === "string" &&
-    input.config.evaluatorType !== existingType;
-
-  if (changesType) throw new EvaluatorTypeImmutableError(existingType as string);
-
-  const data: { name?: string; config?: Record<string, unknown> } = {};
+  const data: { name?: string; config?: EvaluatorConfig } = {};
   if (input.name !== void 0) data.name = input.name;
   if (input.config !== void 0) {
-    data.config = { ...existingConfig, ...input.config };
-    const checked = updatedEvaluatorConfigSchema.safeParse({ config: data.config });
-    if (!checked.success) {
-      throw requestValidationErrorFrom({ target: "json", error: checked.error, input });
-    }
+    data.config = updatedConfigOf({ existing, config: input.config, input });
   }
 
   const updated = await app.update({
@@ -309,6 +403,7 @@ export function createEvaluatorRest(): Readonly<{
       // Live monitors run the evaluator's current config, so changing it changes what they spend.
       .spends()
       .runsCode()
+      .confirmsSpending(updateSpends)
       .withOutput(evaluatorWireSchema)
       .withDocs({
         description: "Update an existing evaluator",
@@ -370,6 +465,49 @@ export function createEvaluatorRest(): Readonly<{
         };
       })
 
+      .post("/:evaluatorId/versions/:version/restore", "postApiEvaluatorsVersionRestore")
+      .keepsRecords()
+      .withAudit("evaluators.restoreVersion")
+      .withParams(evaluatorVersionRestParamsSchema)
+      .withInput(evaluatorRestoreRestBodySchema)
+      .withCredential("project", { key: true })
+      .withPermission("evaluations:update")
+      // Live monitors run the evaluator's current config, so restoring one changes what they spend.
+      .spends()
+      .runsCode()
+      .confirmsSpending(restoreSpends)
+      .withOutput(evaluatorRestoreResponseSchema)
+      .withDocs({
+        summary: "Restore an evaluator version",
+        description:
+          "Save an older version whole as the latest one: name, settings, failing answers, extra questions and workflow. Nothing is merged, and nothing is saved when the evaluator already is that version (`saved: false`). Deploy labels do not move.",
+        responses: badRequest,
+      })
+      .withMiddlewareContext(projectRequestContext)
+      .handle(async ({ app, input, scope, actor, key }, project) => {
+        const { saved } = await app.restoreVersion({
+          projectId: scope.id,
+          evaluatorId: input.evaluatorId,
+          version: input.version,
+          commitMessage: input.commitMessage,
+          caller: evaluatorCallerOf({ actor, key }),
+        });
+
+        return {
+          saved,
+          restoredVersion: input.version,
+          evaluator: evaluatorWire({
+            app,
+            projectSlug: project.projectSlug,
+            evaluator: await readEvaluator({
+              app,
+              idOrSlug: input.evaluatorId,
+              projectId: scope.id,
+            }),
+          }),
+        };
+      })
+
       .put("/:evaluatorId/labels/:label", "putApiEvaluatorsLabel")
       .keepsRecords()
       .withAudit("evaluators.assignLabel")
@@ -377,6 +515,9 @@ export function createEvaluatorRest(): Readonly<{
       .withInput(evaluatorLabelRestBodySchema)
       .withCredential("project", { key: true })
       .withPermission("evaluators:deploy")
+      // Online evaluations that run the label run the version it points at.
+      .spends()
+      .confirmsSpending(labelSpends)
       .withOutput(evaluatorLabelResponseSchema)
       .withDocs({
         description: "Point a deploy label, such as production, at one of the evaluator's versions",

@@ -88,13 +88,15 @@ export function reachingMatchersOf({
   });
 }
 
-/** One of our own expressions, whose repeats are all bounded, on the built-in engine. */
+/**
+ * One of our own expressions, whose repeats are all bounded, on the built-in engine. It is searched
+ * with itself, not a copy: a copy of a large one is compiled anew, which takes up to 0.3 s.
+ */
 export function matcherOf(expression: RegExp): PatternMatcher {
-  const own = new RegExp(expression);
   return {
     findNext: ({ text, from }) => {
-      own.lastIndex = from;
-      const match = own.exec(text);
+      expression.lastIndex = from;
+      const match = expression.exec(text);
       return match ? [{ start: match.index, end: match.index + match[0].length }] : [];
     },
   };

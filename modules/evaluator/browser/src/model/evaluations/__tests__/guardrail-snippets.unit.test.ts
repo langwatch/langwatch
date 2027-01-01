@@ -45,10 +45,25 @@ describe("guardrailVariablesOf", () => {
       });
     });
 
-    it("sends the thread instead of the conversation", () => {
+    /** @scenario "The snippets send the newest message beside the thread" */
+    it("sends the thread and the newest message instead of the conversation", () => {
       const config = { settings: { prompt: "Judge {{conversation}}" } };
 
       expect(guardrailVariablesOf({ config, fields: [] })).toEqual({
+        variables: ["input"],
+        hasThread: true,
+      });
+    });
+
+    /** @scenario "The snippets send the newest message beside the thread" */
+    it("adds no input when the prompt already names the newest message", () => {
+      const config = { settings: { prompt: "Is {{output}} right after {{conversation}}?" } };
+
+      expect(guardrailVariablesOf({ config }).variables).toEqual(["output"]);
+    });
+
+    it("sends only the thread to an evaluator that takes the conversation as a field", () => {
+      expect(guardrailVariablesOf({ config: null, fields: [field("conversation")] })).toEqual({
         variables: [],
         hasThread: true,
       });
@@ -74,7 +89,7 @@ describe("guardrailVariablesOf", () => {
           { role: "system", content: "You judge {{tone}}" },
           { role: "user", content: "{{conversation}}" },
         ]),
-      ).toEqual({ variables: ["tone"], hasThread: true });
+      ).toEqual({ variables: ["input", "tone"], hasThread: true });
     });
 
     it("reads the prompt when every message is blank", () => {
@@ -131,5 +146,20 @@ describe("guardrailSnippetOf", () => {
     );
     expect(snippet("python", ["__debug__"])).toContain("def llm_step(__debug___2):");
     expect(snippet("go", ["body", "type"])).toContain("llmStep(body_2 any, type_2 any)");
+  });
+
+  /** @scenario "The Go and curl examples treat an error status as an error, not a failed guardrail" */
+  it("checks the HTTP status in Go before it reads passed", () => {
+    const code = snippet("go", ["input"]);
+    const statusCheck = code.indexOf("if resp.StatusCode < 200 || resp.StatusCode > 299 {");
+
+    expect(statusCheck).toBeGreaterThan(-1);
+    expect(statusCheck).toBeLessThan(code.indexOf("Decode(&guardrail)"));
+    expect(code).toContain('return "", fmt.Errorf(');
+  });
+
+  /** @scenario "The Go and curl examples treat an error status as an error, not a failed guardrail" */
+  it("makes curl fail on an error status and still print the answer", () => {
+    expect(snippet("bash", ["input"])).toContain("curl --fail-with-body -X POST");
   });
 });

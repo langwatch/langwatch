@@ -54,15 +54,19 @@ export function analysisItemOf({
   budgeted,
   isNameExempt,
   field,
+  attributeName,
 }: {
   budgeted: BudgetedText;
   isNameExempt: boolean;
   field: string | undefined;
-}): { text: string; isNameExempt: boolean; field?: string } {
+  /** The attribute this is the whole value of. */
+  attributeName: string | undefined;
+}): { text: string; isNameExempt: boolean; field?: string; attributeName?: string } {
   const text = budgeted.sent;
+  const named = attributeName === undefined ? {} : { attributeName };
   return budgeted.truncated || field === undefined
-    ? { text, isNameExempt }
-    : { text, isNameExempt, field };
+    ? { text, isNameExempt, ...named }
+    : { text, isNameExempt, field, ...named };
 }
 
 function isHighSurrogate(code: number): boolean {

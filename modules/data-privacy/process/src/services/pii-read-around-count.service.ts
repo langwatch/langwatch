@@ -19,6 +19,7 @@ import {
   windowsAround,
 } from "../rules/pii-read-around.rules.ts";
 import { stretchTextsOf } from "../rules/pii-stretch-text.rules.ts";
+import { PiiFirstUseService } from "./pii-first-use.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-read-around-count");
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -38,6 +39,8 @@ export class PiiReadAroundCountService {
       now: input.now ?? (() => nowInstant().epochMilliseconds),
     });
   }
+
+  readonly #firstUse = PiiFirstUseService.create();
 
   private constructor(
     private readonly deps: Readonly<{
@@ -59,6 +62,7 @@ export class PiiReadAroundCountService {
     patterns: readonly ReadAroundPattern[];
   }): Promise<void> {
     try {
+      await this.#firstUse.forPatterns({ patterns });
       const counts = this.#countsOf({ texts, patterns });
       await this.deps.counts.add({ projectId, day: utcDayOf(this.deps.now()), counts });
     } catch (error) {

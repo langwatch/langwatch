@@ -2,6 +2,8 @@
 import {
   CODE_ENGINE_ERROR_TYPES,
   CODE_EVALUATOR_ERROR_TYPE,
+  EXACT_CHECK_ENGINE_UNAVAILABLE,
+  EXACT_CHECK_UNAVAILABLE_TEXTS,
   WORKFLOW_ERROR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
@@ -75,12 +77,27 @@ const CASES = [
     "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. To keep judging, pick another model for this judge or contact us.",
     "evaluator_free_evals_used_up",
   ],
+  [
+    "Instant Evals could not judge this trace: instant_eval_hosted_disabled. LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own.",
+    "evaluator_hosted_models_off",
+  ],
   ["Evaluator cannot be reached", "evaluator_provider_unavailable"],
+  [
+    "Failed after 3 attempts. Last error: Cannot connect to API: getaddrinfo ENOTFOUND acme-langwatch-nlp",
+    "evaluator_cannot_run",
+  ],
+  ["The NLP service is needed for LLM judges.", "evaluator_cannot_run"],
+  ["Cannot connect to API: connect ECONNREFUSED 127.0.0.1:5561", "evaluator_provider_unavailable"],
   ["Request timed out", "evaluator_timeout"],
   ["The security token included in the request is invalid.", "evaluator_credential_invalid"],
   [
     "User: arn:aws:iam::1:user/x is not authorized to perform: bedrock:InvokeModel",
     "evaluator_credential_invalid",
+  ],
+  ["Resource not found", "evaluator_address_not_found"],
+  [
+    "The API deployment for this resource does not exist. If you created it within the last 5 minutes, wait.",
+    "evaluator_address_not_found",
   ],
   ["The provided model identifier is invalid.", "evaluator_model_retired"],
   ["model: claude-no-such-model", "evaluator_model_retired"],
@@ -92,15 +109,36 @@ const CASES = [
   ],
 ] as const;
 
+/** A refusal that names the field it misses is stored with that name. */
+const NAMED_FIELD_SENTENCES: Partial<Record<string, string>> = {
+  "answer is required for ragas/faithfulness evaluator":
+    'The evaluator needs "answer", which is empty or not mapped. Map it, or leave it out of the evaluator.',
+};
+
 describe("evaluatorFailureOf", () => {
   /** @scenario "Each failure cause lands in its own category with a plain message" */
   it.each(CASES)("files %j under %s, stored as its plain sentence", (raw, cause) => {
     expect(evaluatorFailureOf(raw).cause).toBe(cause);
 
     const stored = evaluatorErrorTextOf(raw);
-    expect(stored).toBe(evaluatorFailureHintOf(cause));
+    expect(stored).toBe(NAMED_FIELD_SENTENCES[raw] ?? evaluatorFailureHintOf(cause));
     expect(stored).not.toMatch(/sk-|Error code|litellm|\{|https?:/);
     expect(stored).not.toMatch(/—/);
+  });
+
+  /** @scenario "A model host the server does not allow is filed as a check the server cannot run" */
+  it("sends the member of a server that refuses the model's host to its administrator", () => {
+    const raw =
+      "This server does not allow the model provider's address. Ask the server's administrator to allow it.";
+    const stored = evaluatorErrorTextOf(raw);
+
+    expect(evaluatorFailureOf(raw).cause).toBe("evaluator_cannot_run");
+    expect(stored).toContain("does not allow the address of the evaluator's model provider");
+    expect(evaluatorFailureOf(stored)).toMatchObject({
+      cause: "evaluator_cannot_run",
+      hint: stored,
+    });
+    expect(parseEvaluatorFailureHint(stored)).toBe("evaluator_cannot_run");
   });
 
   /** @scenario "A stored plain message reads back as the same cause, and storing it again changes nothing" */
@@ -110,6 +148,20 @@ describe("evaluatorFailureOf", () => {
     expect(evaluatorFailureOf(stored).cause).toBe(cause);
     expect(evaluatorErrorTextOf(stored)).toBe(stored);
   });
+
+  /** @scenario "A bare not found asks for the provider's address and the model's name" */
+  it.each(["Not Found", "provider error: Not Found", "404 page not found"])(
+    "names no Azure setting for %j",
+    (raw) => {
+      const stored = evaluatorErrorTextOf(raw);
+
+      expect(evaluatorFailureOf(raw).cause).toBe("evaluator_address_not_found");
+      expect(stored).toContain("Check the provider's address and the model's name");
+      expect(stored).not.toMatch(/deployment|API version/);
+      expect(evaluatorFailureOf(stored).cause).toBe("evaluator_address_not_found");
+      expect(evaluatorErrorTextOf(stored)).toBe(stored);
+    },
+  );
 
   /** @scenario "The native judge's failure names the provider and what to do" */
   it.each(evaluatorFailureCauseSchema.options)("keeps the provider named before %s", (cause) => {
@@ -259,6 +311,13 @@ describe("evaluatorResultFailureOf", () => {
     expect(evaluatorResultErrorTextOf({ details, error_type })).toBe(details);
   });
 
+  /** @scenario "Every error type our own code sets names its cause without its text" */
+  it("files a check the project has no model for under a disabled model", () => {
+    const result = { details: "column order_401 over quota", error_type: "model_not_configured" };
+
+    expect(evaluatorResultFailureOf(result).cause).toBe("evaluator_model_disabled");
+  });
+
   it("still redacts a key a customer's own message quotes", () => {
     const text = evaluatorResultErrorTextOf({
       details: "ValueError: sk-proj-abcd1234wxyz refused",
@@ -268,12 +327,46 @@ describe("evaluatorResultFailureOf", () => {
     expect(text).toBe("ValueError: [redacted] refused");
   });
 
-  it("reads code stopped at its limit as a timeout, and an unknown type by its text", () => {
+  it("reads code stopped at its limit as a timeout, code with no turn as busy, and an unknown type by its text", () => {
     expect(deriveEvaluatorResultCause({ error_type: CODE_ENGINE_ERROR_TYPES.timeout })).toBe(
       "evaluator_timeout",
+    );
+    expect(deriveEvaluatorResultCause({ error_type: CODE_ENGINE_ERROR_TYPES.busy })).toBe(
+      "evaluator_busy",
     );
     const provider = { details: "Error code: 401", error_type: "AuthenticationError" };
     expect(deriveEvaluatorResultCause(provider)).toBeUndefined();
     expect(evaluatorResultFailureOf(provider).cause).toBe("evaluator_credential_invalid");
+  });
+
+  /** @scenario "A check the server cannot run keeps the text that says what is missing" */
+  it.each(Object.values(EXACT_CHECK_UNAVAILABLE_TEXTS))("keeps the reason: %s", (details) => {
+    const result = { details, error_type: EXACT_CHECK_ENGINE_UNAVAILABLE };
+
+    expect(evaluatorResultFailureOf(result)).toMatchObject({
+      cause: "evaluator_cannot_run",
+      kind: "evaluator_error",
+      hint: details,
+    });
+    expect(evaluatorResultErrorTextOf(result)).toBe(details);
+    expect(evaluatorFailureOf(details).cause).toBe("evaluator_cannot_run");
+    expect(parseEvaluatorFailureHint(details)).toBe("evaluator_cannot_run");
+  });
+
+  /** @scenario "Code that got no turn in the sandbox reads as busy, with what to do" */
+  it("shows code that got no turn as busy, and says to try again", () => {
+    const busy = {
+      details: "Too many code evaluators are running at once. Try again in a moment.",
+      error_type: CODE_ENGINE_ERROR_TYPES.busy,
+    };
+
+    expect(evaluatorResultErrorTextOf(busy)).toBe(busy.details);
+    expect(evaluatorResultFailureOf(busy)).toMatchObject({
+      cause: "evaluator_busy",
+      kind: "evaluator_error",
+      hint: busy.details,
+    });
+    // A queued run throws the same sentence, so its stored text names the same cause.
+    expect(evaluatorFailureOf(busy.details).cause).toBe("evaluator_busy");
   });
 });

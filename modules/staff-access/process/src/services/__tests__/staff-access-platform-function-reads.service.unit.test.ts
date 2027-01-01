@@ -58,10 +58,14 @@ function readsOver({
     entitlements: createApiFixture({}),
     auth: createApiFixture({}),
     dataPrivacy: createApiFixture({}),
+    logs: createApiFixture({}),
+    metrics: createApiFixture({}),
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    evaluators: createApiFixture({}),
     modelShutdowns: createApiFixture({}),
+    modelShutdownProjects: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
 }
@@ -94,7 +98,9 @@ function retentionStore({ count }: { count: number }) {
         return rewrites.track([]);
       },
     }),
-    traces: createApiFixture<Pick<TraceApi, "countIngestionByProject" | "findTraceStartTimes">>({
+    traces: createApiFixture<
+      Pick<TraceApi, "countIngestionByProject" | "countStoredSpanContent" | "findTraceStartTimes">
+    >({
       countIngestionByProject: async (input) => {
         counted.push(input.projectIds);
         return input.projectIds.map((projectId) => ({
@@ -111,10 +117,14 @@ function retentionStore({ count }: { count: number }) {
     entitlements: createApiFixture({}),
     auth: createApiFixture({}),
     dataPrivacy: createApiFixture({}),
+    logs: createApiFixture({}),
+    metrics: createApiFixture({}),
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    evaluators: createApiFixture({}),
     modelShutdowns: createApiFixture({}),
+    modelShutdownProjects: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return {
@@ -175,7 +185,9 @@ function typeStore({
       },
     }),
     dataRetention: createApiFixture({}),
-    traces: createApiFixture<Pick<TraceApi, "countIngestionByProject" | "findTraceStartTimes">>({
+    traces: createApiFixture<
+      Pick<TraceApi, "countIngestionByProject" | "countStoredSpanContent" | "findTraceStartTimes">
+    >({
       countIngestionByProject: async ({ projectIds }) => {
         read.projects.push(...projectIds.map((id) => `traces:${id}`));
         read.traceReads.push([...projectIds]);
@@ -202,6 +214,7 @@ function typeStore({
         | "findPlusAddressDomains"
         | "getAllMembers"
         | "findProvisioningSummary"
+        | "listAllIds"
       >
     >({
       getAllMembers: async ({ organizationId }) => {
@@ -209,7 +222,7 @@ function typeStore({
         return [{ id: `user_${organizationId}` }] as never;
       },
     }),
-    monitors: createApiFixture<Pick<MonitorApi, "list">>({
+    monitors: createApiFixture<Pick<MonitorApi, "list" | "findPromptConditions">>({
       list: async ({ projectId }) => {
         read.projects.push(`monitors:${projectId}`);
         if (monitorType === undefined) return [];
@@ -234,10 +247,14 @@ function typeStore({
       findSessionUsersSince: async ({ userIds }) => [...userIds],
     }),
     dataPrivacy: createApiFixture({}),
+    logs: createApiFixture({}),
+    metrics: createApiFixture({}),
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    evaluators: createApiFixture({}),
     modelShutdowns: createApiFixture({}),
+    modelShutdownProjects: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return { reads, read };

@@ -1,7 +1,10 @@
 import { GroupQueueError } from "@langwatch/group-queue";
 import { describe, expect, it } from "vitest";
 
-import { FoldStateNotVisibleError } from "../../services/errorHandling.ts";
+import {
+  FoldCacheWriteRefusedError,
+  FoldStateNotVisibleError,
+} from "../../services/errorHandling.ts";
 import { retrySoonWhenFoldStateNotVisible } from "../groupQueueFactory.ts";
 
 const failed = (error: unknown) =>
@@ -49,6 +52,23 @@ describe("retrySoonWhenFoldStateNotVisible", () => {
 
       expect(error).toBeInstanceOf(GroupQueueError);
       expect(retryAfterMsOf(error)).toBeGreaterThanOrEqual(2_000);
+    });
+  });
+
+  describe("when Redis refused the fold's cached state", () => {
+    /** @scenario a long refusal does not use up the runs of a fold's batch */
+    it("asks the queue for a retry 30 to 60 seconds later", async () => {
+      const refused = new FoldCacheWriteRefusedError({
+        keyPrefix: "traceSummary",
+        aggregateId: "trace-1",
+        cause: new Error("OOM command not allowed"),
+      });
+
+      const error = await failed(new Error("fold failed", { cause: refused }));
+
+      expect(error).toBeInstanceOf(GroupQueueError);
+      expect(retryAfterMsOf(error)).toBeGreaterThanOrEqual(30_000);
+      expect(retryAfterMsOf(error)).toBeLessThan(60_000);
     });
   });
 

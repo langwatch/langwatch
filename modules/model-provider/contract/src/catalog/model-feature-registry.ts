@@ -156,6 +156,12 @@ const REGISTRY: FeatureDescriptor[] = [
     description: "Turns a plain description into an online evaluation to check in the editor.",
   },
   {
+    key: "monitor.rewrite_query",
+    role: "FAST",
+    displayName: "Edit with Langy",
+    description: "Changes which traces or conversations an online evaluation judges, as asked.",
+  },
+  {
     key: "langy.conversation_title",
     role: "FAST",
     displayName: "Langy chat titles",

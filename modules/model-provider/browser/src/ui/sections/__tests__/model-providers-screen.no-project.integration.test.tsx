@@ -21,6 +21,11 @@ const { mockState, mockDeleteProvider, mockTestConnection } = vi.hoisted(() => (
   mockTestConnection: vi.fn(),
 }));
 
+// The Default models section asks the judge preview flag; off here.
+vi.mock("@langwatch/feature-flag-client", () => ({
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
+
 vi.mock("../../../behavior/model-provider-api.ts", () => ({
   modelProviderApi: {
     // Not answered yet: LangWatch Instant (preview) stays offered, as before the read lands.

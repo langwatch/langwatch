@@ -9,17 +9,16 @@ import type {
   FieldMapping,
   NestedField,
 } from "@langwatch/design-system/variable-mapping";
-
 import {
-  freeVariableName,
-  printSpanOutput,
-  quoteLiteral,
-  readSpanOutput,
-  variableSourcesFor,
   type EditorLevel,
+  freeVariableName,
+  parseSpanOutput,
+  printSpanOutput,
   type QueryParts,
   type QueryVariable,
-} from "./online-evaluation-query-words.ts";
+  quoteLiteral,
+  variableSourcesFor,
+} from "@langwatch/monitor-contract/draft";
 
 /** The one source the picker offers: what a trace, or a conversation, can be read as. */
 export const VARIABLE_SOURCE_ID = "trace";
@@ -127,7 +126,7 @@ function pathOfExpression({
   if (level !== "trace") return undefined;
   const metadataKey = METADATA_EXPRESSION.exec(normalised)?.[1];
   if (metadataKey !== undefined) return ["metadata", metadataKey];
-  const span = readSpanOutput(trimmed);
+  const span = parseSpanOutput(trimmed);
   return span?.path === "$" ? ["spans", span.spanName, "output"] : undefined;
 }
 
@@ -165,6 +164,50 @@ export function variableMappingOf({
   return path
     ? { type: "source", sourceId: VARIABLE_SOURCE_ID, path }
     : { type: "value", value: variable.expression };
+}
+
+/** The expression that reads the level's field called `name`; undefined when it has none. */
+export function fieldExpressionOf({
+  name,
+  level,
+}: {
+  name: string;
+  level: EditorLevel;
+}): string | undefined {
+  return expressionOfPath({ path: [name], level });
+}
+
+/** What a variable reads in a word or two: its field's name, or its expression. */
+export function fieldLabelOf({
+  variable,
+  level,
+}: {
+  variable: QueryVariable;
+  level: EditorLevel;
+}): string {
+  const path = pathOfExpression({ expression: variable.expression, level });
+  if (!path) return variable.expression;
+  const [head, key] = path;
+  if (key === undefined) {
+    return fixedFieldsOf(level).find((field) => field.key === head)?.label ?? variable.expression;
+  }
+  return head === "spans" ? `${key} output` : key;
+}
+
+/** The parts with the variable called `name` reading an expression, added when it is not there. */
+export function withVariableReading({
+  parts,
+  name,
+  expression,
+}: {
+  parts: QueryParts;
+  name: string;
+  expression: string;
+}): QueryParts {
+  if (parts.variables.some((variable) => variable.name === name)) {
+    return withVariableExpression({ parts, name, expression });
+  }
+  return { ...parts, variables: [...parts.variables, { name, expression }] };
 }
 
 /** The expression a picked mapping reads; undefined when the mapping names nothing readable. */

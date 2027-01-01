@@ -101,7 +101,7 @@ Feature: Data retention choice in the Growth upgrade dialog
   Scenario: A retention that is not a Growth option is ignored
     Given a pending Growth Seat subscription that carries a retention of 40 days
     When the subscription is activated by a successful payment
-    Then the organization policies are provisioned at the platform default
+    Then the categories that have no rule are set to the 91 days Growth includes
 
   @unit
   Scenario: Growth administrators can pick the same options later in settings

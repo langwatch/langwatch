@@ -4,6 +4,7 @@ import { createHmac } from "node:crypto";
 
 import type Stripe from "stripe";
 
+import { isStripeTestModeKey } from "../../rules/stripe-mode.rules.ts";
 import { StripeWebhooksChannel } from "../stripe-webhooks.channel.ts";
 
 /**
@@ -12,12 +13,21 @@ import { StripeWebhooksChannel } from "../stripe-webhooks.channel.ts";
  * does; `sign` is how a test signs one.
  */
 export class MemoryStripeWebhooksChannel extends StripeWebhooksChannel {
-  private constructor(private readonly secret: string | undefined) {
+  private constructor(
+    private readonly secret: string | undefined,
+    private readonly liveMode: boolean,
+  ) {
     super();
   }
 
-  static create(input: { signingSecret: string | undefined }): MemoryStripeWebhooksChannel {
-    return new MemoryStripeWebhooksChannel(input.signingSecret?.trim() || void 0);
+  static create(input: {
+    signingSecret: string | undefined;
+    secretKey: string;
+  }): MemoryStripeWebhooksChannel {
+    return new MemoryStripeWebhooksChannel(
+      input.signingSecret?.trim() || void 0,
+      !isStripeTestModeKey({ secretKey: input.secretKey }),
+    );
   }
 
   /** The signature header this twin accepts for `payload` under `secret`. */
@@ -27,6 +37,10 @@ export class MemoryStripeWebhooksChannel extends StripeWebhooksChannel {
 
   isConfigured(): boolean {
     return this.secret !== void 0;
+  }
+
+  isLiveMode(): boolean {
+    return this.liveMode;
   }
 
   constructEvent({ rawBody, signature }: { rawBody: Uint8Array; signature: string }): Stripe.Event {

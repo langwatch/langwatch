@@ -77,6 +77,11 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .withInput(evaluatorApiUpdateInputSchema)
   .withOutput(evaluatorSchema)
 
+  /** Refuses what an update would refuse, and writes nothing. */
+  .mutation("checkUpdate")
+  .withInput(evaluatorApiUpdateInputSchema)
+  .withOutput(z.void())
+
   /** Pins a workflow evaluator to the version its workflow publishes now (ADR-269). */
   .mutation("useWorkflowVersion")
   .withInput(evaluatorApiUseWorkflowVersionInputSchema)

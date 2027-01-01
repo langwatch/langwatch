@@ -158,7 +158,7 @@ export class StripeUsageReportingService implements UsageReportingService {
             identifier,
             valueSent: value,
             reported: false,
-            error: error.message,
+            error,
           },
           "[billing] Meter event rejected by Stripe",
         );
@@ -178,7 +178,7 @@ export class StripeUsageReportingService implements UsageReportingService {
             identifier,
             valueSent: value,
             reported: false,
-            error: error.message,
+            error,
           },
           "[billing] Stripe authentication error",
         );
@@ -295,7 +295,7 @@ export class StripeUsageReportingService implements UsageReportingService {
     } catch (error) {
       if (isStripeInvalidRequestError(error) || isStripeAuthenticationError(error)) {
         logger.error(
-          { stripeCustomerId, meterId: this.meterId, error: error.message },
+          { stripeCustomerId, meterId: this.meterId, error },
           "[billing] Usage summary rejected by Stripe",
         );
 

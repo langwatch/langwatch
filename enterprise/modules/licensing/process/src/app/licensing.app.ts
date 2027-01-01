@@ -1018,6 +1018,7 @@ function licenseRegistryParts({
     }),
     activation: ActivationCodeService.create({
       repository: infrastructure.activationCodes,
+      organizations: infrastructure.organizations,
       licenses: registry,
       credentials: {
         resolve: (input) => credentials.resolve(input),

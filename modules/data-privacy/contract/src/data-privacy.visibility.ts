@@ -1,4 +1,9 @@
-import type { Disposition, ResolvedAudience } from "./data-privacy.ts";
+import type {
+  Disposition,
+  ResolvedAudience,
+  ResolvedCustomAttributeRule,
+  ResolvedDataPrivacy,
+} from "./data-privacy.ts";
 
 export interface ViewerFacts {
   isAdmin: boolean;
@@ -135,6 +140,12 @@ export function isContentVisibleToKey(
   const { audience } = eff;
   const adminsSee = audience.admins || audience.allMembers;
   return adminsSee && audience.apiKeyIds.includes(key.apiKeyId);
+}
+/** The custom attribute rules a read enforces. A dropped attribute was never stored. */
+export function restrictedAttributeRules(
+  policy: Pick<ResolvedDataPrivacy, "customAttributes">,
+): ResolvedCustomAttributeRule[] {
+  return policy.customAttributes.filter((rule) => rule.disposition === "restrict");
 }
 export function needsAudienceFacts(eff: EffectiveRestriction): boolean {
   return eff.disposition === "restrict" && eff.audience.groupIds.length > 0;

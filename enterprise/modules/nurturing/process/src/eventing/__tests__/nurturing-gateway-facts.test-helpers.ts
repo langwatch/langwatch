@@ -419,6 +419,7 @@ export async function gatewayFactsOver({
   const pipeline = buildNurturingPipeline({
     deliver: (input) => delivery.deliver(input),
     organizationMembers: async () => [],
+    organizationAdmins: async () => [],
     projectOrganization: async () => null,
     guidedTurnFailed: async () => undefined,
     usageReportReceived: async () => undefined,

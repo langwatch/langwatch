@@ -1,4 +1,4 @@
-import { Box } from "@langwatch/design-system/primitives";
+import { Box, Skeleton } from "@langwatch/design-system/primitives";
 import {
   SectionNavigationRail,
   type SectionNavigationLink,
@@ -63,6 +63,23 @@ function SectionIcon({ section }: { section: GallerySection }) {
   );
 }
 
+/** How many templates an entry lists: a placeholder until they are read, nothing if they cannot. */
+function countBadgeOf({ section, count }: GallerySectionEntry): ReactNode {
+  if (count === "unread") return undefined;
+  if (count !== "loading") return count;
+  return (
+    <Skeleton
+      as="span"
+      display="block"
+      width="16px"
+      height="10px"
+      borderRadius="sm"
+      background="fg.subtle/30"
+      data-testid={`template-count-loading-${section}`}
+    />
+  );
+}
+
 function sectionHrefOf({ base, section }: { base: string; section: GallerySection }): string {
   return section === "all" ? base : `${base}?use=${section}`;
 }
@@ -86,7 +103,7 @@ export function TemplateSectionRail({
     label: entry.label,
     href: sectionHrefOf({ base, section: entry.section }),
     icon: <SectionIcon section={entry.section} />,
-    badge: entry.count,
+    badge: countBadgeOf(entry),
     testId: `template-section-${entry.section}`,
   });
   const [all, ...rest] = entries;

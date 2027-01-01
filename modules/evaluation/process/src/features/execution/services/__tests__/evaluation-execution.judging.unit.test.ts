@@ -4,7 +4,10 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { EvaluationCostRecord } from "@langwatch/evaluation-contract";
+import {
+  evaluatorResultErrorTextOf,
+  type EvaluationCostRecord,
+} from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
   instantEvalSkipped,
@@ -24,6 +27,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import { ROUTE_FLAG_WAIT_MS } from "../../../../services/evaluation-judge-route.service.ts";
 import type { EvaluatorModelEnvService } from "../../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
@@ -103,6 +107,8 @@ function buildService({
   const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(async () => searchCall);
 
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
+    isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
@@ -127,6 +133,7 @@ function buildService({
       },
     },
     judges: { judge: judgeSpy, routedSearchCall },
+    projectModels: { findModelToCall: async () => null },
     decisionModels: createApiFixture<ModelProviderApi>({
       resolveDecisionModel: resolveDecisionModel,
     }),
@@ -137,7 +144,6 @@ function buildService({
     },
     monitorJudgments,
     projects: createApiFixture<ProjectApi>({ findOrganizationId }),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
 
@@ -228,6 +234,51 @@ describe("EvaluationExecutionService with a judge on Instant Evals", () => {
         questions: [{ id: "judge", kind: "boolean", instructions: BOOLEAN_SETTINGS.prompt }],
       });
       expect(calls[0]?.text).toContain("# Output");
+    });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("reports the cut it made to the mapped text before the judge read it", async () => {
+      const { service, calls } = buildService();
+      const filler = "the weather report goes on. ".repeat(8_000);
+      const longInput = `FIRST LINE ${filler}the refund was approved ${filler}LAST LINE`;
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        data: { type: "default", data: { input: longInput, output: "a short reply" } },
+        settings: BOOLEAN_SETTINGS,
+      });
+
+      const sent = calls[0]?.text ?? "";
+      expect(sent.length).toBeLessThan(longInput.length);
+      expect(sent).toContain("FIRST LINE");
+      expect(sent).toContain("LAST LINE");
+      expect(sent).toContain("a short reply");
+      expect(result).toMatchObject({
+        status: "processed",
+        passed: true,
+        details: expect.stringContaining("The input was too long and was shortened from about"),
+      });
+      const fitted = (result as { raw_response?: { input_fitted?: Record<string, number> } })
+        .raw_response?.input_fitted;
+      expect(fitted?.original_tokens).toBeGreaterThan(fitted?.fitted_tokens ?? Infinity);
+      expect(fitted?.fitted_tokens).toBeGreaterThan(0);
+    });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("carries no notice when the mapped text fits whole", async () => {
+      const { service } = buildService();
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        data: { type: "default", data: { input: "hello", output: "a short reply" } },
+        settings: BOOLEAN_SETTINGS,
+      });
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      expect(result).not.toHaveProperty("raw_response");
+      expect((result as { details?: string }).details ?? "").not.toContain("shortened");
     });
   });
 
@@ -854,11 +905,11 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
   });
 
   describe("given a guardrail on LangWatch Instant (preview) with the flag on", () => {
-    /** @scenario "A guardrail on LangWatch Instant sends no route" */
+    /** @scenario "The routed Instant flag alone moves a guardrail as it moves the direct check" */
     it.each(["request", "response"] as const)(
-      "sends no route on the %s direction and never reads the routed flag",
+      "sends the direct check's route on the %s direction",
       async (direction) => {
-        const { service, calls, isInstantRouted } = buildService({ isInstantRouted: true });
+        const { service, calls } = buildService({ isInstantRouted: true });
         const { check } = guardrailCheckWith(service);
 
         await check.check({
@@ -870,8 +921,7 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
           guardrail,
         });
 
-        expect(calls[0]).not.toHaveProperty("route");
-        for (const [read] of isInstantRouted.mock.calls) expect(read.isEveryCall).toBe(true);
+        expect(calls[0]?.route).toEqual({ job: "search", isGuardrail: true });
       },
     );
   });
@@ -886,56 +936,93 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
         isGuardrail: true,
       });
 
-    /** @scenario "A guardrail sends the guardrail route with the every-call flag, or with no classifier" */
-    it.each([INSTANT_PREVIEW, LANGWATCH_EVALS_MODEL_ID])(
-      "sends the guardrail route on %s with the every-call flag",
-      async (model) => {
-        const { service, calls, routedSearchCall } = buildService({
-          isRouted: true,
-          isEveryCallRouted: true,
-        });
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
+    it.each([
+      [INSTANT_PREVIEW, "search"],
+      [LANGWATCH_EVALS_MODEL_ID, "llm_judge"],
+    ])("sends the direct check's route on %s, marked", async (model, job) => {
+      const { service, calls } = buildService({ isRouted: true, isEveryCallRouted: true });
 
-        await guardrailOn(service, model);
+      await guardrailOn(service, model);
+      await run(service, model);
 
-        expect(calls[0]?.route).toEqual({ job: "search", isGuardrail: true });
-        expect(routedSearchCall).toHaveBeenCalledWith(
-          expect.objectContaining({ coverage: "every_call", isGuardrail: true }),
-        );
-      },
-    );
+      expect(calls.map(({ route }) => route)).toEqual([{ job, isGuardrail: true }, { job }]);
+    });
 
-    /** @scenario "A guardrail sends the guardrail route with the every-call flag, or with no classifier" */
-    it("sends it with no flag read where no hosted classifier can answer", async () => {
-      const { service, calls, isInstantRouted } = buildService({
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
+    it.each(
+      [INSTANT_PREVIEW, LANGWATCH_EVALS_MODEL_ID].flatMap((model) =>
+        [0, 1, 2, 3, 4, 5, 6, 7].map((bits) => ({
+          model,
+          isRouted: (bits & 1) > 0,
+          isInstantRouted: (bits & 2) > 0,
+          isEveryCallRouted: (bits & 4) > 0,
+        })),
+      ),
+    )("sends the direct check's route for %o", async ({ model, ...flags }) => {
+      const { service, calls } = buildService(flags);
+
+      await guardrailOn(service, model);
+      await run(service, model);
+
+      const [guarded, direct] = calls.map(({ route }) => route);
+      expect(guarded).toEqual(direct && { ...direct, isGuardrail: true });
+    });
+
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
+    it("sends it with every flag off where no hosted classifier can answer", async () => {
+      const { service, calls } = buildService({
         searchCall: { outcome: "routed", ceilingNanoUsd: 1_000, isOnlyAnswer: true },
       });
 
       await guardrailOn(service, INSTANT_PREVIEW);
 
       expect(calls[0]?.route).toEqual({ job: "search", isGuardrail: true });
-      expect(isInstantRouted).not.toHaveBeenCalled();
     });
 
-    /** @scenario "A guardrail sends the guardrail route with the every-call flag, or with no classifier" */
-    it("sends it when the table read fails, and no route when only the flag read does", async () => {
-      const tableDown = buildService();
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
+    it("sends no route when the flag read or the table read fails", async () => {
+      const tableDown = buildService({ isEveryCallRouted: true });
       tableDown.routedSearchCall.mockRejectedValue(new Error("leaf down"));
       const flagsDown = buildService({ isInstantRouted: new Error("flags down") });
 
       await guardrailOn(tableDown.service, INSTANT_PREVIEW);
       await guardrailOn(flagsDown.service, INSTANT_PREVIEW);
 
-      expect(tableDown.calls[0]?.route).toEqual({ job: "search", isGuardrail: true });
+      expect(tableDown.calls[0]).not.toHaveProperty("route");
       expect(flagsDown.calls[0]).not.toHaveProperty("route");
     });
 
-    /** @scenario "A guardrail sends the guardrail route with the every-call flag, or with no classifier" */
-    it("keeps the llm_judge route on LangWatch Evals with the flag off", async () => {
+    /** @scenario "A routing flag that does not answer in time reads as off" */
+    it.each([
+      ["the judge router flag", LANGWATCH_EVALS_MODEL_ID, "isRouted"],
+      ["the every-call flag", INSTANT_PREVIEW, "isInstantRouted"],
+    ] as const)("judges unrouted when %s never answers", async (_, model, stalled) => {
+      vi.useFakeTimers();
+      try {
+        const built = buildService();
+        built[stalled].mockImplementation(() => new Promise<boolean>(() => undefined));
+
+        const answering = guardrailOn(built.service, model);
+        await vi.advanceTimersByTimeAsync(ROUTE_FLAG_WAIT_MS - 1);
+        expect(built.calls).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(1);
+        await answering;
+
+        expect(built.calls).toHaveLength(1);
+        expect(built.calls[0]).not.toHaveProperty("route");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
+    it("keeps the llm_judge route on LangWatch Evals with the every-call flag off", async () => {
       const { service, calls } = buildService({ isRouted: true });
 
       await guardrailOn(service, LANGWATCH_EVALS_MODEL_ID);
 
-      expect(calls[0]?.route).toEqual({ job: "llm_judge" });
+      expect(calls[0]?.route).toEqual({ job: "llm_judge", isGuardrail: true });
     });
   });
 
@@ -966,9 +1053,9 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
   });
 
   describe("given a guardrail run over REST or the SDK with the flag on", () => {
-    /** @scenario "A guardrail on LangWatch Instant sends no route" */
-    it("sends no route when the run is marked as a guardrail", async () => {
-      const { service, calls, isInstantRouted } = buildService({ isInstantRouted: true });
+    /** @scenario "The routed Instant flag alone moves a guardrail as it moves the direct check" */
+    it("sends the route when the run is marked as a guardrail", async () => {
+      const { service, calls } = buildService({ isInstantRouted: true });
 
       await service.executeForData({
         projectId: PROJECT_ID,
@@ -978,8 +1065,7 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
         isGuardrail: true,
       });
 
-      expect(calls[0]).not.toHaveProperty("route");
-      for (const [read] of isInstantRouted.mock.calls) expect(read.isEveryCall).toBe(true);
+      expect(calls[0]?.route).toEqual({ job: "search", isGuardrail: true });
     });
   });
 
@@ -1021,7 +1107,7 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
 describe("EvaluationExecutionService for an organization LangWatch switched its hosted model off for", () => {
   describe("given a judge on Instant Evals in a project whose column is LangWatch Instant (preview)", () => {
     /** @scenario "An LLM judge on LangWatch Instant (preview) is an error for an organization with hosted switched off" */
-    it("is an error saying no decision model is set up, and the judge is never called", async () => {
+    it("is an error saying hosted models are switched off, and the judge is never called", async () => {
       const { service, judge, isRouted, isHostedOff } = buildService({
         isHostedOff: true,
         isRouted: true,
@@ -1043,8 +1129,53 @@ describe("EvaluationExecutionService for an organization LangWatch switched its 
       });
       expect(result.status).toBe("error");
       const error = result.status === "error" ? result.error : "";
-      expect(error).toContain("classifier_not_configured");
-      expect(error).toContain("Settings > Model Providers");
+      expect(error).toContain("instant_eval_hosted_disabled");
+      const shown = evaluatorResultErrorTextOf({ details: error });
+      expect(shown).toContain("contact LangWatch");
+      expect(shown).not.toContain("Model Providers");
+    });
+  });
+
+  describe("given a judge whose prompt holds a condition", () => {
+    /** @scenario "Content that only the side left out names is not sent" */
+    it("does not send content only the side left out names", async () => {
+      const prompt = "{% if reference %}Grade {{output}}{% else %}Grade {{input}}{% endif %}";
+      const { service, calls } = buildService();
+      const judged = (data: Record<string, unknown>) =>
+        service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType: "langevals/llm_boolean",
+          data: { type: "default", data: { input: "QUESTION", output: "SECRET", ...data } },
+          settings: { ...BOOLEAN_SETTINGS, prompt },
+        });
+
+      await judged({});
+      await judged({ reference: "yes" });
+
+      expect(calls[0]?.text).toContain("QUESTION");
+      expect(calls[0]?.text).not.toContain("SECRET");
+      expect(calls[1]?.text).toContain("SECRET");
+    });
+
+    /** @scenario "A decision model is asked the settled question" */
+    it("asks the side the run takes, without a tag", async () => {
+      const prompt = "Is it {% if tone %}{{tone}}{% else %}polite{% endif %}?";
+      const { service, calls } = buildService();
+      const judged = (data: Record<string, unknown>) =>
+        service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType: "langevals/llm_boolean",
+          data: { type: "default", data: { output: "hi", ...data } },
+          settings: { ...BOOLEAN_SETTINGS, prompt },
+        });
+
+      await judged({});
+      await judged({ tone: "cheerful" });
+
+      expect(calls.map(({ questions }) => questions[0]?.instructions)).toEqual([
+        "Is it polite?",
+        "Is it the tone below?",
+      ]);
     });
   });
 

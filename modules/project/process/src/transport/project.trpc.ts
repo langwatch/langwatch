@@ -19,6 +19,7 @@ import {
   type ProjectApi,
   type ProjectLegacyKey,
   type ProjectLegacyKeyStatus,
+  type ProjectLegacyKeyNotice,
   type ProjectPersonalPrivacy,
 } from "@langwatch/project-contract";
 
@@ -59,6 +60,13 @@ export interface ProjectBrowserApi {
   }): Promise<ProjectLegacyKey[]>;
   /** Whether the legacy project key still authenticates; never the key. */
   getLegacyKeyStatus(input: { projectId: string }): Promise<ProjectLegacyKeyStatus>;
+  /** Whether this reader is the owner told that the project's own old key was refused. */
+  legacyKeyNotice(input: {
+    projectId: string;
+    by: Readonly<{ id: string }>;
+  }): Promise<ProjectLegacyKeyNotice>;
+  /** The owner closes that notice for good; anyone else changes nothing. */
+  closeLegacyKeyNotice(input: { projectId: string; by: Readonly<{ id: string }> }): Promise<void>;
   /** Revokes the legacy project key for good, audited; no key is returned. */
   revokeProjectApiKey(input: { projectId: string; by: Readonly<{ id: string }> }): Promise<void>;
   /** ADR-177: an organisation admin replaces an aggregate's rule; its members answer pending. */
@@ -164,6 +172,21 @@ export const projectTrpcTransport: TrpcRouterDeclaration<ProjectBrowserApi, type
     .procedure("getLegacyKeyStatus")
     .withPermission("project:manage")
     .handle(({ app, input }) => app.getLegacyKeyStatus({ projectId: input.projectId }))
+
+    /** Read to anyone who views the project; the service answers due to its owner alone. */
+    .procedure("legacyKeyNotice")
+    .withPermission("project:view")
+    .handle(({ app, input, actor }) =>
+      app.legacyKeyNotice({ projectId: input.projectId, by: actor }),
+    )
+
+    .procedure("closeLegacyKeyNotice")
+    .withPermission("project:view")
+    .handle(async ({ app, input, actor }) => {
+      await app.closeLegacyKeyNotice({ projectId: input.projectId, by: actor });
+
+      return { closed: true as const };
+    })
 
     .procedure("revokeProjectApiKey")
     .withPermission("project:manage")

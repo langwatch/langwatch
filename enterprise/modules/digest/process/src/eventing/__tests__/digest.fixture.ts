@@ -445,6 +445,7 @@ export function installDigest(
         sends: repositories.sends,
         userWeeks: repositories.userWeeks,
       }),
+      retention: { resolve: () => Promise.resolve(null) },
     }),
   );
   commands.connectActivity(fold.commands);

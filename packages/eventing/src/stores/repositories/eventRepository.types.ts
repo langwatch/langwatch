@@ -35,6 +35,18 @@ export interface EventLogProbe {
   hasEarlierEvents: boolean;
 }
 
+/** One idempotency key of one aggregate, as the log orders it. */
+export interface EventKey {
+  aggregateId: string;
+  idempotencyKey: string;
+}
+
+/** The event the log accepted first under a key: its id, and when it was accepted. */
+export interface EventKeyHolder extends EventKey {
+  eventId: string;
+  eventTimestamp: number;
+}
+
 /**
  * Repository interface for event data access: raw CRUD operations without
  * business logic. Validation, transformation and deduplication belong to the
@@ -64,6 +76,8 @@ export interface EventRepository {
     aggregateType: string;
     aggregateId: string;
     occurredAtFromMs?: number;
+    /** Leaves out what a delete the server has not finished yet names, as after an erasure. */
+    shouldApplyDeletes?: boolean;
   }): Promise<EventRecord[]>;
 
   /**
@@ -154,6 +168,17 @@ export interface EventRepository {
     occurredAtFromMs?: number;
     ignoreEventIds?: readonly string[];
   }): Promise<EventLogProbe>;
+
+  /**
+   * The first event the log accepted under each of these keys, from keys alone: no payload is
+   * read. A key the log does not hold is left out. `occurredAtFromMs` only prunes partitions.
+   */
+  findFirstKeyHolders(request: {
+    tenantId: string;
+    aggregateType: string;
+    keys: readonly EventKey[];
+    occurredAtFromMs?: number;
+  }): Promise<EventKeyHolder[]>;
 
   /**
    * Inserts event records into storage.

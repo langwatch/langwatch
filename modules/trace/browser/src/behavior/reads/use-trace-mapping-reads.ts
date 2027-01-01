@@ -38,7 +38,7 @@ export function useTracesWithSpans({
 }): TracesQuery<"getTracesWithSpans"> {
   return api.traces.getTracesWithSpans.useQuery(
     { projectId: projectId ?? "", traceIds, withEditOverlay },
-    { enabled: !!projectId },
+    { enabled: !!projectId && traceIds.length > 0 },
   );
 }
 

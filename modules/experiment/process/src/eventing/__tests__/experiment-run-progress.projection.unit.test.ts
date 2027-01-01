@@ -508,9 +508,21 @@ describe("the run's progress fold as main's poller JSON", () => {
       ]);
     });
 
-    it("keeps none for a run that does not", () => {
+    /** @scenario "A run started from the page keeps every result until the page has read it" */
+    it("keeps them for a run its page watches, past the last frames kept", () => {
+      const rows = Array.from({ length: 60 }, (_, rowIndex) => rowIndex);
       const state = progressAfter([
         started({ ...plan, persistResults: false }),
+        ...rows.map((index) => targetResult({ index, predicted: { output: String(index) } })),
+      ]);
+
+      expect(state.persistResults).toBe(false);
+      expect(Object.keys(state.resultFrames)).toEqual(rows.map((row) => `target:${row}:target_a`));
+    });
+
+    it("keeps none for a run that neither writes back nor has a page", () => {
+      const state = progressAfter([
+        started({ ...plan, origin: "saved", persistResults: false }),
         targetResult({ predicted: { output: "4" } }),
       ]);
 

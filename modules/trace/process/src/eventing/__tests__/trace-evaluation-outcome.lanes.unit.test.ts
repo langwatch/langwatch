@@ -3,7 +3,13 @@
  * Spec: specs/trace/trace-evaluation-analytics.feature
  */
 import { EVALUATION_REPORTED_EVENT_TYPE } from "@langwatch/evaluation-contract";
-import type { Event, EventSubscriberDefinition } from "@langwatch/eventing";
+import {
+  type Event,
+  EventSourcing,
+  type EventSourcedQueueDefinition,
+  type EventSubscriberDefinition,
+} from "@langwatch/eventing";
+import { EventStoreMemory } from "@langwatch/eventing/testing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { TRACE_CORRELATION_COALESCE_MAX_BATCH } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -162,5 +168,40 @@ describe("the trace pipeline's evaluation outcome lanes", () => {
     );
 
     expect(batches.flat().map(({ data }) => data.evaluationId)).toEqual(["e1", "e3"]);
+  });
+});
+
+describe("given the trace pipeline is registered", () => {
+  describe("when the queue asks which groups are limited", () => {
+    /** @scenario "The trace pipeline limits what it records of an evaluation" */
+    it("names the groups of an evaluation's outcome, going first, and no span's group", async () => {
+      const queues: EventSourcedQueueDefinition<Record<string, unknown>>[] = [];
+      const eventing = new EventSourcing({
+        eventStore: EventStoreMemory.createForTesting(),
+        queueFactory: (queue) => {
+          queues.push(queue as never);
+          return {
+            send: async () => undefined,
+            sendBatch: async () => undefined,
+            waitUntilReady: async () => undefined,
+            close: async () => undefined,
+          };
+        },
+      });
+      eventing.register(compose().definition);
+      eventing.startConsumers();
+
+      const limited = queues.flatMap((queue) => queue.limitedGroups?.() ?? []);
+
+      expect(limited).toHaveLength(3);
+      expect(limited).toEqual(
+        expect.arrayContaining([
+          { prefix: "command/recordEvaluationOutcome/trace:", goesFirst: true },
+          { prefix: "subscriber/trace_processing.evaluationCompletedOutcome/", goesFirst: true },
+          { prefix: "subscriber/trace_processing.evaluationReportedOutcome/", goesFirst: true },
+        ]),
+      );
+      await eventing.close();
+    });
   });
 });

@@ -284,6 +284,14 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then nothing is reported
     And a conversation that ends by quiet minutes is still judged
 
+  @unit
+  Scenario: The conversation statement the upgrade wrote keeps running under a privacy rule
+    Given a conversation-level online evaluation on the statement the upgrade moves conversations to
+    And a rule that restricts the conversation id from the project
+    When its conversation ends
+    Then the conversation is judged and nothing is reported
+    And an evaluation on any other statement that names the conversation id is reported as refused
+
   @integration
   Scenario: The memory and Redis micro-batch queues answer alike
     When the same queue operations run on the memory queue and on Redis

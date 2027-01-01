@@ -23,10 +23,10 @@ export type LicenseRenewalClaimOutcome =
   | { outcome: "in_flight" };
 
 /**
- * One renewed licence per paid Stripe invoice. A claim is a lease fenced by
- * its token: a stale holder can neither complete nor release a claim taken
- * over after `leaseMs`. A minted licence stays on the claim until it is
- * mailed, so a retry mails it again instead of minting another.
+ * One licence per renewal invoice, or per checkout session for a purchase (ADR-003), keyed in
+ * `stripeInvoiceId`. A claim is a lease fenced by its token: a stale holder can neither complete
+ * nor release a claim taken over after `leaseMs`. A minted licence stays on the claim until it
+ * is mailed, so a retry mails it again instead of minting another.
  */
 export abstract class LicenseRenewalClaimRepository {
   abstract claim(input: {

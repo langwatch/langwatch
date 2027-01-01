@@ -1,13 +1,14 @@
 /**
- * `/api/experiments/execute` and `/api/experiments/abort` - the two workbench
+ * `/api/experiments/execute`, `/execute/follow` and `/api/experiments/abort` - the workbench
  * doors a BROWSER opens, behind the session door. The project a run names
- * resolves `evaluations:manage` from the project in the body before either operation.
+ * resolves `evaluations:manage` from the project in the body before each operation.
  */
 import { defineRestRouter, MANAGEMENT_API_VERSION } from "@langwatch/api/rest";
 import {
   abortExperimentRunRequestSchema,
   abortExperimentRunResponseSchema,
   executionRequestSchema,
+  followExperimentRunRequestSchema,
 } from "@langwatch/experiment-contract";
 
 import { ExperimentV3RestApi, runEventsOf } from "./experiment-v3.rest.ts";
@@ -32,6 +33,20 @@ export const experimentWorkbenchRunRest = defineRestRouter(ExperimentV3RestApi)
   .withDocs({ hide: true })
   .handle(async ({ app, input, actor, response }) =>
     response.events(runEventsOf((await app.executeWorkbenchRun(input, actor)).events)),
+  )
+
+  // ── POST /execute/follow ───────────────────────────────────────────────
+  // The page's way back to a run it started when that run's stream was lost.
+  .post("/execute/follow", "followExperimentRun")
+  .keepsRecords()
+  .withInput(followExperimentRunRequestSchema)
+  .withPermission("evaluations:manage", { at: "route", param: "projectId" })
+  .withoutAudit("reads a run")
+  .withoutSpend("reads a run already started")
+  .withResponse("sse", {})
+  .withDocs({ hide: true })
+  .handle(async ({ app, input, response }) =>
+    response.events(runEventsOf((await app.followWorkbenchRun(input)).events)),
   )
 
   // ── POST /abort ────────────────────────────────────────────────────────

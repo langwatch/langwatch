@@ -10,6 +10,7 @@ import { selectDraftVisibility, useLangyStore } from "../../../../behavior/langy
 import { useOptionalLangyHost } from "../../../../model/langy-host.ts";
 import {
   selectHasQueuedForNewChat,
+  selectHasUnsent,
   useLangyMessageQueue,
 } from "../../../composer/behavior/langy-message-queue.store.ts";
 import type { LangyTranscriptAuthors } from "../../model/logic/langy-message-author.ts";
@@ -78,11 +79,15 @@ export function langyConversationHold({
   };
 }
 
-/** Words typed or queued in the new chat count as a choice: the opening rule leaves them be. */
+/**
+ * Words typed or queued in the new chat, or shown there as not sent, count as a choice: the
+ * opening rule leaves them be, as its own pick would count as leaving them.
+ */
 function useHasWordsWaiting(): boolean {
   const hasDraft = useLangyStore((s) => s.draft.trim().length > 0);
   const hasQueued = useLangyMessageQueue(selectHasQueuedForNewChat);
-  return hasDraft || hasQueued;
+  const hasUnsent = useLangyMessageQueue(selectHasUnsent);
+  return hasDraft || hasQueued || hasUnsent;
 }
 
 /**

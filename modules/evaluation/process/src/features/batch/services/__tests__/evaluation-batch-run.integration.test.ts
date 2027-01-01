@@ -181,6 +181,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       budgets: { check: async () => ({ kind: "may_run" }) },
       costs: { recordCost: async () => "cost" },
       confirmedOrganization: { allowsUnattendedSpend: async () => true },
+      lateTraces: { judge: async () => undefined, judgeRefused: async () => undefined },
       topics: input.topics ?? MemoryEvaluationTopicsChannel.create(),
       models: { findModelToCall: async () => null },
       dispatch: async (data) => {
@@ -376,6 +377,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
     const reader = EvaluationBatchItemInputsService.create({
       stored: { resolveInputs: async ({ inputs }) => inputs },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitorOf(input) }),
+      windows: MemoryEvaluationBatchWindowRepository.create(),
       analytics,
     });
 

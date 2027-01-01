@@ -54,8 +54,15 @@ type s3PlainDisk struct {
 // --- Policy types ---
 
 type policy struct {
-	Volumes    map[string]volume `yaml:"volumes"`
-	MoveFactor string            `yaml:"move_factor"`
+	Volumes    tieredVolumes `yaml:"volumes"`
+	MoveFactor string        `yaml:"move_factor"`
+}
+
+// tieredVolumes is a struct because the order matters: ClickHouse writes new
+// data to the first volume, and yaml.v3 keeps field order but sorts map keys.
+type tieredVolumes struct {
+	Hot  volume `yaml:"hot"`
+	Cold volume `yaml:"cold"`
 }
 
 type volume struct {
@@ -109,9 +116,9 @@ func Render(input *config.Input, computed *config.Computed) ([]byte, error) {
 			Disks: disks,
 			Policies: map[string]policy{
 				"local_primary": {
-					Volumes: map[string]volume{
-						"hot":  hotVolume,
-						"cold": {Disk: "object"},
+					Volumes: tieredVolumes{
+						Hot:  hotVolume,
+						Cold: volume{Disk: "object"},
 					},
 					MoveFactor: input.TieredMoveFactor,
 				},

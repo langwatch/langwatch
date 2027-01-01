@@ -184,6 +184,11 @@ export class LangyConversationService {
     return this.reads.getAll(input);
   }
 
+  /** For a caller already bound to the conversation; asks nothing about a reader. */
+  findCurrentTurnId(input: { projectId: string; conversationId: string }): Promise<string | null> {
+    return this.repository.findCurrentTurnId(input);
+  }
+
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<LangyUsageCount> {
     return this.repository.countUsage(input);
   }

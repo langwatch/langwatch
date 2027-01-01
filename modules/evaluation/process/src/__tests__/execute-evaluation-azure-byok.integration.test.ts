@@ -64,6 +64,7 @@ describe("Feature: ExecuteEvaluationCommand — Azure Safety BYOK gate", () => {
   describe.each(AZURE_EVALUATOR_TYPES)("given a monitor for %s", (evaluatorType) => {
     describe("and the project has NO azure_safety provider configured", () => {
       describe("when the command handles the evaluation", () => {
+        /** @scenario "An online evaluation by a former Azure id is skipped without the project's keys" */
         it("emits a skipped event with the configure message", async () => {
           const { command } = buildCommandWithMocks({
             azureConfigured: false,
@@ -110,6 +111,7 @@ describe("Feature: ExecuteEvaluationCommand — Azure Safety BYOK gate", () => {
 
     describe("and the project has azure_safety configured", () => {
       describe("when the command handles the evaluation", () => {
+        /** @scenario "An online evaluation by a former Azure id runs with the project's keys" */
         it("calls evaluations.executeForTrace", async () => {
           const { command, evaluations } = buildCommandWithMocks({
             azureConfigured: true,
@@ -129,10 +131,10 @@ describe("Feature: ExecuteEvaluationCommand — Azure Safety BYOK gate", () => {
       it("does not call the azure env resolver", async () => {
         const { command, azureSafetyCredentials } = buildCommandWithMocks({
           azureConfigured: false,
-          checkType: "openai/moderation",
+          checkType: "presidio/pii_detection",
         });
 
-        await command.handle(buildCommand("openai/moderation"));
+        await command.handle(buildCommand("presidio/pii_detection"));
 
         expect(azureSafetyCredentials).not.toHaveBeenCalled();
       });

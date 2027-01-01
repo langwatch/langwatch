@@ -38,6 +38,11 @@ const assignedRowsSchema = z.array(
   }),
 );
 
+/** How many traces with a topic in some version the topic presence read checks. */
+const TOPIC_CANDIDATES = 100;
+
+const topicCandidateRowsSchema = z.array(z.object({ labelled: z.string() }));
+
 const presenceRowsSchema = z.array(z.object({ found: z.string() }));
 
 const labelWeekRowsSchema = z.array(
@@ -380,6 +385,72 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
           ? b.occurredAtMs - a.occurredAtMs
           : Number(a.traceId > b.traceId) - Number(a.traceId < b.traceId),
       );
+  }
+
+  async hasTraces(input: {
+    tenantId: string;
+    windowStartMs: number;
+    windowEndMs: number;
+  }): Promise<boolean> {
+    const client = await this.resolveClient(input.tenantId);
+    const result = await client.query({
+      query: `
+        SELECT toString(count()) AS found
+        FROM (
+          SELECT TraceId
+          FROM trace_summaries
+          WHERE TenantId = {tenantId:String}
+            AND OccurredAt >= fromUnixTimestamp64Milli({windowStartMs:UInt64})
+            AND OccurredAt < fromUnixTimestamp64Milli({windowEndMs:UInt64})
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+          LIMIT 1
+        )
+      `,
+      query_params: input,
+      format: "JSONEachRow",
+    });
+    return parseInt(presenceRowsSchema.parse(await result.json())[0]?.found ?? "0", 10) > 0;
+  }
+
+  /**
+   * Groups only a few traces that have a topic in some version; grouping them all, as
+   * {@link findAssignedRows} does, holds every trace of the window in memory.
+   */
+  async hasTopics(input: {
+    tenantId: string;
+    windowStartMs: number;
+    windowEndMs: number;
+  }): Promise<boolean> {
+    const client = await this.resolveClient(input.tenantId);
+    const result = await client.query({
+      query: `
+        SELECT toString(
+          ifNull(tupleElement(argMax(tuple(TopicId), UpdatedAt), 1), '') != ''
+        ) AS labelled
+        FROM trace_summaries
+        WHERE TenantId = {tenantId:String}
+          AND OccurredAt >= fromUnixTimestamp64Milli({windowStartMs:UInt64})
+          AND OccurredAt < fromUnixTimestamp64Milli({windowEndMs:UInt64})
+          AND TraceId IN (
+            SELECT DISTINCT TraceId
+            FROM trace_summaries
+            WHERE TenantId = {tenantId:String}
+              AND OccurredAt >= fromUnixTimestamp64Milli({windowStartMs:UInt64})
+              AND OccurredAt < fromUnixTimestamp64Milli({windowEndMs:UInt64})
+              AND TopicId != ''
+              AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+            LIMIT {candidates:UInt32}
+          )
+        GROUP BY TenantId, TraceId
+      `,
+      query_params: { ...input, candidates: TOPIC_CANDIDATES },
+      format: "JSONEachRow",
+    });
+    const candidates = topicCandidateRowsSchema.parse(await result.json());
+    if (candidates.some(({ labelled }) => labelled === "1")) return true;
+    if (candidates.length < TOPIC_CANDIDATES) return false;
+    // Every trace checked lost its topic later: only the full read tells about the others.
+    return (await this.findAssignedRows({ ...input, limit: 1 })).length > 0;
   }
 
   async hasConversations(input: {

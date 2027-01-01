@@ -209,6 +209,21 @@ describe("AzureStoredObjectBlobRepository", () => {
       expect(init.body).toBeInstanceOf(Uint8Array);
     });
 
+    /** @scenario "A refusal of another service is logged by its status" */
+    it("names Azure's own code for the refusal and not the answer's text", async () => {
+      fetchSpy.mockResolvedValueOnce(
+        new Response("the request that was signed", {
+          status: 403,
+          statusText: "as the server words it",
+          headers: { "x-ms-error-code": "AuthorizationFailure" },
+        }),
+      );
+
+      await expect(
+        newDriver().put(URI, Buffer.from("x"), "application/octet-stream"),
+      ).rejects.toThrow(/: 403 AuthorizationFailure$/);
+    });
+
     it("throws a descriptive error when Azure rejects the PUT", async () => {
       const driver = newDriver();
       fetchSpy.mockResolvedValueOnce(

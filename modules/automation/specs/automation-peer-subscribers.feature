@@ -59,6 +59,13 @@ Feature: Automation reacts to trace's and evaluation's existing events from its 
     And the same event created over an hour ago is still skipped as stale
 
   @unit
+  Scenario: A late application mark is matched once the summary has had its settle window
+    Given a trigger with a condition on origin
+    And a trace whose origin is written five minutes after the trace started, dated at its start
+    When the trace's summary stores that origin a few seconds after it is written
+    Then the trigger alerts on the trace
+
+  @unit
   Scenario: A result on a trace too old for online evaluations fires no alert
     Given a trace that started more than four days ago: the three days online evaluations wait for a late trace, and a day for its evaluation to run
     When a re-run or an SDK report settles an evaluation on it now
@@ -70,6 +77,12 @@ Feature: Automation reacts to trace's and evaluation's existing events from its 
     Given trace or evaluation recorded activity for a project
     When automation's peer subscriber receives it twice
     Then the project's graph triggers are swept with the same inputs both times
+
+  @unit
+  Scenario: A batch result checks graph alerts at once, whatever period it is dated in
+    Given an evaluation result dated at the end of a period that ended sixteen hours ago
+    When the result is written now
+    Then the project's graph alerts are checked at once
 
   @unit
   Scenario: A burst of span events for one trace stages one match per trigger

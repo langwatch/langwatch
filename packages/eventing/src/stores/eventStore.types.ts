@@ -5,7 +5,7 @@ import { type TenantId, TenantIdSchema } from "../domain/tenantId.ts";
 import type { Event } from "../domain/types.ts";
 import type { EventLogPageCursor } from "./event-log-page-order.ts";
 import type { EventEraseScope } from "./eventEraseScope.ts";
-import type { EventLogProbe } from "./repositories/eventRepository.types.ts";
+import type { EventKeyHolder, EventLogProbe } from "./repositories/eventRepository.types.ts";
 
 /**
  * Event store read context; tenantId is REQUIRED for tenant isolation.
@@ -94,6 +94,8 @@ export interface ReadOnlyEventStore<EventType extends Event = Event> {
     anchorOccurredAtMs?: number;
     /** Every copy sent under one idempotency key, not only the first. */
     everyCopy?: boolean;
+    /** Leaves out what a delete the server has not finished yet names, as after an erasure. */
+    shouldApplyDeletes?: boolean;
   }): Promise<readonly EventType[]>;
 
   /**
@@ -167,6 +169,17 @@ export interface ReadOnlyEventStore<EventType extends Event = Event> {
     /** Events the caller already holds, never counted as earlier. */
     ignoreEventIds?: readonly string[];
   }): Promise<EventLogProbe>;
+
+  /**
+   * The first event the log holds under each of these events' idempotency keys, one read for all
+   * of them and no payload. Events without a key are not asked for. Optional: a map without it
+   * reads each aggregate's history instead. Validates tenantId like getEvents.
+   */
+  findFirstKeyHolders?(request: {
+    context: EventStoreReadContext<EventType>;
+    aggregateType: AggregateType;
+    events: readonly EventType[];
+  }): Promise<readonly EventKeyHolder[]>;
 }
 
 /**

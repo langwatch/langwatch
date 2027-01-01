@@ -48,6 +48,14 @@ func newCustomerEndpointPolicy(blockLocal, requireHTTPS bool, allowedHosts []str
 	}
 }
 
+// operatorEgress is the policy for a host the operator set or AWS owns: it may
+// be private whatever BLOCK_LOCAL_HTTP_CALLS says, and the outbound proxy holds.
+func (p customerEndpointPolicy) operatorEgress() egress.Policy {
+	policy := p.egress
+	policy.BlockLocal = false
+	return policy
+}
+
 // withLookup resolves through lookup for the endpoint check and the egress
 // dialer alike (tests).
 func (p customerEndpointPolicy) withLookup(lookup ssrf.Lookup) customerEndpointPolicy {
@@ -65,11 +73,6 @@ func (p customerEndpointPolicy) withLookup(lookup ssrf.Lookup) customerEndpointP
 
 func defaultEndpointResolver(ctx context.Context, host string) ([]net.IP, error) {
 	return net.DefaultResolver.LookupIP(ctx, "ip", host)
-}
-
-func isAlwaysBlockedEndpointHost(host string) bool {
-	return host == "metadata" || host == "metadata.google.internal" ||
-		host == "metadata.goog" || strings.HasSuffix(host, ".compute.internal")
 }
 
 // validateCustomerEndpoint checks a customer-configured URL. A host bound in
@@ -90,7 +93,29 @@ func validateCustomerEndpoint(ctx context.Context, rawURL string, policy custome
 	if parsed := net.ParseIP(host); parsed != nil {
 		return policy.egress.AddressError(parsed, host)
 	}
-	return checkResolvedEndpoint(ctx, host, policy)
+	if !policy.egress.Proxied(host, endpointPort(u, scheme)) {
+		return checkResolvedEndpoint(ctx, host, policy)
+	}
+	ctx, cancel := context.WithTimeout(ctx, egress.ProxiedLookupTimeout)
+	defer cancel()
+	if err := checkResolvedEndpoint(ctx, host, policy); !isUnresolvedEndpoint(err) {
+		return err
+	}
+	return nil
+}
+
+// isUnresolvedEndpoint reports a host no address was found for here, which the
+// outbound proxy may still resolve.
+func isUnresolvedEndpoint(err error) bool {
+	var unresolved *endpointResolutionError
+	return errors.As(err, &unresolved) || egress.RefusalReason(err) == "unresolvable_host"
+}
+
+func endpointPort(u *url.URL, scheme string) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	return map[string]string{"http": "80", "https": "443"}[scheme]
 }
 
 // parseCustomerEndpoint checks the parts of a customer endpoint URL that
@@ -115,8 +140,8 @@ func parseCustomerEndpoint(rawURL string) (*url.URL, string, string, error) {
 	if host == "" {
 		return nil, "", "", fmt.Errorf("customer endpoint has no host")
 	}
-	if isAlwaysBlockedEndpointHost(host) {
-		return nil, "", "", egress.Refuse("metadata_endpoint")
+	if err := egress.RefusedName(host); err != nil {
+		return nil, "", "", err
 	}
 	return u, scheme, host, nil
 }

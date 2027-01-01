@@ -35,7 +35,7 @@ const CHECK_DIGIT_VALID: Readonly<Record<string, (raw: string) => boolean>> = {
   ),
 };
 
-/** How much text one native scan reads, below the engine's own limit, and how far scans overlap. */
+/** How much text one native scan reads in one go, and how far scans overlap. */
 const SCAN_WINDOW = 200_000;
 const SCAN_OVERLAP = 200;
 /** How close to a cut window edge a match may not reach: its neighbour group may be cut off. */
@@ -116,9 +116,8 @@ function findNationalIds({ text, wanted }: { text: string; wanted: readonly stri
 }
 
 /**
- * The national IDs of one reading, scanned in overlapping windows so a text past the native
- * engine's scan limit is read to its end. A match at a cut edge is left to the neighbouring
- * window, which sees the whole number.
+ * The national IDs of one reading, scanned in overlapping windows. A match at a cut edge is left to
+ * the neighbouring window, which sees the whole number.
  */
 function findInView({ text, wanted }: { text: string; wanted: readonly string[] }): FoundInView[] {
   const byStart = new Map<number, FoundInView>();

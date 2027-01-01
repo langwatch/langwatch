@@ -30,6 +30,7 @@ export {
 } from "./onboarding.responses.ts";
 export { integrationsChecksTrpc } from "./onboarding.trpc.ts";
 export * from "./onboarding.api.ts";
+export * from "./onboarding.config.ts";
 export * from "./onboarding-schemas.ts";
 export * from "./onboarding-attribution.ts";
 export * from "./onboarding-experiment.ts";

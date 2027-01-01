@@ -212,7 +212,7 @@ export class SystemMigrationsService {
    */
   async executePass({ redrive, due = true }: { redrive: boolean; due?: boolean }): Promise<void> {
     if (redrive && this.passCompletedInProcess) {
-      if (!due) return;
+      if (!due && !(await this.deps.hasSkippedStepReady())) return;
       if (!(await this.deps.hasTenantAwaitingRedrive())) {
         logger.debug(
           "no parked, held or undiscovered tenant; skipping the system migration re-drive",

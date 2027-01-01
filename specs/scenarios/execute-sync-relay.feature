@@ -91,6 +91,13 @@ Feature: A scenario turn runs on the project's own engine without the credential
       Then the request carries the engine's internal secret
       And it does not carry the project key as a header
 
+    @unit
+    Scenario: A direct turn tells the engine how long the child waits
+      Given a run routed straight to the engine
+      When the child sends a turn
+      Then the request names the turn's deadline in X-LangWatch-Timeout-Ms
+      And a relayed turn does not, because the control plane names its own
+
   Rule: The control plane binds the project from the credential
 
     @integration

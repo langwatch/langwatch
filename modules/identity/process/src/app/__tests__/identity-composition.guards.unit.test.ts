@@ -67,7 +67,9 @@ describe("composeIdentityGuards", () => {
 
       // The refusal alone proves nothing — a guard over an empty stand-in
       // refuses identically. The read is what says WHICH client answered.
-      expect(identifierFindMany).toHaveBeenCalledWith({ where: { userId: USER } });
+      expect(identifierFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: USER } }),
+      );
     });
 
     /** @scenario "The worker composes the identity guards from its own client" */

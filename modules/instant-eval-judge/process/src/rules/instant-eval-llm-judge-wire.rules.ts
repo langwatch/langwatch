@@ -11,6 +11,7 @@ import type {
   InstantEvalJudgeJob,
   InstantEvalJudgeLlmKind,
   InstantEvalJudgeReasoningEffort,
+  InstantEvalJudgeRouteTable,
   InstantEvalQuestion,
   InstantEvalScenarioJudgeTool,
   InstantEvalScoreQuestion,
@@ -18,6 +19,11 @@ import type {
 import { z } from "zod";
 
 import type { InstantEvalLlmJudgeValue } from "./instant-eval-judge-sureness.rules.ts";
+import {
+  findInstantEvalLlmStatedPercent,
+  INSTANT_EVAL_LLM_SURENESS,
+  instantEvalLlmToolWithSurenessOf,
+} from "./instant-eval-llm-sureness.rules.ts";
 import {
   instantEvalLlmToolCallBodyOf,
   readInstantEvalLlmToolCall,
@@ -139,9 +145,45 @@ interface InstantEvalLlmJudgePrompt {
 
 /**
  * The system and user messages and the tool: an evaluator is asked as itself, a search question
- * or a criterion as a task about the text. Each kind gets its own framing and tool.
+ * or a criterion as a task about the text. Each kind gets its own framing and tool. Asked how sure
+ * it is, the same call takes one more field; otherwise the prompt has no word of it.
  */
 export function instantEvalLlmJudgePromptOf({
+  asksSureness = false,
+  ...asked
+}: {
+  job: InstantEvalJudgeJob;
+  question: InstantEvalQuestion;
+  text: string;
+  asksSureness?: boolean;
+}): InstantEvalLlmJudgePrompt {
+  const prompt = answerPromptOf(asked);
+  if (!asksSureness) return prompt;
+  return {
+    ...prompt,
+    system: `${prompt.system} ${INSTANT_EVAL_LLM_SURENESS.framing}`,
+    tool: instantEvalLlmToolWithSurenessOf(prompt.tool),
+  };
+}
+
+/**
+ * The job whose prompt an LLM backend's question takes: the call's own, or the search one for an
+ * evaluator's yes or no question where the table says that backend asks it so.
+ */
+export function instantEvalLlmPromptJobOf({
+  backend,
+  job,
+  kind,
+}: {
+  backend: InstantEvalJudgeRouteTable["backends"][string] | undefined;
+  job: InstantEvalJudgeJob;
+  kind: InstantEvalQuestion["kind"];
+}): InstantEvalJudgeJob {
+  const isAsSearch = backend?.yesNoAsSearch === true && kind === "boolean" && job === "llm_judge";
+  return isAsSearch ? "search" : job;
+}
+
+function answerPromptOf({
   job,
   question,
   text,
@@ -233,8 +275,10 @@ type Reading =
 /**
  * What one LLM answer said: a value, or none, and the tokens it billed either way. An OpenAI
  * answer the provider marked incomplete names why in `stoppedBy` (e.g. `max_output_tokens`).
+ * `statedPercent` is how sure it said it is, when it was asked and said it readably.
  */
-type InstantEvalLlmJudgeReading = Reading & Readonly<{ inputTokens: number; outputTokens: number }>;
+type InstantEvalLlmJudgeReading = Reading &
+  Readonly<{ inputTokens: number; outputTokens: number; statedPercent?: number }>;
 
 /** The tool-call wire's reading of the `evaluation` call, then its value for the question. */
 export function readInstantEvalLlmJudgeAnswer({
@@ -252,7 +296,14 @@ export function readInstantEvalLlmJudgeAnswer({
   const value = valueOf({ input, question });
   const stoppedBy =
     value.outcome === "none" && reading.outcome === "none" ? reading.stoppedBy : undefined;
-  return { ...value, ...(stoppedBy ? { stoppedBy } : {}), inputTokens, outputTokens };
+  const statedPercent = findInstantEvalLlmStatedPercent(input);
+  return {
+    ...value,
+    ...(stoppedBy ? { stoppedBy } : {}),
+    ...(statedPercent === undefined ? {} : { statedPercent }),
+    inputTokens,
+    outputTokens,
+  };
 }
 
 function valueOf({ input, question }: { input: unknown; question: InstantEvalQuestion }): Reading {

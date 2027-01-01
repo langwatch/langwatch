@@ -1,3 +1,4 @@
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { Logger } from "@langwatch/observability";
 
@@ -29,6 +30,8 @@ export interface InstantEvalJudgeChannels {
   readonly llmJudge: InstantEvalLlmJudgeChannel;
   /** The spend ledger, bound to gateway (record §5): no peer edge. */
   readonly spend: InstantEvalProviderSpend;
+  /** An organization's hosted model switches, bound to feature-flag (record §5): no peer edge. */
+  readonly flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   /** Present when the routed legs go through the gateway; the module runs it at start. */
   readonly gatewayKeyCheck?: InstantEvalGatewayKeyCheck;
   /**

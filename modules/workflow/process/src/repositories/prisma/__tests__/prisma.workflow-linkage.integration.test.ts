@@ -230,4 +230,23 @@ describe.skipIf(!databaseUrl)("persisted workflow linkage", () => {
       { model, projectId, workflows: 4 },
     ]);
   });
+
+  /** @scenario "What runs by itself on a model is read across every project" */
+  it("counts only the published and the pinned versions when asked for what is published", async () => {
+    const model = `openai/${nanoid()}`;
+    const edited = await createWorkflow([]);
+    const pin = await commitVersion(edited, [], model);
+    const published = await createWorkflow([]);
+    const live = await commitVersion(published, [], model);
+    await database().workflow.update({
+      where: { id: published, projectId },
+      data: { publishedId: live.id },
+    });
+    const rows = WorkflowRowPrismaRepository.create({ database: database() });
+    const count = (pinnedVersionIds: string[]) =>
+      rows.countByModel({ models: [model], pinnedVersionIds, publishedOnly: true });
+
+    await expect(count([])).resolves.toEqual([{ model, projectId, workflows: 1 }]);
+    await expect(count([pin.id])).resolves.toEqual([{ model, projectId, workflows: 2 }]);
+  });
 });

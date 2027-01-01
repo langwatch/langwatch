@@ -6,6 +6,7 @@
 import {
   carriesRequest,
   codeOf,
+  databaseFactsOf,
   exchangeFactsOf,
   type Fields,
   type ForeignError,
@@ -26,7 +27,7 @@ export type ErrorFacts = { type: string; message: string; stack?: string } & Rec
 const AI_SDK_MARKER = Symbol.for("vercel.ai.error");
 /** Set on an error whose sentence is another service's answer. */
 const RELAYED_MARKER = Symbol.for("langwatch.relayed-error");
-/** Set on an error of ours that shares a parser's name: its sentence quotes no input. */
+/** Set on an error of ours that has a client's name or a status: its sentence quotes no input. */
 const OWN_SENTENCE_MARKER = Symbol.for("langwatch.own-sentence");
 const MAX_CHAIN_DEPTH = 8;
 /** Redis commands whose arguments carry a password. */
@@ -121,6 +122,15 @@ export function markForeignText<E extends Error>(error: E): E {
   return Object.defineProperty(error, RELAYED_MARKER, { value: true });
 }
 
+/** Marks an error of ours whose sentence quotes no input, which its status would else withhold. */
+export function markOwnSentence<E extends Error>(error: E): E {
+  return Object.defineProperty(error, OWN_SENTENCE_MARKER, { value: true });
+}
+
+function hasOwnSentence(error: Error): boolean {
+  return OWN_SENTENCE_MARKER in error && !(RELAYED_MARKER in error);
+}
+
 export function withheld(text: string): string {
   return `[withheld: ${text.length} characters]`;
 }
@@ -166,7 +176,7 @@ function isForeign(value: unknown): boolean {
   const error = value as ForeignError;
   if (carriesRequest(error)) return true;
   if (error.isHandled === true) return refusesWhatWasSent(error);
-  return quotesExchange(error) || isParserError(error);
+  return (quotesExchange(error) && !hasOwnSentence(error)) || isParserError(error);
 }
 
 /** Whether a value is, wraps or lists an error whose text is not ours, or cannot be read. */
@@ -191,6 +201,7 @@ export function holdsForeignText(value: unknown): boolean {
 /** What a value leads to; an error's cause and an aggregate's list are not enumerable. */
 function linksOf(value: object): unknown[] {
   if (Array.isArray(value)) return value;
+  if (value instanceof Map || value instanceof Set) return [...value.values()];
   if (value instanceof Error) return Object.values(ownFieldsOf(value));
   if (ArrayBuffer.isView(value) || "toJSON" in value) return [];
   return Object.values(readableFieldsOf(value));
@@ -261,7 +272,7 @@ function factsOf({ error, seen, depth }: { error: ForeignError } & Walk): ErrorF
   const message = String(error.message);
   const facts = {
     type: nameOf(error),
-    message: OWN_SENTENCE_MARKER in error ? message : withheld(message),
+    message: hasOwnSentence(error) ? message : withheld(message),
     ...withoutUndefined({
       stack: stackFramesOf(error),
       code: codeOf(error.code),
@@ -270,7 +281,10 @@ function factsOf({ error, seen, depth }: { error: ForeignError } & Walk): ErrorF
       ...(isAiSdkError(error) ? aiCallFactsOf(error) : {}),
       ...withoutUndefined(exchangeFactsOf(error)),
       ...parserFactsOf(error),
-      meta: metaFactsOf(error.meta),
+      meta: metaOf({
+        meta: error.meta,
+        errors: factsUnder({ value: error.meta, seen, depth }),
+      }),
       ...nestedFactsOf({ error, seen, depth }),
     }),
   };
@@ -311,6 +325,12 @@ function pathPartOf(part: unknown): string {
   if (typeof part === "number") return `[${part}]`;
   const text = String(part);
   return /^[A-Za-z_$][\w$-]{0,39}$/.test(text) ? `.${text}` : `.${withheld(text)}`;
+}
+
+/** What is logged of an error's `meta`: its facts, and the errors in it. */
+function metaOf({ meta, errors }: { meta: unknown; errors: unknown[] }): unknown {
+  const facts = metaFactsOf(meta);
+  return errors.length > 0 ? { ...facts, errors } : facts;
 }
 
 /** The ids, codes and bounds of a handled error's `meta`; its other fields can quote a caller. */
@@ -368,12 +388,19 @@ export function ownFieldFacts({
   const listed = "errors" in error ? { errors: error.errors } : {};
   const { command, ...fields }: Fields = { ...listed, ...readableFieldsOf(error) };
   const facts = Object.entries(fields).map(([field, value]) => {
-    if (field === "meta" || field === "context") return [field, metaFactsOf(value)];
+    const errorsIn = (list: unknown[]) => list.map(stateUnseen).filter((entry) => entry);
+    if (field === "meta" || field === "context") {
+      return [field, metaOf({ meta: value, errors: errorsIn(errorsUnder(recordOf(value))) })];
+    }
     if (!Array.isArray(value)) return [field, stateUnseen(value) ?? plainFactOf(value)];
-    const errors = value.map(stateUnseen).filter((entry) => entry !== undefined);
+    const errors = errorsIn(value);
     return [field, errors.length > 0 ? errors : undefined];
   });
-  return withoutUndefined({ ...Object.fromEntries(facts), command: commandFactsOf(command) });
+  return withoutUndefined({
+    ...Object.fromEntries(facts),
+    ...databaseFactsOf(error as ForeignError),
+    command: commandFactsOf(command),
+  });
 }
 
 function plainFactOf(value: unknown): unknown {
@@ -416,7 +443,7 @@ function factsUnder({ value, seen, depth }: { value: unknown } & Walk): ErrorFac
 /** A retry's list ends in its last error, and that error and the count say what happened. */
 function isWalkedField({ error, field }: { error: Error; field: string }): boolean {
   if (field === "errors") return !("lastError" in error);
-  return !REQUEST_FIELDS.includes(field);
+  return field !== "meta" && !REQUEST_FIELDS.includes(field);
 }
 
 /** Any number of our own errors; of an SDK error two, since its `value` is the model's answer. */
