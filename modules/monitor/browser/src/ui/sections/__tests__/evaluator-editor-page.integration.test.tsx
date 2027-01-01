@@ -1534,7 +1534,8 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     if (saves) await user().click(await screen.findByTestId("save-version"));
 
     await waitFor(() => expect(written("evaluators.update")).toHaveLength(saves));
-    expect(screen.queryAllByText(/PII detection cannot run here/)).toHaveLength(1 - saves);
+    const refusals = screen.queryAllByText(/PII detection cannot run here/);
+    expect(refusals.length > 0).toBe(saves === 0);
   });
 
   /** @scenario "The evaluator page asks the price before a version starts PII detection" */

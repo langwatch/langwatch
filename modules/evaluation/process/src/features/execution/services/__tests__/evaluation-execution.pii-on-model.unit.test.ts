@@ -3,9 +3,9 @@
  * answer shaped as the Presidio evaluator's result, its failure as an error, never langevals.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
-import { PII_CHECK_REFUSAL_TEXTS } from "@langwatch/data-privacy-contract";
+import { PII_CHECK_REFUSAL_TEXTS, PII_CHECKS_PAYER_SINCE } from "@langwatch/data-privacy-contract";
 import { EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON } from "@langwatch/evaluation-contract";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.service.ts";
 import {
@@ -15,6 +15,17 @@ import {
   PROJECT_ID,
   UNPAID,
 } from "./evaluation-execution.pii-on-model.fixture.ts";
+
+/** Before the price every call counts as an older one, so a refusal is only seen after it. */
+function oncePriced(): void {
+  beforeEach(() => {
+    const now = Date.parse(PII_CHECKS_PAYER_SINCE) + 3_600_000;
+    vi.useFakeTimers({ toFake: ["Date"], now });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+}
 
 describe("given the PII evaluator on the PII model", () => {
   describe("when an online evaluation runs it", () => {
@@ -391,6 +402,8 @@ describe("given the PII evaluator on the PII model", () => {
   });
 
   describe("when the check has no payer", () => {
+    oncePriced();
+
     /** @scenario "A check with no payer is skipped with the reason" */
     it("skips it with how to turn it on, never an error and never a pass", async () => {
       const run = await executionOver(UNPAID);
@@ -486,6 +499,8 @@ describe("given the PII evaluator on the PII model", () => {
   });
 
   describe("when data-privacy refuses the check for the organization's plan", () => {
+    oncePriced();
+
     /** @scenario "The refusal reaches the caller instead of a Presidio result" */
     it("fails with pii_model_plan_required and never calls langevals", async () => {
       const run = await executionOver({ paid: false });

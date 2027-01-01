@@ -60,7 +60,7 @@ describe("given an organization that is asked whether it ran PII checks before t
       });
       // Reading the usage writes what was counted.
       const usage = await org.app.findPiiRedactionUsage({ since: 0, until: Date.now() });
-      setNow(START.add({ days: 60 }));
+      setNow(START.add({ hours: 60 * 24 }));
 
       expect(usage).toMatchObject([{ outcome: "plan_required", batches: 1, characters: 40 }]);
       await expect(org.app.ranPiiChecksBeforePayer(PROJECT)).resolves.toBe(true);

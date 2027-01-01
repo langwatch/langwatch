@@ -187,4 +187,4 @@ Feature: An organization can be kept on one hosted model, or off all of them
       And the flags that ask who pays for PII checks, Strict and model calls are on
       When a span and a log with a name, an email address and a card number arrive
       Then all three are masked in what is stored, by the default detector
-      And a PII evaluator is refused for want of a paid plan, with a switch or without one
+      And a PII evaluator older than its price runs the free simple check, with a switch or without one

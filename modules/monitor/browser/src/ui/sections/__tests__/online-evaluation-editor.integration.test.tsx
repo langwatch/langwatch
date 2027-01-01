@@ -5077,9 +5077,9 @@ describe("given PII detection", () => {
     store.saved = { kind: "found", monitor: savedMonitor(row) };
     renderEdit();
 
-    expect(await screen.findByTestId("pii-unavailable")).toHaveTextContent(
-      "This runs the free simple check. Our PII model also finds names and places it misses.",
-    );
+    const note = await screen.findByTestId("pii-unavailable");
+    expect(note).toHaveTextContent("This runs the free simple check.");
+    expect(note).toHaveTextContent("Our PII model also finds names and places it misses.");
   });
 
   /** @scenario "The body says when the free simple check runs" */

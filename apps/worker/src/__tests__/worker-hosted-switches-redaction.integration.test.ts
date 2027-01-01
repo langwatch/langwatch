@@ -50,6 +50,8 @@ const USER_ID = "user-hosted-switches";
 const PII_MODEL_FLAGS = ["release_pii_redaction_model_enabled", "release_pii_redaction_model_free"];
 /** Lets a gateway guardrail name its evaluator without an online evaluation. */
 const GUARDRAIL_FLAGS = ["release_online_evaluations_editor"];
+/** Makes an organization's checks older than their price, whatever today's date is. */
+const PII_CHECKS_EXISTING_FLAG = "release_pii_checks_existing";
 /** Every rule that asks who pays: for PII checks, for Strict and for LangWatch model calls. */
 const PAYER_FLAGS = ["release_pii_checks_need_payer", STRICT_CREDITS_FLAG, MODEL_CREDITS_FLAG];
 
@@ -71,7 +73,7 @@ const FLAGS_OF: Readonly<Record<Kind, readonly string[]>> = {
   model: [...PII_MODEL_FLAGS, ...GUARDRAIL_FLAGS],
   first: [],
   firstOnModel: PII_MODEL_FLAGS,
-  payer: ["release_pii_redaction_model_enabled", ...PAYER_FLAGS],
+  payer: ["release_pii_redaction_model_enabled", PII_CHECKS_EXISTING_FLAG, ...PAYER_FLAGS],
 };
 
 async function newTenant({ application }: LiveWorker): Promise<Tenant> {
@@ -314,8 +316,12 @@ describe("given an organization's hosted judge models are switched off or restri
         expectSent({ references: signal.references, toModel: false });
       }
       for (const checked of [tenant, withoutSwitch]) {
-        await expect(runPiiEvaluator(checked)).rejects.toMatchObject({
-          code: "pii_model_plan_required",
+        await expect(runPiiEvaluator(checked)).resolves.toMatchObject({
+          status: "processed",
+          passed: false,
+          // The simple check names no likelihood, the model does.
+          details: "PII detected: [EMAIL_ADDRESS], [CREDIT_CARD]",
+          cost: { amount: 0 },
         });
       }
     });
