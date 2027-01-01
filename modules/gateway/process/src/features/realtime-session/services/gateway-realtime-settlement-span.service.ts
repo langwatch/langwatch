@@ -4,6 +4,7 @@
  */
 import type { GatewayRealtimeSessionRecord, SpendUsage } from "@langwatch/gateway-contract";
 import { createLogger } from "@langwatch/observability";
+import { epochMsToOtlpNanos } from "@langwatch/otlp/trace-request";
 import type { Instant } from "@langwatch/time";
 import { DEFAULT_PII_REDACTION_LEVEL } from "@langwatch/trace-contract";
 
@@ -160,8 +161,8 @@ export class GatewayRealtimeSettlementSpanService {
           spanId: params.spanId,
           name: SPAN_NAME,
           kind: 3,
-          startTimeUnixNano: String(params.startMs * 1_000_000),
-          endTimeUnixNano: String(params.endMs * 1_000_000),
+          startTimeUnixNano: epochMsToOtlpNanos(params.startMs),
+          endTimeUnixNano: epochMsToOtlpNanos(params.endMs),
           attributes: params.attributes,
           events: [],
           links: [],
