@@ -2092,11 +2092,10 @@ sync-all-openapi` regenerates all four, and the `openapi-clients` CI job fails o
   relay, like every other turn, and the any-project Lambda credential stays in the control plane:
   `AgentTestTurnJob` carries `executeSyncRoute` from the same rule as simulation jobs
   (`WorkflowApi.hasPerProjectEngines`); self-hosted stays direct (Alex, 2026-10-05).
-- The Explorer's Instant Eval procedures, the opt-in `access` and `enable` included, are `instantEval.*`,
-  declared in instant-eval's contract and served by instant-eval (Alex 2026-10-08, round 36 D4, superseding
-  L7 R1); instant-eval's process takes `@langwatch/authz-contract` (S1, 2026-10-05). `instantEval.enable` is
-  audited against the organization, as on main, through E10's declared target (Alex, 2026-10-05); never a
-  hand-rolled audit write.
+- The Explorer's Instant Eval procedures, `access` included, are `instantEval.*`, declared in
+  instant-eval's contract and served by instant-eval (Alex 2026-10-08, round 36 D4, superseding L7 R1);
+  instant-eval's process takes `@langwatch/authz-contract` (S1, 2026-10-05). The opt-in `instantEval.enable`
+  is gone (Rogerio, 2026-12): the release flag and who can pay decide on the hosted service instead (ADR-174 revision 2026-12-29).
 - Parameters the evaluator overrides are refused everywhere, not on REST only as on main: the monitor service
   refuses them with 422 `monitor_parameters_unused` at every door, so the UI create form must not send them
   (Alex, 2026-10-05).

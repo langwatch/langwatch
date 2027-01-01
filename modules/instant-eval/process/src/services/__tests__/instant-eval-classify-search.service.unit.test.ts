@@ -47,12 +47,14 @@ function answering(label: string): InstantEvalJudgement {
 
 function harness({
   released = async () => true,
+  paymentRequired = async () => false,
   judgement = async () => answering("instant_eval"),
   readFacetValues = async ({ facetKey }) =>
     facetKey === "evaluator" ? facet("ragas/faithfulness") : facet("thumbs_up_down"),
   proof = async () => PROOF,
 }: {
   released?: () => Promise<boolean>;
+  paymentRequired?: () => Promise<boolean>;
   judgement?: () => Promise<InstantEvalJudgement>;
   readFacetValues?: TraceApi["readFacetValues"];
   proof?: InstantEvalTraceProofService["mint"];
@@ -64,6 +66,7 @@ function harness({
     classifications: createApiFixture<Pick<InstantEvalClassifyService, "classify">>({ classify }),
     peers: {
       isReleased: released,
+      isPaymentRequired: paymentRequired,
       traces: createApiFixture<Pick<TraceApi, "readFacetValues">>({ readFacetValues: facets }),
       proofs: { mint: mints },
     },
@@ -148,6 +151,55 @@ describe("given Instant Evals are not released for the project", () => {
 
       const answer = await service.classifySearch(INPUT);
 
+      expect(asked().options).not.toContain("instant_eval");
+      expect(answer).toEqual({ classified: "filter", isInstantEvalAvailable: false });
+    });
+  });
+});
+
+describe("given Instant Evals released to a free plan past its free dollar", () => {
+  describe("when the browser asks to classify a sentence that needs judging", () => {
+    /** @scenario "A sentence that would have been an Instant Eval is still recognised while nothing pays" */
+    it("offers instant_eval to the classifier and still reports Instant Evals unavailable", async () => {
+      const { service, asked } = harness({ paymentRequired: async () => true });
+
+      const answer = await service.classifySearch(INPUT);
+
+      expect(asked().options).toContain("instant_eval");
+      expect(answer).toEqual({ classified: "instant_eval", isInstantEvalAvailable: false });
+    });
+  });
+
+  describe("when who pays cannot be read", () => {
+    /** @scenario "A sentence that would have been an Instant Eval is still recognised while nothing pays" */
+    it("routes to the judgement, whose run budget refuses it with the amounts", async () => {
+      const { service, asked } = harness({
+        paymentRequired: async () => {
+          throw new Error("billing down");
+        },
+      });
+
+      const answer = await service.classifySearch(INPUT);
+
+      expect(asked().options).toContain("instant_eval");
+      expect(answer).toEqual({ classified: "instant_eval", isInstantEvalAvailable: true });
+    });
+  });
+});
+
+describe("given Instant Evals the release flag holds back", () => {
+  describe("when the browser asks to classify a sentence", () => {
+    it("never asks who pays", async () => {
+      const paymentRequired = vi.fn(async () => false);
+      const { service, asked } = harness({
+        released: async () => false,
+        paymentRequired,
+        judgement: async () => answering("filter"),
+      });
+
+      const answer = await service.classifySearch(INPUT);
+
+      expect(paymentRequired).not.toHaveBeenCalled();
       expect(asked().options).not.toContain("instant_eval");
       expect(answer).toEqual({ classified: "filter", isInstantEvalAvailable: false });
     });

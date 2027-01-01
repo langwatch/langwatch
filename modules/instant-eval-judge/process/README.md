@@ -112,6 +112,14 @@ What the organization's Instant Evals spend rows add up to, read afresh: the tot
 getSpendTotal(input: { organizationId: string }): Promise<InstantEvalJudgeSpendTotal>;
 ```
 
+#### `isPastFreeAllowance`
+
+Whether a metered judge call would be refused for the free budget: the organization has spent its free dollar and the meter does not bill it (ADR-174 decision 8). The same rule admission applies, read without taking a hold.
+
+```typescript
+isPastFreeAllowance(input: { organizationId: string }): Promise<boolean>;
+```
+
 ## REST transport
 
 None: this module declares no REST family.

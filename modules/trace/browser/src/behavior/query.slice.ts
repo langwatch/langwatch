@@ -107,6 +107,12 @@ export interface QuerySlice {
    */
   searchNotice: SearchNotice | null;
 
+  /**
+   * The sentence that would have been an Instant Eval had they been available, searched another
+   * way. The strip under the bar says why while `query` is what the bar holds (bug B8).
+   */
+  instantEvalPaymentNotice: { projectId: string; query: string } | null;
+
   /** Apply a query string from the search bar (parses → AST) */
   applyQueryText: (text: string) => void;
   /** Set query text and AST together */
@@ -185,7 +191,10 @@ export interface QuerySlice {
   recordAiTranslation: (translation: { projectId: string; prompt: string; query: string }) => void;
 
   /** Say what the search that just landed was read as, and what is missing. */
-  recordSearchNotice: (notice: SearchNotice) => void;
+  recordSearchNotice: (notice: SearchNotice | null) => void;
+
+  /** Say the search that just landed stood in for an Instant Eval, which are unavailable. */
+  recordInstantEvalPaymentNotice: (notice: { projectId: string; query: string } | null) => void;
 }
 
 /**
@@ -266,6 +275,7 @@ export function freshSearchState(lensFilter: string): Partial<QuerySlice> {
     pageCursors: { 1: null },
     lastAiTranslation: null,
     searchNotice: null,
+    instantEvalPaymentNotice: null,
     evalRuns: {},
   };
 }
@@ -328,6 +338,7 @@ export const createQuerySlice: StateCreator<ExplorerStore, [], [], QuerySlice> =
   debouncedTimeRange: INITIAL_TIME_RANGE,
   lastAiTranslation: null,
   searchNotice: null,
+  instantEvalPaymentNotice: null,
   evalRuns: {},
 
   registerEvalRun: ({ key, runId }) =>
@@ -340,6 +351,8 @@ export const createQuerySlice: StateCreator<ExplorerStore, [], [], QuerySlice> =
   recordAiTranslation: (translation) => set({ lastAiTranslation: translation }),
 
   recordSearchNotice: (notice) => set({ searchNotice: notice }),
+
+  recordInstantEvalPaymentNotice: (notice) => set({ instantEvalPaymentNotice: notice }),
 
   applyQueryText: (text) => set((state) => appliedQueryText({ state, text })),
 
@@ -465,6 +478,7 @@ export const createQuerySlice: StateCreator<ExplorerStore, [], [], QuerySlice> =
       pageCursors: { 1: null },
       lastAiTranslation: null,
       searchNotice: null,
+      instantEvalPaymentNotice: null,
       evalRuns: {},
     }),
 

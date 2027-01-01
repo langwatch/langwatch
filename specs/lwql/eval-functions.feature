@@ -233,7 +233,7 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     Given Instant Evals are not enabled for the project
     When a statement calling eval is validated
     Then it is refused with APP_FUNCTION_GATED
-    And the message says to run the query from one project and to switch Instant Evals on for the organization
+    And the message says to run the query from one project, and to contact LangWatch where Instant Evals are not available to the organization yet
 
   @unit
   Scenario: An eval function is refused when the deployment has no classifier

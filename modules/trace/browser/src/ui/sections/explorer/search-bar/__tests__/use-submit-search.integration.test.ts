@@ -100,7 +100,7 @@ beforeEach(() => {
   toast.mockClear();
   project.current = { id: "project-1" };
   useFilterStore.getState().clearAll();
-  useFilterStore.setState({ searchNotice: null });
+  useFilterStore.setState({ searchNotice: null, instantEvalPaymentNotice: null });
   useFilterStore.setState({ activeLensId: "all-traces" });
   useInstantEvalRunStore.setState({ typedQuestions: {} });
   useFilterStore.setState({ projectId: "project-1" });
@@ -639,7 +639,7 @@ describe("given the text is an eval chip typed by hand", () => {
   });
 
   describe("given the Instant Evals flag is off for the project", () => {
-    /** @scenario "Instant Evals off for an enterprise organization open the contact-us popover" */
+    /** @scenario "Instant Evals held back open the contact-us popover" */
     it("hands the question to the Instant Eval handler and leaves the typed query unsearched", () => {
       const { result } = renderSubmit({ isInstantEvalAvailable: false });
       act(() => result.current.submitSearch('eval:"the user is annoyed"'));
@@ -654,7 +654,7 @@ describe("given the text is an eval chip typed by hand", () => {
       expect(useFilterStore.getState().queryText).toBe("");
     });
 
-    /** @scenario "Instant Evals off for an enterprise organization open the contact-us popover" */
+    /** @scenario "Instant Evals held back open the contact-us popover" */
     it("refuses a chip typed alongside a bare word the same way, before any request", () => {
       const { result } = renderSubmit({ isInstantEvalAvailable: false });
       act(() => result.current.submitSearch('eval:"the user is annoyed" urgent'));
@@ -752,6 +752,167 @@ describe("given the reader pressed Skip on a refused judgement", () => {
     expect(lastCall().input).toMatchObject({
       text: "(service:api OR status:error) AND frustrated users",
       isInstantEvalAvailable: false,
+    });
+  });
+});
+
+describe("given Instant Evals are unavailable and the router marks a sentence that would have been one", () => {
+  describe.each([
+    [
+      "a filter",
+      {
+        kind: "filter",
+        query: "status:error",
+        decidedBy: "classifier",
+        instantEvalUnavailable: true,
+      } as RouteSearchResult,
+      "status:error",
+    ],
+    [
+      "a phrase",
+      {
+        kind: "free_text",
+        query: '"is the user annoyed"',
+        decidedBy: "classifier",
+        instantEvalUnavailable: true,
+      } as RouteSearchResult,
+      '"is the user annoyed"',
+    ],
+  ])("when it answers %s", (_case, answer, applied) => {
+    /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
+    it("applies the search and records the strip against the query it is about", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() => lastCall().options.onSuccess?.(answer));
+
+      expect(useFilterStore.getState().queryText).toBe(applied);
+      expect(useFilterStore.getState().instantEvalPaymentNotice).toEqual({
+        projectId: "project-1",
+        query: applied,
+      });
+    });
+  });
+
+  describe("when the route carries no mark", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
+    it("records no strip", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+      act(() => result.current.submitSearch("payment declined"));
+      act(() =>
+        lastCall().options.onSuccess?.({
+          kind: "free_text",
+          query: '"payment declined"',
+          decidedBy: "classifier",
+        }),
+      );
+
+      expect(useFilterStore.getState().instantEvalPaymentNotice).toBeNull();
+    });
+  });
+
+  const noModelFallback = {
+    kind: "free_text",
+    query: '"is the user annoyed"',
+    decidedBy: "fallback",
+    fellBackFrom: "routing",
+    modelTrouble: "no_model",
+  } as const;
+
+  describe("when a marked phrase also fell back because the model could not route it", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
+    it("shows only the Instant Evals strip, clearing a phrase strip left on the same query", () => {
+      const { result } = renderSubmit({
+        isInstantEvalAvailable: false,
+        isInstantEvalPaymentRequired: true,
+      });
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() => lastCall().options.onSuccess?.(noModelFallback));
+      expect(useFilterStore.getState().searchNotice).not.toBeNull();
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() =>
+        lastCall().options.onSuccess?.({ ...noModelFallback, instantEvalUnavailable: true }),
+      );
+
+      expect(useFilterStore.getState().searchNotice).toBeNull();
+      expect(useFilterStore.getState().instantEvalPaymentNotice).toEqual({
+        projectId: "project-1",
+        query: '"is the user annoyed"',
+      });
+    });
+  });
+
+  describe("when the project is not released, so no payment strip can show", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
+    it("keeps the phrase strip that names the missing model", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() =>
+        lastCall().options.onSuccess?.({ ...noModelFallback, instantEvalUnavailable: true }),
+      );
+
+      expect(useFilterStore.getState().searchNotice).not.toBeNull();
+    });
+  });
+
+  describe("when the same query is then submitted as a typed filter", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
+    it("clears the strip, since a typed filter was never a would-be Instant Eval", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() =>
+        lastCall().options.onSuccess?.({
+          kind: "filter",
+          query: "status:error",
+          decidedBy: "classifier",
+          instantEvalUnavailable: true,
+        }),
+      );
+      act(() => result.current.submitSearch("status:error"));
+
+      expect(useFilterStore.getState().queryText).toBe("status:error");
+      expect(useFilterStore.getState().instantEvalPaymentNotice).toBeNull();
+    });
+  });
+
+  describe("when a later search lands on the same query without the mark", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
+    it("clears the strip, which spoke for the earlier search", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+      const filter = { kind: "filter", query: "status:error", decidedBy: "classifier" } as const;
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() => lastCall().options.onSuccess?.({ ...filter, instantEvalUnavailable: true }));
+      act(() => result.current.submitSearch("errors"));
+      act(() => lastCall().options.onSuccess?.(filter));
+
+      expect(useFilterStore.getState().instantEvalPaymentNotice).toBeNull();
+    });
+  });
+
+  describe("when the reader pressed Skip, so the eval was closed by them, not by payment", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
+    it("records no strip even if the route carries the mark", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: true });
+      act(() =>
+        result.current.submitWithoutInstantEval({
+          projectId: "project-1",
+          sentence: "is the user annoyed",
+          question: { instructions: "the user is annoyed" },
+          target: "traces",
+          otherQuery: "",
+          fallbackQuery: '"is the user annoyed"',
+          timeRange: { from: 1_000, to: 2_000 },
+        }),
+      );
+      act(() =>
+        lastCall().options.onSuccess?.({
+          kind: "free_text",
+          query: '"is the user annoyed"',
+          decidedBy: "classifier",
+          instantEvalUnavailable: true,
+        }),
+      );
+
+      expect(useFilterStore.getState().instantEvalPaymentNotice).toBeNull();
     });
   });
 });

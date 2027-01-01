@@ -40,7 +40,7 @@ const PROGRESS: ExplorerInstantEvalProgress = {
 const OFFERED = {
   released: false,
   hostedReleased: false,
-  offer: "enable",
+  offer: "payment_required",
   viaConnect: false,
 } as const;
 
@@ -60,15 +60,8 @@ function harness({ permitted = () => true }: { permitted?: (permission: string) 
   const getFreeAllowance = vi.fn<InstantEvalApi["getFreeAllowance"]>(async () => ({
     allowance: { budgetUsd: 1, remainingUsd: 0.62 },
   }));
-  const optIn = vi.fn(async () => ({
-    released: true,
-    hostedReleased: true,
-    offer: "enable" as const,
-    viaConnect: false,
-  }));
   const app = createApiFixture<InstantEvalBrowserApi>({
-    instantEvals: () =>
-      createApiFixture<InstantEvalApi>({ getOptInAccess, getFreeAllowance, optIn }),
+    instantEvals: () => createApiFixture<InstantEvalApi>({ getOptInAccess, getFreeAllowance }),
     getExplorerRun,
     cancelExplorerRun,
     startExplorerRun,
@@ -111,7 +104,6 @@ function harness({ permitted = () => true }: { permitted?: (permission: string) 
     classifySearch,
     getOptInAccess,
     getFreeAllowance,
-    optIn,
     permissions,
     auditRows,
   };
@@ -148,7 +140,6 @@ describe("given the instantEval tRPC contract", () => {
         ["get", "query"],
         ["access", "query"],
         ["freeAllowance", "query"],
-        ["enable", "mutation"],
         ["classifySearch", "mutation"],
       ]);
       expect([instantEvalTrpc.namespace, instantEvalTrpcTransport.namespace]).toEqual([
@@ -300,69 +291,14 @@ describe("given the free allowance procedure", () => {
   });
 });
 
-describe("given the opt-in procedures", () => {
+describe("given the access procedure", () => {
   describe("when a member reads what the popover offers", () => {
-    it("asks for the reader under analytics:view", async () => {
+    it("asks for the project under analytics:view, the same for every member", async () => {
       const { caller, getOptInAccess, permissions } = harness();
 
       await expect(caller.access({ projectId: "project-1" })).resolves.toEqual(OFFERED);
-      expect(getOptInAccess).toHaveBeenCalledWith({
-        projectId: "project-1",
-        userId: "reader-1",
-      });
+      expect(getOptInAccess).toHaveBeenCalledWith({ projectId: "project-1" });
       expect(permissions).toEqual(["analytics:view"]);
-    });
-  });
-
-  describe("when an organization manager throws the switch", () => {
-    it("switches it on under organization:manage for the caller", async () => {
-      const { caller, optIn, permissions } = harness();
-
-      await expect(caller.enable({ projectId: "project-1" })).resolves.toEqual({
-        released: true,
-        hostedReleased: true,
-        offer: "enable",
-        viaConnect: false,
-      });
-      expect(optIn).toHaveBeenCalledWith({
-        projectId: "project-1",
-        userId: "reader-1",
-      });
-      expect(permissions).toEqual(["organization:manage"]);
-    });
-  });
-
-  describe("when the switch is thrown", () => {
-    /** @scenario "Switching Instant Eval on is audited against the organization" */
-    it("records the audit row against the project's organization, as main does", async () => {
-      const { caller, auditRows } = harness();
-
-      await caller.enable({ projectId: "project-1" });
-
-      expect(auditRows).toEqual([
-        expect.objectContaining({
-          userId: "reader-1",
-          organizationId: "organization-1",
-          projectId: "project-1",
-          targetKind: "organization",
-          targetId: "organization-1",
-        }),
-      ]);
-    });
-  });
-
-  describe("when a member without organization:manage throws the switch", () => {
-    /** @scenario "The opt-in switch asks organization:manage through the project" */
-    it("is refused before anything is switched or audited", async () => {
-      const { caller, optIn, auditRows } = harness({
-        permitted: (permission) => permission !== "organization:manage",
-      });
-
-      await expect(caller.enable({ projectId: "project-1" })).rejects.toMatchObject({
-        code: "FORBIDDEN",
-      });
-      expect(optIn).not.toHaveBeenCalled();
-      expect(auditRows).toEqual([]);
     });
   });
 });

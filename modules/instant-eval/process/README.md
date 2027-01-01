@@ -32,10 +32,10 @@ isReleased(input: { projectId: string }): Promise<boolean>;
 
 #### `getOptInAccess`
 
-Released or not, and what the refusal popover offers this member: the organization's own switch, a word with their admin, or a word with us.
+Whether a run may start, and what the refusal popover offers when it may not: a paid plan, a word with us, or the reason a self-hosted install is not released.
 
 ```typescript
-getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+getOptInAccess(input: { projectId: string }): Promise<InstantEvalOptInAccess>;
 ```
 
 #### `getSelfHostedJudgeAccess`
@@ -52,14 +52,6 @@ What is left of the organization's free allowance; null where none bounds it.
 
 ```typescript
 getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance>;
-```
-
-#### `optIn`
-
-Throws the project's organization's switch; refused where the popover offers us instead.
-
-```typescript
-optIn(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
 ```
 
 #### `createRun`
@@ -344,16 +336,15 @@ type Response = z.infer<typeof instantEvalSampleSchema>; // ../contract/src/inst
 
 Contract `../contract/src/instant-eval.trpc.ts:26`, router `src/transport/instant-eval.trpc.ts:53`.
 
-| Procedure                    | Kind     | Gate                                            | Input                                     | Output                               |
-| ---------------------------- | -------- | ----------------------------------------------- | ----------------------------------------- | ------------------------------------ |
-| `instantEval.estimate`       | mutation | Permission `analytics:manage`                   | `explorerInstantEvalRunSchema`            | `instantEvalEstimateSchema`          |
-| `instantEval.start`          | mutation | Permission `analytics:manage`                   | `explorerInstantEvalRunSchema`            | `explorerInstantEvalProgressSchema`  |
-| `instantEval.cancel`         | mutation | Permission `analytics:manage`                   | `explorerInstantEvalRunIdSchema`          | `explorerInstantEvalProgressSchema`  |
-| `instantEval.get`            | query    | Permission `analytics:view`                     | `explorerInstantEvalRunIdSchema`          | `explorerInstantEvalProgressSchema`  |
-| `instantEval.access`         | query    | Permission `analytics:view`                     | `explorerInstantEvalProjectSchema`        | `instantEvalOptInAccessSchema`       |
-| `instantEval.freeAllowance`  | query    | Permission `organization:view`                  | inline                                    | `instantEvalFreeAllowanceSchema`     |
-| `instantEval.enable`         | mutation | Permission `organization:manage, via projectId` | `explorerInstantEvalProjectSchema`        | `instantEvalOptInAccessSchema`       |
-| `instantEval.classifySearch` | mutation | Permission `analytics:view`                     | `explorerSearchClassificationInputSchema` | `explorerSearchClassificationSchema` |
+| Procedure                    | Kind     | Gate                           | Input                                     | Output                               |
+| ---------------------------- | -------- | ------------------------------ | ----------------------------------------- | ------------------------------------ |
+| `instantEval.estimate`       | mutation | Permission `analytics:manage`  | `explorerInstantEvalRunSchema`            | `instantEvalEstimateSchema`          |
+| `instantEval.start`          | mutation | Permission `analytics:manage`  | `explorerInstantEvalRunSchema`            | `explorerInstantEvalProgressSchema`  |
+| `instantEval.cancel`         | mutation | Permission `analytics:manage`  | `explorerInstantEvalRunIdSchema`          | `explorerInstantEvalProgressSchema`  |
+| `instantEval.get`            | query    | Permission `analytics:view`    | `explorerInstantEvalRunIdSchema`          | `explorerInstantEvalProgressSchema`  |
+| `instantEval.access`         | query    | Permission `analytics:view`    | `explorerInstantEvalProjectSchema`        | `instantEvalOptInAccessSchema`       |
+| `instantEval.freeAllowance`  | query    | Permission `organization:view` | inline                                    | `instantEvalFreeAllowanceSchema`     |
+| `instantEval.classifySearch` | mutation | Permission `analytics:view`    | `explorerSearchClassificationInputSchema` | `explorerSearchClassificationSchema` |
 
 ```typescript
 // instantEval.estimate
@@ -393,7 +384,19 @@ type Output = z.infer<typeof explorerInstantEvalProgressSchema>; // ../contract/
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:663
+// Output: instantEvalOptInAccessSchema, ../contract/src/instant-eval.schemas.ts:664
+interface Output {
+  released: boolean;
+  hostedReleased: boolean;
+  offer:
+    | "payment_required"
+    | "contact_us"
+    | "not_in_license"
+    | "switched_off"
+    | "not_connected"
+    | "ask_operator";
+  viaConnect: boolean;
+}
 
 // instantEval.freeAllowance
 // Input: inline, ../contract/src/instant-eval.trpc.ts:59
@@ -407,10 +410,6 @@ interface Output {
     remainingUsd: number;
   } | null;
 }
-
-// instantEval.enable
-type Input = z.infer<typeof explorerInstantEvalProjectSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:51
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:663
 
 // instantEval.classifySearch
 // Input: explorerSearchClassificationInputSchema, ../contract/src/instant-eval-explorer.schemas.ts:109

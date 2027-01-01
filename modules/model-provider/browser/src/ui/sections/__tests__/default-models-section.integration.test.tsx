@@ -180,7 +180,7 @@ describe("given the Default Models table", () => {
   beforeEach(() => {
     mockGetDefaultModels.mockReturnValue({ data: FAKE_PAYLOAD, isLoading: false });
     mockInstantEvalAccess.mockReturnValue({
-      data: { hostedReleased: true, offer: "enable" },
+      data: { hostedReleased: true, offer: "payment_required" },
       isLoading: false,
     });
     mockInvalidate.mockReset();
@@ -530,7 +530,7 @@ describe("given the Default Models table", () => {
       expect(cell.textContent).not.toContain("instant-evals");
     });
 
-    describe("when LangWatch Instant (preview) is neither released nor one switch away", () => {
+    describe("when LangWatch Instant (preview) is not released", () => {
       beforeEach(() => {
         mockInstantEvalAccess.mockReturnValue({
           data: { hostedReleased: false, offer: "contact_us" },

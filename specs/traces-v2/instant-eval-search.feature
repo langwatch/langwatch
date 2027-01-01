@@ -214,12 +214,6 @@ Feature: Instant Evals inside the Trace Explorer
       And an eval chip of the query is not part of what the run judges
       And a request whose chips name an origin is left as asked
 
-    @unit
-    Scenario: Switching Instant Eval on is audited against the organization
-      Given an organization manager on a project
-      When they switch Instant Eval on through instantEval.enable
-      Then the audit row names the project's organization as its scope and its target
-
   Rule: Instant Eval serves the Explorer's procedures under its own namespace
 
     # Round 36 D4: the namespace moves with its owner; traces.instantEval.* is no longer served.
@@ -227,7 +221,8 @@ Feature: Instant Evals inside the Trace Explorer
     @unit
     Scenario: The Explorer's procedures are served under instantEval
       When the instant-eval tRPC contract is read
-      Then it declares estimate, start, cancel, get, access, freeAllowance, enable and classifySearch under instantEval
+      Then it declares estimate, start, cancel, get, access, freeAllowance and classifySearch under instantEval
+      And it declares no enable, since no organization switches Instant Evals on itself
       And trace's tRPC contracts declare no instantEval procedure
 
     @unit
@@ -241,12 +236,6 @@ Feature: Instant Evals inside the Trace Explorer
       Given a member without analytics:view on the project
       When they ask instantEval.get or instantEval.access
       Then each is refused as forbidden before the run service is asked
-
-    @unit
-    Scenario: The opt-in switch asks organization:manage through the project
-      Given a member of the project without organization:manage on its organization
-      When they ask instantEval.enable
-      Then it is refused as forbidden and nothing is switched or audited
 
   Rule: An eval chip filters by a run's verdicts
 
@@ -505,14 +494,12 @@ Feature: Instant Evals inside the Trace Explorer
       And the sentence and the terms typed beside it are routed again with Instant Evals unavailable
       And the router's answer is applied: a filter, a phrase or a question for the assistant, never an eval chip
 
-    # Instant Evals off for the organization: the popover offers the switch, the
-    # project's own decision model, or a word with us, depending on the plan. All are
-    # specified in modules/instant-eval/specs/instant-eval-opt-in.feature ("Instant
-    # Evals off for a self-serve organization open the enable popover", "Instant Evals
-    # off for an enterprise organization ask for a decision model of its own", "Instant
-    # Evals off for an enterprise organization open the contact-us popover"). Either way no estimate
-    # is requested, the typed query stays in the bar, and a chip typed alongside
-    # other words is refused the same way, before any request.
+    # Instant Evals not available to the project: the popover offers a paid plan, the
+    # project's own decision model, or a word with us. All are specified in
+    # modules/instant-eval/specs/instant-eval-opt-in.feature ("Instant Evals that need payment open
+    # the payment popover", "Instant Evals held back ask for a decision model of its own", "Instant
+    # Evals held back open the contact-us popover"). Either way no estimate is requested, the typed
+    # query stays in the bar, and a chip typed alongside other words is refused the same way.
 
     @integration
     Scenario: A flag read still in flight lets the submit reach the estimate
@@ -620,3 +607,36 @@ Feature: Instant Evals inside the Trace Explorer
       Given instantEval.classifySearch fails
       When the user submits "frustrated users"
       Then traces.routeSearch is asked with no classification and no availability
+
+  Rule: A sentence that would have been an Instant Eval says what it needs, never silently searches
+
+    # Bug B8 (new-user test, 28 Dec): with Instant Evals unavailable, a typed sentence went to a
+    # filter or a phrase search with no word that Instant Evals exist. Since Instant Evals need no
+    # opt-in any more, what an organization can lack is room in its free allowance and something to charge.
+
+    @unit
+    Scenario: A sentence that would have been an Instant Eval is still recognised while nothing pays
+      Given Instant Evals released to a free plan past its free dollar
+      When the browser asks instantEval.classifySearch to classify "conversations where the user is annoyed"
+      Then the classifier is offered instant_eval, since a paid plan turns them on
+      And the answer still says Instant Evals are not available
+      And a project the release flag holds back is not offered instant_eval, and nobody is asked who pays
+      And when who pays cannot be read, the sentence goes to the judgement, whose run budget refuses it with the amounts
+
+    @unit
+    Scenario: A sentence that would have been an Instant Eval is marked while they are unavailable
+      Given Instant Evals are not available to the project
+      When the classifier or the routing model answers instant_eval, or a question is searched as a phrase
+      Then the route is the filter or phrase search it was before, marked as one that would have been an Instant Eval
+      And a route while Instant Evals are available, or a phrase that is no question, is never marked
+
+    @integration
+    Scenario: A sentence that would have been an Instant Eval says the free allowance is used up
+      Given a route marked as one that would have been an Instant Eval
+      And the project's access says Instant Evals need payment
+      When the search lands
+      Then a strip under the bar says it reads like an Instant Eval and was searched rather than judged, because the free Instant Evals allowance is used up
+      And the words wrap on a narrow bar rather than being cut short
+      And a reader who may change the plan gets a "Plan & billing" link, and anyone else is told to ask an organization admin
+      And the strip shows only while the bar holds the query it is about
+      And a project held back for any other reason sees no strip

@@ -39,6 +39,8 @@ interface UseSubmitSearchOptions {
    * called with it purely so the refusal popover can be shown.
    */
   isInstantEvalAvailable: boolean;
+  /** The access read offers a paid plan, so a marked search gets the payment strip. */
+  isInstantEvalPaymentRequired?: boolean;
   /** Sample data is client fixtures; a routed search has nothing to run on. */
   isSamplePreview: boolean;
   /** Hands the sentence to Langy as a question. */
@@ -112,13 +114,36 @@ function classificationOf(
 }
 
 /** Puts one router answer on screen: chips, a phrase, a question, or a run. */
+/** The route without the "Instant Evals unavailable" marker, for a search not to be judged. */
+function withoutUnavailableMarker(result: RouteSearchResult): RouteSearchResult {
+  if (!("instantEvalUnavailable" in result)) return result;
+  const { instantEvalUnavailable: _off, ...rest } = result;
+  return rest;
+}
+
 function useApplyRoute({
   onLangy,
   onInstantEval,
-}: Pick<UseSubmitSearchOptions, "onLangy" | "onInstantEval">): (submit: RoutedSubmit) => void {
+  isInstantEvalPaymentRequired = false,
+}: Pick<UseSubmitSearchOptions, "onLangy" | "onInstantEval" | "isInstantEvalPaymentRequired">): (
+  submit: RoutedSubmit,
+) => void {
   const applyQueryText = useFilterStore((s) => s.applyQueryText);
   const recordAiTranslation = useFilterStore((s) => s.recordAiTranslation);
   const recordSearchNotice = useFilterStore((s) => s.recordSearchNotice);
+  const recordInstantEvalPaymentNotice = useFilterStore((s) => s.recordInstantEvalPaymentNotice);
+  // After the apply, against the text the store settled on, as the other strips are.
+  const noteInstantEvalUnavailable = useCallback(
+    ({ result, projectId }: { result: { instantEvalUnavailable?: true }; projectId: string }) => {
+      // An unmarked search supersedes the last notice, even when it lands on the same query.
+      recordInstantEvalPaymentNotice(
+        result.instantEvalUnavailable
+          ? { projectId, query: useFilterStore.getState().queryText }
+          : null,
+      );
+    },
+    [recordInstantEvalPaymentNotice],
+  );
   return useCallback(
     ({ result, text, projectId, timeRange }: RoutedSubmit) => {
       switch (result.kind) {
@@ -128,13 +153,19 @@ function useApplyRoute({
           // the notice under the bar reads this to say what was searched and
           // to offer the sentence back as a phrase.
           recordAiTranslation({ projectId, prompt: text, query: result.query });
+          noteInstantEvalUnavailable({ result, projectId });
           return;
         case "free_text": {
           applyQueryText(result.query);
           // After the apply, against the text the store settled on: the strip
           // shows while the bar still holds the query it is about.
-          const notice = phraseNotice({ result, projectId });
+          // The payment strip says why itself, and replaces the phrase strip it would contradict;
+          // where no payment strip can show, the phrase strip still names a missing model.
+          const paymentSaysWhy = !!result.instantEvalUnavailable && isInstantEvalPaymentRequired;
+          const notice = paymentSaysWhy ? null : phraseNotice({ result, projectId });
           if (notice) recordSearchNotice(notice);
+          if (paymentSaysWhy) recordSearchNotice(null);
+          noteInstantEvalUnavailable({ result, projectId });
           return;
         }
         case "langy":
@@ -154,7 +185,15 @@ function useApplyRoute({
           return;
       }
     },
-    [applyQueryText, recordAiTranslation, recordSearchNotice, onInstantEval, onLangy],
+    [
+      applyQueryText,
+      recordAiTranslation,
+      recordSearchNotice,
+      noteInstantEvalUnavailable,
+      onInstantEval,
+      onLangy,
+      isInstantEvalPaymentRequired,
+    ],
   );
 }
 
@@ -298,8 +337,12 @@ function useRouteSubmit({
   isLangyAvailable,
   onLangy,
   onInstantEval,
+  isInstantEvalPaymentRequired,
   submitSeqRef,
-}: Pick<UseSubmitSearchOptions, "isLangyAvailable" | "onLangy" | "onInstantEval"> & {
+}: Pick<
+  UseSubmitSearchOptions,
+  "isLangyAvailable" | "onLangy" | "onInstantEval" | "isInstantEvalPaymentRequired"
+> & {
   submitSeqRef: RefObject<number>;
 }): {
   route: (args: {
@@ -313,7 +356,7 @@ function useRouteSubmit({
   const applyQueryText = useFilterStore((s) => s.applyQueryText);
   const classifySearch = api.instantEval.classifySearch.useMutation();
   const routeSearch = api.traces.routeSearch.useMutation();
-  const applyRoute = useApplyRoute({ onLangy, onInstantEval });
+  const applyRoute = useApplyRoute({ onLangy, onInstantEval, isInstantEvalPaymentRequired });
 
   const route = useCallback(
     ({
@@ -346,7 +389,14 @@ function useRouteSubmit({
           { ...search, ...classification },
           routeCallbacks({
             isCurrent: () => seq === submitSeqRef.current,
-            onRoute: (result) => applyRoute({ result, text, projectId, timeRange: range }),
+            // After a Skip the eval was closed by the member, not by a missing paid plan.
+            onRoute: (result) =>
+              applyRoute({
+                result: withoutInstantEval ? withoutUnavailableMarker(result) : result,
+                text,
+                projectId,
+                timeRange: range,
+              }),
             onPhrase: () => applyQueryText(requoteBareTerms(text)),
           }),
         );
@@ -412,6 +462,7 @@ function submitPathOf({
 export function useSubmitSearch({
   isLangyAvailable,
   isInstantEvalAvailable,
+  isInstantEvalPaymentRequired,
   isSamplePreview,
   onLangy,
   onInstantEval,
@@ -431,6 +482,7 @@ export function useSubmitSearch({
     isLangyAvailable,
     onLangy,
     onInstantEval,
+    isInstantEvalPaymentRequired,
     submitSeqRef,
   });
 
@@ -438,12 +490,15 @@ export function useSubmitSearch({
   // one exception: an `eval` chip filters on the verdicts of a run, so a chip
   // typed by hand filters on nothing until a run has answered it. Enter starts
   // that run, under the same estimate and cost rule a routed sentence gets.
+  const recordInstantEvalPaymentNotice = useFilterStore((s) => s.recordInstantEvalPaymentNotice);
   const applyFilter = useCallback(
     ({ queryText, run }: { queryText: string; run: InstantEvalRoutePayload | null }) => {
       applyQueryText(queryText);
+      // A filter typed as it is was never a would-be Instant Eval, even on the same query.
+      recordInstantEvalPaymentNotice(null);
       if (run) onInstantEval(run);
     },
-    [applyQueryText, onInstantEval],
+    [applyQueryText, onInstantEval, recordInstantEvalPaymentNotice],
   );
 
   const submitSearch = useCallback(

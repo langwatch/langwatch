@@ -21,19 +21,17 @@ import type React from "react";
 import { DecisionModelPicker } from "./decision-model-picker.tsx";
 
 /**
- * Why an Instant Eval did not start. `opt_in`, `ask_admin` and `unreleased` are one refusal told to
- * three readers: the switch, an admin, or (enterprise) a word with us. A self-hosted install is
- * told its own reason, one kind per remedy: license, admin switch, connection or operator.
+ * Why an Instant Eval did not start. `budget` is a free plan past its free dollar; `unreleased` a
+ * project the release holds back. A self-hosted install is told its own reason, one per remedy:
+ * license, admin switch, connection or operator.
  */
 export type InstantEvalRefusal =
   | { kind: "budget" }
   | { kind: "model" }
-  | { kind: "opt_in" }
-  | { kind: "ask_admin" }
   | { kind: "unreleased" }
   | { kind: ExplorerSelfHostedInstantEvalOffer };
 
-/** Where a paid plan is picked, which is what lifts the free budget. */
+/** Plan & billing: where a paid plan is picked, which lifts the budget refusal. */
 export const UPGRADE_HREF = "/settings/subscription";
 
 /** Where a model provider is connected, which is what a judge runs on. */
@@ -56,10 +54,6 @@ const INSTANT_EVALS_DESCRIPTION =
 export const CONTACT_US_HREF =
   "mailto:support@langwatch.ai?subject=Please%20enable%20Instant%20Evals";
 
-/** The docs paragraph that says where the judged text goes. */
-export const WHERE_THE_TEXT_GOES_HREF =
-  "https://langwatch.ai/docs/features/instant-evals/limits-and-cost#where-the-judged-text-goes";
-
 /** The docs section on how a self-hosted install judges through LangWatch. */
 export const SELF_HOSTED_INSTANT_EVALS_HREF =
   "https://langwatch.ai/docs/self-hosting/connect#instant-evals-through-connect";
@@ -76,9 +70,6 @@ interface InstantEvalRefusalPopoverProps {
   onClose: () => void;
   /** The secondary button when it reads "Skip": the words are routed again without the eval. */
   onSkip: () => void;
-  /** The organization's switch, pressed by the `opt_in` popover only. */
-  onEnable: () => void;
-  isEnabling: boolean;
   /** The install judges through LangWatch: "can't run right now" then names the two addresses. */
   viaConnect?: boolean;
   /** The reader may manage the organization, so the license lock offers the License page. */
@@ -87,6 +78,8 @@ interface InstantEvalRefusalPopoverProps {
   offersOwnModel?: boolean;
   /** The reader may set the project's default models, so the decision model is picked in place. */
   canPickDecisionModel?: boolean;
+  /** The reader may change the plan, so Plan & billing is offered; anyone else asks an admin. */
+  canManageBilling?: boolean;
   /** The project's runnable decision models, for the in-place picker; undefined while loading. */
   decisionModels?: readonly { value: string; label: string }[] | undefined;
   /** Saves the picked model as the project's Instant Evals default, then runs the eval. */
@@ -170,12 +163,12 @@ type RefusalCopyOptions = {
   viaConnect?: boolean;
   offersOwnModel?: boolean;
   canPickDecisionModel?: boolean;
+  canManageBilling?: boolean;
 };
 
 /**
- * The popover's words, exported so the copy is pinned by a test. An action with an `href` is a
- * link; one without is the organization's switch; no action leaves only the quieter link. The
- * own-model link is left out while the own-model switch is off.
+ * The popover's words, exported so the copy is pinned by a test. An action is a link; no action
+ * leaves only the quieter link. The own-model link is left out while the own-model switch is off.
  */
 export function instantEvalRefusalCopy(
   refusal: InstantEvalRefusal,
@@ -189,11 +182,25 @@ export function instantEvalRefusalCopy(
 
 function refusalCopyFor(
   refusal: InstantEvalRefusal,
-  { viaConnect = false, offersOwnModel = false, canPickDecisionModel = false }: RefusalCopyOptions,
+  {
+    viaConnect = false,
+    offersOwnModel = false,
+    canPickDecisionModel = false,
+    canManageBilling = false,
+  }: RefusalCopyOptions,
 ): InstantEvalRefusalCopy | InstantEvalLicenseLockCopy {
   const what =
     "An Instant Eval reads every result in this view and keeps the ones that answer your question, which no filter can do.";
   const skip = "Skip searches your words without the eval.";
+  if (refusal.kind === "budget" && !canManageBilling) {
+    // Plan & billing offers a member nothing to do, so the member is sent to an admin instead.
+    return {
+      title: "Your free Instant Evals quota is used up",
+      body: `${what} Ask an organization admin to pick a paid plan in Settings, Plan & billing. ${skip}`,
+      ownModel: OWN_MODEL_LINK,
+      dismiss: "Skip",
+    };
+  }
   if (refusal.kind === "budget") {
     return {
       title: "Your free Instant Evals quota is used up",
@@ -218,27 +225,6 @@ function refusalCopyFor(
   }
   if (isSelfHostedRefusal(refusal.kind)) {
     return SELF_HOSTED_REFUSAL_COPY[refusal.kind];
-  }
-  const whereItGoes =
-    "Instant Evals send the text of your traces and your question to the model that judges them, under a data processing agreement. It is never used to train the model.";
-  if (refusal.kind === "opt_in") {
-    return {
-      title: "Turn on Instant Evals for your organization",
-      body: `${whereItGoes} Enable turns this on for every project in your organization.`,
-      action: { label: "Enable" },
-      more: { label: "Read more", href: WHERE_THE_TEXT_GOES_HREF },
-      ownModel: OWN_MODEL_LINK,
-      dismiss: "Not now",
-    };
-  }
-  if (refusal.kind === "ask_admin") {
-    return {
-      title: "Instant Evals aren't turned on for your organization yet",
-      body: `${whereItGoes} Ask an organization admin to turn it on for every project in your organization.`,
-      more: { label: "Read more", href: WHERE_THE_TEXT_GOES_HREF },
-      ownModel: OWN_MODEL_LINK,
-      dismiss: "Not now",
-    };
   }
   const powerful =
     "Instant Evals are a powerful new tool that turns plain language questions into native filters.";
@@ -273,19 +259,23 @@ export function InstantEvalRefusalPopover({
   refusal,
   onClose,
   onSkip,
-  onEnable,
-  isEnabling,
   viaConnect,
   canActivateLicense = false,
   offersOwnModel = false,
   canPickDecisionModel = false,
+  canManageBilling = false,
   decisionModels,
   onPickDecisionModel,
   pickingDecisionModel = null,
   children,
 }: InstantEvalRefusalPopoverProps) {
   const refusalCopy = refusal
-    ? instantEvalRefusalCopy(refusal, { viaConnect, offersOwnModel, canPickDecisionModel })
+    ? instantEvalRefusalCopy(refusal, {
+        viaConnect,
+        offersOwnModel,
+        canPickDecisionModel,
+        canManageBilling,
+      })
     : null;
   const lockCopy = refusalCopy && "lock" in refusalCopy ? refusalCopy : null;
   const copy = refusalCopy && !("lock" in refusalCopy) ? refusalCopy : null;
@@ -329,7 +319,7 @@ export function InstantEvalRefusalPopover({
         <PopoverArrow />
         <PopoverBody>
           {licenseLock ??
-            (copy && actionHref && refusal?.kind === "budget" ? (
+            (copy && actionHref && isUpgrade(refusal) ? (
               <AccessState
                 kind="upgrade"
                 compact
@@ -385,17 +375,6 @@ export function InstantEvalRefusalPopover({
                     />
                   )}
                   <HStack gap={2}>
-                    {action && actionHref === undefined && (
-                      <Button
-                        size="xs"
-                        flex={1}
-                        colorPalette="orange"
-                        onClick={onEnable}
-                        loading={isEnabling}
-                      >
-                        {action.label}
-                      </Button>
-                    )}
                     {action && actionHref !== undefined && (
                       <RoutedLink
                         href={actionHref}
@@ -426,6 +405,11 @@ export function InstantEvalRefusalPopover({
       </PopoverContent>
     </PopoverRoot>
   );
+}
+
+/** The two refusals Plan & billing lifts, shown as the upgrade state. */
+function isUpgrade(refusal: InstantEvalRefusal | null): boolean {
+  return refusal?.kind === "budget";
 }
 
 /** The quiet link to Default models, where a project picks its own decision model. */

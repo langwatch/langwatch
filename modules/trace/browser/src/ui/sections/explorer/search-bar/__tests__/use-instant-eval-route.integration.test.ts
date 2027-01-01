@@ -20,7 +20,6 @@ type MutateOptions = {
 const mutations = vi.hoisted(() => ({
   estimate: { mutate: vi.fn<(input: unknown, options: MutateOptions) => void>(), isPending: false },
   start: { mutate: vi.fn<(input: unknown, options: MutateOptions) => void>(), isPending: false },
-  enable: { mutate: vi.fn<(input: unknown, options: MutateOptions) => void>(), isPending: false },
   assign: {
     mutate: vi.fn<(input: unknown, options: MutateOptions) => void>(),
     isPending: false,
@@ -34,7 +33,6 @@ vi.mock("../../../../../behavior/trace-api.ts", () => ({
     instantEval: {
       estimate: { useMutation: () => mutations.estimate },
       start: { useMutation: () => mutations.start },
-      enable: { useMutation: () => mutations.enable },
     },
     modelProvider: { setRoleAssignmentForScope: { useMutation: () => mutations.assign } },
     useUtils: () => ({
@@ -79,7 +77,6 @@ function handledError({ code, meta = {} }: { code: string; meta?: Record<string,
 beforeEach(() => {
   mutations.estimate.mutate.mockClear();
   mutations.start.mutate.mockClear();
-  mutations.enable.mutate.mockClear();
   mutations.assign.mutate.mockClear();
   mutations.setAccess.mockClear();
   mutations.invalidateAccess.mockClear();
@@ -177,7 +174,7 @@ describe("given the estimate fails for a reason the registry names", () => {
 });
 
 describe("given the Instant Evals flag is off for the project", () => {
-  /** @scenario "Instant Evals off for an enterprise organization open the contact-us popover" */
+  /** @scenario "Instant Evals held back open the contact-us popover" */
   it("opens the unreleased popover with no estimate, and dismissing it leaves the chip alone", () => {
     const typed = 'eval:"the user is annoyed"';
     useFilterStore.getState().applyQueryText(typed);
@@ -467,23 +464,9 @@ function lastCall(mutation: { mutate: { mock: { calls: [unknown, MutateOptions][
   return { input: call[0], options: call[1] };
 }
 
-describe("given Instant Evals are off and the reader may not switch them on", () => {
-  /** @scenario "A member who may not throw the switch is told to ask an admin" */
-  it("opens the ask-admin popover, and Enable sends nothing", () => {
-    const { result } = renderHook(() =>
-      useInstantEvalRoute({ isInstantEvalAvailable: false, optInOffer: "ask_admin" }),
-    );
-    act(() => result.current.onInstantEvalRoute(payload));
-
-    expect(mutations.estimate.mutate).not.toHaveBeenCalled();
-    expect(result.current.refusal).toEqual({ kind: "ask_admin" });
-
-    act(() => result.current.enableInstantEvals());
-    expect(mutations.enable.mutate).not.toHaveBeenCalled();
-  });
-
-  /** @scenario "Instant Evals off for an enterprise organization open the contact-us popover" */
-  it("opens the contact-us popover for an enterprise organization or an unknown offer", () => {
+describe("given Instant Evals the release holds back", () => {
+  /** @scenario "Instant Evals held back open the contact-us popover" */
+  it("opens the contact-us popover for a word with us or an unknown offer", () => {
     for (const optInOffer of ["contact_us", undefined] as const) {
       const { result } = renderHook(() =>
         useInstantEvalRoute({ isInstantEvalAvailable: false, optInOffer }),
@@ -491,9 +474,8 @@ describe("given Instant Evals are off and the reader may not switch them on", ()
       act(() => result.current.onInstantEvalRoute(payload));
 
       expect(result.current.refusal).toEqual({ kind: "unreleased" });
-      act(() => result.current.enableInstantEvals());
     }
-    expect(mutations.enable.mutate).not.toHaveBeenCalled();
+    expect(mutations.estimate.mutate).not.toHaveBeenCalled();
   });
 });
 
@@ -517,7 +499,6 @@ describe("given Instant Evals are off and the organization may run its own decis
       role: "INSTANT_EVALS",
       model: "azure/decisions:microsoft-decision-1",
     });
-    expect(mutations.enable.mutate).not.toHaveBeenCalled();
 
     act(() => assign.options.onSuccess?.({ ok: true }));
 
@@ -538,7 +519,7 @@ describe("given Instant Evals are off and the organization may run its own decis
 describe("given an eval chip refused on a self-hosted install", () => {
   /** @scenario "Each self-hosted refusal says what to do about it" */
   it.each(["not_in_license", "switched_off", "not_connected", "ask_operator"] as const)(
-    "opens the %s popover, with no estimate and no switch",
+    "opens the %s popover, with no estimate",
     (offer) => {
       const { result } = renderHook(() =>
         useInstantEvalRoute({ isInstantEvalAvailable: false, optInOffer: offer }),
@@ -547,141 +528,6 @@ describe("given an eval chip refused on a self-hosted install", () => {
 
       expect(mutations.estimate.mutate).not.toHaveBeenCalled();
       expect(result.current.refusal).toEqual({ kind: offer });
-
-      act(() => result.current.enableInstantEvals());
-      expect(mutations.enable.mutate).not.toHaveBeenCalled();
     },
   );
-});
-
-describe("given Instant Evals are off for a self-serve organization", () => {
-  /** @scenario "Instant Evals off for a self-serve organization open the enable popover" */
-  it("opens the opt-in popover with no estimate, and dismissing it leaves the chip alone", () => {
-    const typed = 'eval:"the user is annoyed"';
-    useFilterStore.getState().applyQueryText(typed);
-    const { result } = renderHook(() =>
-      useInstantEvalRoute({ isInstantEvalAvailable: false, optInOffer: "enable" }),
-    );
-    act(() => result.current.onInstantEvalRoute(payload));
-
-    expect(mutations.estimate.mutate).not.toHaveBeenCalled();
-    expect(result.current.refusal).toEqual({ kind: "opt_in" });
-
-    act(() => result.current.dismissRefusal());
-    expect(result.current.refusal).toBeNull();
-    expect(useFilterStore.getState().queryText).toContain(typed);
-  });
-
-  /** @scenario "Enable switches the organization on and the judgement goes ahead" */
-  it("throws the switch, primes the access read, closes the popover and estimates the held submit", () => {
-    const { result } = renderHook(() =>
-      useInstantEvalRoute({ isInstantEvalAvailable: false, optInOffer: "enable" }),
-    );
-    act(() => result.current.onInstantEvalRoute(payload));
-    act(() => result.current.enableInstantEvals());
-
-    const enable = lastCall(mutations.enable);
-    expect(enable.input).toEqual({ projectId: "project-1" });
-    expect(mutations.estimate.mutate).not.toHaveBeenCalled();
-
-    act(() =>
-      enable.options.onSuccess?.({
-        released: true,
-        hostedReleased: true,
-        offer: "enable",
-        viaConnect: false,
-      }),
-    );
-
-    expect(mutations.setAccess).toHaveBeenCalledWith(
-      { projectId: "project-1" },
-      { released: true, hostedReleased: true, offer: "enable", viaConnect: false },
-    );
-    expect(mutations.invalidateAccess).toHaveBeenCalledTimes(1);
-    expect(result.current.refusal).toBeNull();
-    expect(lastCall(mutations.estimate).input).toMatchObject({
-      projectId: "project-1",
-      question: { instructions: "the user is annoyed" },
-    });
-  });
-
-  /** @scenario "A refused switch is a warning and the popover stays" */
-  it("warns with the registry's words when the server refuses, and sends no estimate", () => {
-    const { result } = renderHook(() =>
-      useInstantEvalRoute({ isInstantEvalAvailable: false, optInOffer: "enable" }),
-    );
-    act(() => result.current.onInstantEvalRoute(payload));
-    act(() => result.current.enableInstantEvals());
-    act(() =>
-      lastCall(mutations.enable).options.onError?.(handledError({ code: "permission_denied" })),
-    );
-
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" }));
-    expect(mutations.estimate.mutate).not.toHaveBeenCalled();
-    expect(result.current.refusal).toEqual({ kind: "opt_in" });
-    expect(mutations.invalidateAccess).toHaveBeenCalled();
-  });
-
-  /** @scenario "A stale Enable says why the hosted model is off and stops offering Enable" */
-  it("warns, asks access again and turns the popover into the own model one when not offered", () => {
-    const { result } = renderHook(() =>
-      useInstantEvalRoute({ isInstantEvalAvailable: false, optInOffer: "enable" }),
-    );
-    act(() => result.current.onInstantEvalRoute(payload));
-    act(() => result.current.enableInstantEvals());
-    act(() =>
-      lastCall(mutations.enable).options.onError?.(
-        handledError({
-          code: "instant_eval_opt_in_not_offered",
-          meta: { deployment: "hosted_off" },
-        }),
-      ),
-    );
-
-    expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "warning",
-        title: "LangWatch's hosted model is off for this organization",
-      }),
-    );
-    expect(mutations.invalidateAccess).toHaveBeenCalled();
-    expect(mutations.estimate.mutate).not.toHaveBeenCalled();
-    expect(result.current.refusal).toEqual({ kind: "unreleased" });
-    expect(useFilterStore.getState().queryText).toBe(CHIP_QUERY);
-  });
-
-  /** @scenario "Enable switches the organization on and the judgement goes ahead" */
-  it("drops a switch answered after the popover closed or a later submit, but keeps the access", () => {
-    const { result } = renderHook(() =>
-      useInstantEvalRoute({ isInstantEvalAvailable: false, optInOffer: "enable" }),
-    );
-    act(() => result.current.onInstantEvalRoute(payload));
-    act(() => result.current.enableInstantEvals());
-    const dismissed = lastCall(mutations.enable);
-    act(() => result.current.dismissRefusal());
-    act(() =>
-      dismissed.options.onSuccess?.({
-        released: true,
-        hostedReleased: true,
-        offer: "enable",
-        viaConnect: false,
-      }),
-    );
-
-    act(() => result.current.onInstantEvalRoute(payload));
-    act(() => result.current.enableInstantEvals());
-    const superseded = lastCall(mutations.enable);
-    act(() => result.current.abandonPendingRun());
-    act(() =>
-      superseded.options.onSuccess?.({
-        released: true,
-        hostedReleased: true,
-        offer: "enable",
-        viaConnect: false,
-      }),
-    );
-
-    expect(mutations.setAccess).toHaveBeenCalledTimes(2);
-    expect(mutations.estimate.mutate).not.toHaveBeenCalled();
-  });
 });

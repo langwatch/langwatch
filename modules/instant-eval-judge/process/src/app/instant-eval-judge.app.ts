@@ -455,6 +455,10 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     return this.#facts.getSpendTotalNanoUsd(input);
   }
 
+  isPastFreeAllowance(input: { organizationId: string }): Promise<boolean> {
+    return this.#facts.isPastFreeAllowance(input);
+  }
+
   factsPipeline(): InstantEvalJudgeFactsPipeline {
     return buildInstantEvalJudgeFactsPipeline({ facts: this.#facts });
   }

@@ -36,18 +36,16 @@ export function isLangWatchHostedModelId(id: string): boolean {
   return LANGWATCH_DECISION_PREVIEWS.some((preview) => preview.id === canonical);
 }
 
-/** Offers that leave LangWatch's own model one switch away: the organization's, or its admin's. */
-const HOSTED_ONE_SWITCH_AWAY: ReadonlySet<string> = new Set(["enable", "ask_admin"]);
-
 /**
- * Whether the column may offer LangWatch Instant (preview): released, or one switch away. Not
- * answered yet counts as offered, so a released organization never sees it flicker to "Not set".
+ * Whether the column may offer LangWatch Instant (preview): released, which an organization that
+ * still has to pay for it is too. Not answered yet counts as offered, so a released organization
+ * never sees it flicker to "Not set".
  */
 export function isHostedDecisionModelOffered(
   access: { hostedReleased: boolean; offer: string } | undefined,
 ): boolean {
   if (!access) return true;
-  return access.hostedReleased || HOSTED_ONE_SWITCH_AWAY.has(access.offer);
+  return access.hostedReleased;
 }
 
 /** Why a self-hosted install is not offered LangWatch Instant (preview), as the server names it. */

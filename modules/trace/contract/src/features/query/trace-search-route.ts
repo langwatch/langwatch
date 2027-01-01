@@ -96,6 +96,8 @@ const routeSearchResultSchemaDefinition = z.discriminatedUnion("kind", [
     /** Why this filter, when an evaluator or event stood in for a judgement. */
     explanation: z.string().optional(),
     decidedBy: decidedBySchema,
+    /** Set when the sentence would have been an Instant Eval, had they been available. */
+    instantEvalUnavailable: z.literal(true).optional(),
   }),
   z.object({
     kind: z.literal("instant_eval"),
@@ -124,6 +126,8 @@ const routeSearchResultSchemaDefinition = z.discriminatedUnion("kind", [
     /** Set only when a model is what was missing, so the strip offers model settings. */
     modelTrouble: modelTroubleSchema.optional(),
     modelErrorCode: z.string().optional(),
+    /** Set when the sentence would have been an Instant Eval, had they been available. */
+    instantEvalUnavailable: z.literal(true).optional(),
   }),
   z.object({
     kind: z.literal("langy"),

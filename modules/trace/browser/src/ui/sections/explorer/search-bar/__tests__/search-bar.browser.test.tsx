@@ -20,7 +20,7 @@ vi.mock("../../../../../features/facet/behavior/use-trace-facets.ts", () => ({
 }));
 
 vi.mock("../../../../../features/instant-eval/behavior/use-instant-eval-access.ts", () => ({
-  useInstantEvalAccess: () => ({ isAvailable: true, optInOffer: "enable" }),
+  useInstantEvalAccess: () => ({ isAvailable: true, optInOffer: "contact_us" }),
 }));
 
 // SearchBar mounts TokenValuePicker, which now calls useFacetSearch (a tRPC
@@ -58,8 +58,6 @@ vi.mock("../use-instant-eval-route.ts", () => ({
     searchWordsInstead: vi.fn(),
     refusal: null,
     dismissRefusal: vi.fn(),
-    enableInstantEvals: vi.fn(),
-    isEnabling: false,
     isEstimating: false,
     isStarting: false,
   }),

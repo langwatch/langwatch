@@ -27671,7 +27671,7 @@ Judged columns are `Nullable`. A null means the row was not judged, and the resp
 - `INSTANT_EVAL_SKIPPED` means the row had text but was not judged, before or during classification. The reason rides in `meta`: rate limited, too large even after being cut, no judge configured on this deployment, or the judge was asked and did not answer (`classifier_failed`).
 - `APP_FUNCTION_UNRESOLVED_KEYS` means the extraction produced no text at all, so the row was never sent to the judge.
 
-`GET /api/v1/query/schema` lists every eval function with `kind` set to `eval` and `available` saying whether a run with this key's whole reach may call one. A key that reads several projects always sees `false`, although a run that names one project in an organization where Instant Evals is switched on can still call them. A call made while it may not is refused with `APP_FUNCTION_GATED`.
+`GET /api/v1/query/schema` lists every eval function with `kind` set to `eval` and `available` saying whether a run with this key's whole reach may call one. A key that reads several projects always sees `false`, although a run that names one project in an organization where Instant Evals are available can still call them. A call made while it may not is refused with `APP_FUNCTION_GATED`.
 
 ---
 
@@ -44054,9 +44054,9 @@ Click an evaluator chip to open its **Result** block. **Status** is the verdict 
 
 ## Judge with Instant Evals
 
-On LangWatch Cloud, once Instant Evals is switched on for your organization, the judge model picker lists **Instant Evals** first. That model runs on LangWatch's key, so it needs no model provider or key of your own.
+On LangWatch Cloud, once Instant Evals are available to your organization, the judge model picker lists **Instant Evals** first. That model runs on LangWatch's key, so it needs no model provider or key of your own.
 
-The decision models on your own keys follow it, as in [Run Instant Evals on your own decision model](/features/instant-evals/own-model). A self-hosted install can judge only on its own decision model. How Instant Evals is switched on, and who processes the text, is in [Where the judged text goes](/features/instant-evals/limits-and-cost#where-the-judged-text-goes).
+The decision models on your own keys follow it, as in [Run Instant Evals on your own decision model](/features/instant-evals/own-model). A self-hosted install can judge only on its own decision model. Who may use Instant Evals, and who processes the text, is in [Where the judged text goes](/features/instant-evals/limits-and-cost#where-the-judged-text-goes).
 
 - **What it reads.** Your prompt, plus the input, output and contexts you mapped, each as its own section. Your input, output and contexts share the room the judge has. A short one stays whole; a long one keeps its beginning and its end, so a long input never pushes out a short output.
 - **What it returns.** The Boolean, Score and Category judges keep their usual result. A Score judge on Instant Evals shows a minimum and a maximum: a whole-number range of at most ten values, such as 1 to 5 (but not 0 to 1), is asked as it is, and any other range is asked on 1 to 10 and mapped back onto yours. With no range set, the score is between 0 and 1.
@@ -47238,7 +47238,9 @@ When a run starts, LangWatch sends the judge the text of each row: the inputs, o
 
 The judge is run by a third-party provider under a data processing agreement. It processes the text on LangWatch's instructions, answers the questions, and does not use it to train its models. The provider is listed as a sub-processor in the [privacy policy](https://langwatch.ai/legal/privacy-policy) and the [trust center](https://langwatch.ai/trust-center).
 
-LangWatch sends judged text only after someone in your organization starts a run or a judged query. Judging is off for a self-serve organization until a member with organization management rights switches it on from the search bar; a member without those rights reads the same explanation there and is asked to turn to an organization admin. On an enterprise plan, ask us and we switch it on.
+LangWatch sends judged text only after someone in your organization starts a run or a judged query. On LangWatch Cloud, once Instant Evals are released to your organization, a free plan judges within its free allowance, and a paid plan judges on.
+
+Prepaid credits pay for API calls to LangWatch models, not for Instant Evals in the app. Past the allowance on a free plan, a sentence that reads like an Instant Eval is searched as your words, with a note under the bar saying why. An `eval:` chip opens a popover instead, where **Skip** searches the words without the eval. An admin also sees a link to the plans; anyone else is told to ask an admin.
 
 A self-hosted install sends the text through [Connect](/self-hosting/connect) to LangWatch, which passes it on as above.
 
@@ -47985,12 +47987,12 @@ If you prefixed a real view with another deployment's database, for example `ana
 ## The eval function is not available to you
 
 ```text
-The function "<f>" is not available to you. A judgement is charged to one project, so it runs only in a query from one project, and only where Instant Evals is switched on for the organization. Run the query from one project, switch Instant Evals on for the organization, or remove the call.
+The function "<f>" is not available to you. A judgement is charged to one project, so it runs only in a query from one project, and only where Instant Evals are available to the organization. Run the query from one project, or remove the call; if Instant Evals are not available to your organization yet, contact LangWatch.
 ```
 
 First make the run read one project: use a project key, or name the project with `projects` in the request or `--project` on the CLI. In the app, a query cannot call eval functions when it names any project other than the one it runs from, which `projects: "all"` does once you can read another live project in its organization, or when it runs from a project that reads other projects.
 
-If the run already reads one project, Instant Evals is not switched on for the organization, or no judge is configured. A self-serve organization switches Instant Evals on from the search bar; a member without organization management rights is asked to turn to an organization admin. See [Limits and cost](/features/instant-evals/limits-and-cost). If you self-host, see what to do in [Instant Evals through Connect](/self-hosting/connect#instant-evals-through-connect).
+If the run already reads one project, Instant Evals are not available to the organization yet, or no judge is configured. On LangWatch Cloud, contact LangWatch to get them; a paid plan alone does not release them. A free plan past its free allowance is refused differently, with `instant_eval_free_budget_exhausted`. See [Limits and cost](/features/instant-evals/limits-and-cost). If you self-host, see what to do in [Instant Evals through Connect](/self-hosting/connect#instant-evals-through-connect).
 
 ## The field is not available to you
 
@@ -48178,7 +48180,7 @@ eval(conversation_bounded(ConversationId, 8000, ''), 'The customer sounds annoye
 | `eval_category(text, instructions, options)` | One of 2 to 255 options, each written `name: meaning` |
 | `eval_category_probs(text, instructions, options)` | A JSON object of each option and its probability |
 
-One query judges at most 1,000 distinct texts. If the text comes from an extraction function, that function's cap also applies, so a query that judges conversations reads at most 200. Eval functions need a run that reads one project, in an organization where Instant Evals is switched on: see [The eval function is not available to you](/features/langwatchql/common-questions#the-eval-function-is-not-available-to-you).
+One query judges at most 1,000 distinct texts. If the text comes from an extraction function, that function's cap also applies, so a query that judges conversations reads at most 200. Eval functions need a run that reads one project, in an organization where Instant Evals are available: see [The eval function is not available to you](/features/langwatchql/common-questions#the-eval-function-is-not-available-to-you).
 
 Judging is metered and charged per query, see [Limits and cost](/features/langwatchql/limits-and-cost#what-does-a-query-cost). A judged column is null for a row the judge skipped, and the response then includes the `INSTANT_EVAL_SKIPPED` diagnostic.
 

@@ -141,7 +141,7 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
     });
     mockListDecisionModels.mockReturnValue({ data: [HOSTED], isLoading: false });
     mockInstantEvalAccess.mockReturnValue({
-      data: { hostedReleased: true, offer: "enable" },
+      data: { hostedReleased: true, offer: "payment_required" },
       isLoading: false,
     });
   });
@@ -188,7 +188,7 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
     });
   });
 
-  describe("given LangWatch Instant (preview) is neither released nor one switch away", () => {
+  describe("given LangWatch Instant (preview) is not released", () => {
     beforeEach(() => {
       flagsOn.add(OWN_MODEL_FLAG);
       mockInstantEvalAccess.mockReturnValue({
@@ -278,9 +278,7 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
     });
 
     /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
-    it("says nothing where the model is one switch away or a word with us", () => {
-      expect(noteFor("ask_admin")).toBeNull();
-      cleanup();
+    it("says nothing where the answer is a word with us", () => {
       expect(noteFor("contact_us")).toBeNull();
     });
   });

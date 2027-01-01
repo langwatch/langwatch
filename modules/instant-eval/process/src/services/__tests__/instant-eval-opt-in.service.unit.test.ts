@@ -1,5 +1,5 @@
 /**
- * The offer and the switch, each peer stated rather than read.
+ * The popover's offer, each peer stated rather than read.
  * @see modules/instant-eval/specs/instant-eval-opt-in.feature
  */
 
@@ -11,59 +11,52 @@ import {
 } from "../instant-eval-opt-in.service.ts";
 
 function service(overrides: Partial<InstantEvalOptInPeers> = {}) {
-  const recorded: { organizationId: string; userId: string }[] = [];
   const peers: InstantEvalOptInPeers = {
     findOrganizationId: async () => "organization-1",
     isSaas: () => true,
     judgeRoute: async () => "own_key",
     licenseStateOf: async () => ({ isEntitled: false, isSwitchedOn: false }),
-    isEnterprisePlan: async () => false,
-    mayManageOrganization: async () => true,
     isReleased: async () => false,
     isHostedReleased: async () => false,
-    isHostedOff: async () => false,
-    recordOptIn: async (input) => {
-      recorded.push(input);
-    },
+    isPaymentRequired: async () => false,
     ...overrides,
   };
-  return { optIns: InstantEvalOptInService.create({ peers }), recorded };
+  return { optIns: InstantEvalOptInService.create({ peers }) };
 }
 
-const asked = { projectId: "project-1", userId: "user-1" };
+const asked = { projectId: "project-1" };
 
-describe("given an organization on the hosted service that is not on an enterprise plan", () => {
-  describe("when the popover asks what to offer a member who may manage the organization", () => {
-    /** @scenario "A self-serve organization is offered the switch" */
-    it("offers the switch", async () => {
-      await expect(service().optIns.getAccess(asked)).resolves.toEqual({
-        released: false,
-        hostedReleased: false,
-        offer: "enable",
-        viaConnect: false,
+describe("given a released free plan on the hosted service past its free dollar", () => {
+  describe("when the popover asks what to offer", () => {
+    /** @scenario "A free plan past its free dollar stays released, and its next judgement is refused by the run budget" */
+    it("stays released, and is offered a paid plan", async () => {
+      const { optIns } = service({
+        isReleased: async () => true,
+        isHostedReleased: async () => true,
+        isPaymentRequired: async () => true,
       });
-    });
-  });
-
-  describe("when the popover asks what to offer a member who may not", () => {
-    /** @scenario "A member who may not throw the switch is told to ask an admin" */
-    it("offers a word with an organization admin", async () => {
-      const { optIns } = service({ mayManageOrganization: async () => false });
-      await expect(optIns.getAccess(asked)).resolves.toMatchObject({ offer: "ask_admin" });
-    });
-  });
-
-  describe("when a member throws the switch", () => {
-    /** @scenario "Enable records the moment and the member, once" */
-    it("records the member against the project's organization", async () => {
-      const { optIns, recorded } = service();
-      await expect(optIns.optIn(asked)).resolves.toEqual({
+      await expect(optIns.getAccess(asked)).resolves.toEqual({
         released: true,
         hostedReleased: true,
-        offer: "enable",
+        offer: "payment_required",
         viaConnect: false,
       });
-      expect(recorded).toEqual([{ organizationId: "organization-1", userId: "user-1" }]);
+    });
+  });
+});
+
+describe("given a released organization on the hosted service within its allowance or on a paid plan", () => {
+  describe("when the explorer asks for its Instant Evals access", () => {
+    /** @scenario "A released organization on a paid plan keeps judging past its free allowance" */
+    it("is released", async () => {
+      const { optIns } = service({
+        isReleased: async () => true,
+        isHostedReleased: async () => true,
+      });
+      await expect(optIns.getAccess(asked)).resolves.toMatchObject({
+        released: true,
+        hostedReleased: true,
+      });
     });
   });
 });
@@ -81,46 +74,26 @@ describe("given a project released by its own decision model alone", () => {
   });
 });
 
-describe("given an organization on an enterprise plan", () => {
+describe("given a project the release flag holds back on the hosted service", () => {
   describe("when the popover asks what to offer", () => {
-    /** @scenario "An enterprise organization is offered a word with us" */
-    it("offers a word with us, whatever the member may do", async () => {
-      const { optIns } = service({
-        isEnterprisePlan: async () => true,
-        mayManageOrganization: () => {
-          throw new Error("the member was asked");
-        },
+    /** @scenario "The release flag holds back every organization, whatever it pays" */
+    it("offers a word with us", async () => {
+      await expect(service().optIns.getAccess(asked)).resolves.toMatchObject({
+        released: false,
+        offer: "contact_us",
       });
-      await expect(optIns.getAccess(asked)).resolves.toMatchObject({ offer: "contact_us" });
-    });
-  });
-
-  describe("when a request tries to throw the switch anyway", () => {
-    /** @scenario "The server refuses a switch the popover did not offer" */
-    it("refuses it as not offered and records nothing", async () => {
-      const { optIns, recorded } = service({ isEnterprisePlan: async () => true });
-      await expect(optIns.optIn(asked)).rejects.toMatchObject({
-        code: "instant_eval_opt_in_not_offered",
-        meta: { deployment: "enterprise" },
-        message:
-          "LangWatch switches Instant Evals on for an enterprise plan. Contact us to get them.",
-      });
-      expect(recorded).toEqual([]);
     });
   });
 });
 
 describe("given a self-hosted install", () => {
   describe("when the popover asks what to offer", () => {
-    /** @scenario "A self-hosted install is told why from its judge and its license, and the plan is not read" */
+    /** @scenario "A self-hosted install is told why from its judge and its license, and is never asked to pay" */
     it("names its license, its admin's switch, its connection or its operator", async () => {
       const offerOf = async (peers: Partial<InstantEvalOptInPeers>) => {
         const { optIns } = service({
           isSaas: () => false,
           judgeRoute: async () => "connect",
-          isEnterprisePlan: () => {
-            throw new Error("the plan was read");
-          },
           ...peers,
         });
         return (await optIns.getAccess(asked)).offer;
@@ -135,20 +108,6 @@ describe("given a self-hosted install", () => {
       expect(await offerOf({ judgeRoute: async () => "disconnected" })).toBe("not_connected");
       expect(await offerOf({ judgeRoute: async () => "own_key" })).toBe("ask_operator");
       expect(await offerOf({ judgeRoute: async () => "off" })).toBe("ask_operator");
-    });
-  });
-
-  describe("when a request tries to throw the switch anyway", () => {
-    /** @scenario "The server refuses a switch the popover did not offer" */
-    it("refuses it naming the license, or whoever runs an install with judging turned off", async () => {
-      const { optIns, recorded } = service({ isSaas: () => false });
-      await expect(optIns.optIn(asked)).rejects.toMatchObject({
-        code: "instant_eval_opt_in_not_offered",
-        meta: { deployment: "self_hosted" },
-        message:
-          "A self-hosted install gets Instant Evals from its license, or from whoever runs it when it has judging turned off, never from this switch. Contact us to add them to your license.",
-      });
-      expect(recorded).toEqual([]);
     });
   });
 
@@ -187,50 +146,25 @@ describe("given a project deleted between the permission check and the read", ()
   });
 });
 
-describe("given a self-serve organization LangWatch switched its hosted model off for", () => {
-  describe("when the popover asks what to offer a member who may manage the organization", () => {
-    /** @scenario "An organization with hosted switched off is offered no switch" */
-    it("offers a word with us, never the switch, and LangWatch's model is not released", async () => {
-      const switchReads: { projectId: string; organizationId: string }[] = [];
-      const { optIns } = service({
-        isHostedOff: async (input) => {
-          switchReads.push(input);
-          return true;
-        },
-      });
-      await expect(optIns.getAccess(asked)).resolves.toEqual({
+describe("given an organization LangWatch switched its hosted model off for", () => {
+  describe("when the popover asks what to offer", () => {
+    /** @scenario "An organization with hosted switched off is offered an own decision model, never payment" */
+    it("offers a word with us, never payment, and LangWatch's model is not released", async () => {
+      await expect(service().optIns.getAccess(asked)).resolves.toEqual({
         released: false,
         hostedReleased: false,
         offer: "contact_us",
         viaConnect: false,
       });
-      expect(switchReads).toEqual([{ projectId: "project-1", organizationId: "organization-1" }]);
-    });
-  });
-
-  describe("when a member throws the switch anyway", () => {
-    /** @scenario "The server refuses the switch for an organization with hosted switched off" */
-    it("refuses it as not offered, names the own decision model and records nothing", async () => {
-      const { optIns, recorded } = service({ isHostedOff: async () => true });
-      await expect(optIns.optIn(asked)).rejects.toMatchObject({
-        code: "instant_eval_opt_in_not_offered",
-        meta: { deployment: "hosted_off" },
-        message:
-          "LangWatch's hosted model is turned off for this organization. Run Instant Evals on your own decision model: pick one in the Instant Evals column of Default models.",
-      });
-      expect(recorded).toEqual([]);
     });
   });
 });
 
-describe("given a self-hosted install whose organization is named by the hosted switch", () => {
-  it("is told its own reason, and the hosted switch is not read", async () => {
+describe("given a self-hosted install", () => {
+  it("is told its own reason, never payment", async () => {
     const { optIns } = service({
       isSaas: () => false,
       judgeRoute: async () => "off",
-      isHostedOff: () => {
-        throw new Error("the hosted switch was read");
-      },
     });
     await expect(optIns.getAccess(asked)).resolves.toMatchObject({
       offer: "ask_operator",
@@ -248,9 +182,6 @@ describe("given a self-hosted install the checkup asks about", () => {
           judgeRoute: async () => "connect",
           findOrganizationId: () => {
             throw new Error("a project was read");
-          },
-          mayManageOrganization: () => {
-            throw new Error("a member was read");
           },
           isHostedReleased: () => {
             throw new Error("a project was read");

@@ -629,12 +629,12 @@ export const selfHostedJudgeAccessSchema = z.enum([
 export type SelfHostedJudgeAccess = z.infer<typeof selfHostedJudgeAccessSchema>;
 
 /**
- * What the refusal popover offers an organization that may not judge: its own
- * switch (`enable`), a word with an organization admin (`ask_admin`), a word
- * with us (`contact_us`), or the reason a self-hosted install is not released.
+ * What the access read offers: a paid plan (`payment_required`) for a free plan past its dollar,
+ * which stays released; a word with us (`contact_us`) where it is not released; or the reason a
+ * self-hosted install is not released.
  */
 const instantEvalOptInOfferSchemaDefinition = z.union([
-  z.enum(["enable", "ask_admin", "contact_us"]),
+  z.enum(["payment_required", "contact_us"]),
   selfHostedInstantEvalOfferSchema,
 ]);
 export interface InstantEvalOptInOfferSchema extends Named<
@@ -645,11 +645,12 @@ export const instantEvalOptInOfferSchema: InstantEvalOptInOfferSchema =
 export type InstantEvalOptInOffer = z.infer<typeof instantEvalOptInOfferSchema>;
 
 /**
- * Whether the project is released, what the popover offers when it is not, and
+ * Whether the project may start a run, what the popover offers when it may not, and
  * whether the install judges through LangWatch (`viaConnect`), which is when the
  * "can't run right now" popover names the two addresses it needs (main #8416).
  */
 const instantEvalOptInAccessSchemaDefinition = z.object({
+  /** Released by the flag or the license; payment shows only in `offer`, never here. */
   released: z.boolean(),
   /** LangWatch's own model may judge; `released` alone can mean an own decision model only. */
   hostedReleased: z.boolean(),
