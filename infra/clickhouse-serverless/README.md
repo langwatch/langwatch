@@ -315,7 +315,7 @@ A run exits 0 only when it wrote a backup, or when an incremental stands down: f
 | `BACKUP_SIDECAR`              | `off`                      | `run`: the sidecar schedules backups. `observe`: it decides and reports, never backs up                          |
 | `BACKUP_FULL_SCHEDULE`        | `0 */12 * * *`             | Cron, UTC                                                                                                        |
 | `BACKUP_INCREMENTAL_SCHEDULE` | `0 * * * *`                | Cron, UTC                                                                                                        |
-| `BACKUP_RUNNER_ORDINAL`       | `0`                        | Replica that runs backups while it answers; else the next that does                                              |
+| `BACKUP_RUNNER_ORDINAL`       | `0`                        | Replica that runs backups; the next that answers takes over after 15 min                                         |
 | `BACKUP_METRICS_LISTEN`       | `127.0.0.1:8125`           | `/metrics`, `/status`, `/healthz`                                                                                |
 
 Example cadence, a full every third day at 05:00 UTC and an hourly incremental at :30:

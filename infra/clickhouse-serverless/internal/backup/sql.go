@@ -38,7 +38,8 @@ const (
 )
 
 // from is the FROM target and the SETTINGS a cluster read needs. A replica
-// that is down is skipped: the log of any replica that is up names a base.
+// that is down is skipped, and with it the backups it took: each server logs
+// only its own.
 func (t Tables) from(table string) (string, string) {
 	if t.Cluster == "" {
 		return table, ""
