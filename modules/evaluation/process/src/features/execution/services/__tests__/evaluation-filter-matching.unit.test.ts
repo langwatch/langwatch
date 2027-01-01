@@ -404,6 +404,19 @@ describe("EvaluationFilterMatchingService.matchesEvaluationFilters", () => {
         ).toBe(false);
       }
     });
+
+    it("reads the single-keyed shape as the same range", () => {
+      const filters: TriggerFilters = { "evaluations.score": { "eval-abc": ["0.2", "0.8"] } };
+      expect(SUBJECT.matchesEvaluationFilters({ evaluations: scoring(0.5), filters })).toBe(true);
+      expect(SUBJECT.matchesEvaluationFilters({ evaluations: scoring(0.9), filters })).toBe(false);
+    });
+
+    it("does not match an errored run whose score is inside the range", () => {
+      const evals = [makeEval({ evaluatorId: "eval-abc", status: "error", score: 0.5 })];
+      expect(
+        SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: rangeOf(["0.2", "0.8"]) }),
+      ).toBe(false);
+    });
   });
 
   describe("when filtering by evaluations.state (keyed)", () => {
