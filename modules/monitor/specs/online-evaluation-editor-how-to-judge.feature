@@ -725,6 +725,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And an opened trace shows no cost
 
   @integration
+  Scenario: Test it leaves the cost out where no run reported one
+    Given a member who holds cost:view
+    When Test it runs and every judge call stops before it costs anything
+    Then the total shows the verdicts alone, with no word of a hidden cost
+
+  @integration
   Scenario: Test it waits for a query that parses and a finished judge
     Given no engine is picked
     Then Run is disabled and the panel says to finish How to judge

@@ -52,14 +52,16 @@ const USD = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 6,
 });
 
-function costText({
+/** The end of the summary: the cost, that it is hidden, or nothing where no run reported one. */
+function costEndOf({
   costUsd,
   canViewCost,
 }: {
   costUsd: number | null;
   canViewCost: boolean;
 }): string {
-  return canViewCost && costUsd !== null ? USD.format(costUsd) : "cost hidden";
+  if (!canViewCost) return " · cost hidden";
+  return costUsd === null ? "" : ` · ${USD.format(costUsd)}`;
 }
 
 /** The cost of the rows judged on their own, or null when none reported one. */
@@ -283,7 +285,7 @@ function YourTraces({
         reads={reads}
         summary={
           judged.length > 0
-            ? `${verdictTallyLineOf({ traces: judged, reading })}${notRunWordsOf(traces.map((one) => one.row))} · ${costText({ costUsd: totalCost, canViewCost })}`
+            ? `${verdictTallyLineOf({ traces: judged, reading })}${notRunWordsOf(traces.map((one) => one.row))}${costEndOf({ costUsd: totalCost, canViewCost })}`
             : undefined
         }
         agreement={versionAgreementLineOf(judged)}

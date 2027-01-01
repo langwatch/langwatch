@@ -2257,6 +2257,27 @@ describe("given Test it", () => {
     expect(screen.getByTestId("test-detail-trace_2")).not.toHaveTextContent("$");
   });
 
+  /** @scenario "Test it leaves the cost out where no run reported one" */
+  it("calls no cost hidden for a member who may see costs", async () => {
+    store.test = {
+      kind: "answer",
+      result: {
+        ...TEST_RESULT,
+        totalCostUsd: null,
+        traces: TEST_RESULT.traces.map((trace) => ({
+          ...trace,
+          status: "error",
+          passed: null,
+          costUsd: null,
+        })),
+      },
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("run-test"));
+    expect((await screen.findByTestId("test-summary")).textContent).toBe("error 2");
+  });
+
   /** @scenario "Test it waits for a query that parses and a finished judge" */
   it("keeps Run disabled until How to judge is finished", () => {
     renderNew();
