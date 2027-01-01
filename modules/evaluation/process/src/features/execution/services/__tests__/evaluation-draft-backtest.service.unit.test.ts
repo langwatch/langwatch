@@ -433,12 +433,17 @@ describe("Feature: Test an unsaved evaluator on rows", () => {
     const draft = {
       evaluatorType,
       evaluatorId: "evaluator-1",
+      monitorId: "monitor-1",
       settings: {},
       engine: { kind: "specialised" as const, evaluatorType },
     };
     await service.testRows({ input: testOf({ draft }), by: USER });
 
-    expect(runs[0]).toMatchObject({ evaluatorType, evaluatorId: "evaluator-1" });
+    expect(runs[0]).toMatchObject({
+      evaluatorType,
+      evaluatorId: "evaluator-1",
+      monitorId: "monitor-1",
+    });
   });
 
   /** @scenario "Edited code is tested as edited" */

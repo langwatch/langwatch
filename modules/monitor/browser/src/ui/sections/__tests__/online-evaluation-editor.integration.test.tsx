@@ -5082,6 +5082,35 @@ describe("given PII detection", () => {
     expect(screen.queryAllByText(/PII detection cannot run here/)).toHaveLength(1 - saves);
   });
 
+  /** @scenario "Test it of PII detection names the evaluation it edits" */
+  it.each([
+    { tests: "PII detection", evaluatorType: "presidio/pii_detection", sent: "monitor_1" },
+    { tests: "an LLM judge", evaluatorType: undefined, sent: undefined },
+  ])("sends $tests to Test it with the evaluation $sent", async ({ evaluatorType, sent }) => {
+    store.saved = {
+      kind: "found",
+      monitor: evaluatorType
+        ? savedMonitor({
+            checkType: evaluatorType,
+            evaluator: {
+              ...SAVED_JUDGE,
+              config: { evaluatorType, settings: {} },
+              engine: null,
+            },
+          })
+        : savedMonitor({}),
+    };
+    renderEdit();
+
+    await user().click(await screen.findByTestId("run-test"));
+
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toEqual([]));
+    const [first] = wrote("evaluations.testOnlineEvaluation") as [
+      { draft: { monitorId?: string } },
+    ];
+    expect(first.draft.monitorId).toBe(sent);
+  });
+
   /** @scenario "The body says when the free simple check runs" */
   it("says so of an older one on a plan whose price is not accepted", async () => {
     store.piiTerms = { kind: "not_accepted", pausedUntil: null };

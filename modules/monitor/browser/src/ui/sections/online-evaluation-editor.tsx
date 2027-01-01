@@ -321,6 +321,7 @@ function useEditorTest({
     preconditions,
     workflowId: picked?.workflowId ?? undefined,
     evaluatorId,
+    monitorId: origin?.monitor.id,
     examplesOf: evaluatorId && isTaught ? { evaluatorId, label: form.label } : undefined,
   };
   // Examples changed and not saved yet are the draft's own, so the test reads those.

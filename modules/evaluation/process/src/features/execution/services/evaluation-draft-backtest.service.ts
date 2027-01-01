@@ -279,6 +279,7 @@ export class EvaluationDraftBacktestService {
           ...(draft.evaluatorId !== undefined && runsAsSavedEvaluator(draft.evaluatorType)
             ? { evaluatorId: draft.evaluatorId }
             : {}),
+          monitorId: draft.monitorId,
           ...(draft.code === undefined ? {} : { unsavedCode: draft.code }),
           ...(traceMedia === undefined ? {} : { traceMedia }),
           signal,

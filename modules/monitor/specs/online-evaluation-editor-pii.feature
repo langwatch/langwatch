@@ -135,6 +135,13 @@ Feature: PII detection in the online evaluation editor points at Data privacy
     Then it is saved, as the evaluation keeps its age
 
   @integration
+  Scenario: Test it of PII detection names the evaluation it edits
+    Given a saved PII evaluation that is open in the editor
+    When the member tests it
+    Then the test names the evaluation, which the check is dated by
+    And a test of another judge does not
+
+  @integration
   Scenario: The body says when the free simple check runs
     Given PII detection older than its price without a payer, or a self-hosted server without the PII model
     When the member opens it in the editor, or picks PII detection there

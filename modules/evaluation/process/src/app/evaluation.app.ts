@@ -835,7 +835,7 @@ export class EvaluationModule implements EvaluationApiContract {
       llmJudge,
       editorFlag,
     });
-    const runner = EvaluationVerdictRunService.create({ execution });
+    const runner = EvaluationVerdictRunService.create({ execution, monitors: monitorLookup });
     const draftExamples = EvaluationDraftExamplesService.create({
       evaluators: dependencies.evaluators,
     });

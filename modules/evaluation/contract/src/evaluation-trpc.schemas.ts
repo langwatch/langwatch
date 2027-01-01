@@ -188,6 +188,8 @@ const onlineEvaluationDraftSchemaDefinition = z
     evaluatorVersion: z.number().int().positive().nullable().optional(),
     /** The saved evaluator a judge under test edits or is, whose required fields it keeps. */
     evaluatorId: z.string().min(1).optional(),
+    /** The saved evaluation being edited, which PII detection under test is dated by. */
+    monitorId: z.string().min(1).optional(),
     /**
      * The saved evaluator the draft edits or picked, whose corrected examples the judge under test
      * reads as its online runs do (ADR-283): at `label`, else the latest.

@@ -11,12 +11,15 @@ import {
   type EvaluatorVerdictReading,
 } from "@langwatch/evaluator-contract";
 import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
 
 import { piiDateFieldsOf } from "../../../rules/pii-evaluation-on-model.rules.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 
+const logger = createLogger("langwatch:evaluation:monitor-lookup");
+
 type Deps = {
-  monitors: Pick<MonitorApi, "findBySlug" | "findGuardrailsByEvaluator">;
+  monitors: Pick<MonitorApi, "findBySlug" | "findGuardrailsByEvaluator" | "getForReaders">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
 };
 
@@ -63,6 +66,26 @@ export class EvaluationMonitorLookupService {
       evaluatorVersion: monitor.evaluator?.version ?? null,
       verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     };
+  }
+
+  /**
+   * What a test of a saved evaluation's PII detection is dated by, as its online runs are: one
+   * moved to a newer evaluator stays older. Empty where its evaluator dates it, or a read fails.
+   */
+  async findPiiDateOf({
+    projectId,
+    monitorId,
+  }: {
+    projectId: string;
+    monitorId: string;
+  }): Promise<Readonly<{ piiDatedAt?: number }>> {
+    try {
+      const monitor = await this.deps.monitors.getForReaders({ id: monitorId, projectId });
+      return monitor.ranPiiBeforePrice ? { piiDatedAt: 0 } : {};
+    } catch (error) {
+      logger.warn({ projectId, monitorId, error }, "could not date the PII detection under test");
+      return {};
+    }
   }
 
   /** PII only: it is paid, so a member may switch it off, and off it must let text through. */

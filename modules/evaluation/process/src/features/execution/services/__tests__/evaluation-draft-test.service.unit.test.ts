@@ -1097,12 +1097,14 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       const draft = {
         evaluatorType,
         evaluatorId: "evaluator-1",
+        monitorId: "monitor-1",
         settings: {},
         engine: { kind: "specialised" as const, evaluatorType },
       };
       await service.test({ input: inputOf(draft), by: USER });
 
       expect(new Set(runs.map((run) => run.evaluatorId))).toEqual(new Set(["evaluator-1"]));
+      expect(new Set(runs.map((run) => run.monitorId))).toEqual(new Set(["monitor-1"]));
     });
   });
 
