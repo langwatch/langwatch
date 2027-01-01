@@ -113,6 +113,12 @@ export function withEvaluationVariables(input: {
 /** How a trace read shows a whole value its reader may not see. */
 const HIDDEN_VALUE = /^\[REDACTED\](?: \(visible to .+\))?$/s;
 
+/** The same text as one value inside a cell that holds JSON, such as the spans of a trace. */
+const HIDDEN_VALUE_IN_JSON = /^\s*[[{].*"\[REDACTED\](?: \(visible to [^"]+\))?\\*"/s;
+
+const isHiddenCell = (cell: string): boolean =>
+  HIDDEN_VALUE.test(cell) || HIDDEN_VALUE_IN_JSON.test(cell);
+
 /** A row whose hidden values are empty, in place of the text that stands for them. */
 export function withHiddenCellsEmpty(
   cells: Readonly<Record<string, TriggerDatasetCell>>,
@@ -120,7 +126,7 @@ export function withHiddenCellsEmpty(
   return Object.fromEntries(
     Object.entries(cells).map(([column, cell]) => [
       column,
-      typeof cell === "string" && HIDDEN_VALUE.test(cell) ? "" : cell,
+      typeof cell === "string" && isHiddenCell(cell) ? "" : cell,
     ]),
   );
 }
