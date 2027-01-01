@@ -5,6 +5,8 @@
 import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import type { StudioClientEvent, WorkflowRunOrigin } from "@langwatch/workflow-contract";
 
+import type { NlpLambdaPlacement } from "../rules/nlp-lambda-placement.rules.ts";
+
 /** One project's resolved function, as the shared cache holds it. */
 export type NlpLambdaArnEntry = Readonly<{
   arn: string;
@@ -27,7 +29,12 @@ export type NlpLambdaResolution = Readonly<{
 
 /** The AWS flow that finds, creates or updates the project's function. */
 export interface NlpLambdaArnResolver {
-  resolve(input: { projectId: string; imageUri: string }): Promise<NlpLambdaResolution>;
+  resolve(input: {
+    projectId: string;
+    imageUri: string;
+    /** The function and network the project runs on; the plain shared one when absent. */
+    placement?: NlpLambdaPlacement | undefined;
+  }): Promise<NlpLambdaResolution>;
 }
 
 /**

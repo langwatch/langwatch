@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -450,6 +451,12 @@ func bfCause(berr *bfschemas.BifrostError) error {
 	}
 	cause := berr.Error.Error
 	category := strings.TrimSpace(berr.Error.Message)
+	if bfIsLocalProxyRefusal(category) || bfIsLocalProxyRefusal(cause.Error()) {
+		if isPrivateEndpointProvider(berr.ExtraFields.RoutingInfo.Provider) {
+			return errPrivateEndpointUnreachable
+		}
+		return errProviderUnreachable
+	}
 	// The marker can sit on either side: the credential parse failure names
 	// itself in the CAUSE ("failed to parse auth credentials JSON: ..."), while
 	// the unreadable-body failures name themselves in the CATEGORY and leave the
@@ -641,4 +648,20 @@ func upstreamStreamError(e *bfschemas.BifrostError) *domain.UpstreamError {
 		ue.Message = "provider stream error"
 	}
 	return ue
+}
+
+// errPrivateEndpointUnreachable and errProviderUnreachable stand in for the HTTP
+// client's report that a local proxy refused the tunnel, which names a loopback
+// address and port. Only a call pinned to a private endpoint names one.
+var (
+	errPrivateEndpointUnreachable = errors.New("could not connect to the private endpoint")
+	errProviderUnreachable        = errors.New("could not connect to the provider")
+)
+
+// localProxyRefusal is fasthttpproxy's sentence for a CONNECT the proxy answered
+// with something other than 200, on a loopback address.
+var localProxyRefusal = regexp.MustCompile(`could not connect to proxy addr: (127\.\d+\.\d+\.\d+|\[::1\]|localhost):\d+`)
+
+func bfIsLocalProxyRefusal(text string) bool {
+	return localProxyRefusal.MatchString(text)
 }

@@ -10,6 +10,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { WorkflowRunnerStartingError } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -126,6 +127,22 @@ describe("given an online evaluation that fails", () => {
         ...named,
         upstreamStatus: 503,
       });
+    });
+  });
+
+  describe("when its workflow runner is still starting", () => {
+    /** @scenario "A queued online evaluation that meets a starting runner is tried again" */
+    it("sends it back to the queue after the wait the error asks for, not recorded as failed", async () => {
+      const { service, retried } = serviceFailingWith(new WorkflowRunnerStartingError());
+
+      const events = await service.execute(
+        buildExecuteCommand({ occurredAt: Date.now() }).data,
+        prepared,
+      );
+
+      expect(retried).toHaveLength(1);
+      expect(retried[0]).toMatchObject({ delayMs: 30_000 });
+      expect(events.map((event) => event.type)).toEqual([expect.stringMatching(/attempt_failed/i)]);
     });
   });
 });

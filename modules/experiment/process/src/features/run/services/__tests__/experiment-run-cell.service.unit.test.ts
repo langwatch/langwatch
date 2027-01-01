@@ -9,7 +9,11 @@ import {
 } from "@langwatch/experiment-contract";
 import type { ModelCost, ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { StudioServerEvent, WorkflowApi } from "@langwatch/workflow-contract";
+import {
+  type StudioServerEvent,
+  type WorkflowApi,
+  WorkflowRunnerStartingError,
+} from "@langwatch/workflow-contract";
 /**
  * One cell of a pipeline-driven run: what it reads from the run's folds, and what it appends.
  * @see modules/experiment/specs/experiment-run-loop.feature
@@ -131,13 +135,20 @@ const engine: {
   /** Each kind of event the engine was sent, and what it answers a whole-workflow run with. */
   eventTypes: string[];
   flow: StudioServerEvent[];
+  /** Nodes (or "flow" for a whole-workflow run) the project's runner refuses while it starts. */
+  starting: Set<string>;
 } = {
+  starting: new Set(),
   answers: new Map(),
   dispatched: [],
   sandboxKeys: [],
   eventTypes: [],
   flow: [],
 };
+
+function nodeIdOf(payload: object): string {
+  return "node_id" in payload ? String(payload.node_id) : "";
+}
 
 function succeeds(nodeId: string, outputs: Record<string, unknown>, cost?: number): void {
   engine.answers.set(nodeId, {
@@ -190,6 +201,8 @@ function compose({
       studio: {
         postStudioEvent: async ({ event, onEvent }) => {
           engine.eventTypes.push(event.type);
+          const refused = event.type === "execute_flow" ? "flow" : nodeIdOf(event.payload);
+          if (engine.starting.has(refused)) throw new WorkflowRunnerStartingError();
           if (event.type === "execute_flow") {
             for (const serverEvent of engine.flow) onEvent(serverEvent);
             return;
@@ -317,6 +330,7 @@ const request = (ordinal: number, phase: 1 | 2): ExperimentCellRequest => ({
 });
 
 beforeEach(() => {
+  engine.starting.clear();
   engine.answers.clear();
   engine.dispatched = [];
   engine.sandboxKeys = [];
@@ -543,6 +557,33 @@ describe("ExperimentRunCellService", () => {
       });
     });
 
+    describe("when the project's workflow runner is still starting", () => {
+      /** @scenario "A queued experiment cell that meets a starting runner is tried again" */
+      it("throws the starting error, so the queue runs the cell again", async () => {
+        const { folds, cells } = compose();
+        await planned(folds);
+        engine.starting.add("target_a");
+
+        await expect(cells.execute(request(0, 1))).rejects.toMatchObject({
+          code: "workflow_runner_starting",
+          retryable: true,
+        });
+        expect(reported).toEqual([]);
+      });
+
+      it("keeps a cell whose target already ran, so a retry never runs or bills it twice", async () => {
+        const { folds, cells } = compose();
+        await planned(folds);
+        succeeds("target_a", { output: "4" });
+        engine.starting.add("target_a.exact");
+
+        const executed = await cells.execute(request(0, 1));
+
+        expect(engine.dispatched).toEqual(["target_a"]);
+        expect(executed.results.map((result) => result.kind)).toEqual(["target", "evaluator"]);
+      });
+    });
+
     describe("when the run's plan is not folded yet", () => {
       it("throws, so the queue retries the cell", async () => {
         const { cells } = compose();
@@ -582,6 +623,20 @@ describe("ExperimentRunCellService", () => {
           targetId: "target_a",
           evaluatorId: "judge",
           label: "target_a",
+        });
+      });
+    });
+
+    describe("when the project's workflow runner is still starting", () => {
+      /** @scenario "A queued experiment cell that meets a starting runner is tried again" */
+      it("throws before judging, so the queue runs the comparison again", async () => {
+        const { folds, cells } = compose();
+        await planned(folds);
+        await folds.writeProgress({ state: progress() });
+        engine.starting.add("target_a.judge");
+
+        await expect(cells.execute(request(2, 2))).rejects.toMatchObject({
+          code: "workflow_runner_starting",
         });
       });
     });
@@ -881,6 +936,10 @@ describe("given a cell whose target is a workflow agent", () => {
 
       expect(engine.eventTypes).toEqual(["execute_flow"]);
       expect(executed.outcome).toBe("succeeded");
+      engine.starting.add("flow");
+      await expect(cells.execute(request(0, 1))).rejects.toMatchObject({
+        code: "workflow_runner_starting",
+      });
       expect(executed.results.map((result) => result.kind)).toEqual(["target"]);
       expect(executed.results[0]?.data).toMatchObject({
         targetId: "target_code",

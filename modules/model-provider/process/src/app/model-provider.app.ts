@@ -87,6 +87,7 @@ import {
   type ModelProviderCustomKeys,
   type OrganizationPrivateModelEndpoint,
   type PrivateEndpointBindingWire,
+  type PrivateEndpointScope,
   type PrivateEndpointsHeaders,
   type PrivateModelEndpointBinding,
   type PrivateModelEndpointBindInput,
@@ -1133,6 +1134,13 @@ export class ModelProviderModule implements ModelProviderApi {
     projectId: string;
   }): Promise<PrivateEndpointBindingWire[]> {
     return this.#privateEndpoints.bindingsForProject(input);
+  }
+
+  privateEndpointScopeForProject(input: {
+    projectId: string;
+    organizationIds?: readonly string[] | undefined;
+  }): Promise<PrivateEndpointScope> {
+    return this.#privateEndpoints.scopeForProject(input);
   }
 
   privateEndpointsHeadersForProject(input: {

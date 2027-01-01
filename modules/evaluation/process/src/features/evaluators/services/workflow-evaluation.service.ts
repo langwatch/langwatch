@@ -17,6 +17,7 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   type ExecutionStatus,
   isWorkflowEngineMissing,
+  isWorkflowRunnerStarting,
   type WorkflowApi,
 } from "@langwatch/workflow-contract";
 import { z } from "zod";
@@ -184,9 +185,10 @@ export class WorkflowEvaluationService {
 
       return this.normalize(response);
     } catch (error) {
-      // A pending run key is a wait, not a verdict, where the caller retries it itself.
+      // A pending run key or a starting runner is a wait, not a verdict, where the caller retries.
       const pending = AuthzGrantNotConfirmedError.is(error) && error.retryable;
-      if (pending && input.waitForPendingGrant === false) throw error;
+      const waits = pending || isWorkflowRunnerStarting(error);
+      if (waits && input.waitForPendingGrant === false) throw error;
       if (isWorkflowEngineMissing(error)) return cannotRunResultOf(WORKFLOW_CANNOT_RUN_TEXT);
       // Nothing of the caught error leaves: this result is served back to the browser, and its
       // message or stack can carry absolute server paths.

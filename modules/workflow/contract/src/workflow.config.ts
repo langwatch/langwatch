@@ -34,6 +34,11 @@ const nlpLambdaFleetSchemaDefinition = z.object({
   cache_bucket: z.string().min(1),
   subnet_ids: z.array(z.string().min(1)),
   security_group_ids: z.array(z.string().min(1)),
+  /**
+   * Organization id to the extra security groups its private endpoint functions join. Read entry
+   * by entry by the workflow process, so one bad entry never refuses the fleet.
+   */
+  organization_security_group_ids: z.unknown().optional(),
 });
 export interface NlpLambdaFleetSchema extends Named<typeof nlpLambdaFleetSchemaDefinition> {}
 export const nlpLambdaFleetSchema: NlpLambdaFleetSchema = nlpLambdaFleetSchemaDefinition;

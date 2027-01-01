@@ -7,6 +7,7 @@ import {
   WorkflowEngineNotConfiguredError,
   WorkflowExecutionFailedError,
   WorkflowExecutionTimedOutError,
+  WorkflowRunnerStartingError,
   type StudioClientEvent,
   type WorkflowApi,
   type WorkflowRunAnswer,
@@ -505,5 +506,29 @@ describe("EvaluatorCodeService execute at a version", () => {
       expect(result).toMatchObject({ status: "error", reason: "evaluator_not_found" });
       expect(sent).toEqual([]);
     });
+  });
+});
+
+describe("EvaluatorCodeService execute when the project's workflow runner is still starting", () => {
+  function startingRunner(): EvaluatorCodeService {
+    return EvaluatorCodeService.create({
+      repository: { ...unusedRepository(), findById: async () => savedEvaluator },
+      workflows: { enrichStudioEvent: async ({ event }: { event: unknown }) => event } as never,
+      codeExecution: { execute: () => Promise.reject(new WorkflowRunnerStartingError()) },
+      generateId: () => "fixed-id",
+      logger: createTestLogger().logger,
+    });
+  }
+  const run = { projectId: "test-project-id", evaluatorId: savedEvaluator.id, data: {} };
+
+  /** @scenario "A queued code evaluation that meets a starting runner is tried again" */
+  it("throws the retryable refusal to the queue, which tries the run again", async () => {
+    await expect(
+      startingRunner().execute({ ...run, waitForPendingGrant: false }),
+    ).rejects.toMatchObject({ code: "workflow_runner_starting", retryable: true });
+  });
+
+  it("answers an error result to a caller outside the queue", async () => {
+    await expect(startingRunner().execute(run)).resolves.toMatchObject({ status: "error" });
   });
 });

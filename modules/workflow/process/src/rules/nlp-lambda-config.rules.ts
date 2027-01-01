@@ -229,15 +229,23 @@ export function withoutUndesiredFence(input: {
  * the variables it removes, memory and timeout. A cached ARN resolved under
  * another digest is stale.
  */
-export function studioLambdaConfigFingerprint(config: StudioLambdaConfig): string {
+export function studioLambdaConfigFingerprint(
+  config: StudioLambdaConfig,
+  organizationNetworks: ReadonlyMap<string, { securityGroupIds: readonly string[] }> = new Map(),
+): string {
   const environment = Object.entries(buildStudioLambdaEnvironment(config)).toSorted(([a], [b]) =>
     a.localeCompare(b),
   );
+  const networks = [...organizationNetworks]
+    .map(([suffix, network]) => [suffix, network.securityGroupIds.toSorted()] as const)
+    .toSorted(([a], [b]) => a.localeCompare(b));
   const desired = JSON.stringify({
     environment,
     removedEnvironment: STUDIO_LAMBDA_REMOVED_ENVIRONMENT,
     memorySizeMb: NLP_LAMBDA_MEMORY_SIZE_MB,
     timeoutSeconds: LAMBDA_INVOCATION_TIMEOUT_SECONDS,
+    // Only when named, so a deployment without them keeps every function's fingerprint.
+    ...(networks.length > 0 ? { networks } : {}),
   });
 
   return createHash("sha256").update(desired).digest("hex");

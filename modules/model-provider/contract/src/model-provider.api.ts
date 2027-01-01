@@ -54,6 +54,7 @@ import type {
   LangevalsModelCall,
   OrganizationPrivateModelEndpoint,
   PrivateEndpointBindingWire,
+  PrivateEndpointScope,
   PrivateEndpointsHeaders,
   PrivateModelEndpointBinding,
   PrivateModelEndpointBindInput,
@@ -511,6 +512,15 @@ export interface ModelProviderApi {
   privateEndpointBindingsForProject(input: {
     projectId: string;
   }): Promise<PrivateEndpointBindingWire[]>;
+  /**
+   * Whether the project's organization has a bound private endpoint, and which organization.
+   * With `organizationIds`, any other organization is unbound without reading its bindings, and
+   * an unbound answer for a listed one names it.
+   */
+  privateEndpointScopeForProject(input: {
+    projectId: string;
+    organizationIds?: readonly string[] | undefined;
+  }): Promise<PrivateEndpointScope>;
   /**
    * A project's bindings for nlpgo (ADR-203), signed for it, plus the project id; valid for
    * `ttlSeconds` (default 15 min). Empty when nothing is bound; throws

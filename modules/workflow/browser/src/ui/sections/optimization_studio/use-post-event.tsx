@@ -487,10 +487,11 @@ function applyServerError({ message, workflowStore }: ServerMessageContext<"erro
   logger.error({ message: message.payload.message }, "error event received from server");
   workflowStore.checkIfUnreachableErrorMessage(message.payload.message);
   workflowStore.stopWorkflowIfRunning({ error: message.payload.message });
-  // The `error` frame carries no code, so it presents as the generic unknown
-  // state; the message rides along only so a deliberate stop reads "Stopped".
+  // A coded frame shows its registered sentence; an uncoded one the generic unknown state. The
+  // message rides along so a deliberate stop reads "Stopped".
+  const { error_type } = message.payload;
   alertOnError({
-    failure: { error: message.payload.message },
+    failure: { error: message.payload.message, ...(error_type ? { error_type } : {}) },
     fallbackTitle: "This run didn't finish",
   });
 }

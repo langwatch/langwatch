@@ -278,6 +278,10 @@ export class TestModelProviderService implements ModelProviderApi {
     );
   }
 
+  privateEndpointScopeForProject(): Promise<never> {
+    return Promise.reject(new Error("privateEndpointScopeForProject is not used by Trace tests."));
+  }
+
   privateEndpointsHeadersForProject(): Promise<never> {
     return Promise.reject(
       new Error("privateEndpointsHeadersForProject is not used by Trace tests."),

@@ -13,6 +13,7 @@ import {
 import { createLogger, withholdWhere } from "@langwatch/observability";
 import { generateOtelTraceId } from "@langwatch/trace-contract";
 import {
+  isWorkflowRunnerStarting,
   nodeErrorToDomainError,
   type StudioServerEvent,
   type StudioWorkflow,
@@ -418,6 +419,8 @@ export class ExperimentWorkflowCellService {
         });
       }
     } catch (error) {
+      // The workflow refused before it ran: the queue runs the cell again, nothing is billed twice.
+      if (isWorkflowRunnerStarting(error)) throw error;
       logger.error(
         {
           error: withholdWhere({ error, holds: holdsKeyText }),

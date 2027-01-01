@@ -272,6 +272,10 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve([]);
   }
 
+  privateEndpointScopeForProject(): Promise<{ kind: "unbound" }> {
+    return Promise.resolve({ kind: "unbound" });
+  }
+
   privateEndpointsHeadersForProject(): Promise<Record<string, string>> {
     return Promise.resolve({});
   }

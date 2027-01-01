@@ -245,13 +245,23 @@ today:
 - saving a provider and **Test Connection**;
 - listing the models a provider serves;
 - the prompt playground and prompts;
-- LLM and evaluator blocks in Workflows;
-- evaluators from the built-in evaluator library, such as LLM-as-a-judge and
-  RAGAS evaluators;
+- LLM blocks in Workflows;
 - topic clustering;
 - Agent Testing: the simulator, the judge, prompt and workflow targets, and
   agent test runs;
 - the LangWatch AI Gateway, through virtual keys.
+
+On LangWatch Cloud, the workflow runner of a project can take a few minutes to
+start after your private endpoint is set up, and again after a week without
+runs:
+
+- a Playground or Workflow run answers that the runner is still starting; the
+  run did not start, so try again in a few minutes;
+- an Experiment's rows are tried again on their own while the runner starts;
+  if no row finishes for 15 minutes, the run stops and marks its rows as lost,
+  and **Rerun failed** runs them again;
+- scenario and agent test runs wait up to three minutes for the runner;
+- online evaluations wait and are tried again on their own.
 
 Only the **Custom (OpenAI-compatible)** provider, and providers that take a
 custom base URL such as OpenAI or Anthropic, can use a private endpoint.
@@ -263,8 +273,11 @@ either.
 Vertex AI cannot use a private endpoint. It has no base URL setting, so its
 calls always go to Google's own endpoint.
 
-If you run LangWatch yourself, the evaluators service must be able to reach
-the NLP service. The Helm chart sets this up for you.
+On LangWatch Cloud, evaluators from the built-in evaluator library, such as
+LLM-as-a-judge and RAGAS evaluators, cannot use a bound hostname yet, in
+Workflows or anywhere else. If you run LangWatch yourself, these evaluators use
+a bound hostname once the evaluators service can reach the NLP service. The
+Helm chart sets this up for you.
 
 ## Troubleshooting
 

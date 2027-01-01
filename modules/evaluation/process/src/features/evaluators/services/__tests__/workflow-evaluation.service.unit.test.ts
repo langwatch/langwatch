@@ -9,6 +9,7 @@ import {
   WorkflowEngineNotConfiguredError,
   WorkflowExecutionFailedError,
   WorkflowResultTooLargeError,
+  WorkflowRunnerStartingError,
   type WorkflowApi,
 } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -384,5 +385,30 @@ describe("WorkflowEvaluationService.run when the run key's grants have not lande
       status: "error",
       result: { status: "error", error_type: "WORKFLOW_ERROR" },
     });
+  });
+});
+
+describe("WorkflowEvaluationService.run when the project's workflow runner is still starting", () => {
+  const input = { workflowId: "workflow-1", projectId: "project-1", inputs: {} };
+
+  /** @scenario "A queued online evaluation that meets a starting runner is tried again" */
+  it("throws the retryable refusal to the queue, which tries the run again", async () => {
+    const starting = new WorkflowRunnerStartingError();
+    const run = vi.fn<WorkflowApi["run"]>().mockRejectedValue(starting);
+
+    await expect(
+      WorkflowEvaluationService.create(stubWorkflows(run)).run({
+        ...input,
+        waitForPendingGrant: false,
+      }),
+    ).rejects.toMatchObject({ code: "workflow_runner_starting", retryable: true });
+  });
+
+  it("answers an error result to a caller outside the queue", async () => {
+    const run = vi.fn<WorkflowApi["run"]>().mockRejectedValue(new WorkflowRunnerStartingError());
+
+    await expect(
+      WorkflowEvaluationService.create(stubWorkflows(run)).run(input),
+    ).resolves.toMatchObject({ status: "error" });
   });
 });

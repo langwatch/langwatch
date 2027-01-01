@@ -16,6 +16,7 @@ import { createLogger, type Logger } from "@langwatch/observability";
 import { wholeTimerMs } from "@langwatch/time";
 import {
   isWorkflowEngineMissing,
+  isWorkflowRunnerStarting,
   type WorkflowApi,
   type StudioClientEvent,
   type WorkflowRunAnswer,
@@ -71,7 +72,7 @@ function directDataOf({
   };
 }
 
-/** A pending run key is a wait, not a verdict, where the caller retries it itself. */
+/** A pending run key or a starting runner is a wait, not a verdict, where the caller retries. */
 function isRetriedByCaller({
   input,
   error,
@@ -80,6 +81,7 @@ function isRetriedByCaller({
   error: unknown;
 }): boolean {
   if (input.waitForPendingGrant !== false) return false;
+  if (isWorkflowRunnerStarting(error)) return true;
   return AuthzGrantNotConfirmedError.is(error) && error.retryable;
 }
 

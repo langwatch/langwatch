@@ -570,3 +570,48 @@ func TestBfCodeForMessage_UnknownProseStaysGeneric(t *testing.T) {
 
 	assert.False(t, ok, "an unrecognized message must not be forced into a specific code")
 }
+
+// A bound model call goes through the in-process private endpoint proxy on a
+// loopback port. When the endpoint does not answer, Bifrost's HTTP client
+// reports the proxy's address; the reason a person reads names the private
+// endpoint instead, with no local address or port.
+//
+// @scenario "A private endpoint that cannot be reached is named without a local address"
+func TestClassifyBifrostError_PrivateEndpointProxyFailureNamesNoLocalAddress(t *testing.T) {
+	reason := localProxyRefusalReason(t, bfschemas.ModelProvider(privateEndpointPrefix+"acme"))
+
+	assert.NotContains(t, reason, "127.0.0.1")
+	assert.NotContains(t, reason, "41234")
+	assert.Contains(t, reason, "could not connect to the private endpoint")
+}
+
+// An ordinary provider goes through a loopback egress proxy too. Its failure
+// names neither a private endpoint nor the proxy's address.
+//
+// @scenario "A provider without a private endpoint that cannot be reached names no private endpoint"
+func TestClassifyBifrostError_OrdinaryProxyFailureNamesNoPrivateEndpoint(t *testing.T) {
+	for _, provider := range []bfschemas.ModelProvider{"", bfschemas.Azure, "custom"} {
+		reason := localProxyRefusalReason(t, provider)
+
+		assert.NotContains(t, reason, "private endpoint", "provider %q", provider)
+		assert.NotContains(t, reason, "127.0.0.1", "provider %q", provider)
+		assert.Contains(t, reason, "could not connect to the provider", "provider %q", provider)
+	}
+}
+
+func localProxyRefusalReason(t *testing.T, provider bfschemas.ModelProvider) string {
+	t.Helper()
+	berr := &bfschemas.BifrostError{
+		IsBifrostError: true,
+		Error: &bfschemas.ErrorField{
+			Message: "could not connect to proxy addr: 127.0.0.1:41234 status code: 502",
+			Error:   errors.New("could not connect to proxy addr: 127.0.0.1:41234 status code: 502"),
+		},
+	}
+	berr.ExtraFields.RoutingInfo.Provider = provider
+
+	var e herr.E
+	require.ErrorAs(t, classifyBifrostError(context.Background(), berr), &e)
+	require.Len(t, e.Reasons, 1)
+	return e.Reasons[0].Error()
+}

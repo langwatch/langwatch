@@ -3,6 +3,8 @@
  * Suspension (ADR-209) stops the per-project workflow runners of the suspended person's own
  * projects at reserved concurrency 0, and unsuspend clears only the stop it made.
  */
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -10,6 +12,11 @@ import type {
   NlpLambdaFunction,
   NlpLambdaReservedConcurrency,
 } from "../../app/workflow.app.ts";
+import {
+  organizationNameSuffix,
+  readOrganizationNetworks,
+} from "../../rules/nlp-lambda-placement.rules.ts";
+import { NlpLambdaPlacementService } from "../nlp-lambda-placement.service.ts";
 import { NlpRunnerConcurrencyService } from "../nlp-runner-concurrency.service.ts";
 
 /** An account's functions, each with its reservation (undefined = none). */
@@ -167,6 +174,73 @@ describe("NlpRunnerConcurrencyService", () => {
         projectIds: [],
         configured: false,
       });
+    });
+  });
+});
+
+describe("given a project that also runs on its organization's private endpoint function", () => {
+  const peName = `langwatch_nlp-p1-pe${organizationNameSuffix("org_acme")}`;
+  const placements = NlpLambdaPlacementService.create({
+    modelProviders: createApiFixture<ModelProviderApi>({
+      privateEndpointScopeForProject: () => Promise.resolve({ kind: "unbound" }),
+    }),
+    networks: readOrganizationNetworks({ org_acme: ["sg-0ac0e001"] }).networks,
+    sharedSecurityGroupIds: ["sg-1"],
+  });
+
+  /** @scenario "Stopping a project's runners covers every function it may run on" */
+  it("stops both of its functions and resumes both", async () => {
+    const fleet = new FakeFleet({ "langwatch_nlp-p1": undefined, [peName]: undefined });
+    const runners = NlpRunnerConcurrencyService.create({ fleet, placements });
+
+    await expect(runners.running({ projectIds: ["p1"] })).resolves.toEqual({
+      projectIds: ["p1"],
+      configured: true,
+    });
+    await expect(runners.stop({ projectIds: ["p1"] })).resolves.toEqual({
+      stopped: 2,
+      configured: true,
+    });
+    expect(fleet.reserved.get("langwatch_nlp-p1")).toBe(0);
+    expect(fleet.reserved.get(peName)).toBe(0);
+    await expect(runners.running({ projectIds: ["p1"] })).resolves.toEqual({
+      projectIds: [],
+      configured: true,
+    });
+
+    await runners.resume({ projectIds: ["p1"] });
+    expect(fleet.reserved.get(peName)).toBeUndefined();
+  });
+
+  /** @scenario "Resuming a project clears a function whose organization left the map" */
+  it("resumes a private endpoint function whose organization left the map while it was stopped", async () => {
+    const fleet = new FakeFleet({
+      "langwatch_nlp-p1": 0,
+      [peName]: 0,
+      "langwatch_nlp-p10-pe0000000000": 0,
+    });
+    const unnamed = NlpLambdaPlacementService.create({
+      modelProviders: createApiFixture<ModelProviderApi>({}),
+      networks: readOrganizationNetworks({}).networks,
+      sharedSecurityGroupIds: ["sg-1"],
+    });
+    const runners = NlpRunnerConcurrencyService.create({ fleet, placements: unnamed });
+
+    await expect(runners.resume({ projectIds: ["p1"] })).resolves.toEqual({
+      resumed: 2,
+      configured: true,
+    });
+    expect(fleet.reserved.get(peName)).toBeUndefined();
+    expect(fleet.reserved.get("langwatch_nlp-p10-pe0000000000")).toBe(0);
+  });
+
+  it("counts a project running when only its private endpoint function runs", async () => {
+    const fleet = new FakeFleet({ [peName]: undefined });
+    const runners = NlpRunnerConcurrencyService.create({ fleet, placements });
+
+    await expect(runners.running({ projectIds: ["p1"] })).resolves.toEqual({
+      projectIds: ["p1"],
+      configured: true,
     });
   });
 });
