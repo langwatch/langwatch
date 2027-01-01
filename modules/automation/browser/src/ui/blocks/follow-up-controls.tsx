@@ -107,9 +107,11 @@ export function FollowUpActionChip({
   const chip = (
     <HStack
       gap={2}
-      height="30px"
+      minHeight="30px"
+      maxWidth="full"
       paddingLeft={2}
       paddingRight={2.5}
+      paddingY={1}
       borderWidth="1px"
       borderColor={chipBorderOf({ checked, issueId })}
       borderRadius="md"
@@ -125,7 +127,7 @@ export function FollowUpActionChip({
         inputProps={{ "aria-describedby": issueId }}
         onCheckedChange={({ checked: next }) => onCheckedChange(next === true)}
       >
-        <Text as="span" textStyle="xs" color={checked ? "fg" : "fg.muted"}>
+        <Text as="span" textStyle="xs" color={checked ? "fg" : "fg.muted"} whiteSpace="nowrap">
           {label}
         </Text>
       </Checkbox>
@@ -135,6 +137,10 @@ export function FollowUpActionChip({
           size="2xs"
           paddingX={0}
           height="auto"
+          minWidth={0}
+          flexShrink={1}
+          whiteSpace="normal"
+          textAlign="left"
           color="fg.subtle"
           fontWeight="normal"
           aria-label={`Change ${label}`}

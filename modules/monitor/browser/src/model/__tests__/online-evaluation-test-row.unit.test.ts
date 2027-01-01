@@ -203,6 +203,7 @@ describe("langyFeedbackQuestionOf", () => {
     expect(question).toContain("- trace trace_2: the judge said fail");
     expect(question).toContain("Why I disagree: It was polite.");
     expect(question).toContain("change the prompt in this editor ");
+    expect(question).toContain("everything else it fails today still fails");
   });
 
   /** @scenario "Langy is asked about what the judge runs on" */
