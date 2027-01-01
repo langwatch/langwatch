@@ -24,6 +24,7 @@ const SET = "privacy.set_pii_model_scope";
 const READ = "privacy.pii_model_scope";
 const ESTIMATES = "privacy.pii_read_around_estimates";
 const KEEP_FREE = "privacy.set_pii_model_kept_free";
+const CHECK_TERMS = "privacy.set_pii_check_terms";
 
 function world(): World {
   return staffAccessWorld({ repositories: MemoryStaffAccessRepositories.create() });
@@ -36,7 +37,7 @@ async function caller({
 }: {
   w: World;
   scopes: Parameters<typeof requestBody>[0]["scopes"];
-  name: typeof SET | typeof READ | typeof KEEP_FREE | typeof ESTIMATES;
+  name: typeof SET | typeof READ | typeof KEEP_FREE | typeof CHECK_TERMS | typeof ESTIMATES;
 }) {
   const session = await redeemedSession({
     world: w,
@@ -288,6 +289,96 @@ describe("the PII model scope ops functions", () => {
         );
       }
       expect(w.state.privacy.keptFree).toEqual([]);
+    });
+  });
+
+  describe("given a redeemed org:support session on ACME naming privacy.set_pii_check_terms", () => {
+    /** @scenario "privacy.set_pii_check_terms sets the approved organization's monthly maximum after the audit row" */
+    it("sets each of the three on ACME after the audit row and answers the terms", async () => {
+      const w = world();
+      const call = await caller({ w, scopes: ["org:support"], name: CHECK_TERMS });
+
+      const keptFree = await call({ kind: "kept_free", monthlyMaximumUsd: 2.35 });
+      const [write] = writesOf(w);
+      const maximum = await call({ kind: "maximum", monthlyMaximumUsd: 500 });
+      const none = await call({ kind: "none" });
+
+      expect(keptFree.output).toEqual({
+        terms: "kept_free",
+        chargedBy: null,
+        chargedSince: null,
+        monthlyMaximumNanoUsd: 2_350_000_000,
+        usedNanoUsd: 2_400_000_000,
+        pausedUntil: "2027-01-01T00:00:00.000Z",
+      });
+      expect(maximum.output).toMatchObject({
+        monthlyMaximumNanoUsd: 500_000_000_000,
+        pausedUntil: null,
+      });
+      expect(none.output).toMatchObject({ monthlyMaximumNanoUsd: 100_000_000_000 });
+      const asked = w.state.privacy.checkTerms;
+      const auditRowsBefore = expect.any(Number);
+      expect(asked).toEqual([
+        { organizationId: ACME.id, kind: "kept_free", monthlyMaximumUsd: 2.35, auditRowsBefore },
+        { organizationId: ACME.id, kind: "maximum", monthlyMaximumUsd: 500, auditRowsBefore },
+        { organizationId: ACME.id, kind: "none", auditRowsBefore },
+      ]);
+      expect(write).toMatchObject({
+        userId: OLIVIA,
+        metadata: { functionName: CHECK_TERMS, reason: expect.any(String) },
+      });
+      expect(w.state.audit.indexOf(write!)).toBeLessThan(asked[0]?.auditRowsBefore ?? 0);
+    });
+
+    /** @scenario "privacy.set_pii_check_terms charges the approved organization, with or without an amount" */
+    it("charges ACME after the audit row and answers since when and by whom", async () => {
+      const w = world();
+      const call = await caller({ w, scopes: ["org:support"], name: CHECK_TERMS });
+
+      const charged = await call({ kind: "charged" });
+      const [write] = writesOf(w);
+      const upTo = await call({ kind: "charged", monthlyMaximumUsd: 25 });
+
+      expect(charged.output).toEqual({
+        terms: "charged",
+        chargedBy: "staff",
+        chargedSince: "2026-12-27T06:30:00.000Z",
+        monthlyMaximumNanoUsd: 100_000_000_000,
+        usedNanoUsd: 2_400_000_000,
+        pausedUntil: null,
+      });
+      expect(upTo.output).toMatchObject({ monthlyMaximumNanoUsd: 25_000_000_000 });
+      const asked = w.state.privacy.checkTerms;
+      const auditRowsBefore = expect.any(Number);
+      expect(asked).toEqual([
+        { organizationId: ACME.id, kind: "charged", auditRowsBefore },
+        { organizationId: ACME.id, kind: "charged", monthlyMaximumUsd: 25, auditRowsBefore },
+      ]);
+      expect(write).toMatchObject({
+        userId: OLIVIA,
+        metadata: { functionName: CHECK_TERMS, reason: expect.any(String) },
+      });
+      expect(w.state.audit.indexOf(write!)).toBeLessThan(asked[0]?.auditRowsBefore ?? 0);
+    });
+
+    /** @scenario "privacy.set_pii_check_terms refuses an amount that does not go with the kind" */
+    it("refuses an amount missing, zero or beside none, and an organization", async () => {
+      const w = world();
+      const call = await caller({ w, scopes: ["org:support"], name: CHECK_TERMS });
+
+      for (const input of [
+        {},
+        { kind: "kept_free" },
+        { kind: "maximum", monthlyMaximumUsd: 0 },
+        { kind: "charged", monthlyMaximumUsd: 0 },
+        { kind: "none", monthlyMaximumUsd: 5 },
+        { kind: "none", organizationId: GLOBEX.id },
+      ]) {
+        await expect(codeOf(call(input)), JSON.stringify(input)).resolves.toBe(
+          "staff_function_bad_input",
+        );
+      }
+      expect(w.state.privacy.checkTerms).toEqual([]);
     });
   });
 

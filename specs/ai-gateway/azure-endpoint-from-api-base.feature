@@ -113,12 +113,13 @@ Feature: Azure OpenAI provider routing through in-app dispatch paths
     The Azure portal shows the v1 base URL, https://<resource>.openai.azure.com/openai/v1/,
     so an operator may paste it as the endpoint. The gateway joins every route to the
     resource root: a trailing slash is dropped, and on an Azure resource host (*.openai.azure.com,
-    *.cognitiveservices.azure.com, *.services.ai.azure.com) so is /openai or /openai/v1.
-    A proxy or APIM host keeps its path, since /openai may be its own prefix.
+    *.cognitiveservices.azure.com, *.services.ai.azure.com) so is any path or query after the host.
+    A proxy or API Management host keeps its path, since /openai may be its own prefix; only
+    /openai/v1 is dropped there. The other addresses are in azure-own-addresses.feature.
 
     @unit
     Scenario: A gpt-6-luna chat completion on an Azure credential reaches the resource's v1 chat route
-      Given an Azure credential whose endpoint ends in "/" and maps "gpt-6-luna" to "luna-eu-datazone"
+      Given an Azure credential whose endpoint ends in "/openai/v1/" and maps "gpt-6-luna" to "luna-eu-datazone"
       When a chat completion for "azure/gpt-6-luna" with max_completion_tokens is dispatched
       Then the resource receives it at /openai/v1/chat/completions with the api-key header
       And the model field is "luna-eu-datazone" and max_completion_tokens arrives as sent

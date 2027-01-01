@@ -53,6 +53,17 @@ describe("evaluationRetryDelayMs", () => {
     });
   });
 
+  describe("when the wait does not back off", () => {
+    /** @scenario "A run that stays busy is tried again every 5 seconds" */
+    it("waits as long as asked after every attempt", () => {
+      const delays = [1, 2, 8].map((attempt) =>
+        evaluationRetryDelayMs({ attempt, retryAfterMs: 5_000, backsOff: false }),
+      );
+
+      expect(delays).toEqual([5_000, 5_000, 5_000]);
+    });
+  });
+
   describe("when the evaluator service asked for longer than the backoff", () => {
     /** @scenario "Attempts back off from five seconds, doubling, up to ten minutes" */
     it("waits as long as it asked, still at most ten minutes", () => {

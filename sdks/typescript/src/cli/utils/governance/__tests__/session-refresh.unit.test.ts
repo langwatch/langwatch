@@ -9,7 +9,7 @@ import {
   refreshSessionIfExpired,
 } from "../session-refresh";
 
-const NOW_MS = 1_800_000_000_000;
+const NOW_MS = Date.UTC(2099, 0, 1);
 const NOW_S = Math.floor(NOW_MS / 1000);
 
 function baseConfig(over: Partial<GovernanceConfig> = {}): GovernanceConfig {

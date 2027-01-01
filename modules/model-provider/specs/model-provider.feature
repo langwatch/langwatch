@@ -167,6 +167,13 @@ Feature: Model Provider service
     And saving with a newly typed key and header value keeps them with the new base URL
 
   @unit
+  Scenario: A server's own key never goes to an address a provider row stores
+    Given the server holds its own key for a provider
+    And a project's row for that provider stores an address and no key
+    When the model call parameters are prepared
+    Then they name the row's address and carry no key
+
+  @unit
   Scenario: A provider row falls back to the install-wide provider settings
     Given a deployment that sets OPENAI_BASE_URL, ANTHROPIC_BASE_URL, AZURE_OPENAI_ENDPOINT, CUSTOM_BASE_URL, VERTEXAI_PROJECT, VERTEXAI_LOCATION or AWS_REGION_NAME
     And a project's provider row that leaves the matching field empty

@@ -17,7 +17,10 @@ import { ReplayDeferralError } from "../projections/replayMarkerCheck.ts";
 import {
   classifyClickHouseError,
   ErrorCategory,
+  FoldCacheWriteRefusedError,
   FoldStateNotVisibleError,
+  heldWriteIn,
+  runningMutationIn,
   isOutOfStatementSlots,
   isPermanentClickHouseError,
   isProjectGone,
@@ -192,6 +195,16 @@ const SERVER_OUT_OF_MEMORY_RETRY: JitteredWait = { minMs: 30_000, spreadMs: 30_0
  */
 const FOLD_STATE_NOT_VISIBLE_RETRY: JitteredWait = { minMs: 2_000, spreadMs: 3_000 };
 
+/**
+ * The wait before a fold whose cached state Redis refused runs again. A full Redis stays full for
+ * a while, and each run writes the durable row once more. When the queue's own Redis refuses the
+ * re-stage too, the claim comes back once its active key lapses, within 5 minutes.
+ */
+const FOLD_CACHE_WRITE_REFUSED_RETRY: JitteredWait = { minMs: 30_000, spreadMs: 30_000 };
+
+/** Between two looks of a job at an organization whose writes wait for its other server. */
+const WRITES_HELD_RETRY: JitteredWait = { minMs: 1_000, spreadMs: 1_000 };
+
 function jitteredWaitMs({ minMs, spreadMs }: JitteredWait): number {
   return minMs + Math.floor(Math.random() * spreadMs);
 }
@@ -207,20 +220,25 @@ function overloadRetryAfterMs(overloaded: unknown): number {
   return jitteredWaitMs(NO_STATEMENT_SLOT_RETRY);
 }
 
-/** The first FoldStateNotVisibleError in a cause chain. */
-function foldStateNotVisibleIn(error: unknown): FoldStateNotVisibleError | undefined {
+/** The first failure in a cause chain that asks for its fold to run again, with its wait. */
+function foldRerunIn(error: unknown): { asked: Error; wait: JitteredWait } | undefined {
   let current: unknown = error;
   for (let depth = 0; depth < 8 && current != null; depth += 1) {
-    if (current instanceof FoldStateNotVisibleError) return current;
+    if (current instanceof FoldStateNotVisibleError) {
+      return { asked: current, wait: FOLD_STATE_NOT_VISIBLE_RETRY };
+    }
+    if (current instanceof FoldCacheWriteRefusedError) {
+      return { asked: current, wait: FOLD_CACHE_WRITE_REFUSED_RETRY };
+    }
     current = current instanceof Error ? current.cause : undefined;
   }
   return undefined;
 }
 
 /**
- * A fold whose saved state is not visible yet names a jittered retry delay of 2 to 5 seconds, so
- * the retry reads once the replica has most likely caught up. A batch backs off whole: splitting
- * it would only miss the same state sooner. The fold itself bounds how often this happens.
+ * A fold whose saved state is not visible yet names a jittered retry delay of 2 to 5 seconds, and
+ * one whose cached state Redis refused 30 to 60. A named delay gets the queue's longer budget,
+ * keeps the group held, so later events wait their turn, and re-runs a batch whole.
  */
 export async function retrySoonWhenFoldStateNotVisible<T>({
   queueName,
@@ -234,14 +252,14 @@ export async function retrySoonWhenFoldStateNotVisible<T>({
   try {
     return await run();
   } catch (error) {
-    const notVisible = foldStateNotVisibleIn(error);
-    if (notVisible === undefined) throw error;
+    const rerun = foldRerunIn(error);
+    if (rerun === undefined) throw error;
     throw new GroupQueueError({
       queueName,
       operation: unit === "batch" ? "processBatch" : "process",
-      message: notVisible.message,
+      message: rerun.asked.message,
       cause: error,
-      retryAfterMs: jitteredWaitMs(FOLD_STATE_NOT_VISIBLE_RETRY),
+      retryAfterMs: jitteredWaitMs(rerun.wait),
     });
   }
 }
@@ -274,7 +292,10 @@ export async function backOffWhenOverloaded<T>({
   }
 }
 
-/** The failure to throw for a run: overload names a retry delay, a per-query limit does not. */
+/**
+ * The failure to throw for a run: a held write or a running mutation is a planned wait that spends
+ * no attempt, overload names a retry delay, a per-query limit does not.
+ */
 function overloadFailureOf({
   error,
   queueName,
@@ -284,11 +305,33 @@ function overloadFailureOf({
   queueName: string;
   unit: "batch" | "job";
 }): unknown {
+  const operation = unit === "batch" ? "processBatch" : "process";
+  const held = heldWriteIn(error);
+  if (held !== undefined) {
+    return new GroupQueueError({
+      queueName,
+      operation,
+      message: held.message,
+      cause: error,
+      retryAfterMs: jitteredWaitMs(WRITES_HELD_RETRY),
+      waiting: true,
+    });
+  }
+  const mutation = runningMutationIn(error);
+  if (mutation !== undefined) {
+    return new GroupQueueError({
+      queueName,
+      operation,
+      message: mutation.message,
+      cause: error,
+      retryAfterMs: mutation.retryAfterMs,
+      waiting: true,
+    });
+  }
   const overloaded = overloadedClickHouseError(error);
   if (overloaded === undefined) return error;
   const code = codeOf(overloaded);
   const detail = error instanceof Error ? error.message : String(error);
-  const operation = unit === "batch" ? "processBatch" : "process";
   if (isQueryMemoryLimitExceeded(error)) {
     const next = unit === "batch" ? "splitting the batch" : "retrying the job";
     return new GroupQueueError({
@@ -375,6 +418,8 @@ export function createEventingGroupQueueFactory({
           }
         : undefined,
       onExhausted: eventingDefinition.onExhausted,
+      keepsPlace: eventingDefinition.keepsPlace,
+      limitedGroups: eventingDefinition.limitedGroups,
     });
 
     const refuse = <T>(run: () => Promise<T>) =>

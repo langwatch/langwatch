@@ -121,9 +121,11 @@ type Input struct {
 	UseEnvironmentCredentials bool   `env:"USE_ENVIRONMENT_CREDENTIALS" default:"true"`
 	UseInsecureIMDS           bool   `env:"USE_INSECURE_IMDS_REQUEST"`
 	DRS3Endpoint              string `env:"DR_S3_ENDPOINT"`
-	TieredMoveFactor          string `env:"TIERED_MOVE_FACTOR" default:"0.9"`
-	LocalDiskKeepFreeBytes    int64  `env:"LOCAL_DISK_KEEP_FREE_BYTES" default:"1073741824"`
-	MaxDataPartSizeBytes      int64  `env:"MAX_DATA_PART_SIZE_BYTES"`
+	// Free share of the hot disk below which ClickHouse moves its largest parts to cold.
+	// 0 leaves only the TTL moves.
+	TieredMoveFactor       string `env:"TIERED_MOVE_FACTOR" default:"0"`
+	LocalDiskKeepFreeBytes int64  `env:"LOCAL_DISK_KEEP_FREE_BYTES" default:"1073741824"`
+	MaxDataPartSizeBytes   int64  `env:"MAX_DATA_PART_SIZE_BYTES"`
 
 	// No longer read: ClickHouse built no cache from it on the s3 disk. Kept
 	// only so the renderer can warn a deployment that still sets it.

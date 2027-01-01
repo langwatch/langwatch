@@ -120,7 +120,36 @@ Feature: A route asks a permission at each of several targets before its handler
       Then the answer is 403 permission_denied and the handler never runs
 
     @unit
+    Scenario: A field permission left to the handler is asked only when the handler uses the field
+      Given a REST route that leaves the "tags" permission to its handler
+      And a caller holding the route's permission but not the one for "tags"
+      When the body carries "tags" and the handler does not use them
+      Then the handler answers and the permission is not asked
+      When the handler asks before it uses them
+      Then the answer is 403 permission_denied
+
+    @unit
+    Scenario: A handler asks only a field permission its route declared for it
+      When a handler asks the permission of a field its route did not leave to it
+      Then the call fails and no permission is asked
+
+    @unit
     Scenario: A field permission names a field the route's input parses
       Given a REST route asking a permission when its body carries a field
       When the field is not in the route's input schema
+      Then the declaration is refused where it is written
+
+    @unit
+    Scenario: A procedure asks the field's permission only when the input holds the field
+      Given a tRPC procedure asking one permission, and a second one when the input holds "examples.add"
+      And a caller holding the first permission but not the second
+      When the caller sends no examples, or an empty list of them
+      Then the handler runs
+      When the caller sends an example
+      Then the answer is FORBIDDEN and the handler never runs
+
+    @unit
+    Scenario: A procedure's field permission names a field its input parses, once, after one permission
+      When a tRPC procedure's field permission names a field its input does not carry
+      Or the same field twice, or follows a set of permissions
       Then the declaration is refused where it is written

@@ -8,6 +8,7 @@ import {
   legacyProjectKeyUseSpanAttributes,
   legacyProjectKeyUseWindowKey,
   type LegacyProjectKeyUse,
+  type ApiKeyApi,
   type LegacyProjectKeyUseDecision,
 } from "@langwatch/api-key-contract";
 import type { AuthzPermission } from "@langwatch/authorization";
@@ -33,7 +34,15 @@ type LegacyKeyAsk = Readonly<{
   routeScopes?: readonly string[] | undefined;
 }>;
 
+/** A refusal, and whether it is a personal project's own key that was refused. */
+type LegacyKeyRefusal = Readonly<{
+  error: LegacyProjectKeyIngestionOnlyError;
+  personalProject: boolean;
+}>;
+
 type LegacyKeyAuthz = Pick<AuthzApi, "findClosedPersonalProjects">;
+/** Where a personal project's refused key is remembered for its owner (project ADR-002). */
+type LegacyKeyRefusals = Pick<ApiKeyApi, "recordLegacyKeyRefusal">;
 
 /**
  * A legacy key holds ingestion, a route naming a scope flag that lists its project, and all on
@@ -44,12 +53,14 @@ export class LegacyProjectKeyScopeService {
   static create(peers: {
     authz: LegacyKeyAuthz;
     featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-    logger?: Pick<Logger, "info" | "warn">;
+    refusals: LegacyKeyRefusals;
+    logger?: Pick<Logger, "info" | "warn" | "error">;
     now?: () => number;
   }): LegacyProjectKeyScopeService {
     return new LegacyProjectKeyScopeService({
       authz: peers.authz,
       featureFlags: peers.featureFlags,
+      refusals: peers.refusals,
       logger: peers.logger ?? createLogger(LEGACY_PROJECT_KEY_LOGGER_NAME),
       now: peers.now ?? Date.now,
     });
@@ -60,42 +71,60 @@ export class LegacyProjectKeyScopeService {
 
   private readonly authz: LegacyKeyAuthz;
   private readonly featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-  private readonly logger: Pick<Logger, "info" | "warn">;
+  private readonly refusals: LegacyKeyRefusals;
+  private readonly logger: Pick<Logger, "info" | "warn" | "error">;
   private readonly now: () => number;
 
   private constructor(deps: {
     authz: LegacyKeyAuthz;
     featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-    logger: Pick<Logger, "info" | "warn">;
+    refusals: LegacyKeyRefusals;
+    logger: Pick<Logger, "info" | "warn" | "error">;
     now: () => number;
   }) {
     this.authz = deps.authz;
     this.featureFlags = deps.featureFlags;
+    this.refusals = deps.refusals;
     this.logger = deps.logger;
     this.now = deps.now;
   }
 
-  /** Whether the key holds what the route asks. */
-  async holds(input: LegacyKeyAsk): Promise<boolean> {
-    return (await this.#findRefusal(input)) === null;
+  /** Whether the key holds what the route asks; a route's real refusal is remembered, a probe's
+   *  is not. */
+  async holds(input: LegacyKeyAsk & { rememberRefusal?: boolean | undefined }): Promise<boolean> {
+    const refusal = await this.#findRefusal(input);
+    if (refusal?.personalProject && input.rememberRefusal) this.#remember(input.project);
+    return refusal === null;
+  }
+
+  /** Not awaited: the refusal is never slower, and never fails, for want of the record. */
+  #remember(project: LegacyKeyProject): void {
+    this.refusals.recordLegacyKeyRefusal({ projectId: project.id }).catch((error: unknown) => {
+      this.logger.error({ error, projectId: project.id }, "a legacy key refusal was not recorded");
+    });
   }
 
   /** Refuses what the key does not hold, in the words that fit its project. */
   async assertHolds(input: LegacyKeyAsk): Promise<void> {
     const refusal = await this.#findRefusal(input);
-    if (refusal) throw refusal;
+    if (!refusal) return;
+    if (refusal.personalProject) this.#remember(input.project);
+    throw refusal.error;
   }
 
   /** A closed personal project answers first; then only the scope flags the route names are read,
    *  full access, and enforcement. */
-  async #findRefusal(input: LegacyKeyAsk): Promise<LegacyProjectKeyIngestionOnlyError | null> {
+  async #findRefusal(input: LegacyKeyAsk): Promise<LegacyKeyRefusal | null> {
     const { project, permission, routeScopes = [] } = input;
     if (permission !== null && INGESTION_PERMISSIONS.includes(permission)) return null;
 
     const asked = permission === null ? {} : { permission };
     if (await this.#isClosed(project)) {
       this.#record(input, { outsideScope: true, enforced: true });
-      return new LegacyProjectKeyIngestionOnlyError({ ...asked, personalProject: true });
+      return {
+        error: new LegacyProjectKeyIngestionOnlyError({ ...asked, personalProject: true }),
+        personalProject: true,
+      };
     }
 
     for (const scope of routeScopes) {
@@ -116,7 +145,9 @@ export class LegacyProjectKeyScopeService {
     });
     this.#record(input, { outsideScope: true, enforced });
 
-    return enforced ? new LegacyProjectKeyIngestionOnlyError(asked) : null;
+    return enforced
+      ? { error: new LegacyProjectKeyIngestionOnlyError(asked), personalProject: false }
+      : null;
   }
 
   /** A route that asks no permission names no scope flag: full access opens it, or report-only. */

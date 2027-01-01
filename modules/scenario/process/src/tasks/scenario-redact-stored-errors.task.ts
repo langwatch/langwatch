@@ -11,7 +11,7 @@ const logger = createLogger("langwatch:scenario:redact-stored-errors");
 export class ScenarioRedactStoredErrorsTask extends Task {
   readonly name = "scenario-redact-stored-errors";
   readonly description =
-    "Redacts keys in stored scenario run errors of the projects named; a dry run unless --apply.";
+    "Redacts keys in stored scenario run errors of the projects named; a dry run unless --apply, or --delete-expired.";
 
   private constructor(private readonly sources: StoredErrorProjectSources) {
     super();

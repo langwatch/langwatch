@@ -12,6 +12,8 @@ import {
 
 const TARGET = { kind: "project", projectId: "project-1", organizationId: "org-1" } as const;
 const ROUTER_FLAG = "release_instant_evals_judge_router";
+/** An operator hold on Cloud, not a feature: a self-hosted install loses nothing with it off. */
+const HOLD_FLAG = "ops_stored_retention_rewrites_held";
 
 function buildService({ isSaas }: { isSaas: boolean }) {
   return createFeatureFlagTestService({
@@ -53,7 +55,10 @@ describe("FeatureFlagService features a self-hosted install gets by default", ()
   });
 
   describe("given every flag on by default on LangWatch Cloud", () => {
-    const onInCloud = FEATURE_FLAGS.filter((flag) => flag.defaultValue && flag.key !== ROUTER_FLAG);
+    const offWhenSelfHosted: readonly string[] = [ROUTER_FLAG, HOLD_FLAG];
+    const onInCloud = FEATURE_FLAGS.filter(
+      (flag) => flag.defaultValue && !offWhenSelfHosted.includes(flag.key),
+    );
 
     /** @scenario "A self-hosted install never loses a feature LangWatch Cloud has on by default" */
     it.each(onInCloud.map((flag) => flag.key))(

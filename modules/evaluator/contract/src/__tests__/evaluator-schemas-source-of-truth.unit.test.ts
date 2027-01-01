@@ -97,7 +97,7 @@ describe("given Zod schemas are the single source of truth", () => {
       const schemaKeys = Object.keys(evaluatorsSchema.shape).toSorted();
 
       expect(schemaKeys).toEqual(catalogKeys);
-      expect(catalogKeys.length).toBeGreaterThanOrEqual(30);
+      expect(catalogKeys).toContain("langevals/llm_boolean");
 
       for (const definition of Object.values(AVAILABLE_EVALUATORS)) {
         expect(definition.name).toBeTruthy();
@@ -129,19 +129,13 @@ describe("given Zod schemas are the single source of truth", () => {
   describe("when an evaluator compares an output against an expected output", () => {
     /** @scenario "An evaluator that compares two fields lists both as required" */
     it("lists both comparison fields as required", () => {
-      // Neither judge can say anything without both sides. With them optional,
-      // an unmapped run compared empty to empty and reported a pass, which the
-      // run summary then counted as a correct answer.
+      // It can say nothing without both sides. With them optional, an unmapped
+      // run compares empty to empty and reports a pass, which the run summary
+      // counts as a correct answer.
       const exactMatch = AVAILABLE_EVALUATORS["langevals/exact_match"];
       if (!exactMatch) throw new Error("Missing exact_match evaluator definition");
       expect(exactMatch.requiredFields).toEqual(["output", "expected_output"]);
       expect(exactMatch.optionalFields).toEqual([]);
-
-      const answerMatch = AVAILABLE_EVALUATORS["langevals/llm_answer_match"];
-      if (!answerMatch) throw new Error("Missing llm_answer_match evaluator definition");
-      expect(answerMatch.requiredFields).toEqual(["output", "expected_output"]);
-      // The question is context the judge can work without.
-      expect(answerMatch.optionalFields).toEqual(["input"]);
     });
   });
 });

@@ -17,7 +17,7 @@ import (
 type converseResponses struct {
 	call     translatedResponses
 	bfReq    *bfschemas.BifrostResponsesRequest
-	endpoint string
+	endpoint bedrockEndpoint
 }
 
 func (c converseResponses) input(ctx context.Context) (*bedrockruntime.ConverseInput, error) {

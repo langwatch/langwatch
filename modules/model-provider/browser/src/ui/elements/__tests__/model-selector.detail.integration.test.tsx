@@ -55,6 +55,8 @@ describe("<ModelSelector/> with a detail", () => {
     expect(name).toHaveAttribute("data-name-font", "body");
     expect(getComputedStyle(name).fontFamily).not.toContain("mono");
     expect(detail).toHaveTextContent("$0.40 per 1,000");
+    // The name gives way in a narrow picker, never the detail.
+    expect(getComputedStyle(detail)).toMatchObject({ flexShrink: "0", whiteSpace: "nowrap" });
     expect(name.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 

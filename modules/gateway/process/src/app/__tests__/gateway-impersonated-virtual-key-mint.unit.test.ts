@@ -38,6 +38,7 @@ async function gatewayApp() {
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
       billing: createApiFixture({}),
+      retention: createApiFixture({}),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {

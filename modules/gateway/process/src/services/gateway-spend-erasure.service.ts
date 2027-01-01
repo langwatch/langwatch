@@ -60,7 +60,10 @@ export class GatewaySpendErasureService {
     await this.#erase({ tenantId, gatewayRequestIds: [...new Set([...ofRows, ...ofEvents])] });
   }
 
-  /** The same for named requests, skipping those whose row holds nothing to clear. */
+  /**
+   * The same for named requests, skipping those whose row holds nothing to clear. Every one's fold
+   * state is evicted: the row of an update that outlasted its last call can be clear already.
+   */
   async eraseRequests({
     tenantId,
     gatewayRequestIds,
@@ -73,6 +76,7 @@ export class GatewaySpendErasureService {
       gatewayRequestIds,
     });
     await this.#erase({ tenantId, gatewayRequestIds: holding });
+    if (gatewayRequestIds.length > 0) await this.foldCache.evict({ tenantId, gatewayRequestIds });
     return holding.length;
   }
 

@@ -103,7 +103,6 @@ func NewRouter(deps RouterDeps) http.Handler {
 			s.Post("/execute_sync", executeSyncHandler(deps.App))
 			s.Post("/execute", executeStreamHandler(deps.App, deps.StreamHeartbeat, deps.StreamIdleTimeout))
 		})
-		g.Post("/evaluators/lingua/language_detection/evaluate", languageDetectionHandler)
 		g.HandleFunc("/proxy/v1/*", proxyPassthroughHandler(deps.PlaygroundProxy, deps.ModelCatalog))
 		g.HandleFunc("/proxy/v1beta/*", proxyPassthroughHandler(deps.PlaygroundProxy, deps.ModelCatalog))
 	})
@@ -185,4 +184,5 @@ func registerErrorStatuses() {
 	herr.RegisterStatus(gatewaydomain.ErrModelNotAllowed, http.StatusBadRequest)
 	herr.RegisterStatus(gatewaydomain.ErrProviderNotBound, http.StatusBadRequest)
 	herr.RegisterStatus(gatewaydomain.ErrModelNotRecognized, http.StatusBadRequest)
+	herr.RegisterStatus(gatewaydomain.ErrProviderConfigInvalid, http.StatusBadRequest)
 }

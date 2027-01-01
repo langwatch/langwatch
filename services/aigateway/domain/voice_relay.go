@@ -26,6 +26,9 @@ type VoiceRelayTicket struct {
 	Model string
 	// Body is the request body with the resolved model written back.
 	Body []byte
+	// CheckEvent checks one later client event against the key's rules. It is
+	// set on a Live session only, whose events can name models.
+	CheckEvent func(ctx context.Context, event []byte) error
 	// Opened records that the vendor socket is up and the call is running.
 	Opened func()
 	// Release closes the booking and gives the slot back when no vendor
@@ -33,10 +36,10 @@ type VoiceRelayTicket struct {
 	Release func(ctx context.Context, reason string)
 }
 
-// OpenAIRealtimeSocketSurface is GET /v1/realtime with an upgrade, served
-// only by an OpenAI credential.
+// OpenAIRealtimeSocketSurface is GET /v1/realtime with an upgrade, served by
+// an OpenAI or Azure OpenAI credential.
 func OpenAIRealtimeSocketSurface() Surface {
-	return Surface{Name: "/v1/realtime", Providers: []ProviderID{ProviderOpenAI}}
+	return Surface{Name: "/v1/realtime", Providers: []ProviderID{ProviderOpenAI, ProviderAzure}}
 }
 
 // ElevenLabsSpeechSocketSurface is the ElevenLabs speech sockets, served

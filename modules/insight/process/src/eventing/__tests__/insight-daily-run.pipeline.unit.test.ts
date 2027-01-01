@@ -32,6 +32,7 @@ function commandNamed(name: string) {
     reconcile: {} as never,
     audit: {} as never,
     cleanup: {} as never,
+    retention: { resolve: () => Promise.resolve(null) },
   });
   const entry = pipeline.commands.find((command) => command.definition.name === name);
   if (!entry) throw new Error(`no command registered as "${name}"`);

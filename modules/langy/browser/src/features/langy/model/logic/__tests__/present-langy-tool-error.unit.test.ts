@@ -33,7 +33,7 @@ describe("presentLangyToolError", () => {
       meta: { permission: "scenarios:manage" },
       isHandled: true,
       suggestions: ["Ask an admin to raise your role"],
-      docUrl: "https://docs.langwatch.ai/api-reference/api-keys",
+      docUrl: "https://langwatch.ai/docs/api-reference/api-keys",
     });
 
     // "You can't X here", not "you don't have permission to X". A denial means
@@ -216,7 +216,7 @@ describe("presentLangyToolError", () => {
       ...error,
       meta: {},
       isHandled: true,
-      docUrl: "https://docs.langwatch.ai/platform/api-keys",
+      docUrl: "https://langwatch.ai/docs/platform/api-keys",
     });
 
     /** @scenario "Langy's own refused credential reads as an internal error" */

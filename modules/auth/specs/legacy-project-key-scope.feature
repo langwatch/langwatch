@@ -165,12 +165,12 @@ Feature: Legacy project keys are ingestion-only, enforced per project
       When the key is refused at any of those doors
       Then the message says the key is limited to ingestion and the scopes enabled for its project
 
-    # The hosted MCP takes a sign-in or a project key, and no other API key.
+    # The hosted MCP takes a sign-in, an API key, or a project key its project still allows.
     @integration
-    Scenario: The hosted MCP tells a refused project key to sign in instead
+    Scenario: The hosted MCP tells a refused project key to sign in or send an API key instead
       Given a personal project or a shared project on the enforced flag, and its legacy key
       When the key opens a session on the hosted MCP
-      Then the message says to sign in from the MCP client, and not to create a key
+      Then the message says to sign in from the MCP client or to send an API key from Settings, API Keys
 
     @integration
     Scenario: Only the personal project's own key hears that the project is personal

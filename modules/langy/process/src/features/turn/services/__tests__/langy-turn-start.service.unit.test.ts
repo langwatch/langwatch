@@ -395,6 +395,56 @@ describe("LangyTurnStartService", () => {
     });
   });
 
+  describe("given a retry key replays a send stored for another existing conversation", () => {
+    /** @scenario "A retry never replays another conversation's turn" */
+    it("never hands back the other conversation's ids, and dispatches nothing", async () => {
+      const twin = MemoryLangyTurnAdmissionRepository.create(LangyMemoryStore.create());
+      const sent = input({ requestedConversationId: "conversation-2" });
+      const { turnId } = LangyTurnSharedService.create().langyTurnIdentity({
+        userId: "user-1",
+        idempotencyKey: sent.idempotencyKey,
+        messages: sent.messages,
+      });
+      const stored = await twin.claim({
+        projectId: "project-1",
+        userId: "user-1",
+        idempotencyKey: sent.idempotencyKey,
+        conversationId: "conversation-1",
+        turnId,
+      });
+      if (stored.kind !== "claimed") throw new Error(`expected a claim, got ${stored.kind}`);
+      await twin.commit({
+        projectId: "project-1",
+        userId: "user-1",
+        idempotencyKey: sent.idempotencyKey,
+        conversationId: "conversation-1",
+        turnId,
+        claimToken: stored.claimToken,
+      });
+      const fixture = makeFixture({
+        admission: {
+          claim: twin.claim.bind(twin),
+          commit: twin.commit.bind(twin),
+          confirmAccepted: twin.confirmAccepted.bind(twin),
+          abort: twin.abort.bind(twin),
+          release: twin.release.bind(twin),
+        },
+      });
+      fixture.ensureConversation.mockResolvedValue({
+        id: "conversation-2",
+        isNew: false,
+        visibility: "private",
+      });
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn(sent),
+      ).rejects.toMatchObject({ code: "langy_idempotency_mismatch" });
+
+      expect(fixture.acceptTurn).not.toHaveBeenCalled();
+      expect(fixture.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when the first message adopts a warmed conversation id", () => {
     /** @scenario The first message adopts the warmed conversation */
     it("threads adoptUnknownId so the turn lands on the warmed aggregate", async () => {

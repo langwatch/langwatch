@@ -249,7 +249,11 @@ const erasureRequestRowSchemaDefinition = z.object({
     source: z.enum(traceErasureSources),
   }),
   reference: z.string().nullable(),
+  /** The traces marked once marking finished; the count filing made until then. */
   traceCount: z.number().int().nonnegative(),
+  /** What filing counted, kept as it was; null on a request filed before it was recorded. */
+  filedTraceCount: z.number().int().nonnegative().nullable(),
+  erasedTraceCount: z.number().int().nonnegative(),
   status: z.enum(traceErasureStatuses),
   progressPercent: z.number().min(0).max(100),
   finishedAt: z.number().int().nullable(),
@@ -409,6 +413,23 @@ export const traceRestoredEventDataSchema: TraceRestoredEventDataSchema =
   traceRestoredEventDataSchemaDefinition;
 export type TraceRestoredEventData = z.infer<typeof traceRestoredEventDataSchema>;
 
+/** The time from the person's first to last trace at filing: retention empties it whole. */
+const filedWindowSchema = z.object({
+  fromOccurredAt: z.number().int(),
+  toOccurredAt: z.number().int(),
+});
+export type FiledWindow = z.infer<typeof filedWindowSchema>;
+
+/** One project's traces of the person as filing counted them. */
+const filedProjectSchema = z.object({
+  projectId: z.string().min(1),
+  traceCount: z.number().int().nonnegative(),
+  window: filedWindowSchema.optional(),
+  /** Distinct traces requests for the same person had marked here when filing counted. */
+  markedForPerson: z.number().int().nonnegative().optional(),
+});
+export type FiledProject = z.infer<typeof filedProjectSchema>;
+
 /** The record of an erasure request: who asked, for whom, where; never any trace content. */
 const traceErasureRequestedEventDataSchemaDefinition = z.object({
   requestId: z.string().min(1),
@@ -423,6 +444,8 @@ const traceErasureRequestedEventDataSchemaDefinition = z.object({
   source: z.enum(traceErasureSources),
   projectIds: z.array(z.string().min(1)).min(1),
   traceCount: z.number().int().nonnegative(),
+  /** What filing counted in each project, for marking to check against; absent before #11118. */
+  filed: z.array(filedProjectSchema).optional(),
 });
 export interface TraceErasureRequestedEventDataSchema extends Named<
   typeof traceErasureRequestedEventDataSchemaDefinition
@@ -636,14 +659,27 @@ export function isMarkedForOwner({
   return marked.owners === undefined || marked.owners.includes(owner);
 }
 
-/** Whether a failed delivery is retried; the last one records the chunk failed instead. */
-export function hasErasureAttemptsLeft({
+/**
+ * Whether a failed delivery is retried; the last one records the chunk failed instead. A delete
+ * the server still runs is always waited for: it spends none of the attempts.
+ */
+export function isErasureRetried({
+  error,
   deliveryAttempt,
 }: {
+  error: unknown;
   /** The queue's 1-based delivery attempt; absent counts as the first. */
   deliveryAttempt?: number | undefined;
 }): boolean {
-  return (deliveryAttempt ?? 1) < TRACE_ERASURE_CHUNK_ATTEMPTS;
+  return isErasureWaiting(error) || (deliveryAttempt ?? 1) < TRACE_ERASURE_CHUNK_ATTEMPTS;
+}
+
+/** A store says so on its error, or on the cause a repository wrapped: `waiting: true`. */
+function isErasureWaiting(error: unknown): boolean {
+  for (let at = error, depth = 0; at instanceof Error && depth < 8; at = at.cause, depth++) {
+    if ("waiting" in at && at.waiting === true) return true;
+  }
+  return false;
 }
 
 /** The error's message, cut to fit the failed fact; it never carries row values. */
@@ -809,4 +845,39 @@ export type TraceErasureRepeatAnswer = Readonly<{
 export type TraceErasureRepeatApi = Readonly<{
   /** Requests still erasing, or failed, are left out: one finishes, the other has a retry. */
   repeatErasures(input: TraceErasureRepeatInput): Promise<TraceErasureRepeatAnswer>;
+}>;
+
+/** A failed erasure request as staff see it: ids, counts, module names and times (ADR-217 §9). */
+export type FailedTraceErasure = Readonly<{
+  requestId: string;
+  requestedAt: number;
+  /** Since when it waits for a retry: the first time a module, or the marking, gave up. */
+  failedAt: number | null;
+  /** How often it was retried before. */
+  retries: number;
+  traceCount: number;
+  erasedTraceCount: number;
+  /** The projects with a part that failed. */
+  projects: {
+    projectId: string;
+    /** Chunks some module gave up on. */
+    failedChunks: number;
+    /** The modules that gave up, in name order. */
+    failedOwners: string[];
+    /** True when marking the project's traces stopped before the last one. */
+    isMarkingStopped: boolean;
+  }[];
+}>;
+
+export type FailedTraceErasureApi = Readonly<{
+  /** The organization's requests that read Failed, oldest first. */
+  findFailedErasures(input: { organizationId: string }): Promise<FailedTraceErasure[]>;
+  /**
+   * The Retry of the Data deletion page, for staff: the caller's permission is not asked. Answers
+   * zero chunks when the request is not failed.
+   * @throws {TraceErasureRequestNotFoundError} for a request of another organization
+   */
+  retryFailedErasure(
+    input: ErasureRequestInput & { callerUserId: string },
+  ): Promise<ErasureRetryResult>;
 }>;

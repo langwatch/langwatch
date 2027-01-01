@@ -104,7 +104,7 @@ export function buildRetentionExtensionPipeline(
 
 export const retentionExtensionEventing = defineEventingModule({
   pipeline: RETENTION_EXTENSION_PIPELINE_NAME,
-  build: ({ app }: EventingSetup<DataRetentionRepositories, DataRetentionModule>) =>
-    app.retentionExtensionPipeline(),
+  build: ({ app, priorEvents }: EventingSetup<DataRetentionRepositories, DataRetentionModule>) =>
+    app.retentionExtensionPipeline(priorEvents ? { priorEvents } : {}),
   connect: ({ app, commands }) => app.connectRetentionExtensionCommands(commands),
 });

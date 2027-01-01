@@ -502,7 +502,7 @@ export async function syncModelRegistry({
       transformedModels[entry.id] = entry;
     } catch (error) {
       const message = `Failed to transform model ${model.id}: ${error instanceof Error ? error.message : String(error)}`;
-      logger.warn({ modelId: model.id, error }, message);
+      logger.warn({ modelId: model.id, error }, "Failed to transform model");
       errors.push(message);
     }
   }

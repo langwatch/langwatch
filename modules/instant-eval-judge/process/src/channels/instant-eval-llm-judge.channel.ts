@@ -10,6 +10,7 @@ import type {
   InstantEvalQuestion,
   InstantEvalScenarioJudgeTool,
   InstantEvalSkipReason,
+  InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import { Secret } from "@langwatch/secrets";
 
@@ -33,6 +34,14 @@ export const llmJudgeGeminiApiKey = Secret.load("INSTANT_EVAL_GEMINI_API_KEY", {
  */
 export const gatewayApiKey = Secret.load("INSTANT_EVAL_GATEWAY_API_KEY", { optional: true });
 
+/**
+ * Told the tokens of a send given up on, at its time limit or on the caller's stop. With it the
+ * send is left to finish for a while, since the provider charges it either way.
+ */
+export type InstantEvalLlmLateUsage = (
+  usage: Readonly<{ inputTokens: number; outputTokens: number }>,
+) => void;
+
 export interface InstantEvalLlmJudgeRequest {
   readonly wire: InstantEvalLlmJudgeWire;
   /** The provider's model id, from the route table; there is no default. */
@@ -41,19 +50,31 @@ export interface InstantEvalLlmJudgeRequest {
   readonly question: InstantEvalQuestion;
   readonly text: string;
   readonly timeoutMs: number;
+  /** Asks the model how sure it is, in the same call; absent, the prompt says nothing of it. */
+  readonly asksSureness?: boolean;
   /** From the route table's backend; absent, the request names no effort. */
   readonly reasoningEffort?: InstantEvalJudgeReasoningEffort;
   /** From the route table's backend; absent, the leg's default output cap. */
   readonly maxOutputTokens?: number;
+  readonly onLateUsage?: InstantEvalLlmLateUsage;
+  /** Told right before the request goes out, from when the provider may charge it. */
+  readonly onSent?: (() => void) | undefined;
 }
 
 /**
- * The question's answer (`verdict` for yes or no, `score`, or `label`) with the tokens it billed,
- * or a skip; a skip after a send still bills its tokens. `isUsageUnread`: the call went out but no
- * usage came back (a timeout or a lost socket), so what the provider charged is unknown.
+ * The answer or a skip, each with the tokens it billed. `isUsageUnread`: the call went out and no
+ * usage came back. `isTimedOut`: `timeoutMs` ran out. `isRetryable`: refused with a 429 or a 5xx.
+ * `statedPercent`: how sure it said it is, for the router alone.
  */
 export type InstantEvalLlmJudgeAnswer =
-  | (Readonly<{ outcome: "answered"; inputTokens: number; outputTokens: number }> &
+  | (Readonly<{
+      outcome: "answered";
+      inputTokens: number;
+      outputTokens: number;
+      statedPercent?: number;
+      /** Present when the text was cut to the leg's budget. */
+      textFitting?: InstantEvalTextFitting;
+    }> &
       InstantEvalLlmJudgeValue)
   | Readonly<{
       outcome: "skipped";
@@ -61,6 +82,10 @@ export type InstantEvalLlmJudgeAnswer =
       inputTokens: number;
       outputTokens: number;
       isUsageUnread?: boolean;
+      isTimedOut?: true;
+      isRetryable?: true;
+      /** The wait the refusal named. */
+      retryAfterMs?: number;
     }>;
 
 /** A caller's own tool call, sent whole: the scenario judge's verdict or its turn decision. */
@@ -78,6 +103,9 @@ export interface InstantEvalLlmToolCallRequest {
   readonly reasoningEffort?: InstantEvalJudgeReasoningEffort;
   /** From the route table's backend; absent, the wire's default output cap. */
   readonly maxOutputTokens?: number;
+  readonly onLateUsage?: InstantEvalLlmLateUsage;
+  /** Told right before the request goes out, from when the provider may charge it. */
+  readonly onSent?: (() => void) | undefined;
 }
 
 /** The tool called with its arguments and the tokens billed, or a skip that may still bill. */
@@ -88,12 +116,16 @@ export type InstantEvalLlmToolCallAnswer =
       input: unknown;
       inputTokens: number;
       outputTokens: number;
+      /** Present when the text was cut to the leg's budget. */
+      textFitting?: InstantEvalTextFitting;
     }>
   | Readonly<{
       outcome: "skipped";
       reason: InstantEvalSkipReason;
       inputTokens: number;
       outputTokens: number;
+      isUsageUnread?: boolean;
+      isTimedOut?: true;
     }>;
 
 export interface InstantEvalLlmJudgeChannel {

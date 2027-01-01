@@ -8,6 +8,7 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import { BearerIdentity, bindRestCredential, RestHost } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { OpsApi } from "@langwatch/ops-contract";
@@ -68,6 +69,7 @@ async function mount({ configured }: { configured: string | undefined }) {
       ),
       entitlement: createApiFixture<EntitlementApi>({}, "EntitlementApi"),
       featureFlags: createApiFixture<FeatureFlagApi>({}, "FeatureFlagApi"),
+      retention: createApiFixture<DataRetentionApi>({}, "DataRetentionApi"),
     },
     config: {
       publicBaseUrl: "https://app.example.test",

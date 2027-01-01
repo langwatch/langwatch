@@ -3,6 +3,28 @@ import {
   getEvaluatorDataForParams,
   type EvaluationDispatchData,
 } from "@langwatch/evaluation-contract";
+import {
+  AVAILABLE_EVALUATORS,
+  getEvaluatorDefaultSettings,
+  isLlmJudgeEvaluator,
+} from "@langwatch/evaluator-contract";
+
+import { judgedValuesOf } from "./evaluation-empty-field.rules.ts";
+
+/** What the evaluator dispatch is handed, in the engine's own terms. */
+export type DataForEvaluation =
+  | {
+      type: "default";
+      data: Record<string, unknown>;
+      placeholders?: Record<string, unknown>;
+      /** The fields a judge's prompt names that the online evaluation maps to nothing. */
+      unmapped?: readonly string[];
+      /** The fields it names that are mapped and that the trace gives no value for. */
+      empty?: readonly string[];
+      /** The text `null` in the data is what the trace says, not a source without a value. */
+      isNullText?: true;
+    }
+  | { type: "custom"; data: Record<string, unknown> };
 
 /** A stored mapping in its current shape; a legacy `{ field: "trace.input" }` one is migrated. */
 export function canonicalMappingsOf(mappings: object): MappingState {
@@ -45,6 +67,18 @@ export function evaluatorDataOfVariables({
       ...transcript,
     },
   };
+}
+
+/**
+ * What Test it and a backtest judge a statement's variables as. Both run only with the new editor
+ * on, so a judge reads the word `null` as the live run reads it there.
+ */
+export function draftDataOfVariables(
+  input: Parameters<typeof evaluatorDataOfVariables>[0],
+): DataForEvaluation {
+  const built = evaluatorDataOfVariables(input);
+  if (built.type !== "default" || !isLlmJudgeEvaluator(input.evaluatorType)) return built;
+  return { ...built, ...judgedValuesOf({ data: built.data }) };
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -94,17 +128,31 @@ export const translateLegacyPairwisePayload = (
 };
 
 /**
- * Removes a legacy pairwise `prompt` that select_best_compare cannot render:
- * the N-way judge substitutes only `{candidates}`, `{input}` and `{golden}`.
+ * A pairwise evaluator's settings as `select_best_compare` reads them: unless they say otherwise
+ * a reference answer is used and the two candidates keep their order, the second check follows
+ * `swap_and_confirm`, and a prompt somebody wrote is kept with both candidates in its places.
  */
-export const stripIncompatiblePairwisePrompt = (
-  settings: Record<string, unknown>,
-): { settings: Record<string, unknown>; droppedPrompt: boolean } => {
-  if (typeof settings.prompt === "string" && !settings.prompt.includes("{candidates}")) {
-    const { prompt: _incompatible, ...rest } = settings;
+export const translateLegacyPairwiseSettings = ({
+  swap_and_confirm,
+  prompt,
+  ...settings
+}: Record<string, unknown>): Record<string, unknown> => ({
+  has_golden_answer: true,
+  randomize_order: false,
+  ...(swap_and_confirm === undefined ? {} : { swap_and_reconcile: swap_and_confirm }),
+  ...settings,
+  ...(typeof prompt === "string" && isPairwisePromptWritten(prompt)
+    ? { prompt: showsCandidates(prompt) ? prompt : `${prompt}\n\n{candidates}` }
+    : {}),
+});
 
-    return { settings: rest, droppedPrompt: true };
-  }
+const DEFAULT_PAIRWISE_PROMPT = String(
+  getEvaluatorDefaultSettings(AVAILABLE_EVALUATORS["langevals/pairwise_compare"])["prompt"],
+);
 
-  return { settings, droppedPrompt: false };
-};
+const isPairwisePromptWritten = (prompt: string): boolean =>
+  prompt.trim() !== "" && prompt.trim() !== DEFAULT_PAIRWISE_PROMPT.trim();
+
+const showsCandidates = (prompt: string): boolean =>
+  prompt.includes("{candidates}") ||
+  (prompt.includes("{candidate_a_output}") && prompt.includes("{candidate_b_output}"));

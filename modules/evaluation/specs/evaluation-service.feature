@@ -77,11 +77,19 @@ Feature: Evaluation service boundary
     And its outcome is counted apart from the other outcomes
 
   @unit
+  Scenario: Every request to langevals is counted by kind and evaluator
+    Given a process that sent no request to langevals yet reports 0 for each kind and evaluator
+    When an evaluation, a retry of it and a topic clustering page are sent
+    Then "langevals_requests" goes up by two for the evaluation under its evaluator
+    And by one for the topic clustering
+    And an evaluator type outside the catalogue is counted as "other"
+    And a request refused as too large, or skipped for want of an address, is not counted
+
+  @unit
   Scenario: The evaluator inventory names what this install and this project lack
-    Given an evaluator this install left out and a project with no Azure Safety provider
+    Given an organization that may not run PII detection
     When a caller lists the evaluators
-    Then each Azure evaluator names both Azure credentials as missing
-    And the evaluator left out says so, apart from being unconfigured
+    Then PII detection says what it needs, apart from being unconfigured
     And every other evaluator's missing variables come from this install's environment
 
   @unit
@@ -266,6 +274,86 @@ Feature: Evaluation service boundary
     When an operator runs the "evaluation-redact-stored-errors" task for the project
     Then without --apply it stays as it was, and with --apply it reads "[redacted]" in place of the key
     And running the task again changes nothing
+
+  @unit
+  Scenario: The stored-error task says why it keeps each row
+    Given a project with a leaked row past its retention, one on its week's edge, one another week's version ties with, and one a copy can replace
+    When an operator runs the task without --apply
+    Then it answers one row to rewrite and one kept for each reason, with their weeks, and writes nothing
+    And no row key or error text is in its answer
+
+  @unit
+  Scenario: The stored-error task deletes expired rows only when told to, for one project
+    Given two projects that each hold a leaked row past its retention
+    When an operator runs the task without an option, with --apply, and with --delete-expired for one of them
+    Then only --delete-expired deletes, only that project's row, and it answers the counts before and after
+    And --delete-expired with two projects, with --apply or without a project is refused before a row is read
+
+  @unit
+  Scenario: The stored-error task deletes no row that is still within its retention
+    Given a leaked row past its retention whose earlier version is not, and a leaked row on its week's edge within its retention
+    When an operator runs the task with --delete-expired
+    Then both rows stay
+    And the first is counted as kept for its retention, and as not to be deleted
+
+  @unit
+  Scenario: The stored-error task deletes only the versions it read
+    Given a leaked row past its retention
+    And a newer version of it without a key, stored after the task read its texts
+    When an operator runs the task with --delete-expired
+    Then no version of the row is deleted
+
+  @unit
+  Scenario: The stored-error task sends one delete per week and waits for each
+    Given expired leaked rows over several pages of one week, and others in later weeks
+    When an operator runs the task with --delete-expired
+    Then each week's rows go in one delete, or in several when they hold over 500 versions
+    And a delete ClickHouse still runs is asked for again after the wait it names, and not sent twice
+
+  @unit
+  Scenario: A failed delete of expired rows reports the rows already deleted
+    Given expired leaked rows in two weeks, and a second delete that fails
+    When an operator runs the task with --delete-expired
+    Then it fails, and its line has the rows of the first delete and the counts of what is left
+
+  @unit
+  Scenario: The stored-error task deletes a row no copy could replace only when a clean one exists
+    Given expired leaked rows no copy can replace in place: one with a newer version without a key, one whose newer version holds a key too, and one with none
+    When an operator runs the task with --delete-expired
+    Then only the row with the clean newer version is deleted
+
+  @integration
+  Scenario: The stored-error task deletes a run past its retention from ClickHouse
+    Given a leaked evaluation run past its retention and others within it
+    When an operator runs the "evaluation-redact-stored-errors" task with --delete-expired for the project
+    Then ClickHouse holds no version of the expired run, and every other run as it was
+
+  @integration
+  Scenario: Deleting an expired version of a run leaves its retained version
+    Given one run with an expired version and one within its retention, stored in the same week
+    When the task's delete names both
+    Then only the expired version is gone
+
+  @unit
+  Scenario: Projects whose stored errors still hold a key are listed with counts only
+    Given a project with leaked rows, one whose rows are clean, and one no ClickHouse route reaches
+    When the module lists the leftovers of its stored errors
+    Then it answers the first with its counts and the last as not reachable, and leaves the clean one out
+    And a project with more pages than one answer reads is answered as not complete
+
+  @unit
+  Scenario: A listing of stored-error leftovers counts only pages with rows towards its limit
+    Given a project whose only leaked row is in its fortieth week
+    When the module lists the leftovers of its stored errors
+    Then the row is counted and the project is answered as complete
+    And no page is read once the limit is reached
+
+  @unit
+  Scenario: A listing of stored-error leftovers finds its projects once and stops when its time is up
+    Given many projects whose rows are clean and one with a leaked row after them
+    When the module lists the leftovers of its stored errors
+    Then one call passes the clean ones and answers the last
+    And a call that runs out of time answers what it has, with the project to read on from
 
   @integration
   Scenario: A run the stored-error cleanup kept still opens and lists
