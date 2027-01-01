@@ -110,7 +110,7 @@ const judgeFields = {
 export const monitorTestFields = {
   ...monitorPreviewFields,
   limit: monitorPreviewFields.limit.describe(
-    "How many to judge, newest first (default: 5, or 20 with datasetId). traceIds are all judged, and a topic test groups up to 100 texts, whatever limit says",
+    "How many to judge: the newest traces (default: 5), or with datasetId the first rows (default: 20). traceIds are all judged, and a topic test groups up to 100 texts, whatever limit says",
   ),
   evaluatorId: z
     .string()

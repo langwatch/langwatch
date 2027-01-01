@@ -3,6 +3,8 @@
  * @see specs/langy/langy-spending-confirmation.feature
  */
 import type { Evaluator } from "@langwatch/evaluator-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import { EvaluatorSpendingService } from "../evaluator-spending.service.ts";
@@ -35,7 +37,7 @@ async function runsOnWhile({ publishedId, saved }: { publishedId: string; saved:
     },
     engines: { forSave: async () => ({}) },
     monitors: { findRunningByEvaluator: async () => [] },
-    workflows: {
+    workflows: createApiFixture<WorkflowApi>({
       findWorkflowFlags: async ({ workflowId }) => ({
         id: workflowId,
         name: "Order check",
@@ -43,7 +45,7 @@ async function runsOnWhile({ publishedId, saved }: { publishedId: string; saved:
         isComponent: false,
         isEvaluator: true,
       }),
-    },
+    }),
   });
   const { runsOn } = await service.previewUpdate({
     id: saved.id,

@@ -2,8 +2,12 @@
  * What a Yes to switching an online evaluation on covers, as the service reads it.
  * @see specs/langy/langy-spending-confirmation.feature
  */
-import type { Evaluator } from "@langwatch/evaluator-contract";
+import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import { MonitorSpendingService } from "../monitor-spending.service.ts";
@@ -53,11 +57,14 @@ async function runsOnWhile({ publishedId, saved }: { publishedId: string; saved:
     monitors: { getById: async () => monitor, assertSwitchableOn: async () => undefined },
     saves: { assertCreatable: async () => undefined, assertPatchable: async () => undefined },
     estimates: { lastEstimate: async () => null },
-    evaluators: { findById: async () => saved, atLabelOrLatest: async () => saved },
-    featureFlags: { resolveEnabledState: async () => "off" },
-    projects: { findOrganizationId: async () => "organization_1" },
+    evaluators: createApiFixture<EvaluatorApi>({
+      findById: async () => saved,
+      atLabelOrLatest: async () => saved,
+    }),
+    featureFlags: createApiFixture<FeatureFlagApi>({ resolveEnabledState: async () => "off" }),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
     switches: { readRecoveryDisabled: async () => false },
-    workflows: {
+    workflows: createApiFixture<WorkflowApi>({
       findWorkflowFlags: async ({ workflowId }) => ({
         id: workflowId,
         name: "Order check",
@@ -65,7 +72,7 @@ async function runsOnWhile({ publishedId, saved }: { publishedId: string; saved:
         isComponent: false,
         isEvaluator: true,
       }),
-    },
+    }),
   });
   const { runsOn } = await service.previewEnable(
     { id: monitor.id, projectId: monitor.projectId },
