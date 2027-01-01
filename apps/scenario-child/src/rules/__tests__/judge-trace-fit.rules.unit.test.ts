@@ -3,11 +3,12 @@
  * @see modules/scenario/specs/judge-preview.feature
  */
 
+import { judgeSpanDigestFormatter } from "@langwatch/scenario";
 import { isJudgePreviewValueCut } from "@langwatch/scenario-contract";
 import { type ReadableSpan, TracerProvider } from "@opentelemetry/sdk-trace";
 import { describe, expect, it } from "vitest";
 
-import { fitSpansForJudge } from "../judge-trace-fit.rules.ts";
+import { fitSpansForJudge, JUDGE_TRACE_MAX_BYTES } from "../judge-trace-fit.rules.ts";
 
 type Attributes = Record<string, string | string[] | number>;
 
@@ -25,13 +26,45 @@ function spansOf(list: readonly Attributes[]) {
 }
 
 const fitted = ({ list, max }: { list: readonly Attributes[]; max: number }) =>
-  fitSpansForJudge({ spans: spansOf(list), maxCharacters: max }).map((span) => span.attributes);
+  fitSpansForJudge({ spans: spansOf(list), maxBytes: max }).map((span) => span.attributes);
+
+/** What the judge is shown of them, and its size as the judge counts it. */
+function shownOf(spans: ReadableSpan[]) {
+  const digest = judgeSpanDigestFormatter.format(fitSpansForJudge({ spans }));
+  return { digest, bytes: Buffer.byteLength(digest) };
+}
+
+const wordsOf = ({ name, characters }: { name: string; characters: number }) =>
+  Array.from({ length: Math.ceil(characters / 20) }, (_, at) => `${name} ${at}`.padEnd(20, "."))
+    .join("")
+    .slice(0, characters);
+
+/** An agent that sends its whole chat as JSON with every model call, one tool result a turn. */
+function chatRunOf({
+  systemCharacters,
+  results,
+}: {
+  systemCharacters: number;
+  results: readonly string[];
+}) {
+  const chat = [
+    { role: "system", content: wordsOf({ name: "policy", characters: systemCharacters }) },
+  ];
+  return spansOf(
+    results.flatMap((result, turn): Attributes[] => {
+      chat.push({ role: "user", content: `question ${turn}` });
+      const input = JSON.stringify(chat);
+      chat.push({ role: "tool", content: result });
+      return [{ input }, { result }];
+    }),
+  );
+}
 
 describe("fitSpansForJudge", () => {
   describe("when the trace fits", () => {
     it("hands back the same spans", () => {
       const spans = spansOf([{ result: "a".repeat(900) }, { result: "b" }]);
-      expect(fitSpansForJudge({ spans, maxCharacters: 1_000 })).toBe(spans);
+      expect(fitSpansForJudge({ spans, maxBytes: 1_200 })).toBe(spans);
     });
   });
 
@@ -59,7 +92,9 @@ describe("fitSpansForJudge", () => {
       }));
       const results = fitted({ list, max: 20_000 }).map(({ result }) => String(result));
       expect(results.every(isJudgePreviewValueCut)).toBe(true);
-      expect(results.join("").length).toBeLessThanOrEqual(20_000);
+      const bytes = Buffer.byteLength(results.join(""));
+      expect(bytes).toBeLessThanOrEqual(20_000);
+      expect(bytes).toBeGreaterThan(14_000);
     });
 
     it("shortens the texts of a list and leaves numbers alone", () => {
@@ -84,7 +119,72 @@ describe("fitSpansForJudge", () => {
     it("counts it once, as the digest prints it once", () => {
       const same = { result: "z".repeat(600) };
       const spans = spansOf([same, same, same]);
-      expect(fitSpansForJudge({ spans, maxCharacters: 1_000 })).toBe(spans);
+      expect(fitSpansForJudge({ spans, maxBytes: 1_200 })).toBe(spans);
+    });
+
+    /** @scenario "A chat history sent again with every model call does not shorten a trace that fits" */
+    it.each([
+      { run: "a 60,000-character document", at: 2, systemCharacters: 2_000, document: 60_000 },
+      { run: "a 30,000-character document", at: 0, systemCharacters: 2_000, document: 30_000 },
+      { run: "a long system prompt", at: 0, systemCharacters: 18_000, document: 1_000 },
+    ])("leaves a run with $run alone", ({ at, systemCharacters, document }) => {
+      const results = Array.from({ length: 12 }, (_, turn) =>
+        wordsOf({ name: `result ${turn}`, characters: turn === at ? document : 1_000 }),
+      );
+      const spans = chatRunOf({ systemCharacters, results });
+      const sentTexts = spans.flatMap((span) => Object.values(span.attributes)).join("").length;
+      expect(sentTexts).toBeGreaterThan(JUDGE_TRACE_MAX_BYTES);
+      expect(fitSpansForJudge({ spans })).toBe(spans);
+    });
+
+    it("keeps the history JSON when the trace is too long, so its repeats still shrink", () => {
+      const results = Array.from({ length: 10 }, (_, turn) =>
+        wordsOf({ name: `result ${turn}`, characters: turn === 4 ? 400_000 : 3_000 }),
+      );
+      const spans = chatRunOf({ systemCharacters: 5_000, results });
+      const { digest, bytes } = shownOf(spans);
+
+      expect(bytes).toBeLessThanOrEqual(JUDGE_TRACE_MAX_BYTES);
+      expect(bytes).toBeGreaterThan(JUDGE_TRACE_MAX_BYTES * 0.9);
+      for (const [turn, result] of results.entries()) {
+        expect(digest.includes(result)).toBe(turn !== 4);
+      }
+      const inputs = fitSpansForJudge({ spans }).flatMap(
+        ({ attributes }) => attributes.input ?? [],
+      );
+      expect(inputs).toHaveLength(10);
+      for (const input of inputs) {
+        expect(typeof input === "string" && JSON.parse(input)).toBeInstanceOf(Array);
+      }
+    });
+  });
+
+  describe("when many small parts make a JSON value long", () => {
+    it("cuts that value as one text and keeps the other spans whole", () => {
+      const rows = Array.from({ length: 20_000 }, (_, id) => ({ id, name: `item ${id}` }));
+      const letter = wordsOf({ name: "letter", characters: 8_000 });
+      const { digest, bytes } = shownOf(
+        spansOf([{ result: JSON.stringify(rows) }, { result: letter }]),
+      );
+
+      expect(bytes).toBeLessThanOrEqual(JUDGE_TRACE_MAX_BYTES);
+      expect(bytes).toBeGreaterThan(JUDGE_TRACE_MAX_BYTES * 0.9);
+      expect(digest).toContain(letter);
+      expect(digest).toContain("item 19999");
+      expect(isJudgePreviewValueCut(digest)).toBe(true);
+    });
+  });
+
+  describe("when the text is not English", () => {
+    /** @scenario "A trace is measured in bytes, as the judge measures it" */
+    it("keeps Japanese tool results within the same size, every span shown", () => {
+      const results = Array.from({ length: 200 }, (_, at) => ({
+        result: `${at} ${"返品の受付".repeat(198)}`,
+      }));
+      const { digest, bytes } = shownOf(spansOf(results));
+
+      expect(bytes).toBeLessThanOrEqual(JUDGE_TRACE_MAX_BYTES);
+      for (const at of results.keys()) expect(digest).toContain(`result: ${at} 返品`);
     });
   });
 
@@ -92,10 +192,10 @@ describe("fitSpansForJudge", () => {
     it("names the media and cuts no words", () => {
       const image = `data:image/png;base64,${"A".repeat(50_000)}`;
       const [only] = fitted({
-        list: [{ input: JSON.stringify({ image, text: "my receipt" }) }],
+        list: [{ input: JSON.stringify({ text: `my receipt: ${image}, is it paid?` }) }],
         max: 1_000,
       });
-      expect(only?.input).toBe('{"image":"[image/png, ~50000 bytes]","text":"my receipt"}');
+      expect(only?.input).toBe('{"text":"my receipt: [image/png, ~50000 bytes], is it paid?"}');
     });
   });
 });

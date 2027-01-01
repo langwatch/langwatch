@@ -108,10 +108,23 @@ Feature: LangWatch Judge (preview) as the scenario judge
   Scenario: A huge tool result gives up its middle, and no other span
     Given a run judged by LangWatch Judge (preview) whose tool results are 3 MB each
     When the scenario SDK's judge asks for its verdict
-    Then the longest values are cut to what fits 200,000 characters of trace, both their ends kept
+    Then the longest texts are cut until the trace digest fits 200,000 bytes, both their ends kept
     And each cut says in place how much is missing and not to read it as absent
     And every other span keeps its contents
-    And a trace within 200,000 characters is not cut at all
+    And a trace whose digest is within 200,000 bytes is not cut at all
+
+  @unit @regression
+  Scenario: A chat history sent again with every model call does not shorten a trace that fits
+    Given an agent that sends its whole chat as JSON with every model call
+    And the digest, which prints each repeated message once, is within 200,000 bytes
+    When the trace is fitted for LangWatch Judge (preview)
+    Then no value is cut, however long the repeats are together
+
+  @unit
+  Scenario: A trace is measured in bytes, as the judge measures it
+    Given 200 tool results of 990 Japanese characters each
+    When the trace is fitted for LangWatch Judge (preview)
+    Then the digest is within 200,000 bytes and still shows a part of every result
 
   @unit
   Scenario: A verdict read from shortened trace values says so

@@ -1,67 +1,173 @@
 /**
- * Fits a run's spans to what LangWatch Judge (preview) reads at once: the longest attribute values
- * give up their middle first, so one huge tool answer never costs the judge the other spans. A
- * trace that fits is left as it is, and every cut says in place that text is missing.
+ * Fits a run's spans to what LangWatch Judge (preview) reads at once. It measures the digest, which
+ * prints a repeated text once, so a trace that fits is left as it is. In a longer one the longest
+ * texts give up their middle first, and every cut says in place that text is missing.
  * @see modules/scenario/specs/judge-preview.feature
  */
 
-import type * as ScenarioRunner from "@langwatch/scenario";
+import * as ScenarioRunner from "@langwatch/scenario";
 import { judgePreviewValueCutMarkOf } from "@langwatch/scenario-contract";
 
 type JudgedSpan = ReturnType<ScenarioRunner.JudgeSpanCollector["getSpansForThread"]>[number];
 type Attributes = JudgedSpan["attributes"];
 type AttributeValue = Attributes[string];
 
-/** Under the judge's own budget (128,000 tokens, 256 KB at its densest), beside the chat. */
-export const JUDGE_TRACE_MAX_CHARACTERS = 200_000;
-/** What a value keeps however many there are; past it the judge shortens the whole text itself. */
-const MIN_VALUE_CHARACTERS = 400;
+/** Digest size in UTF-8, as the judge counts it: its 128,000 tokens at 2 bytes, less the chat. */
+export const JUDGE_TRACE_MAX_BYTES = 200_000;
+/** What a text keeps however many there are; past it the judge shortens the whole digest itself. */
+const MIN_TEXT_CHARACTERS = 400;
+/** The digest prints a shorter text again each time, a longer one only once. */
+const PRINTED_ONCE_FROM_CHARACTERS = 50;
+/** The search for the longest texts that fit stops when a next step would gain less than 5%. */
+const CLOSE_ENOUGH = 1.05;
 
 const MEDIA_DATA_URL = /data:([a-z]+\/[a-z0-9+.-]+);base64,([A-Za-z0-9+/=]+)/gi;
 
 export function fitSpansForJudge({
   spans,
-  maxCharacters = JUDGE_TRACE_MAX_CHARACTERS,
+  maxBytes = JUDGE_TRACE_MAX_BYTES,
 }: {
   spans: JudgedSpan[];
-  maxCharacters?: number;
+  maxBytes?: number;
 }): JudgedSpan[] {
-  if (limitOf({ texts: textsOf(spans), maxCharacters }) === undefined) return spans;
-  const light = mapTexts({ spans, change: withoutMediaData });
-  const limit = limitOf({ texts: textsOf(light), maxCharacters });
-  if (limit === undefined) return light;
-  return mapTexts({ spans: light, change: (text) => withoutMiddle({ text, limit }) });
-}
-
-/** The length every longer text is cut to so that all of them fit; undefined when they do. */
-function limitOf({
-  texts,
-  maxCharacters,
-}: {
-  texts: ReadonlySet<string>;
-  maxCharacters: number;
-}): number | undefined {
-  const lengths = [...texts].map((text) => text.length).toSorted((a, b) => a - b);
-  let left = maxCharacters;
-  for (const [at, length] of lengths.entries()) {
-    const share = Math.floor(left / (lengths.length - at));
-    if (length > share) return Math.max(share, MIN_VALUE_CHARACTERS);
-    left -= length;
-  }
-  return undefined;
-}
-
-/** Each text once: the digest prints a repeated one as a reference to the first. */
-function textsOf(spans: readonly JudgedSpan[]): ReadonlySet<string> {
-  const texts = new Set<string>();
-  mapTexts({
+  const fits = (candidate: JudgedSpan[]) => digestBytesOf(candidate) <= maxBytes;
+  if (fits(spans)) return spans;
+  let hasMedia = false;
+  const light = mapTexts({
     spans,
     change: (text) => {
-      texts.add(text);
-      return text;
+      const words = withoutMediaData(text);
+      hasMedia ||= words !== text;
+      return words;
     },
   });
-  return texts;
+  if (hasMedia && fits(light)) return light;
+
+  const known: KnownTexts = { json: new Map(), cutAsOneAt: new Map() };
+  const cutTo = (limit: number) =>
+    mapTexts({ spans: light, change: shortenerOf({ limit, known }) });
+  let [fitting, tooLong] = [MIN_TEXT_CHARACTERS, Math.max(maxBytes, MIN_TEXT_CHARACTERS)];
+  let best = cutTo(fitting);
+  if (!fits(best)) return best;
+  while (tooLong / fitting > CLOSE_ENOUGH) {
+    const limit = Math.round(Math.sqrt(fitting * tooLong));
+    const candidate = cutTo(limit);
+    if (fits(candidate)) [fitting, best] = [limit, candidate];
+    else tooLong = limit;
+  }
+  return best;
+}
+
+function digestBytesOf(spans: JudgedSpan[]): number {
+  return Buffer.byteLength(ScenarioRunner.judgeSpanDigestFormatter.format(spans));
+}
+
+interface Shortened {
+  text: string;
+  /** Characters the digest prints for it the first time, and for every repeat after that. */
+  first: number;
+  repeat: number;
+}
+
+/** What one search learns about a text and every next limit can use again. */
+interface KnownTexts {
+  json: Map<string, unknown>;
+  /** The highest limit so far at which a JSON text had to be cut as one text. */
+  cutAsOneAt: Map<string, number>;
+}
+
+/**
+ * Cuts texts to `limit`. JSON is opened as the digest opens it and its inner texts are cut, so it
+ * stays JSON and repeats are still found. JSON made long by many small parts is cut as one text.
+ */
+function shortenerOf({
+  limit,
+  known,
+}: {
+  limit: number;
+  known: KnownTexts;
+}): (text: string) => string {
+  const done = new Map<string, Shortened>();
+  const shorten = (text: string): Shortened => {
+    if (text.length < PRINTED_ONCE_FROM_CHARACTERS) {
+      return { text, first: text.length, repeat: text.length };
+    }
+    const before = done.get(text);
+    if (before) return { ...before, first: before.repeat };
+    const shortened = shortenJson(text) ?? asOneText(text);
+    done.set(text, shortened);
+    return shortened;
+  };
+  const asOneText = (text: string): Shortened => {
+    const cut = withoutMiddle({ text, limit });
+    return { text: cut, first: cut.length, repeat: 0 };
+  };
+  const shortenJson = (text: string): Shortened | undefined => {
+    if (limit <= (known.cutAsOneAt.get(text) ?? 0)) return undefined;
+    if (!known.json.has(text)) known.json.set(text, jsonOf(text));
+    const json = known.json.get(text);
+    if (json === undefined) return undefined;
+    const shortened = withShorterParts({ text, json, shorten });
+    // Twice, so that one inner text cut to the limit does not cut the JSON around it as well.
+    if (shortened.first <= 2 * limit) return shortened;
+    known.cutAsOneAt.set(text, limit);
+    return undefined;
+  };
+  return (text) => shorten(text).text;
+}
+
+/** A JSON text with its inner texts shortened, and what the digest prints of it. */
+function withShorterParts({
+  text,
+  json,
+  shorten,
+}: {
+  text: string;
+  json: unknown;
+  shorten: (part: string) => Shortened;
+}): Shortened {
+  let [notPrinted, notRepeated, isCut] = [0, 0, false];
+  const shorter = mapJsonTexts({
+    json,
+    change: (part) => {
+      if (part.length < PRINTED_ONCE_FROM_CHARACTERS) return part;
+      const shortened = shorten(part);
+      notPrinted += shortened.text.length - shortened.first;
+      notRepeated += shortened.text.length - shortened.repeat;
+      isCut ||= shortened.text !== part;
+      return shortened.text;
+    },
+  });
+  const whole = isCut ? JSON.stringify(shorter) : text;
+  return { text: whole, first: whole.length - notPrinted, repeat: whole.length - notRepeated };
+}
+
+function jsonOf(text: string): unknown {
+  const trimmed = text.trim();
+  const isJson =
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"));
+  if (!isJson) return undefined;
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function mapJsonTexts({
+  json,
+  change,
+}: {
+  json: unknown;
+  change: (text: string) => string;
+}): unknown {
+  if (typeof json === "string") return change(json);
+  if (Array.isArray(json)) return json.map((item) => mapJsonTexts({ json: item, change }));
+  if (json === null || typeof json !== "object") return json;
+  return Object.fromEntries(
+    Object.entries(json).map(([key, item]) => [key, mapJsonTexts({ json: item, change })]),
+  );
 }
 
 function mapTexts({
