@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable canonical log capability shared by process features.
 
-Peers call these through the token, declared at `../contract/src/log.api.ts:32`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/log.api.ts:39`; nothing else in this package is public.
 
 #### `prepareCanonicalLogRecords`
 
@@ -44,6 +44,14 @@ Sends prepared records onto the `log_processing` pipeline for durable storage.
 
 ```typescript
 recordCanonicalLogRecords(records: readonly CanonicalLogRecord[]): Promise<void>;
+```
+
+#### `countStoredLogContent`
+
+One project's stored log records that hold a field of a dropped category, for staff (ADR-202). Reads field names, never a value; a record the drop already ran on is left out.
+
+```typescript
+countStoredLogContent(input: StoredContentQuery): Promise<StoredLogContent>;
 ```
 
 ## REST transport

@@ -7,6 +7,7 @@ import {
   parseValueAlertRule,
   VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES,
   VALUE_ALERT_DEFAULT_MIN_RESULTS,
+  type AlertType,
   type NotificationCadence,
   type TriggerMatchPlan,
   type TriggerTemplateDraft,
@@ -48,6 +49,13 @@ export function shouldProposeValueShape({
     matchesPerDay > VALUE_SHAPE_ADVICE_PER_DAY
   );
 }
+
+/** A query an alert on a rate can start from: one number, over the alert's own window. */
+export const VALUE_QUERY_EXAMPLE = [
+  "SELECT countIf(ContainsErrorStatus) / count() AS value",
+  "FROM traces",
+  "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+].join("\n");
 
 /** "about 1,200", the way the estimate line says a daily count. */
 export function aboutWords(perDay: number): string {
@@ -103,6 +111,7 @@ export function buildStatementUpsert({
   rule,
   cadence,
   templates,
+  alertType,
 }: {
   projectId: string;
   triggerId: string | undefined;
@@ -115,6 +124,8 @@ export function buildStatementUpsert({
   cadence: NotificationCadence;
   /** The stored trigger's message templates, kept on an edit; none for a new trigger. */
   templates?: TriggerTemplateDraft | undefined;
+  /** The stored severity, kept on an edit; none for a new trigger. */
+  alertType?: AlertType | null | undefined;
 }) {
   return {
     projectId,
@@ -126,6 +137,7 @@ export function buildStatementUpsert({
     monitorId: monitorId ?? null,
     actionParams: actionParamsOf(delivery),
     templates: templates ?? {},
+    ...(alertType ? { alertType } : {}),
     ...(isValue ? { valueAlert: rule } : { notificationCadence: cadence }),
   };
 }

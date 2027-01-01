@@ -43,7 +43,7 @@ import { handleEvaluationAlertTriggerMatch } from "../evaluation-alert-trigger-m
 import { handleTraceAlertTriggerMatch } from "../trace-alert-trigger-match.subscriber.ts";
 
 /** A settle-window boundary for a 30s debounce, so NOW..NOW+29s share one bucket. */
-const NOW = 1_800_000_000_000;
+const NOW = Date.UTC(2099, 0, 1);
 const TENANT = "project-1";
 
 type Match = TriggerMatchRecordedEventData & { tenantId: string; occurredAt: number };

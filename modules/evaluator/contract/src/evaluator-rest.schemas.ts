@@ -15,7 +15,7 @@ import {
   evaluatorVersionSelectorSchema,
 } from "./evaluator-version.ts";
 import { evaluatorPersonViewSchema, evaluatorTypeSchema } from "./evaluator.ts";
-import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
+import { AVAILABLE_EVALUATORS, refusedEvaluatorTypeMessage } from "./evaluators.ts";
 
 const evaluatorWireFieldSchema = z.object({
   identifier: z.string(),
@@ -171,13 +171,12 @@ function refineBuiltInConfig(config: Record<string, unknown>, ctx: z.RefinementC
     return;
   }
   if (!validEvaluatorTypes.includes(evaluatorType)) {
-    // The accepted set rides as `params`, which the boundary validator
-    // surfaces as `meta.expected`/`meta.received`. The message never inlines
-    // it, because prose is what gets truncated on its way to a model.
+    // The accepted set rides as `params`, surfaced as `meta.expected`/`meta.received`. The message
+    // never inlines it, because prose is what gets truncated on its way to a model.
     ctx.addIssue({
       code: "custom",
       path: ["config", "evaluatorType"],
-      message: `Unknown evaluatorType "${evaluatorType}". Pick one of the types in this error's expected list and retry.`,
+      message: refusedEvaluatorTypeMessage(evaluatorType),
       params: {
         expected: [...validEvaluatorTypes].toSorted(),
         received: evaluatorType,
@@ -309,6 +308,42 @@ export interface EvaluatorVersionsRestParamsSchema extends Named<
 > {}
 export const evaluatorVersionsRestParamsSchema: EvaluatorVersionsRestParamsSchema =
   evaluatorVersionsRestParamsSchemaDefinition;
+
+const evaluatorVersionRestParamsSchemaDefinition = z.object({
+  evaluatorId: z.string().min(1).describe("The evaluator id."),
+  version: z.coerce.number().int().positive().describe("The version number to restore."),
+});
+export interface EvaluatorVersionRestParamsSchema extends Named<
+  typeof evaluatorVersionRestParamsSchemaDefinition
+> {}
+export const evaluatorVersionRestParamsSchema: EvaluatorVersionRestParamsSchema =
+  evaluatorVersionRestParamsSchemaDefinition;
+
+const evaluatorRestoreRestBodySchemaDefinition = z.object({
+  commitMessage: z
+    .string()
+    .max(500)
+    .optional()
+    .describe('A note kept on the version this saves. Left out, it says "Restored version N".'),
+});
+export interface EvaluatorRestoreRestBodySchema extends Named<
+  typeof evaluatorRestoreRestBodySchemaDefinition
+> {}
+export const evaluatorRestoreRestBodySchema: EvaluatorRestoreRestBodySchema =
+  evaluatorRestoreRestBodySchemaDefinition;
+
+const evaluatorRestoreResponseSchemaDefinition = z.object({
+  saved: z
+    .boolean()
+    .describe("False when the evaluator already was that version, so no new version was saved."),
+  restoredVersion: z.number().int().describe("The version number whose content is now the latest."),
+  evaluator: evaluatorWireSchema.describe("The evaluator as it now stands, at its latest version."),
+});
+export interface EvaluatorRestoreResponseSchema extends Named<
+  typeof evaluatorRestoreResponseSchemaDefinition
+> {}
+export const evaluatorRestoreResponseSchema: EvaluatorRestoreResponseSchema =
+  evaluatorRestoreResponseSchemaDefinition;
 
 const evaluatorLabelRestParamsSchemaDefinition = z.object({
   evaluatorId: z.string().min(1).describe("The evaluator id."),

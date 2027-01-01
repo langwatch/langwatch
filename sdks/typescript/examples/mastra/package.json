@@ -51,7 +51,7 @@
     "proxy-addr": ">=2.0.8 <3",
     "qs": ">=6.17.0 <7",
     "readdir-glob": {
-      "minimatch": "11.0.9"
+      "minimatch": "11.0.19"
     },
     "shell-quote": ">=1.11.0 <2",
     "uuid": ">=11.1.1 <12"

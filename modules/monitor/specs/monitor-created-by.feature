@@ -31,6 +31,11 @@ Feature: Monitors record who created and last changed them
     When a user creates, updates, toggles or deletes a monitor through the tRPC procedures
     Then each change is written to the audit log under "monitors.*"
 
+  @unit
+  Scenario: Accepting the price of PII checks is audited on the organization
+    When an admin accepts the price of PII checks from a project
+    Then the change is written to the audit log of the project's organization
+
   @integration
   Scenario: The online evaluations list shows who created each monitor
     Given a monitor created by "Ada"

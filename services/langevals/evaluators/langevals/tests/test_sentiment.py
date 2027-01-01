@@ -47,7 +47,7 @@ def _evaluate_with_mock_embeddings(
         return response
 
     with patch("langevals_langevals.sentiment.litellm") as mock_litellm, \
-         patch("langevals_langevals.sentiment.get_max_tokens", return_value=8192):
+         patch("langevals_langevals.sentiment.model_max_tokens", return_value=8192):
         mock_litellm.embedding = mock_embedding
         mock_litellm.encode = MagicMock(side_effect=lambda model, text: list(range(len(text.split()))))
         mock_litellm.decode = MagicMock(side_effect=lambda model, tokens: " ".join(["word"] * len(tokens)))

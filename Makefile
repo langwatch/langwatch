@@ -44,7 +44,7 @@ help:
 	@echo ""
 	@echo "  Lint (deterministic house rules — no AI involved):"
 	@echo "    make lint-rules                     semgrep over the whole repo (oxlint is pnpm lint)"
-	@echo "    make lint-rules-changed             ...over lines this branch changed (what CI reports)"
+	@echo "    make lint-rules-changed             ...over lines this branch changed (as CodeRabbit does)"
 	@echo "    make lint-rules-test                prove the semgrep ruleset parses"
 	@echo "    make go-lint                        golangci-lint at the pinned version CI uses"
 	@echo "    make go-lint-changed                ...uncommitted edits only"
@@ -224,10 +224,8 @@ test-scripts-run:
 # plane stops compiling when a Go service gains a code with no presentation.
 # Run after adding or renaming a `herr.Code(...)` const — and after EDITING one's
 # doc comment, which the generator copies into the emitted file, so a reworded
-# sentence fails `generated` in CI exactly like a new code does.
-# `herrgen-check` is the
-# drift check, and go-ci.yaml's `generated` job calls this same target, so what
-# CI runs and what you run cannot drift apart.
+# sentence fails CI exactly like a new code does. `herrgen-check` is the drift
+# check, and go-ci.yaml's `lint` job calls this same target.
 herrgen:
 	@$(NX) run go-cmd:herrgen --outputStyle=static
 

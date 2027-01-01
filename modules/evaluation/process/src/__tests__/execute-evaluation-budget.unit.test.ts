@@ -37,10 +37,24 @@ const cappedMonitor = (updatedAt?: Date) =>
     ...(updatedAt ? { updatedAt } : {}),
   });
 
+const OWN_DECISIONS = "openai/decisions:gpt-6-luna";
+
 /** The real execution path over a gateway answering as told. */
-function harness(input: Parameters<typeof budgetHarness>[0] = {}) {
+function harness({
+  selfHostedModel,
+  ownDecisionModel,
+  ...input
+}: NonNullable<Parameters<typeof budgetHarness>[0]> & {
+  selfHostedModel?: string;
+  ownDecisionModel?: string;
+} = {}) {
   const budget = budgetHarness(input);
-  const deps = buildExecutionDeps({ monitor: cappedMonitor(), executionResult: JUDGED });
+  const deps = buildExecutionDeps({
+    monitor: cappedMonitor(),
+    executionResult: JUDGED,
+    ...(selfHostedModel === undefined ? {} : { selfHostedModel }),
+    ...(ownDecisionModel === undefined ? {} : { ownDecisionModel }),
+  });
   const intent = EvaluationExecutionIntentService.create({ ...deps, budgets: budget.budgets });
   let sequence = 0;
   return {
@@ -368,18 +382,61 @@ describe("an online evaluation under a blocking budget that is spent", () => {
   });
 
   /** @scenario "A check that calls no model is never stopped" */
-  it.each(["langevals/valid_format", "lingua/language_detection"])(
-    "runs %s without asking",
-    async (checkType) => {
-      const run = harness({ answer: budgetSpent() });
-      run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });
+  it("runs a format check without asking", async () => {
+    const run = harness({ answer: budgetSpent() });
+    const checkType = "langevals/valid_format";
+    run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });
 
-      await run.evaluate();
+    await run.evaluate();
 
-      expect(run.judge).toHaveBeenCalledTimes(1);
-      expect(run.channel.checked).toEqual([]);
-    },
-  );
+    expect(run.judge).toHaveBeenCalledTimes(1);
+    expect(run.channel.checked).toEqual([]);
+  });
+
+  /** @scenario "An online evaluation naming a retired evaluator counts toward the caps and budgets" */
+  /** @scenario "The budget and the variables of an unmoved online evaluation are its judge's" */
+  it.each([
+    { install: { ownDecisionModel: OWN_DECISIONS }, model: OWN_DECISIONS },
+    { install: { selfHostedModel: "openai/gpt-5-mini" }, model: "openai/gpt-5-mini" },
+  ])("stops a retired evaluator a spent budget of $model covers", async ({ install, model }) => {
+    const run = harness({ answer: budgetSpent(), ...install });
+    const checkType = "lingua/language_detection";
+    run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });
+
+    await run.evaluate();
+
+    expect(run.judge).not.toHaveBeenCalled();
+    expect(run.channel.checked).toEqual([expect.objectContaining({ model })]);
+  });
+
+  /** @scenario "A judge saved without a model is stopped by the budgets of the project's model" */
+  it("asks for the project's model where an LLM judge names none", async () => {
+    const run = harness({ answer: budgetSpent(), selfHostedModel: "openai/gpt-5-mini" });
+    const checkType = "langevals/llm_boolean";
+    const parameters = { prompt: "Is the answer polite?" };
+    run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType, parameters });
+
+    await run.evaluate();
+
+    expect(run.judge).not.toHaveBeenCalled();
+    expect(run.channel.checked).toEqual([expect.objectContaining({ model: "openai/gpt-5-mini" })]);
+  });
+
+  it("says which saved judge asks, so a moved one is known", async () => {
+    const run = harness({ answer: budgetSpent(), selfHostedModel: "openai/gpt-5-mini" });
+    const asked = vi.spyOn(run.deps.retiredJudges, "askedModelOf");
+    const monitor = { ...cappedMonitor(), checkType: "langevals/llm_boolean" };
+    const parameters = { prompt: "Is the answer polite?" };
+    run.deps.monitors.getById.mockResolvedValue({
+      ...monitor,
+      parameters,
+      evaluatorId: "evaluator-moved",
+    });
+
+    await run.evaluate();
+
+    expect(asked).toHaveBeenCalledWith(expect.objectContaining({ evaluatorId: "evaluator-moved" }));
+  });
 
   /** @scenario "A guardrail is charged but never stopped" */
   it("judges a guardrail without asking", async () => {

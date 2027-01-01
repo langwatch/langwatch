@@ -133,7 +133,10 @@ function failedResult({
   caller: ScenarioHookCaller;
 }): ScenarioHookResult {
   const message = error instanceof Error ? error.message : String(error);
-  span.setStatus({ code: SpanStatusCode.ERROR, message });
+  span.setStatus({
+    code: SpanStatusCode.ERROR,
+    message: error instanceof Error ? error.name : typeof error,
+  });
   const refused = codeOf(error) === "hook_refused";
   return {
     ...base(statusOf(error)),

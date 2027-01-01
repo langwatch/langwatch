@@ -554,3 +554,11 @@ Feature: Enterprise billing compatibility
     Given two organizations with subscriptions created in October and in November
     When the subscriptions created in November are read
     Then both organizations' November subscriptions are answered and no October one
+
+  @unit
+  Scenario: Every active subscription of an organization is answered
+    Given an organization with an active Growth subscription and a newer active Free one
+    And a cancelled and a pending subscription
+    When another module asks for its active subscriptions
+    Then both active ones are answered, the newer first
+    And each says whether it is paused because it was not paid for 21 days

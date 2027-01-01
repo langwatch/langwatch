@@ -219,6 +219,21 @@ export function isClickHousePostgresConnectionError(error: unknown): boolean {
   return raisedServerError({ error, variants: [POSTGRESQL_CONNECTION_FAILURE] });
 }
 
+/** PostgreSQL's words for a role at its CONNECTION LIMIT; it translates them, as below. */
+const POSTGRES_ROLE_LIMIT_MESSAGE = /FATAL:\s+too many connections for role /;
+
+/**
+ * True when PostgreSQL refused an engine table's connection because the login holds all it may.
+ * Refused at once and before a row was read, so the same statement passes once others finish.
+ */
+export function isClickHousePostgresConnectionLimitError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    isClickHousePostgresConnectionError(error) &&
+    POSTGRES_ROLE_LIMIT_MESSAGE.test(serverExceptionText(error.message))
+  );
+}
+
 /**
  * The server's own exception text. Under `FORMAT JSON` a failed run's message can be the whole
  * response body, so it is parsed: a row or a query quoted in the body is never read as the error.

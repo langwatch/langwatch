@@ -25,9 +25,14 @@ vi.mock("ora", () => ({
   }),
 }));
 
+import { EvaluatorsApiService } from "@/client-sdk/services/evaluators";
+
 import { applyOutputContext, resolveOutputOptions } from "../../../utils/output";
+import { applyMonitorTemplateCommand } from "../applyTemplate";
 import { checkMonitorQueryCommand } from "../checkQuery";
 import { createMonitorCommand } from "../create";
+import { getMonitorCommand } from "../get";
+import { listMonitorTemplatesCommand } from "../templates";
 import { updateMonitorCommand } from "../update";
 
 class ProcessExitError extends Error {}
@@ -731,5 +736,245 @@ describe("updateMonitorCommand()", () => {
       evaluatorId: "evaluator_2",
       checkType: "langevals/llm_boolean",
     });
+  });
+});
+
+const VIP = { field: "metadata.labels", rule: "contains", value: "vip" };
+const PRO = { field: "metadata.value", key: "plan", rule: "is", value: "pro" };
+const printedOf = (result: unknown): string => {
+  vi.mocked(console.log).mockClear();
+  (result as { table: () => void }).table();
+  return vi
+    .mocked(console.log)
+    .mock.calls.map((call) => String(call[0] ?? ""))
+    .join("\n");
+};
+
+describe("--only-when", () => {
+  /** @scenario Set the conditions a match must also meet */
+  it("counts, saves, shows and removes the conditions", async () => {
+    const onlyWhen = JSON.stringify([VIP, PRO]);
+    const api = platform({
+      "GET /api/v1/monitors/monitor_1": () => ({
+        body: savedMonitor({ preconditions: [VIP, PRO], createdAt: "2026-12-01T00:00:00Z" }),
+      }),
+    });
+
+    await checkMonitorQueryCommand({ evaluatorId: "evaluator_1", onlyWhen });
+    await createMonitorCommand("Helpful", { evaluatorId: "evaluator_1", onlyWhen });
+    await updateMonitorCommand("monitor_1", { onlyWhen: "none" });
+    const read = await getMonitorCommand("monitor_1");
+
+    expect(api.bodyOf("POST /api/v1/monitors/estimate")?.preconditions).toEqual([VIP, PRO]);
+    expect(api.created()?.preconditions).toEqual([VIP, PRO]);
+    expect(api.patched()).toEqual({ preconditions: [] });
+    expect(printedOf(read)).toContain(
+      'metadata.labels contains "vip" and metadata.value.plan is "pro"',
+    );
+  });
+
+  /** @scenario Set the conditions a match must also meet */
+  it("refuses conditions alone on a saved batch, and still clears them", async () => {
+    const api = platform({
+      "GET /api/v1/monitors/monitor_1": () => ({ body: savedMonitor({ level: "batch" }) }),
+    });
+
+    const onlyWhen = JSON.stringify([VIP]);
+    const error = await failureOf(() => updateMonitorCommand("monitor_1", { onlyWhen }));
+
+    expect(error).toMatchObject({ code: "validation_error", meta: { fields: ["onlyWhen"] } });
+    expect(api.patched()).toBeUndefined();
+    await updateMonitorCommand("monitor_1", { onlyWhen: "none" });
+    expect(api.patched()).toEqual({ preconditions: [] });
+  });
+
+  /** @scenario Set the conditions a match must also meet */
+  it("shows a monitor whose saved condition cannot be read", async () => {
+    const preconditions = [null, VIP];
+    platform({
+      "GET /api/v1/monitors/monitor_1": () => ({
+        body: savedMonitor({ preconditions, createdAt: "2026-12-01T00:00:00Z" }),
+      }),
+    });
+
+    expect(printedOf(await getMonitorCommand("monitor_1"))).toContain(
+      'a condition that cannot be read and metadata.labels contains "vip"',
+    );
+  });
+
+  /** @scenario Set the conditions a match must also meet */
+  it.each([
+    ["text that is not JSON", { onlyWhen: "vip" }],
+    ["one condition outside a list", { onlyWhen: JSON.stringify(VIP) }],
+    ["a condition without a value", { onlyWhen: '[{"field":"input","rule":"is"}]' }],
+    ["a batch", { onlyWhen: JSON.stringify([VIP]), level: "batch" }],
+  ])("refuses %s before any request", async (_what, flags) => {
+    const api = platform();
+
+    const error = await failureOf(() => checkMonitorQueryCommand(flags));
+
+    expect(error).toMatchObject({ code: "validation_error", meta: { fields: ["onlyWhen"] } });
+    expect(api.sent).toEqual([]);
+  });
+});
+
+describe("--disabled", () => {
+  /** @scenario Create a monitor switched off */
+  it("saves it switched off and says how to start it", async () => {
+    const api = platform();
+
+    const result = await createMonitorCommand("Helpful", {
+      evaluatorId: "evaluator_1",
+      disabled: true,
+    });
+
+    expect(api.created()).toMatchObject({ enabled: false });
+    expect(api.sent.some(({ route }) => route.endsWith("/toggle"))).toBe(false);
+    expect(printedOf(result)).toContain("langwatch monitor update monitor_1 --enabled true");
+  });
+
+  /** @scenario Create a monitor switched off */
+  it("switches it off on an older LangWatch that started it", async () => {
+    const api = platform({
+      "POST /api/v1/monitors": () => ({ status: 201, body: savedMonitor({ enabled: true }) }),
+      "POST /api/v1/monitors/monitor_1/toggle": () => ({ body: { enabled: false } }),
+    });
+
+    const result = await createMonitorCommand("Helpful", {
+      evaluatorId: "evaluator_1",
+      disabled: true,
+    });
+
+    expect(api.bodyOf("POST /api/v1/monitors/monitor_1/toggle")).toEqual({ enabled: false });
+    expect(dataOf(result).enabled).toBe(false);
+    expect(printedOf(result)).toContain("it may have judged a few items");
+  });
+
+  /** @scenario Create a monitor switched off */
+  it("keeps the id and how to stop it when switching it off fails", async () => {
+    platform({
+      "POST /api/v1/monitors": () => ({ status: 201, body: savedMonitor({ enabled: true }) }),
+      "POST /api/v1/monitors/monitor_1/toggle": () => ({ status: 500, body: { error: "down" } }),
+    });
+    const flags = { evaluatorId: "evaluator_1", disabled: true };
+
+    const error = await failureOf(() => createMonitorCommand("Helpful", flags));
+
+    expect(error).toMatchObject({
+      meta: { monitorId: "monitor_1", next: "langwatch monitor update monitor_1 --enabled false" },
+    });
+    expect(error.message).toContain("may be running");
+  });
+});
+
+describe("the template commands", () => {
+  const templates = [
+    {
+      id: "task-resolved",
+      name: "Task resolved",
+      question: "Was it solved?",
+      level: "conversation",
+    },
+    {
+      id: "required-tool-called",
+      name: "Required tool called",
+      question: "Was the tool called?",
+      level: "trace",
+      span: { kind: "tool", example: "search" },
+    },
+  ];
+
+  /** @scenario List the templates */
+  it("lists the templates and the tool spans", async () => {
+    platform({
+      "GET /api/v1/monitors/template-span-names": () => ({
+        body: { names: [{ name: "search_orders", count: 4 }] },
+      }),
+    });
+    vi.spyOn(EvaluatorsApiService.prototype, "listTemplates").mockResolvedValue(templates as never);
+
+    const result = await listMonitorTemplatesCommand();
+
+    const printed = printedOf(result);
+    expect(printed).toMatch(/required-tool-called.*--span.*Was the tool called/);
+    expect(printed).toContain("search_orders");
+    expect(printed).toContain("langwatch monitor apply-template");
+    expect(dataOf(result)).toMatchObject({ templates, spanNames: [{ name: "search_orders" }] });
+  });
+
+  /** @scenario List the templates */
+  it("lists the templates when the tool spans cannot be read", async () => {
+    platform({
+      "GET /api/v1/monitors/template-span-names": () => ({ status: 500, body: { error: "down" } }),
+    });
+    vi.spyOn(EvaluatorsApiService.prototype, "listTemplates").mockResolvedValue(templates as never);
+
+    const result = await listMonitorTemplatesCommand();
+
+    expect(dataOf(result)).toMatchObject({ spanNames: null });
+    expect(printedOf(result)).toMatch(/task-resolved[\s\S]*could not be read/);
+  });
+
+  /** @scenario Turn a template on */
+  it("turns one on and answers its ids", async () => {
+    const created = {
+      templateId: "required-tool-called",
+      monitorId: "monitor_9",
+      evaluatorId: "evaluator_9",
+      name: "Required tool called",
+    };
+    const api = platform({
+      "POST /api/v1/monitors/templates/apply": () => ({
+        status: 201,
+        body: { created: [created] },
+      }),
+    });
+
+    const result = await applyMonitorTemplateCommand("required-tool-called", {
+      span: "search_orders",
+    });
+
+    expect(api.bodyOf("POST /api/v1/monitors/templates/apply")).toEqual({
+      templates: [{ templateId: "required-tool-called", span: "search_orders" }],
+    });
+    expect(dataOf(result)).toEqual(created);
+    expect(printedOf(result)).toContain("langwatch monitor update monitor_9 --enabled false");
+  });
+
+  /** @scenario Turn a template on */
+  it("keeps the platform's error when the span is missing", async () => {
+    platform({
+      "POST /api/v1/monitors/templates/apply": () => ({
+        status: 422,
+        body: { code: "monitor_template_needs_span", message: "Name a span" },
+      }),
+    });
+
+    const error = await failureOf(() => applyMonitorTemplateCommand("required-tool-called", {}));
+
+    expect(error.code).toBe("monitor_template_needs_span");
+    expect(error).toMatchObject({
+      suggestions: [expect.stringContaining("Pass --span <name>")],
+    });
+  });
+});
+
+describe("a cost with no price", () => {
+  /** @scenario Check a query that matches less than once a day */
+  it("says why when the platform does", async () => {
+    platform({
+      "POST /api/v1/monitors/estimate": () => ({
+        body: {
+          ...COUNTED,
+          costPerCallUsd: null,
+          costPerDayUsd: null,
+          pricing: { basis: "unpriced", detail: "own_unavailable" },
+        },
+      }),
+    });
+
+    const result = await checkMonitorQueryCommand({ evaluatorId: "evaluator_1" });
+
+    expect(printedOf(result)).toContain("unknown, this model can't run here");
   });
 });

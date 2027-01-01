@@ -15,7 +15,7 @@ together: **a screen renders a failure from the code-keyed registry, never from 
 
 `@langwatch/react-rum` correlates browser traces with backend traces (ADR 058, `dev/docs/adr/058-full-stack-trace-correlation-browser-rum.md`).
 It exports `startBrowserTracing`, `startBrowserErrorCapture`, `startNavigationSpan`, `NavigationContextManager`, the session
-helpers and the constants (`RUM_DEFAULT_SAMPLE_RATIO`, `RUM_TRACES_PATH`, `RUM_SESSION_HEADER`).
+helpers and the constants (`RUM_DEFAULT_SAMPLE_RATIO`, `RUM_TRACES_PATH`, `RUM_MAX_SPANS`).
 
 - It is on by default wherever a collector is configured. Console errors, uncaught errors and rejected promises leave as
   `browser.error` spans through our RUM endpoint, which forwards them to the collector over OTLP and to PostHog when PostHog is configured.

@@ -8,8 +8,11 @@ import type { Instant } from "@langwatch/time";
 import { DEFAULT_PII_REDACTION_LEVEL } from "@langwatch/trace-contract";
 
 import {
+  lateReportSpanAttributes,
+  lateReportSpanId,
   settlementSpanAttributes,
   settlementSpanId,
+  unreportedSpanAttributes,
 } from "../../../rules/gateway-realtime-settlement-span.rules.ts";
 
 const logger = createLogger("langwatch:gateway:realtime-settlement-span");
@@ -53,23 +56,84 @@ export class GatewayRealtimeSettlementSpanService {
 
   private constructor() {}
 
-  /**
-   * Records what a voice session used, in the trace the mint opened. Never throws: the money is
-   * already on the spend record by the time this runs, so a failure here costs a visible number
-   * rather than a charge, and raising would roll back an already-accepted settlement.
-   */
+  /** Records what a voice session used, in the trace the mint opened. */
   async recordRealtimeSessionSpan(params: {
     session: GatewayRealtimeSessionRecord;
     usage: SpendUsage;
     costNanoUsd: number;
+    unpricedModel?: string | undefined;
     durationMs: number;
     occurredAt: Instant;
-    /**
-     * Absent on a deployment that composes no trace storage. The settlement
-     * span is then not written, which is the honest answer: there is no trace
-     * to write it into. The spend record is unaffected either way.
-     */
     spanIngestion?: GatewaySpanIngestion | undefined;
+  }): Promise<void> {
+    const endMs = params.occurredAt.epochMilliseconds;
+
+    await this.ingest({
+      session: params.session,
+      spanId: settlementSpanId(params.session.id),
+      startMs: Math.max(0, endMs - Math.max(0, params.durationMs)),
+      endMs,
+      attributes: settlementSpanAttributes(params),
+      spanIngestion: params.spanIngestion,
+    });
+  }
+
+  /**
+   * Marks a session that closed with no usage reported. When the call ended is not known, so
+   * the span sits at the mint and lengthens the trace by nothing.
+   */
+  async recordUnreportedSessionSpan(params: {
+    session: GatewayRealtimeSessionRecord;
+    spanIngestion?: GatewaySpanIngestion | undefined;
+  }): Promise<void> {
+    const mintedMs = params.session.mintedAt.epochMilliseconds;
+
+    await this.ingest({
+      session: params.session,
+      spanId: settlementSpanId(params.session.id),
+      startMs: mintedMs,
+      endMs: mintedMs,
+      attributes: unreportedSpanAttributes(params),
+      spanIngestion: params.spanIngestion,
+    });
+  }
+
+  /** Records one report of a session whose settlement span already said its usage was missing. */
+  async recordLateReportSpan(params: {
+    session: GatewayRealtimeSessionRecord;
+    reportKey: string;
+    usage: SpendUsage;
+    costNanoUsd: number;
+    unpricedModel?: string | undefined;
+    /** How long the caller says the call ran; zero when it did not say. */
+    durationMs: number;
+    spanIngestion?: GatewaySpanIngestion | undefined;
+  }): Promise<void> {
+    const startMs = params.session.mintedAt.epochMilliseconds;
+
+    await this.ingest({
+      session: params.session,
+      spanId: lateReportSpanId({ sessionId: params.session.id, reportKey: params.reportKey }),
+      startMs,
+      endMs: startMs + Math.max(0, params.durationMs),
+      attributes: lateReportSpanAttributes(params),
+      spanIngestion: params.spanIngestion,
+    });
+  }
+
+  /**
+   * Writes one span into the trace the mint opened. Never throws: the money is already on the
+   * spend record, so a failure here costs a visible number rather than a charge, and raising
+   * would roll back an already-accepted settlement.
+   */
+  private async ingest(params: {
+    session: GatewayRealtimeSessionRecord;
+    spanId: string;
+    startMs: number;
+    endMs: number;
+    attributes: unknown[];
+    /** Absent on a deployment with no trace storage, where there is no trace to write into. */
+    spanIngestion: GatewaySpanIngestion | undefined;
   }): Promise<void> {
     const { session } = params;
     // No trace means the mint predates the trace id being carried, or the
@@ -78,14 +142,6 @@ export class GatewayRealtimeSettlementSpanService {
     if (!session.traceId) {
       return;
     }
-
-    const endMs = params.occurredAt.epochMilliseconds;
-    const startMs = Math.max(0, endMs - Math.max(0, params.durationMs));
-    const attributes = settlementSpanAttributes({
-      session,
-      usage: params.usage,
-      costNanoUsd: params.costNanoUsd,
-    });
 
     try {
       // ingestNormalizedSpan, not the raw command — the seam both OTLP and REST
@@ -101,12 +157,12 @@ export class GatewayRealtimeSettlementSpanService {
         tenantId: session.projectId,
         span: {
           traceId: session.traceId,
-          spanId: settlementSpanId(session.id),
+          spanId: params.spanId,
           name: SPAN_NAME,
           kind: 3,
-          startTimeUnixNano: String(startMs * 1_000_000),
-          endTimeUnixNano: String(endMs * 1_000_000),
-          attributes,
+          startTimeUnixNano: String(params.startMs * 1_000_000),
+          endTimeUnixNano: String(params.endMs * 1_000_000),
+          attributes: params.attributes,
           events: [],
           links: [],
           status: { message: null, code: null },

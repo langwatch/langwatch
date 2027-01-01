@@ -134,7 +134,7 @@ export function BudgetEditDrawer({ budget, onOpenChange, onSaved }: BudgetEditDr
             Name
             <FieldInfoTooltip
               description="The name shown in Usage and the audit log; renaming does not change the budget's scope or reset schedule."
-              docHref="/ai-gateway/budgets#creating-a-budget"
+              docHref="/ai-gateway/budgets#create-a-budget"
             />
           </Field.Label>
           <Input
@@ -169,7 +169,7 @@ export function BudgetEditDrawer({ budget, onOpenChange, onSaved }: BudgetEditDr
             Limit (USD)
             <FieldInfoTooltip
               description="Hard cap for the chosen window. Debits accrue in real time against provider-reported cost. Crossing the cap triggers the on_breach action (BLOCK or WARN)."
-              docHref="/ai-gateway/budgets#creating-a-budget"
+              docHref="/ai-gateway/budgets#create-a-budget"
             />
           </Field.Label>
           <Input
@@ -192,7 +192,7 @@ export function BudgetEditDrawer({ budget, onOpenChange, onSaved }: BudgetEditDr
             On breach
             <FieldInfoTooltip
               description="BLOCK: reject new requests with 402 budget_exceeded. WARN: trace annotation only, no user-facing error, which suits soft budgets where ops monitors spend without enforcing a hard cap."
-              docHref="/ai-gateway/budgets#on_breach"
+              docHref="/ai-gateway/budgets#block-and-warn"
             />
           </Field.Label>
           <NativeSelect.Root size="sm">

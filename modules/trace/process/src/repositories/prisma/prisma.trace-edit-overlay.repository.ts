@@ -3,7 +3,7 @@
  */
 import { generate } from "@langwatch/ksuid";
 import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
-import { fromDate } from "@langwatch/time";
+import { fromDate, type Instant } from "@langwatch/time";
 import type { TraceEditOverlayPatch } from "@langwatch/trace-contract";
 
 import {
@@ -135,5 +135,21 @@ export class PrismaTraceEditOverlayRepository extends TraceEditOverlayRepository
     await this.prisma.traceEditOverlay.deleteMany({
       where: { projectId, traceId },
     });
+  }
+
+  async deleteIfUnchanged({
+    projectId,
+    traceId,
+    updatedAt,
+  }: {
+    projectId: string;
+    traceId: string;
+    updatedAt: Instant;
+  }): Promise<boolean> {
+    const { count } = await this.prisma.traceEditOverlay.deleteMany({
+      where: { projectId, traceId, updatedAt: new Date(updatedAt.epochMilliseconds) },
+    });
+
+    return count > 0;
   }
 }

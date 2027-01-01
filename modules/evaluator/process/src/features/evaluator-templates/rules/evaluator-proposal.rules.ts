@@ -91,6 +91,7 @@ export function proposalSystemPrompt(): string {
     "prompt: start with 'Read {{variable}}.', then 'Answer true if' the bad case, then 'Answer false if'.",
     "A true answer fails the evaluation.",
     "name: at most 5 words, sentence case. question: one plain question a reader understands.",
+    "When an example already checks what the user describes, answer with that example as it is.",
     "Write in British English, without dashes as punctuation. Examples:",
     ...examples,
   ].join("\n");

@@ -35,7 +35,7 @@ function run({
     monitor: buildMonitor({
       id: "mon_unconfirmed",
       projectId: PROJECT,
-      checkType: "openai/moderation",
+      checkType: "presidio/pii_detection",
     }),
   });
   const intent = EvaluationExecutionIntentService.create({
@@ -63,7 +63,7 @@ function run({
       tenantId: PROJECT,
       evaluationId: "eval_unconfirmed",
       evaluatorId: "mon_unconfirmed",
-      evaluatorType: "openai/moderation",
+      evaluatorType: "presidio/pii_detection",
       evaluatorName: "Moderation",
       traceId: "trace_unconfirmed",
       isGuardrail: false,

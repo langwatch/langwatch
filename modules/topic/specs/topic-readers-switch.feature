@@ -81,6 +81,17 @@ Feature: The readers of a moved project's topics read its topic clustering evalu
     And the daily clustering's run intent runs the page as before
 
   @unit
+  Scenario: The daily clustering resumes for a moved project whose organization turns the editor flag off
+    Given the project's topic clustering evaluation still exists and is enabled
+    When its organization has release_online_evaluations_editor off, so no evaluation window runs
+    Then the project's topics no longer come from its evaluation until the flag is on again
+
+  @unit
+  Scenario: An unreadable editor flag leaves a moved project on its topic evaluation
+    When whether release_online_evaluations_editor is on cannot be read
+    Then the project's topics still come from its evaluation
+
+  @unit
   Scenario: Run topic clustering points a moved project to its evaluation instead of starting a run
     When a member asks for a topic clustering run on the project
     Then no clustering run is requested

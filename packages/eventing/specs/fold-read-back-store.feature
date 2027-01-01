@@ -203,6 +203,65 @@ Feature: Fold projections read back their own state
     Then the rejected write is counted against the cache's write errors
     And the read reports a plain cache miss, which no expiry preceded
 
+  # The entry of the state before is still there when its replacement is rejected. The fold keeps
+  # it: it records which events it holds, and the durable row may not.
+  Scenario: a reader outside the fold is not given a state older than the row
+    Given a fold cached a state, and a newer state was stored whose cache write was rejected
+    When a reader outside the fold asks the same process for the cached state
+    Then it is told that nothing is cached, so it asks the durable store
+    And it is given the cached state again after the next write that reaches the cache, or a replay
+
+  # Completing the job would let the next batch continue from the older entry, without this batch.
+  Scenario: a batch folded on a cached state runs again when its cache write is rejected
+    Given a fold cached a state
+    When a batch folded on that state is stored and its cache write is rejected
+    Then the job fails, and the older entry is kept for as long as the job may wait to run again
+    And the batch runs again from that entry, and each event is counted once
+    And the next batch is counted on top of it
+
+  Scenario: a rebuild runs again when its cache write is rejected
+    Given a fold cached a state, and an event whose hand-off was missed
+    When the rebuild for that event is stored and its cache write is rejected
+    Then the job fails, and the rebuild runs again
+    And the next batch is counted on top of it
+
+  # The older entry may be there although the read failed; the durable row was folded on instead.
+  Scenario: a batch runs again when both its cache read and its cache write are rejected
+    Given a fold cached a state
+    When a batch's cache read fails and its cache write is rejected
+    Then the job fails if the older entry is still there, and completes if it is not
+
+  # Without an answer nothing says that an entry is there to run again from.
+  Scenario: a batch whose cache read, write and expiry are all rejected completes
+    Given a fold cached a state
+    When a batch's cache read fails, its cache write is rejected, and so is keeping the older entry
+    Then the job completes, and the durable row holds the batch
+
+  Scenario: an older entry that cannot be kept long enough is waited out
+    Given a fold cached a state that expires before the batch would run again
+    When the batch's cache write is rejected, and so is keeping the older entry longer
+    Then the job completes once that entry is gone, and the next batch continues from the durable row
+
+  Scenario: a batch partly applied by a lost claim is counted once, however often it runs again
+    Given a batch of which one event was stored before its claim was lost
+    When the claim comes back as a first delivery, its cached state is stored, and it is delivered again
+    Then each event is counted once
+
+  Scenario: a rejected fold cache write with no older entry completes the job
+    Given a batch folded on a state that did not come from the cache, or whose entry has expired since
+    When its cache write is rejected
+    Then the job completes, and the next batch continues from the durable row
+
+  Scenario: a rejected fold cache write keeps a state that only the cache holds
+    Given a fold cached a state that its durable store declines to write, such as a trace with no span
+    When the cache write of a later state is rejected
+    Then the job fails, and runs again from the state the cache still holds
+
+  Scenario: a long refusal does not use up the runs of a fold's batch
+    Given a Redis that refuses writes for 30 minutes
+    When a batch keeps failing because its cached state is refused
+    Then each failure asks for a wait of at least 30 seconds, which the queue's longer budget covers
+
   Scenario: the event log is read only for a deliberate rebuild
     Given a projection whose logic version has changed
     When an operator replays the projection

@@ -52,6 +52,21 @@ describe("ScenarioProcessorService.logPrefetchFailure", () => {
     );
   });
 
+  describe("when the failure has a sentence", () => {
+    /** @scenario "A failed scenario run is logged by its error's code and status" */
+    it("logs its code and length, and the sentence nowhere", () => {
+      const jobLogger = logFor("preparation_error");
+
+      const [facts] = jobLogger.error.mock.calls[0] ?? [];
+      expect(facts).toEqual({
+        errorCode: "scenario_infra_error",
+        errorLength: "the run could not start".length,
+        reason: "preparation_error",
+        phase: "prefetch",
+      });
+    });
+  });
+
   describe("when the failure is not one we recognise as the customer's", () => {
     /** @scenario A failure we do not recognise stays ours */
     it("keeps a preparation error at error level", () => {

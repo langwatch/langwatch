@@ -91,6 +91,7 @@ func (run *evaluatorRun) startOldServices(ctx context.Context) error {
 }
 
 // replaceServices stops the old release with its services, then points head at its own engine and the recorder.
+// The install keeps its OpenAI key: the upgrade switches off a saved moderation check that has none.
 func (run *evaluatorRun) replaceServices(ctx context.Context) error {
 	run.stopFrom()
 	run.proc("langevals").Stop(20 * time.Second)
@@ -100,7 +101,8 @@ func (run *evaluatorRun) replaceServices(ctx context.Context) error {
 		return err
 	}
 	run.services.recorder = recorder
-	maps.Copy(run.env, map[string]string{"LANGEVALS_ENDPOINT": recorder.url, "FEATURE_FLAG_FORCE_ENABLE": "release_online_evaluations_editor"})
+	maps.Copy(run.env, map[string]string{"LANGEVALS_ENDPOINT": recorder.url, "OPENAI_API_KEY": "llmsim",
+		"FEATURE_FLAG_FORCE_ENABLE": "release_online_evaluations_editor"})
 	return run.startEngine(ctx, "head-nlpgo", run.options.HeadDir)
 }
 

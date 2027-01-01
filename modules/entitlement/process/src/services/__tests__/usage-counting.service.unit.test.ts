@@ -110,6 +110,10 @@ class UnreachableMeter extends BillableEventsMeterRepository {
     throw new Error("ClickHouse is unreachable");
   }
 
+  async countDaysByProject(): Promise<never> {
+    throw new Error("ClickHouse is unreachable");
+  }
+
   async countByType(): Promise<never> {
     throw new Error("ClickHouse is unreachable");
   }

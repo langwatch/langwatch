@@ -14,6 +14,7 @@ const ALPHA = {
   teamId: "team_alpha",
   projectName: "Alpha",
   projectSlug: "alpha",
+  isPersonal: false,
   lastUsedAt: new Date("2026-10-25T12:00:00.000Z"),
 };
 const BETA = {
@@ -21,6 +22,7 @@ const BETA = {
   teamId: "team_beta",
   projectName: "Beta",
   projectSlug: "beta",
+  isPersonal: true,
   lastUsedAt: null,
 };
 
@@ -29,9 +31,10 @@ function onTheWire({
   projectId,
   projectName,
   projectSlug,
+  isPersonal,
   lastUsedAt,
 }: typeof ALPHA | typeof BETA) {
-  return { projectId, projectName, projectSlug, lastUsedAt };
+  return { projectId, projectName, projectSlug, isPersonal, lastUsedAt };
 }
 
 function service({ manageable }: { manageable: readonly string[] }) {
@@ -67,6 +70,7 @@ describe("ProjectRequestService legacy keys", () => {
       });
 
       expect(keys.map((key) => key.projectId)).toEqual(["project_alpha", "project_beta"]);
+      expect(keys.map((key) => key.isPersonal)).toEqual([false, true]);
     });
 
     /** @scenario A reader only sees the legacy rows of the projects they can manage */

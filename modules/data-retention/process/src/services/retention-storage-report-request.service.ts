@@ -49,7 +49,7 @@ export class RetentionStorageReportRequestService {
       } catch (error) {
         failed += 1;
         logger.error(
-          { organizationId, error: error instanceof Error ? error.message : String(error) },
+          { organizationId, error },
           "Retention storage report could not be requested for an organization",
         );
       }

@@ -102,6 +102,14 @@ export function reportText(
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
+/**
+ * A rung an install has not climbed. The report says so with null; a rung it does not carry at
+ * all was left out, because its count failed or the optional category is switched off.
+ */
+export function isNeverReached(report: SelfHostedInstance["latestReport"], field: string): boolean {
+  return report?.[field] === null;
+}
+
 /** The domains an install reported, largest first. */
 export function sortedDomains(
   domains: SelfHostedInstance["userEmailDomains"],

@@ -66,9 +66,34 @@ func credExtra(cred domain.Credential, keys ...string) string {
 	return ""
 }
 
+// newBedrockHTTPClient carries the AWS SDK's calls on one connection pool. A
+// private endpoint is dialed directly; the SDK's own client would send it to
+// the operator's outbound proxy.
+func newBedrockHTTPClient(policy customerEndpointPolicy) *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			DialContext:         policy.operatorEgress().Dialer(30 * time.Second).DialContext,
+			TLSHandshakeTimeout: 10 * time.Second,
+			MaxIdleConnsPerHost: 20,
+			IdleConnTimeout:     90 * time.Second,
+			ForceAttemptHTTP2:   true,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// bedrockEndpoint is the runtime endpoint one call goes to and the client that
+// carries it.
+type bedrockEndpoint struct {
+	url  string
+	http aws.HTTPClient
+}
+
 // newBedrockRuntimeClient builds an aws-sdk-go-v2 bedrockruntime client pinned
 // to the VPC endpoint.
-func newBedrockRuntimeClient(ctx context.Context, cred domain.Credential, endpoint string) (*bedrockruntime.Client, error) {
+func newBedrockRuntimeClient(ctx context.Context, cred domain.Credential, endpoint bedrockEndpoint) (*bedrockruntime.Client, error) {
 	provider, err := bedrockCredentials(cred)
 	if err != nil {
 		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{"message": "could not load this process's AWS credentials: " + err.Error()})
@@ -77,7 +102,8 @@ func newBedrockRuntimeClient(ctx context.Context, cred domain.Credential, endpoi
 		Region:      bedrockRegion(cred),
 		Credentials: provider,
 		// endpoint already includes scheme, e.g. "https://vpce-....amazonaws.com".
-		BaseEndpoint: aws.String(endpoint),
+		BaseEndpoint: aws.String(endpoint.url),
+		HTTPClient:   endpoint.http,
 	}), nil
 }
 
@@ -224,7 +250,7 @@ func (r *BifrostRouter) dispatchBedrockVPCE(
 		return nil, err
 	}
 
-	client, err := newBedrockRuntimeClient(ctx, cred, endpoint)
+	client, err := newBedrockRuntimeClient(ctx, cred, bedrockEndpoint{url: endpoint, http: r.bedrockHTTP})
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +288,7 @@ func (r *BifrostRouter) dispatchBedrockVPCEStream(
 
 	streamInput := converseStreamInput(input)
 
-	client, err := newBedrockRuntimeClient(ctx, cred, endpoint)
+	client, err := newBedrockRuntimeClient(ctx, cred, bedrockEndpoint{url: endpoint, http: r.bedrockHTTP})
 	if err != nil {
 		return nil, err
 	}
@@ -997,6 +1023,8 @@ type bedrockStreamIterator struct {
 	// index so multi-tool streams keep stable per-call indices in the deltas.
 	toolIndex map[int32]uint16
 	nextTool  uint16
+	// stopped marks that messageStop arrived (stream_end.go).
+	stopped bool
 }
 
 func (it *bedrockStreamIterator) Next(ctx context.Context) bool {
@@ -1028,6 +1056,7 @@ func (it *bedrockStreamIterator) nextTyped(ctx context.Context) (*bfschemas.Bifr
 			return nil, false
 		case event, ok := <-it.stream.Events():
 			if !ok {
+				it.err = endedEarly(ctx, it.stopped)
 				if err := it.stream.Err(); err != nil {
 					it.err = bedrockStreamError(err)
 				}
@@ -1093,6 +1122,7 @@ func (it *bedrockStreamIterator) mapEvent(event brtypes.ConverseStreamOutput) (*
 		}
 
 	case *brtypes.ConverseStreamOutputMemberMessageStop:
+		it.stopped = true
 		finish := mapStopReason(e.Value.StopReason)
 		return it.chunkWithFinish(finish), true
 

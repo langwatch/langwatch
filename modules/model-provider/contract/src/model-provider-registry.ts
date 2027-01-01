@@ -5,8 +5,16 @@ import { z } from "zod";
 
 import { CODEX_ALLOWED_FEATURE_KEYS } from "./catalog/codex-restrictions.ts";
 import type { CustomModelEntry } from "./custom-model.ts";
+import { isGoogleLocation, isGoogleProject } from "./model-provider-credential.ts";
 import { codexTokenKeysSchema } from "./model-provider.ts";
 import type { ModelProviderScope } from "./model-provider.ts";
+
+const googleLocationSchema = z.string().trim().refine(isGoogleLocation, {
+  message: "Enter a Google Cloud location, for example us-central1, global or eu",
+});
+const googleProjectSchema = z.string().trim().refine(isGoogleProject, {
+  message: "Enter a Google Cloud project ID or number",
+});
 
 const parameterConstraintSchemaDefinition = z
   .object({ min: z.number().optional(), max: z.number().optional() })
@@ -388,8 +396,8 @@ export const modelProviders = {
       GOOGLE_APPLICATION_CREDENTIALS: z.string().min(1).refine(isServiceAccountKey, {
         message: 'Paste the service account key JSON from Google Cloud ("type": "service_account")',
       }),
-      VERTEXAI_PROJECT: z.string().min(1),
-      VERTEXAI_LOCATION: z.string().min(1),
+      VERTEXAI_PROJECT: googleProjectSchema,
+      VERTEXAI_LOCATION: googleLocationSchema,
     }),
     enabledSince: Temporal.Instant.from("2023-01-01T00:00:00Z"),
   },

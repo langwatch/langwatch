@@ -60,6 +60,7 @@ async function gatewayApp(): Promise<GatewayModule> {
       instantEvalJudge: peer("instantEvalJudge"),
       dataPrivacy: peer("dataPrivacy"),
       billing: peer("billing"),
+      retention: peer("retention"),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {

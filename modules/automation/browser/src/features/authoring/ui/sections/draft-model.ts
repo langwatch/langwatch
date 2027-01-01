@@ -49,6 +49,7 @@ export const filtersAreSet = model.filtersAreSet;
 export const subjectIsSet = model.subjectIsSet;
 export const subjectIsValid = model.subjectIsValid;
 export const filterQueryIsSet = model.filterQueryIsSet;
+export const keptQueryOf = model.keptQueryOf;
 export const cadenceIsSet = model.cadenceIsSet;
 export const conditionsAreSet = model.conditionsAreSet;
 export const configIsComplete = model.configIsComplete;

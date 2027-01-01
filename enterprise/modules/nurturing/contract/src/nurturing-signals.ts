@@ -345,6 +345,25 @@ const nurturingSignalSchemaDefinition = z.discriminatedUnion("kind", [
     resumesAt: z.number().int().nonnegative(),
   }),
   z.object({
+    /** PII checks neared or reached their monthly maximum; once per month, alert and maximum. */
+    kind: z.literal("pii_checks_maximum_noticed"),
+    ...signalSource,
+    organizationId: id,
+    adminUserIds: z.array(id),
+    /** `warning` at 80 percent, while checks run; `maximum` once they paused. */
+    alert: z.enum(["warning", "maximum"]),
+    /** The UTC month, as YYYY-MM. */
+    month: id,
+    usedUsd: z.number().nonnegative(),
+    maximumUsd: z.number().positive(),
+    /** Whether the organization pays for its checks. */
+    charged: z.boolean(),
+    /** Whether a PII guardrail ran this month: while paused, its texts pass unchecked. */
+    guardrails: z.boolean(),
+    /** When paused checks run again, in epoch milliseconds. */
+    resumesAt: z.number().int().nonnegative(),
+  }),
+  z.object({
     /** A prepaid credits purchase was paid (ADR-250); once per purchase. */
     kind: z.literal("credits_purchased"),
     ...signalSource,

@@ -13,15 +13,17 @@ import {
   type EvaluatorTemplateRef,
   type EvaluatorTemplateUseCase,
 } from "@langwatch/evaluator-contract";
-
-import { HOSTED_DECISION_MODEL } from "./decision-models.ts";
 import {
   ENGINE_CHOICES,
-  judgeDraftOfTemplate,
-  judgeOfEvaluator,
+  engineTileOf,
+  isExactCheck,
   type JudgeBase,
   type JudgeDraft,
-} from "./online-evaluation-judge.ts";
+  judgeDraftOfTemplate,
+  judgeOfEvaluator,
+} from "@langwatch/monitor-contract/draft";
+
+import { type DecisionModelOption, HOSTED_DECISION_MODEL } from "./decision-models.ts";
 import { engineBadgeOfKind, type EngineBadge } from "./online-evaluation-results-words.ts";
 
 /** The use cases as the gallery names them. */
@@ -45,9 +47,23 @@ export type GallerySection = TemplateSection | "evaluators";
 export type GallerySectionEntry = Readonly<{
   section: GallerySection;
   label: string;
-  /** How many it lists; undefined until they are read. */
-  count: number | undefined;
+  /** How many it lists; "unread" where the read failed. */
+  count: number | "loading" | "unread";
 }>;
+
+/** What a section counts, as its query answers: a failed refresh keeps the last answer. */
+type Counted<Item> = Readonly<{ items: readonly Item[] | undefined; isError: boolean }>;
+
+function countOf<Item>({
+  items,
+  isError,
+  isCounted = () => true,
+}: Counted<Item> & {
+  isCounted?: (item: Item) => boolean;
+}): GallerySectionEntry["count"] {
+  if (items) return items.filter(isCounted).length;
+  return isError ? "unread" : "loading";
+}
 
 /** Whether a template is listed under the section. */
 export function isInSection({
@@ -62,26 +78,26 @@ export function isInSection({
   return template.useCases.includes(section);
 }
 
-/** The rail's entries: All templates, each use case with a template, Security, Your evaluators. */
+/** The rail's entries: All templates, each use case but an empty one, Security, Your evaluators. */
 export function gallerySectionsOf({
   templates,
-  evaluatorCount,
+  evaluators,
 }: {
-  templates: readonly EvaluatorTemplate[];
-  evaluatorCount: number | undefined;
+  templates: Counted<EvaluatorTemplate>;
+  evaluators: Counted<unknown>;
 }): readonly GallerySectionEntry[] {
   const count = (section: TemplateSection) =>
-    templates.filter((template) => isInSection({ template, section })).length;
+    countOf({ ...templates, isCounted: (template) => isInSection({ template, section }) });
   const useCases = EVALUATOR_TEMPLATE_USE_CASES.map((useCase) => ({
     section: useCase,
     label: USE_CASE_LABELS[useCase],
     count: count(useCase),
-  })).filter((entry) => entry.count > 0);
+  })).filter((entry) => entry.count !== 0);
   return [
-    { section: "all", label: "All templates", count: templates.length },
+    { section: "all", label: "All templates", count: count("all") },
     ...useCases,
     { section: "security", label: "Security", count: count("security") },
-    { section: "evaluators", label: "Your evaluators", count: evaluatorCount },
+    { section: "evaluators", label: "Your evaluators", count: countOf(evaluators) },
   ];
 }
 
@@ -165,7 +181,7 @@ export function markedPartsOf({ text, search }: { text: string; search: string }
 
 /** The engine chip, named as the editor's engine picker names it, in the engine's colour. */
 export function engineChipOf(judge: EvaluatorTemplateJudge): EngineBadge {
-  const label = ENGINE_CHOICES.find((choice) => choice.kind === judge.engine)?.label;
+  const label = ENGINE_CHOICES.find(({ kind }) => kind === engineTileOf(judge.engine))?.label;
   const badge = engineBadgeOfKind(judge.engine);
   return { ...badge, name: label ?? badge.name };
 }
@@ -178,10 +194,12 @@ export function galleryTabOf(value: string | undefined): GalleryTab {
   return value === "describe" ? value : "templates";
 }
 
-/** A saved evaluator's engine chip; PII detection and topic clustering read as their own kind. */
+/** A saved evaluator's engine chip; some specialised ones read as their own kind. */
 export function savedEngineChipOf(judge: JudgeDraft): EngineBadge {
   const kind = judge.engine ?? "llm_judge";
-  const label = ENGINE_CHOICES.find((choice) => choice.kind === kind)?.label ?? "Evaluator";
+  const tile = engineTileOf(kind);
+  const label = ENGINE_CHOICES.find((choice) => choice.kind === tile)?.label ?? "Evaluator";
+  if (isExactCheck(kind)) return { ...engineBadgeOfKind("query"), name: label };
   if (kind === "pii") return { kind, name: label, palette: "pink" };
   if (kind === "topics") return { kind, name: label, palette: "cyan" };
   return { ...engineBadgeOfKind(kind), name: label };
@@ -418,8 +436,14 @@ export function withSpanFilled({ statement, span }: { statement: string; span: s
   return filled.kind === "filled" ? filled.query : statement;
 }
 
-/** The decision model a template's judge starts on: LangWatch's hosted one, else the first. */
-export function templateDecisionModelOf(models: readonly Readonly<{ value: string }>[]): string {
+/**
+ * The decision model a template's judge starts on: LangWatch's hosted one, else the first that
+ * may be chosen for a person. Empty when every model is only for a pick, so Save asks for one.
+ */
+export function templateDecisionModelOf(
+  models: readonly Pick<DecisionModelOption, "value" | "onlyIfPicked">[],
+): string {
+  if (models.length === 0) return HOSTED_DECISION_MODEL.value;
   const hosted = models.find((model) => model.value === HOSTED_DECISION_MODEL.value);
-  return (hosted ?? models[0])?.value ?? HOSTED_DECISION_MODEL.value;
+  return (hosted ?? models.find((model) => !model.onlyIfPicked))?.value ?? "";
 }

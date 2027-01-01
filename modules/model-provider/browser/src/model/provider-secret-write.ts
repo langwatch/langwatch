@@ -71,6 +71,17 @@ export function headersForWire(
     });
 }
 
+/** The refusals without those about a stored secret, which the drawer only holds as its mask. */
+export function refusalsOfTypedValues<Issue extends { path?: PropertyKey[] }>({
+  issues,
+  values,
+}: {
+  issues: readonly Issue[];
+  values: Record<string, unknown>;
+}): Issue[] {
+  return issues.filter(({ path }) => values[String(path?.[0])] !== MASKED_KEY_PLACEHOLDER);
+}
+
 /** The values to validate: a stored secret left empty still counts as there, unless removed. */
 export function keysForValidation({
   customKeys,

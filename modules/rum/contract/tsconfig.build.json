@@ -24,9 +24,6 @@
       "path": "../../../packages/secrets/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/react-rum/tsconfig.build.json"
-    },
-    {
       "path": "../../../packages/module/tsconfig.build.json"
     },
     {

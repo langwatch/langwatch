@@ -153,7 +153,7 @@ async function reportOneEvaluation({
         traceId: payload.traceId,
         evaluationId: payload.evaluationId,
         evaluatorId: payload.evaluatorId,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       },
       "Failed to sync custom evaluation",
     );
