@@ -120,11 +120,19 @@ describe("EvaluatorListDrawer", () => {
     /** @scenario EvaluatorListDrawer leaves out a saved agent judge */
     it("lists the other evaluators alone", async () => {
       const config = { evaluatorType: "langwatch/agent_judge", caseSensitive: false };
-      const [first] = mockEvaluators;
-      evaluatorsQueryData = [
-        ...mockEvaluators,
-        { ...first!, id: "evaluator-3", name: "Truth judge", config },
-      ];
+      const createdAt = new Date("2025-01-10T10:00:00Z");
+      const agentJudge = {
+        id: "evaluator-3",
+        name: "Truth judge",
+        type: "evaluator",
+        config,
+        workflowId: null,
+        projectId: "test-project-id",
+        archivedAt: null,
+        createdAt,
+        updatedAt: createdAt,
+      };
+      evaluatorsQueryData = [...mockEvaluators, agentJudge];
       renderDrawer();
 
       expect(await screen.findByText("Exact Match")).toBeInTheDocument();
