@@ -117,6 +117,16 @@ Feature: Every deployment upgrades to head with the api serving and nothing drop
     Then the call waits out Retry-After on a self-hosted and on a rolling deploy alike
     And the answer counts as downtime, not as a non-2xx
 
+  # An entry a process leaves behind counts as a live old writer for ten minutes, by design.
+  @unit
+  Scenario: A cell waits out a roster entry that is no longer written
+    Given background steps still pending when the settle bound ends
+    And a roster entry no process has written for more than a minute and less than ten
+    When the cell judges whether head settled
+    Then it waits until that entry is stale plus one more settle bound
+    And the report says why it waited
+    But with no such entry the settle bound stands
+
   @unit
   Scenario: The api-early drill holds client requests long enough for the worker delay and the upgrade
     Given the api-early drill with a worker delay

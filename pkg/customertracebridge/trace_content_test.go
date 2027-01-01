@@ -38,6 +38,30 @@ func hasAttr(span sdktrace.ReadOnlySpan, key attribute.Key) bool {
 	return false
 }
 
+// @scenario "A mint warns of the sessions a blocking budget has no usage for"
+func TestEndSpan_StampsTheUnreportedSessionsOfAKey(t *testing.T) {
+	warned := attribute.NewSet(endSpanAttributes(context.Background(), aitrace.Params{
+		UnreportedSessions: 20,
+	})...)
+	count, _ := warned.Value(AttrUnreportedSessions)
+	assert.Equal(t, int64(20), count.AsInt64())
+
+	quiet := attribute.NewSet(endSpanAttributes(context.Background(), aitrace.Params{})...)
+	assert.False(t, quiet.HasValue(AttrUnreportedSessions))
+}
+
+// @scenario "The session's span records that guardrails were not applied"
+func TestEndSpan_StampsGuardrailsNotApplied(t *testing.T) {
+	skipped := attribute.NewSet(endSpanAttributes(context.Background(), aitrace.Params{
+		GuardrailsNotApplied: "realtime_session",
+	})...)
+	reason, _ := skipped.Value(AttrGuardrailsNotApplied)
+	assert.Equal(t, "realtime_session", reason.AsString())
+
+	plain := attribute.NewSet(endSpanAttributes(context.Background(), aitrace.Params{})...)
+	assert.False(t, plain.HasValue(AttrGuardrailsNotApplied))
+}
+
 // @scenario "A structural key's span carries no message bodies"
 func TestEndSpan_StructuralTraceContentDropsMessageBodies(t *testing.T) {
 	t.Run("when the call answered", func(t *testing.T) {

@@ -5,6 +5,7 @@
  */
 import { createHash } from "node:crypto";
 
+import { FIXED_RETENTION_DAYS_BY_AGGREGATE_TYPE } from "@langwatch/data-retention-contract/event-log-retention-policy";
 import { inboxOf } from "@langwatch/organization-contract";
 
 import {
@@ -22,7 +23,7 @@ export function hashedKey(...parts: readonly string[]): string {
 }
 
 /** How long a card, its tombstone and its events live (ADR-228): swept or expired after it. */
-export const CARD_RETENTION_DAYS = 90;
+export const CARD_RETENTION_DAYS = FIXED_RETENTION_DAYS_BY_AGGREGATE_TYPE.signup_card;
 
 /** An erased inbox's tombstone: refuses a new card for it until the 90-day sweep (ADR-228 v4). */
 export function erasedInboxOf({ inbox }: { inbox: string }): string {

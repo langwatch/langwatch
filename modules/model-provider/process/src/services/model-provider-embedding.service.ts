@@ -5,6 +5,7 @@
  */
 import {
   EmbeddingsSpentError,
+  EvaluatorConfigError,
   findFeatureByKey,
   getStaticModelCostRates,
   modelCostRatesOf,
@@ -45,6 +46,8 @@ type EmbeddingDependencies = Readonly<{
   };
   aiCallFailures: AiCallFailureService;
   costRules: { listCosts(input: { projectId: string }): Promise<ModelCost[]> };
+  /** True on a server without the NLP service, whose proxy carries every embeddings call. */
+  isNlpServiceMissing?: boolean;
   /** Writes each answered call's tokens to the spend ledger (ADR-193). */
   metering?: Pick<ModelProviderUsageMeteringService, "recordEmbeddings">;
 }>;
@@ -60,6 +63,15 @@ function embeddedTokensOf({ reported, texts }: { reported: number; texts: string
   return Math.ceil(texts.reduce((bytes, text) => bytes + Buffer.byteLength(text), 0) / 4);
 }
 
+/** What texts fail with where no NLP service is there to embed them. */
+function nlpServiceMissing({ featureKey }: { featureKey: string }): EvaluatorConfigError {
+  return new EvaluatorConfigError(
+    "The NLP service is needed for topic clustering, and this LangWatch server runs without it. " +
+      "Ask whoever runs the server to add the NLP service.",
+    { meta: { reason: "nlp_service_not_configured", featureKey } },
+  );
+}
+
 export class ModelProviderEmbeddingService {
   static create(deps: EmbeddingDependencies): ModelProviderEmbeddingService {
     return new ModelProviderEmbeddingService(deps);
@@ -71,6 +83,7 @@ export class ModelProviderEmbeddingService {
     const feature = findFeatureByKey(input.featureKey)[0];
     // A missing registry entry is a build-time mistake, not a customer-actionable cause.
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
+    if (this.deps.isNlpServiceMissing) throw nlpServiceMissing({ featureKey: input.featureKey });
     const spent: Spent = { model: "", tokens: 0, projectRates: [] };
     // One lookup prices the run and its spend rows alike (10986); unreadable rules price neither.
     const rules = await this.readRules(input.projectId);

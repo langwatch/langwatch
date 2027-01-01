@@ -9,6 +9,7 @@ import type {
   TraceTopicClusteringTrace,
   TraceTopicLabelCounts,
   TraceTopicLabelCountsInput,
+  TraceTopicPresence,
 } from "@langwatch/trace-contract";
 
 import type {
@@ -219,6 +220,21 @@ export class TraceTopicClusteringReadService {
       assignments: rows,
       next: last && rows.length >= input.limit ? [last.occurredAtMs, last.traceId] : undefined,
     };
+  }
+
+  /** Stops at the first traces that answer, so a project with many traces costs little. */
+  async readTopicPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+    occurredBeforeMs: number;
+  }): Promise<TraceTopicPresence> {
+    const window = {
+      tenantId: input.projectId,
+      windowStartMs: input.occurredSinceMs,
+      windowEndMs: input.occurredBeforeMs,
+    };
+    if (await this.repository.hasTopics(window)) return { hasTraces: true, hasTopics: true };
+    return { hasTraces: await this.repository.hasTraces(window), hasTopics: false };
   }
 
   async readConversationPresence(input: {

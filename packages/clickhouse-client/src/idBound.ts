@@ -8,6 +8,7 @@ import type {
   IdIndexDeclaration,
   IdIndexKey,
   IdIndexLookup,
+  IdIndexSourceLookup,
 } from "./idIndexFlags.ts";
 import {
   type IdIndexMarkerStatements,
@@ -59,6 +60,11 @@ export type IdBoundOptions = {
   fallback?: WindowFallback | undefined;
   /** What an id the index has never seen reads: the 35-day probe, `"unbounded"`, or nothing. */
   onMiss?: WindowFallback | undefined;
+  /**
+   * A miss asks by key alone whether its window holds the id, and reads in full only when it does.
+   * For a read that answers no rows when none match, of ids that are mostly new.
+   */
+  checkMissByKey?: boolean | undefined;
   /** Bounds the read from below only: a live trace runs past any upper bound. */
   openEnded?: boolean | undefined;
   /**
@@ -324,6 +330,7 @@ export async function readIdBound<Row>({
   registry,
   targetOf,
   indexBounds,
+  holdsRow,
   options,
   run,
 }: {
@@ -332,10 +339,11 @@ export async function readIdBound<Row>({
   registry: Pick<IdIndexRegistry, "isReady">;
   targetOf: () => Promise<string>;
   indexBounds: (lookup: IdIndexLookup) => Promise<IdIndexBounds>;
+  holdsRow: (lookup: IdIndexSourceLookup) => Promise<boolean>;
   options: IdBoundOptions | undefined;
   run: (statement: { sql: string; params: Record<string, unknown> }) => Promise<Row[]>;
 }): Promise<Row[]> {
-  const { source, key } = bound.declaration;
+  const { source, key, time, timeFormat } = bound.declaration;
   const target = await targetOf();
   const read = (window: WindowFragment | null, openEnded?: boolean) =>
     run(bound.render(window, openEnded));
@@ -360,6 +368,18 @@ export async function readIdBound<Row>({
     fallback: options?.fallback ?? "unbounded",
     onMiss: options?.onMiss,
     within,
+    holdsRow:
+      options?.checkMissByKey === true
+        ? ({ fromMs, toMs }) =>
+            holdsRow({
+              source,
+              key: bound.lookup.key,
+              time,
+              timeFormat,
+              fromMs,
+              ...(options.openEnded === true ? {} : { toMs }),
+            })
+        : undefined,
     isEmpty: (rows) => rows.length === 0,
     run: (window) => read(window),
   });

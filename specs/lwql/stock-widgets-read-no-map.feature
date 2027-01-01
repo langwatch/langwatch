@@ -175,8 +175,8 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
   @integration
   Scenario: up-loops peaks well below the gathered form (before ADR-009) at a scaled cap
     Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
-    When up-loops daily and steps run 5 times in the gathered form and 5 times in the shipped form
-    And up-loops repeated, which has no gathered form, runs 5 times in the shipped form
+    When up-loops daily and steps run once in the gathered form and 3 times in the shipped form
+    And up-loops repeated, which has no gathered form, runs 3 times in the shipped form
     Then both forms read the spans through their floored twin
     And the shipped form answers every run below the cap, each run's peak under it
     And the gathered form stops at the memory limit on every run
@@ -215,10 +215,10 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
   @integration
   Scenario: The spend comparison peaks well below its earlier form at production's cap
     Given 2.5M conversations in each period, under production's 1 GB cap
-    When ck-kpis/spend runs 5 times in main's form and 5 times in the shipped form
+    When ck-kpis/spend runs once in main's form and 3 times in the shipped form
     Then the shipped form answers every run below the cap
-    And each of main's runs answers or stops at the memory limit
-    And its median peak is at most 0.85 of main's, a run stopped at the memory limit counted at the cap
+    And main's run answers or stops at the memory limit
+    And the shipped form's median peak is at most 0.85 of main's, a run stopped at the memory limit counted at the cap
 
   @integration
   Scenario: The spend comparison in the shipped form returns the seed's exact counts

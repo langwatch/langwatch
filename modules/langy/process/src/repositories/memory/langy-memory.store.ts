@@ -109,7 +109,10 @@ export class LangyMemoryStore {
   readonly virtualKeys: LangyMemoryVirtualKey[] = [];
   /** The ui-action channel's rows, keyed by action id, each with its expiry. */
   readonly uiActionPending = new Map<string, { value: PendingUiAction; expiresAt: number }>();
-  readonly uiActionClaims = new Map<string, { value: string; expiresAt: number }>();
+  readonly uiActionClaims = new Map<
+    string,
+    { value: string; attemptId: string | undefined; expiresAt: number }
+  >();
   readonly uiActionResults = new Map<string, { value: string[]; expiresAt: number }>();
 
   static create(): LangyMemoryStore {

@@ -115,9 +115,9 @@ void describe("given a suite that wrote no report under one seed", () => {
   });
 });
 
-void describe("given last night's flaky tests", () => {
-  void describe("when tonight has the same one and another", () => {
-    /** @scenario "A newly flaky test goes red, one already flaky last night does not" */
+void describe("given the last hunt's flaky tests", () => {
+  void describe("when this hunt has the same one and another", () => {
+    /** @scenario "A newly flaky test goes red, one the last hunt listed does not" */
     void it("reports only the other one as new", () => {
       const both = reportOf([
         run("11", { old: "passed", fresh: "failed" }),

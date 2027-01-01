@@ -100,7 +100,10 @@ export class JudgeTraceRelayService {
     }
     const outcome = await channel.pin(traceId);
     if (!outcome.ok) {
-      logger.warn({ reason: outcome.error }, "the worker refused the run's trace pin");
+      logger.warn(
+        { reason: outcome.error, error: outcome.cause },
+        "the worker refused the run's trace pin",
+      );
     }
   }
 }

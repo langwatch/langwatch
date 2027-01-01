@@ -41,7 +41,11 @@ func openAILiveSessionHandler(deps RouterDeps) http.HandlerFunc {
 		}
 		broker := voiceBroker{deps: deps, w: w, r: r}
 		root := gjson.ParseBytes(body)
-		if problem := liveOfferProblem(root); problem != "" {
+		problem := liveOfferProblem(root)
+		if problem == "" {
+			_, problem = domain.ReadLiveModels(body)
+		}
+		if problem != "" {
 			broker.refuse(problem)
 			return
 		}

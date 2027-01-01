@@ -110,7 +110,7 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(cutInsideAName.length).toBeGreaterThan(0);
   });
 
-  /** @scenario "No length sends a batch to Presidio where splitting is on" */
+  /** @scenario "No length sends a batch to the fallback where splitting is on" */
   it("masks every planted value of a 1,000,000-character batch without calling Presidio", async () => {
     const names = Array.from({ length: 100 }, (_, n) => `Maria${n} Lopez${n}`);
     const { text, expected, planted } = plantedText(
@@ -244,7 +244,7 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(sent).toBe(258_170);
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape sends the whole span to the fallback" */
   it("sends a long escaped-JSON-lines text to Presidio, using no piece's findings", async () => {
     const line = `{"log":"${"step\\n".repeat(600)}","payee":"NL91ABNA0417164300"}`;
     const text = [line, line, line].join("\n");
@@ -273,7 +273,7 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(priced).toHaveLength(1); // the unescaped run only
   });
 
-  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
+  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to the fallback" */
   it("sends the span to Presidio when a piece's findings do not rebuild its masked text", async () => {
     const { text, expected, planted } = plantedText([
       filler(1_000),

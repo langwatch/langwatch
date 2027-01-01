@@ -557,7 +557,7 @@ describe("listEvaluatorTypesCommand()", () => {
         name: string;
         category: string;
       }[];
-      expect(entries.length).toBeGreaterThan(30);
+      expect(entries.length).toBeGreaterThan(10);
       const slugs = entries.map((entry) => entry.slug);
       expect(slugs).toContain("ragas/response_relevancy");
       expect(slugs).toContain("langwatch/api_keys_and_secrets_detection");

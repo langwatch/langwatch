@@ -24,12 +24,9 @@ import { ClickHouseLangWatchQLProvisioningRepository } from "../../repositories/
 import { LwqlPushedKeyMapClickHouseRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-pushed-key-map.repository.ts";
 import { LWQL_MANAGED_TENANT_SETTING } from "../../rules/lwql-managed-server.rules.ts";
 import { privateReaderOf } from "../../rules/lwql-private-reader.rules.ts";
-import { readPrivateRoute } from "../../rules/lwql-private-route.rules.ts";
 import { LangWatchQLCapabilityService } from "../../services/langwatch-ql-capability.service.ts";
-import { LWQL_CONNECTION_DEFAULTS } from "../../services/langwatch-ql-connection.service.ts";
 import { LangWatchQLManagedServerGuardService } from "../../services/langwatch-ql-managed-server-guard.service.ts";
-import { privatePlanOf } from "../lwql-private-targets.task.ts";
-import { convergeLwqlPrivateRepository, type LwqlConvergencePlan } from "../lwql-provision.task.ts";
+import { convergeManaged, dropManagedReader } from "./lwql-managed-server.fixtures.ts";
 
 const ORGANIZATION_ID = "org-managed-server";
 const READER = privateReaderOf({
@@ -44,39 +41,6 @@ const [HASH_A, HASH_B] = [TENANT_A, TENANT_B].map((tenant) =>
     secret: tenant.rawSecret,
   }),
 ) as [string, string];
-
-/** The shared run's plan in rendered mode, which a managed server cannot take. */
-function sharedPlan(): LwqlConvergencePlan {
-  const { restrictedUser, tenantSetting } = LWQL_CONNECTION_DEFAULTS;
-  return {
-    request: {
-      requested: true,
-      complete: true,
-      connection: {
-        url: "http://shared.invalid:8123",
-        username: restrictedUser,
-        password: "fake-shared-reader-password",
-        database: "langwatch",
-        tenantSetting,
-      },
-      postgresReaderPassword: "fake-shared-postgres-password",
-      endpoint: { host: "shared.invalid", port: 5432, database: "langwatch" },
-    },
-    names: {
-      database: "langwatch",
-      restrictedUser,
-      settingsProfile: "lwql_restricted",
-      keyMapTable: "lwql_api_key_tenant_map",
-      tenantSetting,
-    },
-    sourceDatabase: () => "langwatch",
-    schema: "langwatch_lwql",
-    settings: { LWQL_ACCESS_MODEL_MODE: "rendered" },
-    openRepository: () => {
-      throw new Error("the shared server is not converged by this suite");
-    },
-  };
-}
 
 describe("given a managed organisation's server holding two tenants' rows", () => {
   let harness: LangWatchQLClickHouseHarness;
@@ -99,19 +63,6 @@ describe("given a managed organisation's server holding two tenants' rows", () =
   }
   const withHash = (hash: string) => `SETTINGS ${LWQL_MANAGED_TENANT_SETTING} = '${hash}'`;
 
-  async function dropReader(): Promise<void> {
-    const policies = await selectRows<{ name: string; object: string }>(
-      harness.admin,
-      `SELECT short_name AS name, concat(database, '.', table) AS object FROM system.row_policies ` +
-        `WHERE has(apply_to_list, '${READER.username}')`,
-    );
-    await harness.applyAsAdmin([
-      ...policies.map(({ name, object }) => `DROP ROW POLICY IF EXISTS ${name} ON ${object}`),
-      `DROP USER IF EXISTS ${READER.username}`,
-      `DROP SETTINGS PROFILE IF EXISTS ${READER.settingsProfile}`,
-    ]);
-  }
-
   beforeAll(async () => {
     harness = await startLangWatchQLClickHouse({
       suite: "managed_server",
@@ -119,30 +70,10 @@ describe("given a managed organisation's server holding two tenants' rows", () =
       server: "native-when-configured",
     });
     database = harness.factDatabase;
-    await dropReader();
+    await dropManagedReader({ harness, reader: READER });
     await harness.applyAsAdmin([`DROP TABLE IF EXISTS ${database}.${LWQL_PROJECT_KEYS_VIEW} SYNC`]);
 
-    const url = new URL(harness.connectionUrl);
-    url.pathname = `/${database}`;
-    const read = readPrivateRoute({ url: url.toString() });
-    if ("refusal" in read) throw new Error(`the private route is refused: ${read.refusal}`);
-    const plan = privatePlanOf({
-      shared: sharedPlan(),
-      endpoint: {
-        organizationId: ORGANIZATION_ID,
-        url: url.toString(),
-        serverKind: "managed",
-      },
-      address: read.route,
-      reader: READER,
-      keyMapMode: "pushed",
-    });
-    const repository = plan.openRepository();
-    try {
-      await convergeLwqlPrivateRepository({ repository, plan });
-    } finally {
-      await repository.close();
-    }
+    await convergeManaged({ harness, organizationId: ORGANIZATION_ID, reader: READER });
     const { statements, close } = ClickHouseLangWatchQLProvisioningRepository.openStatements({
       url: harness.connectionUrl,
     });
@@ -168,7 +99,7 @@ describe("given a managed organisation's server holding two tenants' rows", () =
   afterAll(async () => {
     await reader?.close();
     if (harness) {
-      await dropReader();
+      await dropManagedReader({ harness, reader: READER });
       await harness.applyAsAdmin([
         `DROP DATABASE IF EXISTS ${database} SYNC`,
         `DROP DATABASE IF EXISTS ${harness.names.database} SYNC`,
@@ -285,6 +216,36 @@ describe("given a managed organisation's server holding two tenants' rows", () =
           "SELECT value FROM system.settings WHERE name = 'defer_partition_pruning_after_final'",
         ),
       ).toEqual([{ value: "0" }]);
+    });
+
+    /** @scenario "A managed server never compiles the filter of a query" */
+    it("reads without compiled filters, by the reader's own profile", async () => {
+      expect(
+        await selectRows<{ value: string }>(
+          reader,
+          "SELECT value FROM system.settings WHERE name = 'compile_expressions'",
+        ),
+      ).toEqual([{ value: "0" }]);
+    });
+  });
+
+  describe("when the operator gave the reader a settings profile and the upgrade runs again", () => {
+    const PROFILE = `${READER.username}_operator`;
+    afterAll(() => harness.applyAsAdmin([`DROP SETTINGS PROFILE IF EXISTS ${PROFILE}`]));
+
+    /** @scenario "The upgrade keeps a settings profile the operator gave the reader" */
+    it("keeps the profile with the reader, and the reader's own settings", async () => {
+      const changed = "SELECT name, value FROM system.settings WHERE changed ORDER BY name";
+      const before = await selectRows<{ name: string; value: string }>(reader, changed);
+      await harness.applyAsAdmin([
+        `CREATE SETTINGS PROFILE OR REPLACE ${PROFILE} SETTINGS compile_expressions = 0, max_block_size = 1234 TO ${READER.username}`,
+      ]);
+
+      await convergeManaged({ harness, organizationId: ORGANIZATION_ID, reader: READER });
+
+      const after = await selectRows<{ name: string; value: string }>(reader, changed);
+      expect(after.filter(({ name }) => name !== "max_block_size")).toEqual(before);
+      expect(after).toContainEqual({ name: "max_block_size", value: "1234" });
     });
   });
 

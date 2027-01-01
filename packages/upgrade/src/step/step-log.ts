@@ -99,14 +99,12 @@ export class StepLogTail implements MigrationStepLog {
     fields: Record<string, unknown>;
     shouldForward: boolean;
   }): void {
-    if (shouldForward) {
-      this.options.forward(
-        level,
-        this.options.redact(message),
-        redactValue({ value: fields, redact: this.options.redact }) as Record<string, unknown>,
-      );
-    }
-    const extra = Object.keys(fields).length > 0 ? ` ${safeJson(fields)}` : "";
+    const shown = redactValue({ value: fields, redact: this.options.redact }) as Record<
+      string,
+      unknown
+    >;
+    if (shouldForward) this.options.forward(level, this.options.redact(message), shown);
+    const extra = Object.keys(fields).length > 0 ? ` ${safeJson(shown)}` : "";
     const line = `${this.options.now()} ${level} ${message}${extra}`;
     this.lines.push(ledgerText({ text: line, redact: this.options.redact }));
     this.lines.splice(0, Math.max(0, this.lines.length - STEP_LOG_TAIL_LINES));
@@ -115,9 +113,7 @@ export class StepLogTail implements MigrationStepLog {
 
 function safeJson(fields: Record<string, unknown>): string {
   try {
-    return JSON.stringify(fields, (_key, value: unknown) =>
-      value instanceof Error ? value.message : value,
-    );
+    return JSON.stringify(fields);
   } catch {
     return "{unserialisable fields}";
   }

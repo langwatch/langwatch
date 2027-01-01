@@ -36,7 +36,7 @@ const PROVIDERS_WITH_WELL_KNOWN_MODELS = new Set([
   "xai",
 ]);
 
-export const LANGWATCH_INTRODUCTION_DOCS = "https://docs.langwatch.ai/introduction";
+export const LANGWATCH_INTRODUCTION_DOCS = "https://langwatch.ai/docs/introduction";
 
 export function findProviderDocsUrl(providerKey: string): string | undefined {
   return PROVIDER_DOCS[providerKey];

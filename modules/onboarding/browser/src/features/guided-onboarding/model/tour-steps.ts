@@ -185,6 +185,7 @@ export const TOUR_STEPS: Record<GuidedPath, readonly TourStep[]> = {
     },
   ],
   coding: [],
+  models: [],
 };
 
 /**

@@ -12,7 +12,7 @@ import type {
   DatabricksGeniePullConfig,
   PullRunOptions,
 } from "@langwatch/enterprise-governance-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markOwnSentence } from "@langwatch/observability";
 import { z } from "zod";
 
 import type { GovernanceHttpClient } from "../../../channels/governance-http.channel.ts";
@@ -58,10 +58,12 @@ const tokenResponseSchema = z.object({
 export class GenieHttpError extends Error {
   readonly status: number;
 
-  constructor({ status, statusText, path }: { status: number; statusText: string; path: string }) {
-    super(`HTTP ${status} ${statusText} (databricks genie ${path})`);
+  constructor({ status, path }: { status: number; path: string }) {
+    super(`HTTP ${status} (databricks genie ${path})`);
     this.name = "GenieHttpError";
     this.status = status;
+    // Ours whole: a status and a path, so a log line may keep it.
+    markOwnSentence(this);
   }
 }
 
@@ -189,7 +191,6 @@ export class DatabricksGenieWorkspaceService {
     if (!response.ok) {
       throw new GenieHttpError({
         status: response.status,
-        statusText: response.statusText,
         path,
       });
     }
@@ -229,7 +230,6 @@ export class DatabricksGenieWorkspaceService {
     if (!response.ok) {
       throw new GenieHttpError({
         status: response.status,
-        statusText: response.statusText,
         path,
       });
     }
@@ -327,7 +327,7 @@ export class DatabricksGenieWorkspaceService {
         {
           adapter: DATABRICKS_GENIE_ADAPTER_ID,
           ...context,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         `databricks genie could not read ${what}; keeping the rest of the sweep and holding the watermark`,
       );
@@ -387,7 +387,7 @@ export class DatabricksGenieWorkspaceService {
           adapter: DATABRICKS_GENIE_ADAPTER_ID,
           userId,
           permanent: gone,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "could not resolve a genie author through SCIM; recording the message unattributed",
       );

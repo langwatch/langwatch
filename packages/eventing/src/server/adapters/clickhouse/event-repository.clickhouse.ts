@@ -8,6 +8,8 @@ import {
   eventEraseScope,
 } from "../../../stores/eventEraseScope.ts";
 import type {
+  EventKey,
+  EventKeyHolder,
   EventLogProbe,
   EventOccurredAtWindow,
   EventRecord,
@@ -21,9 +23,9 @@ import type { EventingRetentionConfiguration } from "../../eventing-server-runti
 import {
   EVENT_LOG_ERASURE_MAX_AGGREGATES,
   EventLogErasure,
+  type EventLogErasureClient,
 } from "../../tables/event-log-erasure.ts";
 import { type EventLogIdIndex, eventLogOccurredRange } from "../../tables/event-log-id-index.ts";
-import type { EventLogRetentionClient } from "../../tables/event-log-retention.ts";
 import { EventLogAppendFold, type EventLogInsert } from "./event-log-append-fold.ts";
 
 const NUMERIC_STRING_REGEX = /^-?\d+(\.\d+)?$/;
@@ -168,7 +170,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
     retention?: EventingRetentionConfiguration;
     organizationOf?: (tenantId: string) => Promise<string | null>;
     eventLogIndex?: EventLogIdIndex;
-    erasureClient?: EventLogRetentionClient;
+    erasureClient?: EventLogErasureClient;
   }) {
     this.resolveClient = options.resolveClient;
     this.erasure =
@@ -203,7 +205,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
     organizationOf?: (tenantId: string) => Promise<string | null>;
     eventLogIndex?: EventLogIdIndex;
     /** The routed member's write client; with it the store can erase its aggregates. */
-    erasureClient?: EventLogRetentionClient;
+    erasureClient?: EventLogErasureClient;
   }): EventingClickHouseEventRepository {
     return new EventingClickHouseEventRepository(options);
   }
@@ -340,11 +342,13 @@ export class EventingClickHouseEventRepository implements EventRepository {
     aggregateType,
     aggregateId,
     occurredAtFromMs: requestedFromMs,
+    shouldApplyDeletes = false,
   }: {
     tenantId: string;
     aggregateType: string;
     aggregateId: string;
     occurredAtFromMs?: number;
+    shouldApplyDeletes?: boolean;
   }): Promise<EventRecord[]> {
     try {
       const occurredAtFromMs = await this.occurredAtFloor({
@@ -373,6 +377,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
             AND AggregateId = {aggregateId:String}
             ${occurredAtFilter}
           ORDER BY EventTimestamp ASC, EventId ASC
+          ${shouldApplyDeletes ? "SETTINGS apply_mutations_on_fly = 1" : ""}
         `,
         query_params: {
           tenantId,
@@ -567,8 +572,10 @@ export class EventingClickHouseEventRepository implements EventRepository {
         { aggregateType },
       );
     }
-    for (let at = 0; at < aggregateIds.length; at += EVENT_LOG_ERASURE_MAX_AGGREGATES) {
-      const chunk = aggregateIds.slice(at, at + EVENT_LOG_ERASURE_MAX_AGGREGATES);
+    // In one order, so a retry asks for the same chunks and finds their deletes.
+    const ordered = aggregateIds.toSorted();
+    for (let at = 0; at < ordered.length; at += EVENT_LOG_ERASURE_MAX_AGGREGATES) {
+      const chunk = ordered.slice(at, at + EVENT_LOG_ERASURE_MAX_AGGREGATES);
       if (scope.kind === "traces") {
         await erasure.eraseEventsOfTraces({
           tenantId,
@@ -875,6 +882,67 @@ export class EventingClickHouseEventRepository implements EventRepository {
           error,
         },
         "Failed to count event records from ClickHouse",
+      );
+      throw error;
+    }
+  }
+
+  async findFirstKeyHolders({
+    tenantId,
+    aggregateType,
+    keys,
+    occurredAtFromMs,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    keys: readonly EventKey[];
+    occurredAtFromMs?: number;
+  }): Promise<EventKeyHolder[]> {
+    if (keys.length === 0) return [];
+    const hasLowerBound = occurredAtFromMs !== undefined && occurredAtFromMs > 0;
+    try {
+      const client = await this.getClient(tenantId);
+      // The four columns filtered are the sort key, so each key is a seek and no payload is read.
+      // One seek per thread start costs more than the read, so it runs on one.
+      const result = await client.query({
+        query: `
+          SELECT
+            AggregateId AS aggregateId,
+            IdempotencyKey AS idempotencyKey,
+            argMin(EventId, (EventTimestamp, EventId)) AS eventId,
+            min(EventTimestamp) AS eventTimestamp
+          FROM event_log
+          WHERE TenantId = {tenantId:String}
+            AND AggregateType = {aggregateType:String}
+            AND AggregateId IN {aggregateIds:Array(String)}
+            AND IdempotencyKey IN {idempotencyKeys:Array(String)}
+            ${hasLowerBound ? "AND (EventOccurredAt = 0 OR EventOccurredAt >= {occurredAtFromMs:UInt64})" : ""}
+          GROUP BY AggregateId, IdempotencyKey
+          SETTINGS max_threads = 1
+        `,
+        query_params: {
+          tenantId,
+          aggregateType,
+          aggregateIds: [...new Set(keys.map(({ aggregateId }) => String(aggregateId)))],
+          idempotencyKeys: [...new Set(keys.map(({ idempotencyKey }) => idempotencyKey))],
+          ...(hasLowerBound ? { occurredAtFromMs } : {}),
+        },
+        format: "JSONEachRow",
+        ...(hasLowerBound ? {} : { SKIP_COLD_SCAN_CHECK: true as const }),
+      });
+      const rows = await result.json<
+        EventKey & { eventId: string; eventTimestamp: string | number }
+      >();
+      // The two lists are filtered apart, so a key asked for one aggregate can match another's.
+      const pairOf = (key: EventKey) => JSON.stringify([key.aggregateId, key.idempotencyKey]);
+      const asked = new Set(keys.map(pairOf));
+      return rows
+        .filter((row) => asked.has(pairOf(row)))
+        .map((row) => ({ ...row, eventTimestamp: Number(row.eventTimestamp) }));
+    } catch (error) {
+      this.logger.warn(
+        { tenantId, aggregateType, keyCount: keys.length, error },
+        "Failed to read event key holders from ClickHouse",
       );
       throw error;
     }

@@ -18,6 +18,7 @@ function channelsFor(settings: Partial<DataPrivacyServerConfig>) {
       nodeEnvironment: undefined,
       isSaas: true,
       langevalsEndpoint: "http://langevals:5562",
+      enablePresidio: undefined,
       piiRedactionModelEndpoint: undefined,
       modelDataResidency: "any" as const,
       ...settings,

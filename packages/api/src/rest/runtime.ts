@@ -90,11 +90,13 @@ import { doorCredentialOf } from "./credential-census.ts";
 import {
   admittedOwnerlessProjectKeyFor,
   admittedOwnerlessStaffKeyFor,
+  auditedPersonOf,
   carryRequestRecords,
   OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH,
   recordRouteTemplate,
 } from "./credential.ts";
 import {
+  type AskFieldPermission,
   assertBodyLimitBytes,
   DOOR_SCOPE_TIER,
   permissionOf,
@@ -175,6 +177,7 @@ import {
   admitStaffRequest,
   admittedStaffOf,
   finishingStaffRequest,
+  recordHandlerRefusal,
   reportRefusal,
   type RestStaffAccessGate,
 } from "./staff-access.ts";
@@ -1694,6 +1697,7 @@ function handlerMiddleware<Api>({
 
     return finishingStaffRequest({
       admitted,
+      request: context.req.raw,
       statusOf: () => context.res.status,
       run: () =>
         servedAnswer({
@@ -1873,6 +1877,7 @@ async function servedAnswer<Api>({
         // After every permission check and inside the trail, so a refusal is recorded too.
         const receipt = await confirmMarkedRequest({
           mark: route.confirmation,
+          spending: route.spendingConfirmation,
           gate: ports.confirmations,
           servedDoors: ports.servedDoors === true,
           credential,
@@ -1899,6 +1904,14 @@ async function servedAnswer<Api>({
                 ...targeted,
                 session: sessionOf({ route, credential, caller }),
                 key: keyOf({ route, credential, request: context.req.raw }),
+                askFieldPermission: fieldPermissionAsk({
+                  route,
+                  scope: target ?? caller.scope,
+                  caller,
+                  door: doorOf({ credential, ports }),
+                  ports,
+                  context,
+                }),
               }),
               ...resolvedContexts,
             ),
@@ -1999,23 +2012,24 @@ async function auditing<TResult>({
     ...auditCaller({ actor, credential, request: context.req.raw }),
     ...(internal ? { internal } : {}),
   };
+  // Read after the handler ran: only then is an ownerless key's person known.
+  const row = () => ({
+    ...caller,
+    actorId: caller.actorId ?? auditedPersonOf(context.req.raw),
+    action,
+    scope,
+    params,
+  });
 
   try {
     const result = await run();
 
-    await sink.record({ ...caller, action, scope, params, resultId: resultIdOf(result) });
+    await sink.record({ ...row(), resultId: resultIdOf(result) });
 
     return result;
   } catch (error) {
     if (error instanceof HandledError) {
-      await sink.record({
-        ...caller,
-        action,
-        scope,
-        params,
-        resultId: null,
-        errorCode: error.code,
-      });
+      await sink.record({ ...row(), resultId: null, errorCode: error.code });
     }
 
     throw error;
@@ -2360,6 +2374,7 @@ function handlerArguments<Api>({
   session,
   key,
   recordKey,
+  askFieldPermission,
 }: {
   context: Context;
   route: RestTransportRoute<Api>;
@@ -2373,6 +2388,7 @@ function handlerArguments<Api>({
   session?: unknown;
   key?: RestKeyCredential | undefined;
   recordKey?: ((key: RestKeyCredential) => void) | undefined;
+  askFieldPermission?: AskFieldPermission | undefined;
 }): StoredHandlerArguments<Api> {
   return {
     app: options.app(),
@@ -2396,6 +2412,7 @@ function handlerArguments<Api>({
       ? producerFor({ kind: route.response.kind, accept: context.req.header("Accept") ?? "" })
       : undefined,
     ...(recordKey ? { recordKey } : {}),
+    ...(askFieldPermission ? { askFieldPermission } : {}),
   };
 }
 
@@ -2604,9 +2621,70 @@ async function checkFurtherTargets({
   return asked;
 }
 
+/** One permission asked of the door at a scope, with the refusal every route permission gives. */
+async function askAtScope({
+  permission,
+  scope,
+  caller,
+  door,
+  ports,
+  context,
+}: {
+  permission: AuthzPermission;
+  scope: AuthzDeclaredScopeId;
+  caller: RestCaller;
+  door: RestIdentity;
+  ports: RestRuntimeMembers;
+  context: Context;
+}): Promise<void> {
+  const decisions = ports.authorization.forRequest(context.req.raw);
+  const decision = await requireAuthorize(door)({ caller, permission, target: scope });
+
+  assertRouteScopePermission({
+    permission,
+    target: scope,
+    decision: await gatedDecision({ decisions, scope, decision }),
+    ...(ports.denials ? { denials: ports.denials } : {}),
+  });
+}
+
+/** How a handler asks a permission its route declared for a field and left to it. */
+function fieldPermissionAsk({
+  route,
+  scope,
+  ...asking
+}: {
+  route: RestTransportRoute<unknown>;
+  scope: AuthzDeclaredScopeId | null;
+  caller: RestCaller;
+  door: RestIdentity;
+  ports: RestRuntimeMembers;
+  context: Context;
+}): AskFieldPermission {
+  return async (field) => {
+    const declared = route.permissionsWhenPresent?.find(
+      (each) => each.field === field && each.askedBy === "handler",
+    );
+    if (!declared) {
+      throw new Error(
+        `REST ${route.operation} declares no permission its handler asks for "${field}"`,
+      );
+    }
+    if (!scope) {
+      throw new Error(`REST ${route.operation} asks a permission for a field with no scope`);
+    }
+    try {
+      await askAtScope({ ...asking, permission: declared.permission, scope });
+    } catch (error) {
+      await recordHandlerRefusal({ request: asking.context.req.raw, error });
+      throw error;
+    }
+  };
+}
+
 /**
- * Each permission declared for an input field, asked when the parsed input carries the field, at
- * the scope the route's own permission was asked at, with the same refusal (CLAUDE.md rule 6).
+ * Each permission declared for an input field the parsed input carries, asked at the scope the
+ * route's own was asked at (CLAUDE.md rule 6). One left to the handler is answered, not asked.
  */
 async function checkPermissionsWhenPresent({
   route,
@@ -2632,16 +2710,10 @@ async function checkPermissionsWhenPresent({
   if (!scope)
     throw new Error(`REST ${route.operation} asks a permission for a field with no scope`);
 
-  const authorize = ports.authorization.forRequest(context.req.raw);
-  for (const { permission } of present) {
-    const decision = await requireAuthorize(door)({ caller, permission, target: scope });
-
-    assertRouteScopePermission({
-      permission,
-      target: scope,
-      decision: await gatedDecision({ decisions: authorize, scope, decision }),
-      ...(ports.denials ? { denials: ports.denials } : {}),
-    });
+  for (const { permission, askedBy } of present) {
+    if (askedBy === "door") {
+      await askAtScope({ permission, scope, caller, door, ports, context });
+    }
   }
 
   return present.map(({ permission }) => permission);

@@ -196,6 +196,41 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when the characters of an organization's checks are summed", () => {
+    /** @scenario "Traces do not count and do not pause" */
+    it("adds its answered checks of the range, guardrails apart, and no trace", async () => {
+      const repository = backend.repository();
+      const [acme, globex] = [backend.organization("acme"), backend.organization("globex")];
+      const check = {
+        ...tally({ day: day(20), organizationId: acme, outcome: "ok", batches: 1 }),
+        use: "evaluator",
+        characters: 1_000,
+      };
+      await repository.addTallies([
+        check,
+        { ...check, use: "guardrail", characters: 200 },
+        { ...check, use: "gateway", day: day(21), characters: 30 },
+        { ...check, use: "gateway", outcome: "held", characters: 4 },
+        { ...check, outcome: "monthly_maximum_reached", characters: 50_000 },
+        { ...check, outcome: "timeout", characters: 50_000 },
+        { ...check, use: "trace_masking", characters: 50_000 },
+        { ...check, organizationId: globex, characters: 50_000 },
+        { ...check, day: day(19), characters: 50_000 },
+      ]);
+
+      const range = { since: day(20), until: day(22) };
+      await expect(
+        repository.sumCheckCharacters({ organizationId: acme, ...range }),
+      ).resolves.toEqual({ characters: 1_234, guardrailCharacters: 200 });
+      await expect(
+        repository.sumCheckCharacters({
+          organizationId: backend.organization("initech"),
+          ...range,
+        }),
+      ).resolves.toEqual({ characters: 0, guardrailCharacters: 0 });
+    });
+  });
+
   describe("when the range is empty", () => {
     it("answers no rows", async () => {
       await expect(

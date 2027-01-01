@@ -18,7 +18,6 @@ import {
   type RestProtocolProducer,
 } from "@langwatch/api/rest";
 import type { PrincipalRef } from "@langwatch/authorization";
-import { mapZodIssuesToLogContext } from "@langwatch/config";
 import {
   EvaluationApi,
   EngineNotRealtimeError,
@@ -27,6 +26,7 @@ import {
   EvaluatorMissingFieldError,
   evaluateBodySchema,
   evaluateErrorSchema,
+  guardrailTimeoutFields,
   evaluateResponseSchema,
   deriveEvaluatorId,
   evaluationInputSchema,
@@ -39,13 +39,15 @@ import {
   guardrailInputSchema,
   getEvaluatorDataForParams,
   getEvaluatorIncludingCustom,
+  hasNoVerdict,
   namespacedEvaluatorParamsSchema,
+  paidBeforeFailureOf,
   type EvaluationDispatchData,
   type EvaluatorIncludingCustom,
   type EvaluationMonitorSummary,
   type EvaluationRESTParams,
   type EvaluationRESTResult,
-  redactedErrorOf,
+  holdsKeyText,
   redactSecretFragments,
 } from "@langwatch/evaluation-contract";
 import {
@@ -54,8 +56,9 @@ import {
   EvaluatorNotFoundError,
   EvaluatorWorkflowNotFoundError,
   evaluatorFailureLogFieldsOf,
-  evaluatorsSchema,
+  evaluatorSettingsSchemaFor,
   getEvaluatorDefaultSettings,
+  isLlmJudgeEvaluator,
   PII_DETECTION_EVALUATOR,
   type CustomEvaluatorDefinition,
   type EvaluatorDefinition,
@@ -69,10 +72,10 @@ import {
 } from "@langwatch/experiment-contract";
 import { HandledError, ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, withholdWhere } from "@langwatch/observability";
 import { getOtelSpanContext } from "@langwatch/observability/context";
 import { FeatureApiUnavailableError } from "@langwatch/process";
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs, nowInstant, wholeTimerMs } from "@langwatch/time";
 import { getWorkflowsRequiredFields } from "@langwatch/workflow-contract";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError as ZodErrorClass } from "zod";
@@ -80,27 +83,34 @@ import { fromZodError } from "zod-validation-error";
 
 import { acceptsEventStream } from "../rules/evaluation-accept.rules.ts";
 import {
-  stripIncompatiblePairwisePrompt,
   translateLegacyPairwisePayload,
+  translateLegacyPairwiseSettings,
 } from "../rules/evaluation-dispatch.rules.ts";
 import {
   resultReasonFieldOf,
   deriveThrownFailureCause,
   type CausedEvaluationResult,
 } from "../rules/evaluation-failure-cause.rules.ts";
-import { guardrailPassesWhenUnrun } from "../rules/evaluation-guardrail.rules.ts";
+import {
+  exactCheckTimedOut,
+  guardrailPassesWhenSkipped,
+  guardrailPassesWhenUnrun,
+} from "../rules/evaluation-guardrail.rules.ts";
 import { buildEvaluatorCatalogue } from "../rules/evaluator-catalogue.rules.ts";
 import {
+  callSettingsOver,
   parseDispatchSettings,
   withSavedPiiSwitchesRead,
 } from "../rules/evaluator-settings.rules.ts";
 import {
   deriveStoredResultsEngine,
   findMissingGuardrailVariables,
+  GUARDRAIL_CONTENT_HIDDEN,
   GUARDRAIL_COST_WAIT_MS,
   GUARDRAIL_DEADLINE_MS,
   GUARDRAIL_FLAG_WAIT_MS,
   GUARDRAIL_JUDGE_DEADLINE_MS,
+  GUARDRAIL_NO_VERDICT,
   GUARDRAIL_RECORD_WAIT_MS,
   GUARDRAIL_SKIPPED,
   GUARDRAIL_TIMED_OUT,
@@ -108,6 +118,7 @@ import {
   guardrailDataOf,
   guardrailNotJudgedBody,
   guardrailTimeoutResult,
+  conversationFormOf,
   readsStoredConversation,
   withStoredConversation,
 } from "../rules/guardrail-call.rules.ts";
@@ -132,9 +143,6 @@ const DEFAULT_EMBEDDINGS_MODEL = "openai/text-embedding-3-small";
 const EVALUATE_MAX_BYTES = 30 * 1024 * 1024;
 
 const EVALUATION_REQUEST_ABORTED = "evaluation_request_aborted";
-
-/** How long a plain JSON caller waits: under the edge proxy's 100 s cut, so it gets a named 504. */
-const PLAIN_JSON_WAIT_MS = 95_000;
 
 const STOPPED_WAITING = Symbol("the plain JSON caller stopped waiting");
 
@@ -172,6 +180,9 @@ function answer(body: unknown, status: number): LegacyAnswer {
     body: JSON.stringify(body),
   };
 }
+
+/** The 504 envelope; a guardrail call's also carries the guardrail's `passed`. */
+const evaluateTimeoutSchema = apiErrorSchema.safeExtend(guardrailTimeoutFields);
 
 /** What every evaluate route documents; the three answer the same shapes. */
 const EVALUATE_RESPONSES = {
@@ -213,8 +224,8 @@ const EVALUATE_RESPONSES = {
   },
   504: {
     description:
-      "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
-    content: { [PRODUCES_JSON]: { schema: resolver(apiErrorSchema) } },
+      "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade. A guardrail call (the guardrails path, or `as_guardrail`) also carries `passed: false`, as any guardrail whose evaluator ran out of time; check the HTTP status before you read `passed`. Best effort: the same call sent again as plain JSON (a body with a declared size up to 1 MB, nested at most 100 levels) while that judge runs, or within 2 minutes of a verdict it reached, gets that verdict instead of a second judge; a resend still waiting when its own 95 seconds run out gets this 504 again. Sending it again with `Accept: text/event-stream` starts a new evaluation",
+    content: { [PRODUCES_JSON]: { schema: resolver(evaluateTimeoutSchema) } },
   },
 } as const;
 
@@ -285,7 +296,11 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withPermission("evaluations:create", {
     legacyKey: ["legacy_project_key_evaluations", "legacy_project_key_experiments"],
   })
-  .withPermissionWhenPresent({ field: "thread_id", permission: "traces:view" })
+  .withPermissionWhenPresent({
+    field: "thread_id",
+    permission: "traces:view",
+    askedBy: "handler",
+  })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
     produces: EVALUATE_MEDIA_TYPES,
@@ -300,21 +315,38 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
-  .handle(({ app, input: { evaluator, ...body }, scope, request, response }, { principal }) =>
-    answerEvaluation({
-      request,
-      response,
-      run: (wait) =>
-        handleEvaluatorCall({
+  .handle(
+    (
+      { app, input: { evaluator, ...body }, scope, request, response, askFieldPermission },
+      { principal },
+    ) => {
+      const asGuardrail = Boolean(body.as_guardrail);
+
+      return answerEvaluation({
+        request,
+        response,
+        guardrail: asGuardrail ? { evaluatorType: evaluator } : undefined,
+        call: {
           app,
-          body,
           projectId: scope.id,
           evaluatorSlug: evaluator,
-          asGuardrail: false,
-          principal,
-          wait,
-        }),
-    }),
+          asGuardrail: asGuardrail,
+          body,
+          askToReadThread: () => askFieldPermission("thread_id"),
+        },
+        run: (wait) =>
+          handleEvaluatorCall({
+            app,
+            body,
+            projectId: scope.id,
+            evaluatorSlug: evaluator,
+            asGuardrail,
+            principal,
+            askToReadThread: () => askFieldPermission("thread_id"),
+            wait,
+          }),
+      });
+    },
   )
 
   .post(
@@ -331,7 +363,11 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withPermission("evaluations:create", {
     legacyKey: ["legacy_project_key_evaluations", "legacy_project_key_experiments"],
   })
-  .withPermissionWhenPresent({ field: "thread_id", permission: "traces:view" })
+  .withPermissionWhenPresent({
+    field: "thread_id",
+    permission: "traces:view",
+    askedBy: "handler",
+  })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
     produces: EVALUATE_MEDIA_TYPES,
@@ -347,21 +383,37 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     responses: EVALUATE_RESPONSES,
   })
   .handle(
-    ({ app, input: { evaluator, subpath, ...body }, scope, request, response }, { principal }) =>
-      answerEvaluation({
+    (
+      { app, input: { evaluator, subpath, ...body }, scope, request, response, askFieldPermission },
+      { principal },
+    ) => {
+      const asGuardrail = Boolean(body.as_guardrail);
+
+      return answerEvaluation({
         request,
         response,
+        guardrail: asGuardrail ? { evaluatorType: `${evaluator}/${subpath}` } : undefined,
+        call: {
+          app,
+          projectId: scope.id,
+          evaluatorSlug: `${evaluator}/${subpath}`,
+          asGuardrail: asGuardrail,
+          body,
+          askToReadThread: () => askFieldPermission("thread_id"),
+        },
         run: (wait) =>
           handleEvaluatorCall({
             app,
             body,
             projectId: scope.id,
             evaluatorSlug: `${evaluator}/${subpath}`,
-            asGuardrail: false,
+            asGuardrail,
             principal,
+            askToReadThread: () => askFieldPermission("thread_id"),
             wait,
           }),
-      }),
+      });
+    },
   )
 
   .post("/api/guardrails/:evaluator/evaluate", "postApiGuardrailsByEvaluatorEvaluate")
@@ -372,7 +424,11 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withParams(evaluatorParamsSchema)
   .withInput(evaluateBodySchema, { mediaType: PRODUCES_JSON, mismatch: "malformed_request" })
   .withPermission("evaluations:create", { legacyKey: "legacy_project_key_evaluations" })
-  .withPermissionWhenPresent({ field: "thread_id", permission: "traces:view" })
+  .withPermissionWhenPresent({
+    field: "thread_id",
+    permission: "traces:view",
+    askedBy: "handler",
+  })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
     produces: EVALUATE_MEDIA_TYPES,
@@ -383,25 +439,39 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator as a guardrail",
     requestBody: { schema: guardrailInputSchema },
     description:
-      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection. PII detection that is not paid for is skipped with `passed: true` either way, and its text goes through unchecked.",
+      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection that failed, any evaluator that ran out of time, and one this server cannot run, such as a judge or code without the NLP service, which answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read `passed`. PII detection that is not paid for or has no PII model on the server, or whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys were never set up. When you need a completed check, also read `status`.",
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
-  .handle(({ app, input: { evaluator, ...body }, scope, request, response }, { principal }) =>
-    answerEvaluation({
-      request,
-      response,
-      run: (wait) =>
-        handleEvaluatorCall({
+  .handle(
+    (
+      { app, input: { evaluator, ...body }, scope, request, response, askFieldPermission },
+      { principal },
+    ) =>
+      answerEvaluation({
+        request,
+        response,
+        guardrail: { evaluatorType: evaluator },
+        call: {
           app,
-          body,
           projectId: scope.id,
           evaluatorSlug: evaluator,
           asGuardrail: true,
-          principal,
-          wait,
-        }),
-    }),
+          body,
+          askToReadThread: () => askFieldPermission("thread_id"),
+        },
+        run: (wait) =>
+          handleEvaluatorCall({
+            app,
+            body,
+            projectId: scope.id,
+            evaluatorSlug: evaluator,
+            asGuardrail: true,
+            principal,
+            askToReadThread: () => askFieldPermission("thread_id"),
+            wait,
+          }),
+      }),
   )
 
   .post(
@@ -415,7 +485,11 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withParams(namespacedEvaluatorParamsSchema)
   .withInput(evaluateBodySchema, { mediaType: PRODUCES_JSON, mismatch: "malformed_request" })
   .withPermission("evaluations:create", { legacyKey: "legacy_project_key_evaluations" })
-  .withPermissionWhenPresent({ field: "thread_id", permission: "traces:view" })
+  .withPermissionWhenPresent({
+    field: "thread_id",
+    permission: "traces:view",
+    askedBy: "handler",
+  })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
     produces: EVALUATE_MEDIA_TYPES,
@@ -431,10 +505,22 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     responses: EVALUATE_RESPONSES,
   })
   .handle(
-    ({ app, input: { evaluator, subpath, ...body }, scope, request, response }, { principal }) =>
+    (
+      { app, input: { evaluator, subpath, ...body }, scope, request, response, askFieldPermission },
+      { principal },
+    ) =>
       answerEvaluation({
         request,
         response,
+        guardrail: { evaluatorType: `${evaluator}/${subpath}` },
+        call: {
+          app,
+          projectId: scope.id,
+          evaluatorSlug: `${evaluator}/${subpath}`,
+          asGuardrail: true,
+          body,
+          askToReadThread: () => askFieldPermission("thread_id"),
+        },
         run: (wait) =>
           handleEvaluatorCall({
             app,
@@ -443,6 +529,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
             evaluatorSlug: `${evaluator}/${subpath}`,
             asGuardrail: true,
             principal,
+            askToReadThread: () => askFieldPermission("thread_id"),
             wait,
           }),
       }),
@@ -460,14 +547,19 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
 async function answerEvaluation({
   request,
   response,
+  guardrail,
+  call,
   run,
 }: {
   request: Request;
   response: RestProtocolProducer<typeof EVALUATE_MEDIA_TYPES>;
+  /** The evaluator a guardrail call runs; absent on a plain evaluate call. */
+  guardrail: GuardrailOf | undefined;
+  call: PlainJsonCall;
   run: (wait: EvaluationWait) => Promise<LegacyAnswer>;
 }): Promise<RestAnswer<"protocol">> {
   if (!acceptsEventStream({ accept: request.headers.get("accept") })) {
-    return response.write(await withinPlainJsonWait({ signal: request.signal, run }));
+    return response.write(await withinPlainJsonWait({ request, call, guardrail, run }));
   }
 
   return response.events(
@@ -484,48 +576,79 @@ type EvaluationWait = Readonly<{
   callerWaiting: () => boolean;
   /** Aborts when a guardrail's evaluator has run out of time; absent on any other call. */
   judgeDeadline?: AbortSignal | undefined;
+  /** The milliseconds until `judgeDeadline` aborts. */
+  judgeTimeLeftMs?: (() => number) | undefined;
+}>;
+
+/** Which plain JSON call this is: a resend after its 504 is answered by the judge still running. */
+type PlainJsonCall = Readonly<{
+  app: EvaluationApi;
+  projectId: string;
+  evaluatorSlug: string;
+  asGuardrail: boolean;
+  body: Record<string, unknown>;
+  askToReadThread: () => Promise<void>;
 }>;
 
 /**
- * The answer, or a 504 once the plain JSON wait is spent. The judge then keeps going on its own
- * signal, so the result already paid for is recorded once and never judged again.
+ * The answer, or a 504 once the plain JSON wait is spent; the judge then goes on, and a resend
+ * of the same call gets its verdict instead of a second judge.
  * @see modules/evaluation/specs/evaluate-door-failure-modes.feature
  */
 async function withinPlainJsonWait({
-  signal,
+  request,
+  call: { app, askToReadThread, ...call },
+  guardrail,
   run,
 }: {
-  signal: AbortSignal;
+  request: Request;
+  call: PlainJsonCall;
+  guardrail: GuardrailOf | undefined;
   run: (wait: EvaluationWait) => Promise<LegacyAnswer>;
 }): Promise<LegacyAnswer> {
-  const own = new AbortController();
-  const followCut = () => own.abort(signal.reason);
-  if (signal.aborted) followCut();
-  else signal.addEventListener("abort", followCut, { once: true });
-  let waiting = true;
-  const running = run({ signal: own.signal, callerWaiting: () => waiting });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const spent = new Promise<typeof STOPPED_WAITING>((resolve) => {
-    timer = setTimeout(() => resolve(STOPPED_WAITING), PLAIN_JSON_WAIT_MS);
-  });
-
+  const declared = request.headers.get("content-length");
   try {
-    const settled = await Promise.race([running, spent]);
-    if (settled !== STOPPED_WAITING) return settled;
-  } finally {
-    clearTimeout(timer);
+    return await app.answerPlainJsonCall({
+      ...call,
+      bodyBytes: declared === null ? undefined : Number(declared),
+      signal: request.signal,
+      run,
+      // The stored verdict judged this same body: its caller may read the thread it names.
+      beforeReplay: () => (call.body.thread_id == null ? Promise.resolve() : askToReadThread()),
+      replay: (body) => ({ status: 200, mediaType: PRODUCES_JSON, body }),
+    });
+  } catch (error) {
+    if (!(error instanceof EvaluationResponseTimeoutError)) throw error;
+    // A resend whose caller left while it waited is a stopped request, not a timeout.
+    if (request.signal.aborted) {
+      return stoppedAnswer({ projectId: call.projectId, checkType: call.evaluatorSlug });
+    }
+    // Every guardrail 504 carries `passed`: the first call's and a resend's alike.
+    if (!guardrail) throw error;
+    return guardrailTimeoutAnswer({ timedOut: error, guardrail });
   }
+}
 
-  waiting = false;
-  signal.removeEventListener("abort", followCut);
-  void running.then(
-    (late) =>
-      logger.info({ status: late.status }, "evaluation finished after its caller stopped waiting"),
-    (error: unknown) =>
-      logger.error({ err: error }, "evaluation failed after its caller stopped waiting"),
-  );
+/** A guardrail answered by its evaluator id, as `{evaluator}` names it in the path. */
+type GuardrailOf = Readonly<{ evaluatorType: string }>;
 
-  throw new EvaluationResponseTimeoutError({ waitedMs: PLAIN_JSON_WAIT_MS });
+/** The timeout envelope plus `passed`, so a caller reading only `passed` sees no verdict. */
+function guardrailTimeoutAnswer({
+  timedOut,
+  guardrail: { evaluatorType },
+}: {
+  timedOut: EvaluationResponseTimeoutError;
+  guardrail: GuardrailOf;
+}): LegacyAnswer {
+  const { status, body } = canonicalErrorFor(timedOut, getOtelSpanContext() ?? {});
+  const passed = guardrailPassesWhenUnrun({
+    evaluatorType,
+    kind: "evaluator_timeout",
+    cause: "evaluator_timeout",
+  });
+  logger.warn({ evaluatorType, passed }, "guardrail answered 504 before its judge finished");
+
+  return answer({ ...body, passed }, status);
 }
 
 async function* settledEvaluation({
@@ -595,6 +718,8 @@ type EvaluatorCall = Readonly<{
   asGuardrail: boolean;
   /** Who the key stands for; null for a legacy key. */
   principal: PrincipalRef | null;
+  /** Asks the door whether the key may view traces, right before its thread is read. */
+  askToReadThread: () => Promise<void>;
   /** The request's cut (the shutdown drain aborts it) and whether the caller still waits. */
   wait: EvaluationWait;
 }>;
@@ -665,7 +790,9 @@ async function withinGuardrailDeadline({
   run: (wait: EvaluationWait) => Promise<LegacyAnswer>;
 }): Promise<LegacyAnswer> {
   const judge = new AbortController();
-  const judgeTimer = setTimeout(() => judge.abort(), GUARDRAIL_JUDGE_DEADLINE_MS - spentMs);
+  const judgeMs = GUARDRAIL_JUDGE_DEADLINE_MS - spentMs;
+  const judgeEndsAt = nowEpochMs() + judgeMs;
+  const judgeTimer = setTimeout(() => judge.abort(), judgeMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const spent = new Promise<typeof STOPPED_WAITING>((resolve) => {
     timer = setTimeout(() => resolve(STOPPED_WAITING), GUARDRAIL_DEADLINE_MS - spentMs);
@@ -674,6 +801,7 @@ async function withinGuardrailDeadline({
     signal,
     callerWaiting: () => callerWaiting() && !judge.signal.aborted,
     judgeDeadline: judge.signal,
+    judgeTimeLeftMs: () => wholeTimerMs(judgeEndsAt - nowEpochMs()),
   }).then(failedClosedAnswer, (error: unknown) =>
     failedClosedOnError({ error, signal, projectId }),
   );
@@ -733,7 +861,10 @@ function failedClosedOnError({
       200,
     );
   }
-  logger.error({ err: redactedErrorOf(error), projectId }, "guardrail failed before its verdict");
+  logger.error(
+    { err: withholdWhere({ error, holds: holdsKeyText }), projectId },
+    "guardrail failed before its verdict",
+  );
 
   return answer(
     guardrailNotJudgedBody({ code: "evaluator_execution_error", details: GUARDRAIL_NOT_RUN }),
@@ -753,7 +884,13 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
     ? null
     : await app.findMonitorBySlug({ projectId, slug: evaluatorSlug });
 
-  const switchedOff = buildDisabledGuardrailAnswer({ monitor, isGuardrail: failsClosed });
+  const switchedOff = await buildDisabledGuardrailAnswer({
+    app,
+    projectId,
+    saved,
+    monitor,
+    isGuardrail: failsClosed,
+  });
   if (switchedOff) return switchedOff;
 
   await refuseStoredResultsEngine({
@@ -787,7 +924,13 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
   }
 
   const isGuardrail = !!(asGuardrail || params.as_guardrail);
-  const disabled = buildDisabledGuardrailAnswer({ monitor, isGuardrail });
+  const disabled = await buildDisabledGuardrailAnswer({
+    app,
+    projectId,
+    saved,
+    monitor,
+    isGuardrail,
+  });
 
   if (disabled) return disabled;
 
@@ -810,6 +953,7 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
   const read = await readEvaluatorData({
     call,
     checkType,
+    evaluatorName: saved.name,
     evaluatorDefinition,
     settings,
     sent: isLegacyPairwiseDispatch ? translateLegacyPairwisePayload(params.data) : params.data,
@@ -823,6 +967,7 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
     checkType,
     data: read.data,
     settings,
+    isDefaultModel: merged.isDefaultModel,
     params,
     saved,
     monitor,
@@ -857,26 +1002,32 @@ async function refuseStoredResultsEngine({
 async function readEvaluatorData({
   call,
   checkType,
+  evaluatorName,
   evaluatorDefinition,
   settings,
   sent: fields,
 }: {
   call: SettlingCall;
   checkType: string;
+  /** The name a member gave it; none for a built-in evaluator called by its id. */
+  evaluatorName: string | undefined;
   evaluatorDefinition: ResolvedEvaluatorDefinition;
   settings: Record<string, unknown>;
   sent: Record<string, unknown>;
 }): Promise<{ data: EvaluationDispatchData } | { refusal: LegacyAnswer }> {
   const { projectId, failsClosed } = call;
   const { name, requiredFields } = evaluatorDefinition;
-  const sent = failsClosed
+  const thread = failsClosed
     ? await withThreadConversation({ call, checkType, settings, requiredFields, sent: fields })
-    : fields;
+    : { sent: fields };
+  if ("refusal" in thread) return thread;
+  const { sent } = thread;
   const [missed] = failsClosed
     ? findMissingGuardrailVariables({ checkType, sent, requiredFields, settings })
     : [];
   if (missed) {
-    return { refusal: missingFieldAnswer({ field: missed, evaluatorName: name, projectId }) };
+    const error = new EvaluatorMissingFieldError(missed, evaluatorName ?? name);
+    return { refusal: missingFieldAnswer({ error, projectId }) };
   }
 
   try {
@@ -895,7 +1046,7 @@ async function readEvaluatorData({
 
 /** The fields the call sent, with its thread's stored conversation when the evaluator reads one. */
 async function withThreadConversation({
-  call: { app, projectId, principal, body },
+  call: { app, projectId, principal, askToReadThread, body },
   checkType,
   settings,
   requiredFields,
@@ -906,35 +1057,58 @@ async function withThreadConversation({
   settings: Record<string, unknown>;
   requiredFields: readonly string[];
   sent: Record<string, unknown>;
-}): Promise<Record<string, unknown>> {
+}): Promise<{ sent: Record<string, unknown> } | { refusal: LegacyAnswer }> {
   const threadId = body.thread_id ?? undefined;
-  if (threadId === undefined) return sent;
+  if (threadId === undefined) return { sent };
   if (typeof threadId !== "string" || !threadId.trim()) {
     throw new ValidationError("thread_id must be a conversation id, as text");
   }
-  if (!readsStoredConversation({ checkType, sent, requiredFields })) return sent;
+  if (!readsStoredConversation({ checkType, sent, requiredFields })) return { sent };
+  await askToReadThread();
   const conversation = await app.readGuardrailConversation({
     projectId,
     threadId,
     settings,
     principal,
+    reads: conversationFormOf(checkType),
   });
+  if (conversation.kind === "hidden") {
+    const refusal = guardrailNotJudgedBody({
+      code: "evaluator_skipped",
+      details: GUARDRAIL_CONTENT_HIDDEN,
+    });
 
-  return withStoredConversation({ checkType, sent, conversation });
+    return { refusal: answer(refusal, 200) };
+  }
+
+  return { sent: withStoredConversation({ checkType, sent, conversation }) };
 }
 
 /**
- * A guardrail whose monitor an operator has switched off does not block the
- * request it was guarding: it skips, and says it passed.
+ * A guardrail that is switched off does not block the request it was guarding: it skips, and says
+ * it passed. PII detection is also asked for by its evaluator, which the copied code names.
  */
-function buildDisabledGuardrailAnswer({
+async function buildDisabledGuardrailAnswer({
+  app,
+  projectId,
+  saved,
   monitor,
   isGuardrail,
 }: {
+  app: EvaluationApi;
+  projectId: string;
+  saved: ResolvedEvaluator;
   monitor: EvaluationMonitorSummary | null;
   isGuardrail: boolean;
-}): LegacyAnswer | null {
-  if (!monitor || monitor.enabled || !isGuardrail) return null;
+}): Promise<LegacyAnswer | null> {
+  if (!isGuardrail || monitor?.enabled) return null;
+  const evaluatorId = saved.savedEvaluatorId;
+  const isOff =
+    monitor !== null ||
+    (evaluatorId !== undefined &&
+      saved.checkType === PII_DETECTION_EVALUATOR &&
+      (await app.isPiiGuardrailSwitchedOff({ projectId, evaluatorId })));
+  if (!isOff) return null;
 
   return answer({ status: "skipped", details: `Guardrail is not enabled`, passed: true }, 200);
 }
@@ -1049,17 +1223,22 @@ async function mergeEvaluatorSettings({
   monitor: EvaluationMonitorSummary | null;
   isLegacyPairwiseDispatch: boolean;
   evaluatorDefinition: ResolvedEvaluatorDefinition;
-}): Promise<{ settings: Record<string, unknown> | undefined } | { refusal: LegacyAnswer }> {
-  const evaluatorSettingSchema = checkType.startsWith("custom/")
-    ? undefined
-    : evaluatorsSchema.shape[checkType as EvaluatorTypes]?.shape.settings;
+}): Promise<
+  | { settings: Record<string, unknown> | undefined; isDefaultModel: boolean }
+  | { refusal: LegacyAnswer }
+> {
+  const settingsSchema = evaluatorSettingsSchemaFor(checkType);
   const stored = saved.settings ?? monitor?.parameters ?? {};
 
   try {
-    // NB: `select_best_compare`'s settings schema is non-strict, so a legacy
-    // `swap_and_confirm` key with no equivalent field is silently dropped by
-    // the parse below rather than translated.
-    const mergedSettings = {
+    // Translated as one with the call's own settings, so a prompt sent in the
+    // request body is read by the same rule as a saved one.
+    const asked = callSettingsOver({
+      checkType,
+      saved: stored as Record<string, unknown>,
+      call: params.settings ?? undefined,
+    });
+    const finalSettings = {
       // Custom evaluator definitions have no `settings` to derive defaults
       // from — getEvaluatorDefaultSettings returns {} for that arm instead of
       // crashing. (Workflow evaluators never reach it: this branch.)
@@ -1070,31 +1249,19 @@ async function mergeEvaluatorSettings({
             { defaultModel: DEFAULT_MODEL, embeddingsModel: DEFAULT_EMBEDDINGS_MODEL },
           )
         : {}),
-      ...(stored as Record<string, unknown>),
-      ...(params.settings ? params.settings : {}),
+      ...(isLegacyPairwiseDispatch ? translateLegacyPairwiseSettings(asked) : asked),
     };
-
-    // Stripped AFTER the full merge — including `params.settings` — so a prompt
-    // arriving via the request body can't bypass the strip the way stripping
-    // only the pre-merge DB/monitor settings would.
-    const { settings: finalSettings, droppedPrompt } = isLegacyPairwiseDispatch
-      ? stripIncompatiblePairwisePrompt(mergedSettings)
-      : { settings: mergedSettings, droppedPrompt: false };
-
-    if (droppedPrompt) {
-      logger.warn(
-        { projectId, checkType: LEGACY_PAIRWISE_EVALUATOR_TYPE },
-        "legacy pairwise_compare dispatch had a customized prompt with no {candidates} placeholder — dropping it in favor of select_best_compare's default rather than forwarding unrendered pairwise placeholders",
-      );
-    }
 
     // The generated schema declares only the evaluator's own fields, so the model editor's
     // generation parameters are put back after the parse, as a scenario run forwards them.
     return {
       settings: parseDispatchSettings({
-        schema: evaluatorSettingSchema,
+        checkType,
+        given: asked,
+        schema: settingsSchema.found ? settingsSchema.schema : undefined,
         settings: withSavedPiiSwitchesRead({ checkType, settings: finalSettings }),
       }),
+      isDefaultModel: isLlmJudgeEvaluator(checkType) && !asked.model,
     };
   } catch (error) {
     logInvalid({ error, projectId, message: "invalid settings received for the evaluator" });
@@ -1121,11 +1288,8 @@ function detectMissingRequiredField({
   for (const requiredField of evaluatorDefinition.requiredFields) {
     if (data.data[requiredField] !== undefined && data.data[requiredField] !== null) continue;
 
-    return missingFieldAnswer({
-      field: requiredField,
-      evaluatorName: evaluatorDefinition.name,
-      projectId,
-    });
+    const error = new EvaluatorMissingFieldError(requiredField, evaluatorDefinition.name);
+    return missingFieldAnswer({ error, projectId });
   }
 
   return null;
@@ -1133,15 +1297,12 @@ function detectMissingRequiredField({
 
 /** `error` is this door's long-standing sentence; `kind` carries the HandledError `code`. */
 function missingFieldAnswer({
-  field,
-  evaluatorName,
+  error: { code, meta, message, httpStatus },
   projectId,
 }: {
-  field: string;
-  evaluatorName: string;
+  error: EvaluatorMissingFieldError;
   projectId: string;
 }): LegacyAnswer {
-  const { code, meta, message, httpStatus } = new EvaluatorMissingFieldError(field, evaluatorName);
   logger.warn({ code, meta, projectId }, "missing required field for evaluator");
 
   return answer({ error: message, kind: code, meta }, httpStatus);
@@ -1166,7 +1327,7 @@ function failedRunResult({
     reason: deriveThrownFailureCause({ error, engine, evaluatorType }),
   };
   const { kind } = evaluatorResultFailureOf(result);
-  const err = redactedErrorOf(error);
+  const err = withholdWhere({ error, holds: holdsKeyText });
   // A provider refusing the project's own key or limits is the project's to fix, not ours;
   // our own evaluator runtime failing is ours, whatever its message reads like.
   const ours = error instanceof HandledError && error.fault === "platform";
@@ -1183,6 +1344,39 @@ function failedRunResult({
   return result;
 }
 
+/** The id a run files under: a guardrail's is the monitor's, an evaluate call's the caller's. */
+function reportedEvaluatorIdOf({
+  saved,
+  isGuardrail,
+  monitor,
+  params,
+  checkType,
+}: {
+  saved: ResolvedEvaluator;
+  isGuardrail: boolean;
+  monitor: EvaluationMonitorSummary | null;
+  params: EvaluationRESTParams;
+  checkType: string;
+}): string {
+  return (
+    saved.savedEvaluatorId ??
+    (isGuardrail ? monitor?.id : undefined) ??
+    params.evaluator_id ??
+    deriveEvaluatorId({ name: params.name ?? monitor?.name ?? checkType })
+  );
+}
+
+/** What a run is told of the saved evaluator behind it. */
+function savedRunOf(saved: ResolvedEvaluator) {
+  const evaluatorId = saved.savedEvaluatorId ?? saved.monitorEvaluatorId;
+  const evaluatorVersion = saved.evaluatorVersion ?? null;
+  return {
+    ...(evaluatorId ? { evaluatorId } : {}),
+    ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
+    verdictEngine: saved.verdictEngine ?? null,
+  };
+}
+
 /** The run, its cost, the verdict it reports, and the body the caller reads. */
 async function runAndReport({
   app,
@@ -1190,6 +1384,7 @@ async function runAndReport({
   checkType,
   data,
   settings,
+  isDefaultModel,
   params,
   saved,
   monitor,
@@ -1202,6 +1397,8 @@ async function runAndReport({
   checkType: string;
   data: EvaluationDispatchData;
   settings: Record<string, unknown>;
+  /** Neither the saved evaluator nor the call names the model in the settings. */
+  isDefaultModel: boolean;
   params: EvaluationRESTParams;
   saved: ResolvedEvaluator;
   monitor: EvaluationMonitorSummary | null;
@@ -1210,17 +1407,11 @@ async function runAndReport({
   failsClosed: boolean;
   wait: EvaluationWait;
 }): Promise<LegacyAnswer> {
-  const { signal, judgeDeadline } = wait;
+  const { signal, judgeDeadline, judgeTimeLeftMs } = wait;
   const evaluationId = params.evaluation_id ?? generate(EVALUATION_KSUID_PREFIX).toString();
-  // Only a guardrail files under the monitor's id; an evaluate call is the caller's run.
-  const evaluatorId =
-    saved.savedEvaluatorId ??
-    (isGuardrail ? monitor?.id : undefined) ??
-    params.evaluator_id ??
-    deriveEvaluatorId({ name: params.name ?? monitor?.name ?? checkType });
+  const evaluatorId = reportedEvaluatorIdOf({ saved, isGuardrail, monitor, params, checkType });
   const evaluatorName = saved.name;
   const evaluatorVersion = saved.evaluatorVersion ?? null;
-  const runEvaluatorId = saved.savedEvaluatorId ?? saved.monitorEvaluatorId;
 
   const runWith = (runSignal: AbortSignal) =>
     app.runEvaluator({
@@ -1228,30 +1419,34 @@ async function runAndReport({
       evaluatorType: checkType,
       data,
       settings,
-      ...(runEvaluatorId ? { evaluatorId: runEvaluatorId } : {}),
-      ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
-      verdictEngine: saved.verdictEngine ?? null,
+      ...(isDefaultModel ? { isDefaultModel } : {}),
+      ...savedRunOf(saved),
       ...(isGuardrail ? { isGuardrail: true } : {}),
       ...(isGuardrail && monitor
         ? { onlineEvaluation: { id: monitor.id, name: monitor.name } }
         : {}),
       signal: runSignal,
+      answerWithinMs: judgeTimeLeftMs?.(),
     });
   const runEval = () => untilJudgeDeadline({ signal, judgeDeadline, run: runWith });
 
   const ran = await settledRun({
     runEval,
+    evaluatorType: checkType,
     wait,
-    failed: (error) =>
-      failedRunResult({
+    failed: (error) => ({
+      ...failedRunResult({
         error,
         projectId,
         evaluatorId,
         evaluatorType: checkType,
         engine: saved.verdictEngine ?? null,
       }),
+      ...paidBeforeFailureOf(error),
+    }),
   });
   if (ran === STOPPED) return stoppedAnswer({ projectId, checkType });
+  if ("refused" in ran) return missingFieldAnswer({ error: ran.refused, projectId });
 
   const costing = withRecordedCost({
     app,
@@ -1288,6 +1483,53 @@ async function runAndReport({
   await (failsClosed
     ? recordedBehindVerdict({ report, projectId })
     : published({ report, callerWaiting }));
+
+  const isUnjudged = isGuardrail && !failsClosed && result.status !== "processed";
+  const passesAs = isUnjudged
+    ? await unjudgedTypeOf({ app, projectId, checkType, settings, saved })
+    : checkType;
+
+  return verdictAnswer({ result, isGuardrail, failsClosed, checkType: passesAs });
+}
+
+/** Whose rule a guardrail without a verdict follows: its old id's for a check the upgrade moved. */
+async function unjudgedTypeOf({
+  app,
+  projectId,
+  checkType: evaluatorType,
+  settings,
+  saved,
+}: {
+  app: EvaluationApi;
+  projectId: string;
+  checkType: string;
+  settings: Record<string, unknown>;
+  saved: ResolvedEvaluator;
+}): Promise<string> {
+  const { evaluatorId, evaluatorVersion } = savedRunOf(saved);
+  if (!evaluatorId || !isLlmJudgeEvaluator(evaluatorType)) return evaluatorType;
+  const asked = { projectId, evaluatorType, settings, evaluatorId, evaluatorVersion };
+  return app.getGuardrailEvaluatorType(asked);
+}
+
+/** The run's result for the caller; a guardrail without a verdict does not pass (ADR-282). */
+function verdictAnswer({
+  result,
+  isGuardrail,
+  failsClosed,
+  checkType,
+}: {
+  result: SingleEvaluationResult;
+  isGuardrail: boolean;
+  failsClosed: boolean;
+  checkType: string;
+}): LegacyAnswer {
+  if (failsClosed && hasNoVerdict(result)) {
+    return answer(
+      guardrailNotJudgedBody({ code: "evaluator_no_verdict", details: GUARDRAIL_NO_VERDICT }),
+      200,
+    );
+  }
 
   return answer(publishedResult({ result, isGuardrail, failsClosed, checkType }), 200);
 }
@@ -1372,22 +1614,30 @@ async function published({
 
 /**
  * The run, retried once on a timeout while the caller still waits (a retry nobody reads is a
- * second paid judge call), or STOPPED when the request was cut under it.
+ * second paid judge call), or STOPPED when the request was cut under it. An exact check is not
+ * retried: the same rule on the same texts takes as long again (ADR-287).
  */
 async function settledRun({
   runEval,
+  evaluatorType,
   wait: { signal, callerWaiting },
   failed,
 }: {
   runEval: () => Promise<SingleEvaluationResult>;
+  evaluatorType: string;
   wait: EvaluationWait;
   failed: (error: unknown) => SingleEvaluationResult;
-}): Promise<SingleEvaluationResult | typeof STOPPED> {
+}): Promise<SingleEvaluationResult | typeof STOPPED | { refused: EvaluatorMissingFieldError }> {
   try {
     const first = await runEval();
 
-    return timedOut(first) && !signal.aborted && callerWaiting() ? await runEval() : first;
+    const isRetried =
+      timedOut(first) &&
+      !hasSpentItsTries(first) &&
+      !exactCheckTimedOut({ evaluatorType, result: first });
+    return isRetried && !signal.aborted && callerWaiting() ? await runEval() : first;
   } catch (error) {
+    if (error instanceof EvaluatorMissingFieldError) return { refused: error };
     return stoppedByCut({ signal, error }) ? STOPPED : failed(error);
   }
 }
@@ -1434,7 +1684,10 @@ async function withRecordedCost({
   }
 }
 
-/** A guardrail that fails closed keeps its verdict and does not wait for its cost; others do. */
+/**
+ * A guardrail that fails closed keeps its verdict and does not wait for its cost; others do. A
+ * timeout is kept too: a cost that could not be recorded must not turn it into a pass.
+ */
 async function resultBesideCost({
   ran,
   costing,
@@ -1444,7 +1697,7 @@ async function resultBesideCost({
   costing: Promise<{ result: SingleEvaluationResult }>;
   failsClosed: boolean;
 }): Promise<SingleEvaluationResult> {
-  return failsClosed ? ran : (await costing).result;
+  return failsClosed || timedOut(ran) ? ran : (await costing).result;
 }
 
 /** The cost's id once it is written; a write that does not settle must not lose the verdict. */
@@ -1576,7 +1829,8 @@ function publishedResult({
   checkType: string;
 }): EvaluationRESTResult {
   if (result.status === "error") {
-    const { kind, hint, message } = evaluatorResultFailureOf(result);
+    const { cause, kind, hint, message } = evaluatorResultFailureOf(result);
+    const passesUnrun = guardrailPassesWhenUnrun({ evaluatorType: checkType, kind, cause });
 
     return {
       status: "error",
@@ -1585,23 +1839,21 @@ function publishedResult({
       ...(failsClosed ? { code: kind } : {}),
       hint,
       details: message,
-      ...(isGuardrail
-        ? { passed: !failsClosed && guardrailPassesWhenUnrun({ evaluatorType: checkType }) }
-        : {}),
+      ...(isGuardrail ? { passed: !failsClosed && passesUnrun } : {}),
     };
   }
 
   if (result.status === "skipped") {
-    // PII detection skips only when it is not paid for, which never blocks the caller's traffic.
-    const blocks = failsClosed && checkType !== PII_DETECTION_EVALUATOR;
+    const { details } = result;
+    const passed = guardrailPassesWhenSkipped({ evaluatorType: checkType, details, failsClosed });
     return {
       status: "skipped",
-      ...skipReasonOf({ result, failsClosed: blocks }),
+      ...skipReasonOf({ result, failsClosed: failsClosed && !passed }),
       // An evaluation that declines to score can still have spent money: the
       // comparison judge pays for both of its passes before finding they
       // disagree. Only the fields named here leave the boundary.
       ...(result.cost ? { cost: result.cost } : {}),
-      ...(isGuardrail ? { passed: !blocks } : {}),
+      ...(isGuardrail ? { passed } : {}),
     };
   }
 
@@ -1660,7 +1912,7 @@ function sentenceFor(error: unknown): string {
   return String(error);
 }
 
-/** One rejected input, with the zod issues a reader needs to find it. */
+/** One rejected input; the logger states the schema's issues by their paths and rules. */
 function logInvalid({
   error,
   projectId,
@@ -1670,16 +1922,7 @@ function logInvalid({
   projectId: string;
   message: string;
 }): void {
-  logger.warn(
-    {
-      err: error,
-      ...(error instanceof ZodErrorClass
-        ? { zodIssues: mapZodIssuesToLogContext(error.issues) }
-        : {}),
-      projectId,
-    },
-    message,
-  );
+  logger.warn({ err: error, projectId }, message);
 }
 
 /** A run that failed because its request was cut, or because the process closed under it. */
@@ -1716,6 +1959,11 @@ function timedOut(result: SingleEvaluationResult): boolean {
   const cause = deriveEvaluatorResultCause(result);
   if (cause) return cause === "evaluator_timeout";
   return (result.details ?? "").toLowerCase().includes("timed out");
+}
+
+/** The judge already asked a second model within its limit, so another run doubles the wait. */
+function hasSpentItsTries(result: SingleEvaluationResult): boolean {
+  return result.status === "error" && result.error_type === "classifier_timed_out";
 }
 
 /** An error or skip with no key text, so neither the caller nor the record sees one. */

@@ -1,4 +1,8 @@
-import type { ResolvedRetention } from "@langwatch/data-retention-contract";
+import {
+  MIGRATION_DEFAULT_RETENTION_DAYS,
+  type ResolvedRetention,
+} from "@langwatch/data-retention-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { describe, expect, it } from "vitest";
 
@@ -92,9 +96,11 @@ function createService(
     cache?: DataRetentionCacheRepository;
     projectScopes?: DataRetentionProjectScopeRepository;
     retroactive?: MemoryRetroactiveRetentionRepository;
+    logger?: ReturnType<typeof createTestLogger>["logger"];
   }> = {},
 ) {
   return DataRetentionService.create({
+    ...(input.logger && { logger: input.logger }),
     policies: input.policies ?? MemoryDataRetentionRepository.create(),
     pins: MemoryPinnedTraceRepository.create(),
     projectScopes: input.projectScopes ?? createDataRetentionTestProjectScopes(),
@@ -179,8 +185,8 @@ describe("DataRetentionService", () => {
   });
 
   describe("given a project with no row in project's table", () => {
-    /** @scenario "A retention lookup for a project with no row gets the platform default, never cached" */
-    it("answers the platform default, caches nothing, and resolves its rules once its row exists", async () => {
+    /** @scenario "A retention lookup for a project with no row keeps its rows long, never cached" */
+    it("answers the stored tables' own default, caches nothing, and resolves its rules once its row exists", async () => {
       const cache = new RecordingCache();
       const projectScopes = MemoryDataRetentionProjectScopeRepository.create();
       const policies = MemoryDataRetentionRepository.create();
@@ -190,14 +196,16 @@ describe("DataRetentionService", () => {
         category: "traces",
         retentionDays: 63,
       });
-      const service = createService({ cache, projectScopes, policies });
+      const { logger, lines } = createTestLogger();
+      const service = createService({ cache, projectScopes, policies, logger });
 
       await expect(service.getResolvedForProject({ projectId: PROJECT })).resolves.toEqual({
-        traces: DEFAULT_DAYS,
-        scenarios: DEFAULT_DAYS,
-        experiments: DEFAULT_DAYS,
+        traces: MIGRATION_DEFAULT_RETENTION_DAYS,
+        scenarios: MIGRATION_DEFAULT_RETENTION_DAYS,
+        experiments: MIGRATION_DEFAULT_RETENTION_DAYS,
       });
       expect(cache.values.size).toBe(0);
+      expect(lines.findLine("warn", "no project row")).toMatchObject({ projectId: PROJECT });
 
       const created = createService({
         cache,

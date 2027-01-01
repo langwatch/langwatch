@@ -179,7 +179,7 @@ const handleAutosaveFailure = ({
       knownVersion: state.workbenchVersion,
     });
     if (refusal.runId && state.runsStartedHere?.includes(refusal.runId)) {
-      state.setWorkbenchVersion(refusal.serverVersion);
+      state.setWorkbenchVersion(refusal.serverVersion, refusal.runId);
       return "adopted";
     }
     state.setStaleWorkbench(refusal);

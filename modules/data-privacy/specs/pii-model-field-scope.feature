@@ -327,10 +327,10 @@ Feature: Sending only chosen fields to the PII redaction model
     And no finding covers the key before a value
 
   @unit
-  Scenario: A packed answer that does not place goes to Presidio
+  Scenario: A packed answer that does not place goes to the fallback
     Given a span's listed values packed as one text
     When the model answers with offsets that do not rebuild its own masked text
-    Then the whole batch is cleared by Presidio
+    Then the whole batch is cleared by the fallback: the check in the process, or Presidio where an operator went back to it
     And no value is stored unredacted
 
   @unit

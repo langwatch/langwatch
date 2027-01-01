@@ -1,6 +1,6 @@
 /**
- * Whether an admin's acceptance of the PII price can be charged. The one place that decides what
- * an acceptance with no bill behind it does: refused, and operators are told.
+ * Whether the PII price can be charged. The one place that decides what a charge with no bill
+ * behind it does: refused, and operators are told when it was an admin who accepted.
  * Spec: modules/data-privacy/specs/pii-model-financing.feature
  */
 import {
@@ -21,8 +21,17 @@ export class PiiAcceptanceChargeService {
 
   private constructor(private readonly billing: AcceptanceBilling) {}
 
-  /** Throws unless the bill or credits can be charged now; an unread bill asks for a retry. */
-  async assertChargeable({ organizationId }: { organizationId: string }): Promise<void> {
+  /**
+   * Throws unless the bill or credits can be charged now; an unread bill asks for a retry. Staff
+   * read the refusal themselves: a notice for them would hold back an admin's for its cool-down.
+   */
+  async assertChargeable({
+    organizationId,
+    by,
+  }: {
+    organizationId: string;
+    by: "admin" | "staff";
+  }): Promise<void> {
     const chargeability = await this.billing
       .getPiiChargeability({ organizationId })
       .catch((error: unknown) => {
@@ -35,7 +44,7 @@ export class PiiAcceptanceChargeService {
         "Whether PII redaction can be charged could not be confirmed; nothing was changed, try again.",
       );
     }
-    await this.#tellOperators({ organizationId });
+    if (by === "admin") await this.#tellOperators({ organizationId });
     throw new PiiFinancingNotChargeableError();
   }
 

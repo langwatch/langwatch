@@ -90,7 +90,7 @@ Feature: Every first load reports how its boot ended
     Scenario: Without sendBeacon the report goes by a keepalive fetch
       Given the browser has no sendBeacon
       When the boot stalls
-      Then the report is posted with a keepalive fetch carrying the session header
+      Then the report is posted with a keepalive fetch whose span carries the session
 
     @unit
     Scenario: A browser that can send nothing still boots

@@ -6,6 +6,7 @@
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { OpsApi, OpsOperator } from "@langwatch/ops-contract";
@@ -41,6 +42,7 @@ async function digestAdmittingOperators() {
       users: createApiFixture<UserApi>({}, "UserApi"),
       entitlement: createApiFixture<EntitlementApi>({}, "EntitlementApi"),
       featureFlags: createApiFixture<FeatureFlagApi>({}, "FeatureFlagApi"),
+      retention: createApiFixture<DataRetentionApi>({}, "DataRetentionApi"),
     },
     config: {
       publicBaseUrl: "https://app.langwatch.test",

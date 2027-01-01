@@ -38,6 +38,8 @@ export type RestKeyCredential = Readonly<{
   kind: RestKeyKind;
   apiKeyId: string | null;
   ownerUserId: string | null;
+  /** Set on a team conversation's key, which no person owns: a marked route asks for a click. */
+  isLangyTeamKey?: true;
   /** Set on an approved staff agent's key (ADR-202): the runtime asks the staff gate first. */
   isStaffAccessKey?: true;
 }>;
@@ -71,7 +73,7 @@ export function keyCredentialOf(
         kind: credential.isLangySessionKey === true ? "langy_session_key" : "api_key",
         apiKeyId: credential.apiKeyId,
         ownerUserId: credential.userId,
-        ...staffMarkOf(credential),
+        ...marksOf(credential),
       };
   }
 }
@@ -89,22 +91,26 @@ function resolvedKeyOf(
         kind: credential.isLangySessionKey === true ? "langy_session_key" : "api_key",
         apiKeyId: credential.apiKeyId,
         ownerUserId: credential.userId,
-        ...staffMarkOf(credential),
+        ...marksOf(credential),
       };
     case "apiKey":
       return {
         kind: projectKeyKindOf(credential),
         apiKeyId: credential.apiKeyId,
         ownerUserId: credential.userId,
-        ...staffMarkOf(credential),
+        ...marksOf(credential),
       };
   }
 }
 
-function staffMarkOf(credential: {
+function marksOf(credential: {
+  isLangyTeamKey?: boolean | undefined;
   isStaffAccessKey?: boolean | undefined;
-}): Pick<RestKeyCredential, "isStaffAccessKey"> {
-  return credential.isStaffAccessKey === true ? { isStaffAccessKey: true } : {};
+}): Pick<RestKeyCredential, "isLangyTeamKey" | "isStaffAccessKey"> {
+  return {
+    ...(credential.isLangyTeamKey === true ? { isLangyTeamKey: true as const } : {}),
+    ...(credential.isStaffAccessKey === true ? { isStaffAccessKey: true as const } : {}),
+  };
 }
 
 function projectKeyKindOf(

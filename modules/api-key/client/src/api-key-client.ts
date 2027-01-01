@@ -36,5 +36,13 @@ export type SigningKeysPanelProps = Readonly<{ projectId: string; canIssue?: boo
 /** The Braids page writes `?signingKey=new`; the signing keys panel opens its create form on it. */
 export const SIGNING_KEY_QUERY_KEY = "signingKey";
 
+/** The keys page opens its create drawer on a personal key for the project this names. */
+export const PERSONAL_KEY_FOR_QUERY_KEY = "personalKeyFor";
+
+/** Where an old-key refusal notice's button leads from any page (project ADR-002). */
+export function personalKeyAddress(projectId: string): string {
+  return `/settings/api-keys?${PERSONAL_KEY_FOR_QUERY_KEY}=${encodeURIComponent(projectId)}`;
+}
+
 export const SigningKeysPanelToken =
   uiTokens("api-key").component<SigningKeysPanelProps>("signingKeysPanel");

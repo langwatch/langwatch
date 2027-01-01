@@ -263,7 +263,7 @@ describe("given a run history with no runs", () => {
 
     expect(screen.getByText(/no runs yet/i)).toBeTruthy();
     expect(screen.getByRole("link", { name: /about topic clustering/i }).getAttribute("href")).toBe(
-      "https://docs.langwatch.ai/features/topic-clustering",
+      "https://langwatch.ai/docs/features/topic-clustering",
     );
   });
 });

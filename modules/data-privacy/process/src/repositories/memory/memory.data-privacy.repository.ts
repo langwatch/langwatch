@@ -58,8 +58,14 @@ export class MemoryDataPrivacyPolicyRepository implements DataPrivacyPolicyRepos
   }
 
   async findAllInOrganization(input: { organizationId: string }): Promise<DataPrivacyPolicy[]> {
+    return this.findAllInOrganizations({ organizationIds: [input.organizationId] });
+  }
+
+  async findAllInOrganizations(input: {
+    organizationIds: readonly string[];
+  }): Promise<DataPrivacyPolicy[]> {
     return this.#rows
-      .filter((row) => row.organizationId === input.organizationId)
+      .filter((row) => input.organizationIds.includes(row.organizationId))
       .map((row) => structuredClone(row));
   }
 

@@ -27,6 +27,16 @@ const FAILURE_REASONS: Readonly<Record<string, string>> = {
 
 const UNKNOWN_REASON = "This Instant Eval could not finish.";
 
+/**
+ * What a run cost, in words. Always "so far": a model that answers after it was given up on is
+ * charged when it does, even once the run has ended. Under a cent is never read as nothing.
+ */
+export function instantEvalChargeText(priceUsd: number): string {
+  if (priceUsd <= 0) return "Nothing was charged so far.";
+  if (priceUsd < 0.01) return "This run has cost less than 0.01 USD so far.";
+  return `This run has cost ${priceUsd.toFixed(2)} USD so far.`;
+}
+
 /** The failure in one or two sentences: the reason, then what it cost. */
 export function instantEvalFailureMessage({
   run,
@@ -37,8 +47,7 @@ export function instantEvalFailureMessage({
     run.error !== null && Object.hasOwn(FAILURE_REASONS, run.error)
       ? (FAILURE_REASONS[run.error] ?? UNKNOWN_REASON)
       : UNKNOWN_REASON;
-  const charge = run.priceUsd > 0 ? "Only the rows judged were charged." : "Nothing was charged.";
-  return `${reason} ${charge}`;
+  return `${reason} ${instantEvalChargeText(run.priceUsd)}`;
 }
 
 /** The first eval chip whose run failed, with that run, or null. */

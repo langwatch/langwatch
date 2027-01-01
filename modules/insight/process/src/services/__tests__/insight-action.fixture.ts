@@ -100,6 +100,7 @@ export function world({
       buildInsightPipeline({
         insightStore: repositories.insightProjection,
         readerStore: repositories.insightReaderProjection,
+        retention: { resolve: () => Promise.resolve(null) },
       }),
     ).commands,
   );

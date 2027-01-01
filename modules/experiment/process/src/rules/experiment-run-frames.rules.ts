@@ -19,6 +19,7 @@ import type {
 } from "../eventing/experiment-run-events.process.ts";
 import type { ExperimentRunRecentEvent } from "../repositories/experiment-run-fold.repository.ts";
 import { EXPERIMENT_RUN_EVENT_TYPES } from "./experiment-run-event-types.rules.ts";
+import { runCellKey } from "./experiment-run-plan.rules.ts";
 
 /** What a frame needs of the run beyond its own event, as the fold holds it after the event. */
 export type RunFrameContext = {
@@ -170,6 +171,41 @@ export function appendRunFrames({
     seq: run.seq + frames.length,
     recentEvents: [...run.recentEvents, ...numbered].slice(-RECENT_EVENTS_KEPT),
   };
+}
+
+/** A run ends on done, stopped, or an error frame naming no cell, which only the run sends. */
+export function endsRun(frame: EvaluationV3Event): boolean {
+  if (frame.type === "done" || frame.type === "stopped") return true;
+
+  return frame.type === "error" && frame.rowIndex === undefined && frame.targetId === undefined;
+}
+
+/** The result a frame carries, keyed as the progress fold keys it; none for any other frame. */
+export function findRunResultKeys(frame: EvaluationV3Event): string[] {
+  if (frame.type === "target_result") return [`target:${runCellKey(frame)}`];
+  if (frame.type === "evaluator_result") {
+    return [`evaluator:${runCellKey(frame)}:${frame.evaluatorId}`];
+  }
+  return [];
+}
+
+/** Every result the run's progress keeps, by its key: a cell's output before its verdicts. */
+export function storedResultsOf(run: {
+  recentEvents: ExperimentRunRecentEvent[];
+  resultFrames: Record<string, EvaluationV3Event>;
+}): Map<string, EvaluationV3Event> {
+  const stored = new Map<string, EvaluationV3Event>();
+  for (const frame of [
+    ...Object.values(run.resultFrames),
+    ...run.recentEvents.map((recent) => recent.frame),
+  ]) {
+    for (const key of findRunResultKeys(frame)) stored.set(key, frame);
+  }
+  const results = [...stored];
+  return new Map([
+    ...results.filter(([, frame]) => frame.type === "target_result"),
+    ...results.filter(([, frame]) => frame.type === "evaluator_result"),
+  ]);
 }
 
 /** The frames one event streamed, in order, as the fold numbered them. */

@@ -47,12 +47,10 @@ therefore leave its bytes inspectable without pretending a completed slot is
 still a live lease holder.
 
 **`recordDrop`'s `bodyPreserved` is caller-stated, never derived.** Only the
-caller knows whether it released the body — `retry_encode_failed` releases
-deliberately (the body was already read; what failed is the re-encode), so
-deriving `bodyPreserved` from `reason` would have made the log assert
-`bodyPreserved: true` one line before destroying the body. That false claim on
-the structured field oncall filters on is exactly the defect this change
-exists to remove.
+caller knows whether it released the body, so deriving `bodyPreserved` from
+`reason` could make the log assert `bodyPreserved: true` one line before the
+body is destroyed. That false claim on the structured field oncall filters on
+is exactly the defect this change exists to remove.
 
 ## Consequences
 

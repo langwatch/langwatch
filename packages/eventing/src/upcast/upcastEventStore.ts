@@ -7,6 +7,7 @@ import type {
   EventStoreEventReadInput,
   EventStoreReadContext,
 } from "../stores/eventStore.types.ts";
+import type { EventKeyHolder } from "../stores/repositories/eventRepository.types.ts";
 import { compareOrdinal } from "../utils/compareOrdinal.ts";
 import type { EventUpcaster } from "./eventUpcast.ts";
 
@@ -162,6 +163,26 @@ class UpcastingEventStore<EventType extends Event> implements EventStore<EventTy
     };
   }
 
+  /** Across the renamed types too, the earliest of each type's holders of a key. */
+  get findFirstKeyHolders(): EventStore<EventType>["findFirstKeyHolders"] {
+    const find = this.store.findFirstKeyHolders?.bind(this.store);
+    if (!find) return undefined;
+    return async (request) => {
+      const found = await Promise.all(
+        this.#aggregateTypes(request.aggregateType).map((aggregateType) =>
+          find({ ...request, aggregateType }),
+        ),
+      );
+      const holders = new Map<string, EventKeyHolder>();
+      for (const holder of found.flat()) {
+        const key = JSON.stringify([holder.aggregateId, holder.idempotencyKey]);
+        const known = holders.get(key);
+        if (!known || holdsEarlier(holder, known)) holders.set(key, holder);
+      }
+      return [...holders.values()];
+    };
+  }
+
   /** The pipeline's own aggregate type and those it renamed; any other aggregate reads as asked. */
   #aggregateTypes(aggregateType: string): string[] {
     const own = this.upcaster.upcasts?.aggregateType;
@@ -189,6 +210,12 @@ class UpcastingEventStore<EventType extends Event> implements EventStore<EventTy
       ? this.parseEvent(this.upcaster.apply(stored))
       : stored;
   }
+}
+
+function holdsEarlier(left: EventKeyHolder, right: EventKeyHolder): boolean {
+  if (left.eventTimestamp !== right.eventTimestamp)
+    return left.eventTimestamp < right.eventTimestamp;
+  return compareOrdinal(left.eventId, right.eventId) < 0;
 }
 
 /** The log's order, `EventTimestamp, EventId`, as ClickHouse and the memory repository read it. */

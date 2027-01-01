@@ -30,10 +30,7 @@ export function runPaymentRecoverySweep(deps: PaymentRecoverySweepDeps): () => P
         before: startedAt - SWEEP_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Payment recovery outbox retention failed",
-      );
+      logger.warn({ error }, "Payment recovery outbox retention failed");
     }
   };
 }

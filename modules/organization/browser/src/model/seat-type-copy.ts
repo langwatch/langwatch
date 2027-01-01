@@ -31,5 +31,5 @@ export const SEAT_TYPE_COPY = {
     "the card, download invoices and approve seat requests. They see no " +
     "projects, traces or settings, and they never use a seat, on any plan. " +
     "Give them a seat later from the members list if they need more.",
-  seatTypesDocPath: "/ai-governance/roles-and-permissions#seats",
+  seatTypesDocPath: "/platform/rbac#organization-roles",
 };

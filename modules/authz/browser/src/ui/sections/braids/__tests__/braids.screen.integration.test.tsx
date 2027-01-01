@@ -169,7 +169,7 @@ describe("BraidsScreen", () => {
       expect(within(row).getByText("orchestrator")).toBeInTheDocument();
       expect(within(row).getByTitle('attributes["orchestrator"] == "web"')).toBeInTheDocument();
       expect(within(row).getByTestId("braid-window-from")).toHaveTextContent(/^From .*2026$/);
-      expect(within(row).getByTestId("braid-window-until")).toHaveTextContent(/^Until .*2026$/);
+      expect(within(row).getByTestId("braid-window-until")).toHaveTextContent(/^Until .*2099$/);
       expect(within(row).getByText(/^Created/)).toBeInTheDocument();
       expect(within(row).getByTestId("braid-activity")).toHaveTextContent(/^1\.2K spans$/);
       await openRowMenu();

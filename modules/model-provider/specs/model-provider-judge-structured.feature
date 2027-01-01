@@ -27,6 +27,14 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the cost is priced at the project's rule, not the catalogue's
 
   @unit
+  Scenario: A judge on a server without the NLP service is refused with the reason
+    Given a self-hosted server that names no NLP service
+    When the evaluation module asks for a verdict
+    Then the call is refused before any model call, as an evaluator configuration error
+    And the refusal says the NLP service is needed
+    And a judge on a Codex model still answers, as its call does not use the NLP service
+
+  @unit
   Scenario: Project cost rules that cannot be read leave the call unpriced, not catalogue priced
     Given the project's stored cost rules cannot be read
     When the evaluation module asks for a verdict

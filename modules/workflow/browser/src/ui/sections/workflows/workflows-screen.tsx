@@ -15,7 +15,7 @@ import { useWorkflowHost } from "../../../model/workflow-host.ts";
 import { WorkflowCreateDialogHost } from "../workflow-create-dialog-host.tsx";
 import { WorkflowListCard } from "../workflow-list-card.tsx";
 
-const WORKFLOWS_DOCS = "https://docs.langwatch.ai/workflows/overview";
+const WORKFLOWS_DOCS = "https://langwatch.ai/docs/workflows/overview";
 
 /**
  * Whether this click landed inside the card's own overflow menu. The menu

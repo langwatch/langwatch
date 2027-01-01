@@ -7,7 +7,6 @@ import { Readable } from "node:stream";
 
 import {
   getStoredObjectStorageScheme,
-  redactStoredObjectStorageErrorText,
   redactStoredObjectStorageUri,
   ObjectNotFoundError,
 } from "@langwatch/stored-object-contract";
@@ -212,6 +211,12 @@ function normalizeEndpoint(endpointBaseUrl: string): string {
   return endpointBaseUrl.replace(/\/+$/, "");
 }
 
+/** What Azure refused with: the status and its own code for it, never the answer's text. */
+function refusalOf(response: Response): string {
+  const code = response.headers.get("x-ms-error-code") ?? "";
+  return /^[A-Za-z]+$/.test(code) ? `${response.status} ${code}` : String(response.status);
+}
+
 /**
  * The stored-object byte driver for Azure Blob Storage. Talks REST directly so
  * we don't pull in the full @azure/storage-blob SDK for one driver.
@@ -248,7 +253,7 @@ export class AzureStoredObjectBlobRepository implements StoredObjectBlobReposito
     }
     if (!response.ok) {
       throw new Error(
-        `Azure Blob GET failed for ${redactStoredObjectStorageUri(uri)}: ${response.status} ${response.statusText}`,
+        `Azure Blob GET failed for ${redactStoredObjectStorageUri(uri)}: ${refusalOf(response)}`,
       );
     }
 
@@ -286,9 +291,9 @@ export class AzureStoredObjectBlobRepository implements StoredObjectBlobReposito
     });
 
     if (!response.ok) {
-      const body = redactStoredObjectStorageErrorText(await response.text().catch(() => ""));
+      await response.body?.cancel().catch(() => undefined);
       throw new Error(
-        `Azure Blob PUT failed for ${redactStoredObjectStorageUri(uri)}: ${response.status} ${response.statusText} ${body}`,
+        `Azure Blob PUT failed for ${redactStoredObjectStorageUri(uri)}: ${refusalOf(response)}`,
       );
     }
   }
@@ -311,7 +316,7 @@ export class AzureStoredObjectBlobRepository implements StoredObjectBlobReposito
     // success condition for callers (the row is going away anyway).
     if (!response.ok && response.status !== 404) {
       throw new Error(
-        `Azure Blob DELETE failed for ${redactStoredObjectStorageUri(uri)}: ${response.status} ${response.statusText}`,
+        `Azure Blob DELETE failed for ${redactStoredObjectStorageUri(uri)}: ${refusalOf(response)}`,
       );
     }
   }
@@ -333,7 +338,7 @@ export class AzureStoredObjectBlobRepository implements StoredObjectBlobReposito
     if (response.status === 404) return false;
     if (!response.ok) {
       throw new Error(
-        `Azure Blob HEAD failed for ${redactStoredObjectStorageUri(uri)}: ${response.status} ${response.statusText}`,
+        `Azure Blob HEAD failed for ${redactStoredObjectStorageUri(uri)}: ${refusalOf(response)}`,
       );
     }
     return true;
@@ -361,7 +366,7 @@ export class AzureStoredObjectBlobRepository implements StoredObjectBlobReposito
     }
     if (!response.ok) {
       throw new Error(
-        `Azure Blob HEAD failed for ${redactStoredObjectStorageUri(uri)}: ${response.status} ${response.statusText}`,
+        `Azure Blob HEAD failed for ${redactStoredObjectStorageUri(uri)}: ${refusalOf(response)}`,
       );
     }
     // An ABSENT header must not read as size 0: Number(null) is 0, which is
@@ -404,9 +409,9 @@ export class AzureStoredObjectBlobRepository implements StoredObjectBlobReposito
     });
 
     if (!response.ok && response.status !== 409) {
-      const body = redactStoredObjectStorageErrorText(await response.text().catch(() => ""));
+      await response.body?.cancel().catch(() => undefined);
       throw new Error(
-        `Azure Blob container create failed for ${container}: ${response.status} ${response.statusText} ${body}`,
+        `Azure Blob container create failed for ${container}: ${refusalOf(response)}`,
       );
     }
   }

@@ -343,19 +343,21 @@ describe("traceEditStore", () => {
   describe("given a deleted span that was also edited", () => {
     describe("when the correction is built", () => {
       /** @scenario "Deleting a span marks it and its descendants" */
-      it("carries the deletion and no field changes for it", () => {
+      /** @scenario "A change typed on a span before deleting it is kept" */
+      it("carries the deletion and keeps the change typed on it", () => {
         state().startEditing({ traceId: "trace-1" });
         state().setSpanName({
           spanId: "span-1",
-          name: "does not matter",
+          name: "typed before deleting",
           baselineName: CAPTURED_NAME,
         });
         state().deleteSpan("span-1");
 
         const patch = buildTraceEditPatch(draftState());
 
-        expect(patch.spans).toEqual([]);
+        expect(patch.spans).toEqual([{ spanId: "span-1", name: "typed before deleting" }]);
         expect(patch.deletedSpanIds).toEqual(["span-1"]);
+        expect(summarizeTraceEdit(draftState())).toEqual({ changedFields: 0, deletedSpans: 1 });
       });
     });
   });
@@ -871,6 +873,70 @@ describe("traceEditStore", () => {
         expect(buildTraceEditPatch(draftState()).spans).toEqual([
           { spanId: "span-3", name: "renamed by someone else" },
         ]);
+      });
+    });
+  });
+
+  describe("given a stored correction of a span's name, input, output and attributes", () => {
+    const corrected = {
+      spanId: "span-1",
+      name: "renamed earlier",
+      input: { type: "text" as const, value: "corrected question" },
+      output: { type: "text" as const, value: "corrected answer" },
+      params: { gen_ai: { usage: { cost: 9.99 } } },
+    };
+    const stored: TraceEditOverlayPatch = {
+      version: 1,
+      spans: [corrected, { spanId: "span-2", name: "renamed tool" }],
+      deletedSpanIds: [],
+    };
+
+    describe("when the span is deleted and saved, then restored and saved", () => {
+      /** @scenario "A deleted span keeps its corrections through a save and a restore" */
+      it("keeps every correction of the span in both saves", () => {
+        state().startEditing({ traceId: "trace-1", basePatch: stored });
+        state().deleteSpan("span-1");
+        const deletedSave = buildTraceEditPatch(draftState());
+        state().discard();
+        state().startEditing({ traceId: "trace-1", basePatch: deletedSave });
+        state().restoreSpan("span-1");
+        const restoredSave = buildTraceEditPatch(draftState());
+
+        expect(deletedSave.spans).toEqual(stored.spans);
+        expect(deletedSave.deletedSpanIds).toEqual(["span-1"]);
+        expect(restoredSave.spans).toEqual(stored.spans);
+        expect(restoredSave.deletedSpanIds).toEqual([]);
+      });
+    });
+
+    describe("when the span is deleted and restored before one save", () => {
+      /** @scenario "Deleting and restoring a span in one save keeps its corrections" */
+      it("builds the stored correction unchanged", () => {
+        state().startEditing({ traceId: "trace-1", basePatch: stored });
+        state().deleteSpan("span-1");
+        state().restoreSpan("span-1");
+
+        expect(buildTraceEditPatch(draftState())).toEqual(stored);
+      });
+    });
+  });
+
+  describe("given a stored correction whose only change is deleting a span", () => {
+    describe("when the span is restored", () => {
+      /** @scenario "Restoring the only corrected span leaves the trace uncorrected" */
+      it("can be saved and builds a correction that changes nothing", () => {
+        state().startEditing({
+          traceId: "trace-1",
+          basePatch: { version: 1, spans: [], deletedSpanIds: ["span-1"] },
+        });
+        state().restoreSpan("span-1");
+
+        expect(selectIsTraceEditDirty(draftState())).toBe(true);
+        expect(buildTraceEditPatch(draftState())).toEqual({
+          version: 1,
+          spans: [],
+          deletedSpanIds: [],
+        });
       });
     });
   });
