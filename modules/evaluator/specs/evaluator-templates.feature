@@ -218,6 +218,12 @@ Feature: Evaluator templates
     Then its instructions ask for a JSON object, its four fields and the three things it can read
 
   @unit
+  Scenario: A question about what was said reads the words, not the whole trace
+    When Langy is asked to propose an evaluation
+    Then its instructions say to read the input and output, or the conversation, for what was said
+    And to read the whole trace only for a question about tool calls
+
+  @unit
   Scenario: Every example is a whole answer
     Given a model that answers in the shape of the examples it is shown
     When Langy is asked to propose an evaluation

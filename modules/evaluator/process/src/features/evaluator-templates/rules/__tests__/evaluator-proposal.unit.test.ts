@@ -94,6 +94,16 @@ describe("proposalSystemPrompt()", () => {
     for (const reads of shape.reads.options) expect(prompt).toContain(`${reads} reads`);
   });
 
+  /** @scenario "A question about what was said reads the words, not the whole trace" */
+  it("keeps the whole trace for a question about tool calls", () => {
+    const prompt = proposalSystemPrompt().replaceAll("\n", " ");
+
+    expect(prompt).toContain(
+      "about what was said, pick input_output for one answer, or conversation when it takes several turns.",
+    );
+    expect(prompt).toContain("Pick whole_trace only when the question asks about tool calls.");
+  });
+
   /** @scenario "Describing what a shipped template checks proposes that template's words" */
   it("asks for an example as it is when it already checks what is described", () => {
     const prompt = proposalSystemPrompt();
