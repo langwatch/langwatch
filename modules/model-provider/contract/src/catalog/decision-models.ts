@@ -250,13 +250,14 @@ export type LangWatchHostedModel = Readonly<{
 }>;
 
 /**
- * The judge route pricing the Evals and Judge averages were taken from. The live route pricing is
- * deployment config (INSTANT_EVAL_JUDGE_PRICING); re-take the averages when its version moves.
+ * The judge route pricing each average was taken from. The live route pricing is deployment
+ * config (INSTANT_EVAL_JUDGE_PRICING); re-take the averages when its version moves.
  */
+export const LANGWATCH_EVALS_LISTED_ROUTE_PRICING_VERSION = "2026-11-27.prod-1";
 export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2027-01-01.prod-8";
 
 /** Per 1M input tokens, output included: the average of what calls are charged. */
-const EVALS_LISTED_USD = 0.27;
+const EVALS_LISTED_USD = 0.37;
 const JUDGE_LISTED_USD_UNDER_8K = 0.35;
 const JUDGE_LISTED_USD_FROM_8K = 0.2;
 
@@ -267,7 +268,7 @@ const JUDGE_LISTED_PRICE_BASE = { unit: "tokens", outputUsdPer1M: 0, isAverage: 
 const EVALS_LISTED_PRICE = {
   ...JUDGE_LISTED_PRICE_BASE,
   inputUsdPer1M: EVALS_LISTED_USD,
-  routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+  routePricingVersion: LANGWATCH_EVALS_LISTED_ROUTE_PRICING_VERSION,
 } as const;
 
 /** Judge: one average under 8,000 input tokens and one from 8,000, output included. */

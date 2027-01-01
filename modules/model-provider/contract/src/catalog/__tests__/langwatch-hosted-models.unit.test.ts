@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { modelSelectorOptions } from "../../model-options.ts";
 import {
   findLangWatchHostedModel,
+  LANGWATCH_EVALS_LISTED_ROUTE_PRICING_VERSION,
   LANGWATCH_HOSTED_MODELS,
   LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
   langWatchHostedListedPriceSchema,
@@ -20,7 +21,7 @@ const HOSTED_IDS = [
   "langwatch/pii-redaction-1",
 ];
 
-const EVALS_USD = 0.27;
+const EVALS_USD = 0.37;
 const JUDGE_USD_UNDER_8K = 0.35;
 const JUDGE_USD_FROM_8K = 0.2;
 
@@ -51,7 +52,7 @@ describe("given the hosted model list", () => {
       inputUsdPer1M: EVALS_USD,
       outputUsdPer1M: 0,
       isAverage: true,
-      routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+      routePricingVersion: LANGWATCH_EVALS_LISTED_ROUTE_PRICING_VERSION,
     });
     expect(hosted("langwatch/pii-redaction-1")?.listedPrice).toEqual({
       unit: "characters",
