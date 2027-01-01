@@ -22,6 +22,9 @@ const PRINTED_ONCE_FROM_CHARACTERS = 50;
 const CLOSE_ENOUGH = 1.05;
 
 const MEDIA_DATA_URL = /data:([a-z]+\/[a-z0-9+.-]+);base64,([A-Za-z0-9+/=]+)/gi;
+/** A part of a message that may hold bare base64, also in JSON kept as a text inside JSON. */
+const MEDIA_PART = /"type\\*"\s*:\s*\\*"(?:file|image)\\*"/;
+const BARE_BASE64 = /^[A-Za-z0-9+/=]{1000,}$/;
 
 export function fitSpansForJudge({
   spans,
@@ -107,7 +110,8 @@ function shortenerOf({
     if (!known.json.has(text)) known.json.set(text, jsonOf(text));
     const json = known.json.get(text);
     if (json === undefined) return undefined;
-    const shortened = withShorterParts({ text, json, shorten });
+    const shortened = unlessTooDeep(() => withShorterParts({ text, json, shorten }));
+    if (!shortened) return undefined;
     // Twice, so that one inner text cut to the limit does not cut the JSON around it as well.
     if (shortened.first <= 2 * limit) return shortened;
     known.cutAsOneAt.set(text, limit);
@@ -155,6 +159,16 @@ function jsonOf(text: string): unknown {
   }
 }
 
+/** JSON nested past what the call stack takes is no JSON to the digest either, but one text. */
+function unlessTooDeep<Result>(read: () => Result): Result | undefined {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof RangeError) return undefined;
+    throw error;
+  }
+}
+
 function mapJsonTexts({
   json,
   change,
@@ -166,7 +180,10 @@ function mapJsonTexts({
   if (Array.isArray(json)) return json.map((item) => mapJsonTexts({ json: item, change }));
   if (json === null || typeof json !== "object") return json;
   return Object.fromEntries(
-    Object.entries(json).map(([key, item]) => [key, mapJsonTexts({ json: item, change })]),
+    Object.entries(withoutMediaPartData({ ...json })).map(([key, item]) => [
+      key,
+      mapJsonTexts({ json: item, change }),
+    ]),
   );
 }
 
@@ -220,10 +237,28 @@ function valueWith({
 
 /** The judge reads no pictures or sound, so their data goes before any words do. */
 function withoutMediaData(text: string): string {
-  return text.replace(
+  const words = text.replace(
     MEDIA_DATA_URL,
     (_, mediaType: string, data: string) => `[${mediaType}, ~${data.length} bytes]`,
   );
+  const json = MEDIA_PART.test(words) ? jsonOf(words) : undefined;
+  if (json === undefined) return words;
+  const lighter = unlessTooDeep(() =>
+    JSON.stringify(mapJsonTexts({ json, change: withoutMediaData })),
+  );
+  return lighter ?? words;
+}
+
+/** A file or picture part without its bare base64: its size stands in, which the digest prints. */
+function withoutMediaPartData(part: Record<string, unknown>): Record<string, unknown> {
+  const { type, mediaType, data, image } = part;
+  if (type === "file" && typeof mediaType === "string" && typeof data === "string") {
+    return { ...part, data: { bytes: data.length } };
+  }
+  if (type === "image" && typeof image === "string" && BARE_BASE64.test(image)) {
+    return { ...part, image: { bytes: image.length } };
+  }
+  return part;
 }
 
 function withoutMiddle({ text, limit }: { text: string; limit: number }): string {

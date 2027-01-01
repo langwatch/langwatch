@@ -188,7 +188,33 @@ describe("fitSpansForJudge", () => {
     });
   });
 
+  describe("when JSON is nested deeper than it can be walked", () => {
+    it("cuts it as one text", () => {
+      const nested = `${"[".repeat(5_000)}"${"x".repeat(300_000)}"${"]".repeat(5_000)}`;
+      const { digest, bytes } = shownOf(spansOf([{ result: nested }, { result: "label sent" }]));
+      expect(bytes).toBeLessThanOrEqual(JUDGE_TRACE_MAX_BYTES);
+      expect(isJudgePreviewValueCut(digest)).toBe(true);
+      expect(digest).toContain("label sent");
+    });
+  });
+
   describe("when media data is what makes it long", () => {
+    it("names a picture or file kept as bare base64 in a message, and cuts no words", () => {
+      const data = "A".repeat(300_000);
+      const notes = wordsOf({ name: "note", characters: 190_000 });
+      const input = JSON.stringify([
+        { type: "image", image: data },
+        { type: "file", mediaType: "application/pdf", data },
+        { type: "text", text: notes },
+        { type: "text", text: `my receipt: data:image/png;base64,${data}` },
+      ]);
+      const { digest } = shownOf(spansOf([{ input }]));
+      expect(digest).toContain('"image":{"bytes":300000}');
+      expect(digest).toContain('"application/pdf","data":{"bytes":300000}');
+      expect(digest).toContain(notes);
+      expect(isJudgePreviewValueCut(digest)).toBe(false);
+    });
+
     it("names the media and cuts no words", () => {
       const image = `data:image/png;base64,${"A".repeat(50_000)}`;
       const [only] = fitted({
