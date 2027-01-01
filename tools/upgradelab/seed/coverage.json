@@ -120,6 +120,11 @@
       "seed": "unplanned",
       "note": "needs My dashboards without the owner mark, as the previous release wrote them"
     },
+    "data-retention:growth-included-storage-for-existing-plans": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs a live Growth subscription on Cloud; self-hosted never runs the step"
+    },
     "data-retention:keep-control-plane-events-forever": {
       "status": "seeded",
       "seed": "heavy:product.retention",

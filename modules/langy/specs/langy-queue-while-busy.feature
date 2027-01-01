@@ -106,6 +106,24 @@ Feature: Messages sent while Langy is working wait their turn
     Then the click goes with that turn and leaves the queue
     But it comes back to the queue when that turn fails too
 
+  @regression @integration
+  Scenario: A click sent before another conversation opens is not given back once its turn starts
+    Given I clicked a card answer and its send has no turn yet
+    When I open another conversation before the turn starts
+    And the send then gets its turn
+    And I send a message in the other conversation
+    Then the click is not queued again in the first conversation
+    And the answer is sent once
+
+  @regression @integration
+  Scenario: A click whose send was stopped before its turn started is not sent again
+    Given I clicked a card answer and its send has no turn yet
+    When I press Stop before the turn starts
+    And the send then gets its turn
+    And I send my next message in the same conversation
+    Then that message does not carry the click
+    And the click is not queued again
+
   @unit
   Scenario: A message sent while a stop settles waits for Send now
     Given I pressed Stop with nothing queued
@@ -125,6 +143,32 @@ Feature: Messages sent while Langy is working wait their turn
     When I open an existing conversation before that turn names the new chat
     Then the message is not sent to the conversation I opened
     And it waits with the new chat for Send now
+
+  @unit @integration
+  Scenario: Words queued behind a failed first send go once its new chat is left
+    Given a message is queued behind a new chat's first message
+    And that first message fails before the chat is named
+    Then the message shows in that chat, marked as not sent, with a way to copy it
+    When I start another new chat
+    Then the message shows nowhere and nothing of it is kept
+
+  @integration
+  Scenario: Words queued in a page chat left while its first send waits stay with that chat
+    Given a message is queued behind a page chat's first message, still waiting for its id
+    When I leave that chat from Recent chats, or a guided kickoff opens another chat
+    And the page chat's first message goes through
+    Then the message is not sent, and does not show in the chat I am in
+    When I go back to the page chat
+    Then the message waits there for Send now
+    And Send now sends it once, only to the page chat
+
+  @integration
+  Scenario: Words queued in a left page chat whose first send fails are never sent by themselves
+    Given a message is queued behind a page chat's first message, still waiting for its id
+    When I leave that chat from Recent chats, or a guided kickoff opens another chat
+    And the page chat's first message fails
+    Then the message shows in the chat I am in, as text, marked as not sent, with a way to copy it
+    And nothing sends it, even once Langy is idle
 
   @unit
   Scenario: Queued messages wait while no project is open

@@ -9,7 +9,7 @@ import {
   type ModelProviderExecution,
   ModelNotConfiguredError,
 } from "@langwatch/model-provider-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
+import { type ProjectApi, ProjectNotFoundError } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { executionProviders } from "../../__tests__/support/evaluator-over-memory.test-fakes.ts";
@@ -25,6 +25,7 @@ export function setup({
   isSaas = false,
   flag = "off",
   projectIds = [projectId],
+  archivedProjectIds = [],
   piiAccess = { kind: "available" },
   decisionModels = [],
   column = { kind: "langwatch" },
@@ -38,6 +39,8 @@ export function setup({
   isSaas?: boolean;
   flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
   projectIds?: string[];
+  /** Projects whose model reads are refused, as the model provider refuses an archived one. */
+  archivedProjectIds?: string[];
   /** Whether a project may run the PII model, or a read that fails. */
   piiAccess?: PiiEvaluationAccess | Error;
   /** The decision models a project can pick, the hosted ones first. */
@@ -71,10 +74,16 @@ export function setup({
       },
     }),
     models: createApiFixture<ModelProviderApi>({
-      resolveDecisionModel: async () => column,
+      resolveDecisionModel: async ({ projectId: askedFor }) => {
+        if (archivedProjectIds.includes(askedFor)) throw new ProjectNotFoundError();
+        return column;
+      },
       listDecisionModelsForProject: async () =>
         decisionModels.map((value) => ({ value, label: value })),
-      getExecutionProviders: async () => ({ ...providers, ...executionProviders({ azureSafety }) }),
+      getExecutionProviders: async ({ projectId: askedFor }) => {
+        if (archivedProjectIds.includes(askedFor)) throw new ProjectNotFoundError();
+        return { ...providers, ...executionProviders({ azureSafety }) };
+      },
       resolveModelForFeature: async ({ projectId: askedFor, featureKey }) => {
         const role = "DEFAULT" as const;
         const displayName = "New evaluator model";
@@ -99,7 +108,10 @@ export function setup({
         throw new EvaluatorConfigError(`Provider ${model.split("/")[0]} is not enabled`);
       },
     }),
-    projects: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => projectIds }),
+    projects: createApiFixture<ProjectApi>({
+      findLiveNonGovernanceIdsByOrganization: async ({ includeArchived }) =>
+        includeArchived ? [...projectIds, ...archivedProjectIds] : projectIds,
+    }),
     flags: createApiFixture<FeatureFlagApi>({
       resolveEnabledState: async (_flag, target) =>
         typeof flag === "function" ? flag(target.kind === "project" ? target.projectId : "") : flag,
