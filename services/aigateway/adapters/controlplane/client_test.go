@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/jwtverify"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -368,4 +370,55 @@ func TestFetchConfig_KeyStatus(t *testing.T) {
 			assert.Equal(t, tc.inactive, res.KeyInactive)
 		})
 	}
+}
+
+// A truncated 200 whose received prefix is complete JSON must not resolve.
+func TestResolveKey_BodyCutShortOfItsContentLength_IsAnError(t *testing.T) {
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"vk_id": "vk_acme",
+		"exp":   float64(time.Now().Add(time.Hour).Unix()),
+	})
+	signed, err := token.SignedString([]byte("jwt-secret"))
+	require.NoError(t, err)
+	full := `{"jwt":"` + signed + `"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", strconv.Itoa(len(full)+64))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(full))
+	}))
+	t.Cleanup(srv.Close)
+	cp := NewClient(ClientOptions{
+		BaseURL:    srv.URL,
+		Sign:       func(_ *http.Request, _ []byte) {},
+		HTTPClient: srv.Client(),
+		Verifier:   jwtverify.NewJWTVerifier("jwt-secret", ""),
+	})
+	bundle, err := cp.ResolveKey(context.Background(), domain.PresentedKey{Token: "vk-lw-whatever"})
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	require.ErrorIs(t, err, domain.ErrAuthUpstream)
+	var unavailable herr.E
+	require.ErrorAs(t, err, &unavailable)
+	assert.True(t, unavailable.Retryable)
+	assert.Nil(t, bundle)
+}
+
+// A truncated 200 whose received prefix is complete JSON must not count as spend.
+func TestBudgetBucketSpend_BodyCutShortOfItsContentLength_IsAnError(t *testing.T) {
+	full := `{"spent_micro_usd":1234}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", strconv.Itoa(len(full)+64))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(full))
+	}))
+	t.Cleanup(srv.Close)
+	cp := NewClient(ClientOptions{
+		BaseURL:    srv.URL,
+		Sign:       func(_ *http.Request, _ []byte) {},
+		HTTPClient: srv.Client(),
+	})
+	spend, err := cp.BudgetBucketSpend(context.Background(), "budget_1", "user_1")
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	assert.Zero(t, spend)
 }
