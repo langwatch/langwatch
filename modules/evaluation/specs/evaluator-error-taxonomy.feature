@@ -64,6 +64,13 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     And the text and the hint say what is missing
 
   @unit
+  Scenario: A model host the server does not allow is filed as a check the server cannot run
+    Given a judge whose model provider has an address the server's outbound policy refuses
+    When its error is stored or shown
+    Then it is filed under evaluator_cannot_run
+    And the text says to ask the server's administrator, without the host or a setting's name
+
+  @unit
   Scenario: An unnamed failure keeps one plain line of its own message
     Given a code evaluator that raises ValueError("boom") from a request to http://langevals.svc.cluster.local:5562
     When its error is stored
@@ -224,6 +231,21 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     When a trace has none of them, so the list is empty
     Then the trace is skipped, as for an empty expected output
     And an expected output that says "[]" in the trace's metadata is judged as it was written
+
+  @unit
+  Scenario: A judge reads an expected output mapped to an empty list as none
+    Given a project with the new editor on
+    And an online evaluation on an LLM judge whose expected output is mapped to spans or another list
+    When a trace has none of them
+    Then the judge's expected output is empty, not the text "[]"
+    And an expected output that says "[]" in the trace's metadata stays as it was written
+
+  @unit
+  Scenario: A judge reads an empty list as the text it is with the new editor off
+    Given a project with release_online_evaluations_editor off
+    And an online evaluation on an LLM judge whose expected output is mapped to spans or another list
+    When a trace has none of them
+    Then the judge's expected output is the text "[]"
 
   @unit
   Scenario: A judge's own prompt reads a mapped field that is empty on the trace

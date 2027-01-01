@@ -6,7 +6,7 @@ import { createInitialResults, type EvaluationsV3State } from "./types.ts";
 type PersistedResults = Record<string, unknown>;
 
 /** The results a saved workbench carried, over empty ones; none when it carried none. */
-const loadedResults = (
+const resultsOf = (
   persisted: PersistedResults | undefined,
 ): EvaluationsV3State["results"] | undefined =>
   persisted
@@ -43,6 +43,7 @@ export const loadedWorkbenchState = ({
     ? new Set(state.hiddenColumns as string[])
     : current.ui.hiddenColumns;
   const concurrency = typeof state.concurrency === "number" ? state.concurrency : undefined;
+  const results = resultsOf(state.results as PersistedResults | undefined);
 
   return {
     ...current,
@@ -58,7 +59,8 @@ export const loadedWorkbenchState = ({
         (state.agents as typeof current.targets) ??
         current.targets,
     ),
-    results: loadedResults(state.results as PersistedResults | undefined) ?? current.results,
+    results: results ?? current.results,
+    ...(results ? { loadedResults: results } : {}),
     ui: { ...current.ui, hiddenColumns, concurrency },
   };
 };

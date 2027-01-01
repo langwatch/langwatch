@@ -4,13 +4,16 @@
  */
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import { judgeTextOf } from "@langwatch/evaluator-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { EvaluatorVersionService } from "../evaluator-version.service.ts";
 import { judge, projectId, setup } from "./evaluator-engine-move.fixture.ts";
 
+const judgeSettingsSchema = z.object({ settings: z.record(z.string(), z.unknown()) });
 const RETIRED = "langevals/llm_answer_match";
 const OLD = { evaluatorType: RETIRED, settings: { prompt: "Same answer?" } };
 const byAda = { authorId: "user_ada", authorKind: "user" } as const;
@@ -23,8 +26,8 @@ function history() {
     permissions: createApiFixture<AuthzApi>(),
     auditLog: createApiFixture<AuditLogApi>(),
   });
-  const movedFrom = (evaluatorId: string, version?: number) =>
-    versions.findRetiredTypes({ projectId, evaluatorId, version });
+  const movedFrom = (evaluatorId: string, version?: number, question?: string) =>
+    versions.findRetiredTypes({ projectId, evaluatorId, version, question });
   const move = (project = projectId) =>
     service.moveToEngines({ projectId: project, dryRun: false });
   return { repository, create, movedFrom, move };
@@ -43,6 +46,19 @@ describe("EvaluatorVersionService.findRetiredTypes", () => {
     expect(await movedFrom("match")).toEqual([RETIRED]);
     expect(await movedFrom("match", 2)).toEqual([RETIRED]);
     expect(await movedFrom("match", 1)).toEqual([]);
+  });
+
+  /** @scenario "A moved check whose question a member changed reads as any LLM judge" */
+  it("names it for the question the upgrade wrote, and for no other", async () => {
+    const { repository, create, move, movedFrom } = history();
+    await create({ id: "match", config: OLD });
+    await move();
+    const moved = await repository.findById({ id: "match", projectId });
+    const question = judgeTextOf(judgeSettingsSchema.parse(moved?.config).settings);
+
+    expect(question).toContain("Same answer?");
+    expect(await movedFrom("match", undefined, question)).toEqual([RETIRED]);
+    expect(await movedFrom("match", undefined, "Is {{output}} right?")).toEqual([]);
   });
 
   /** @scenario "The check an evaluator was moved from is read from its versions" */

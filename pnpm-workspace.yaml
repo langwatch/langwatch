@@ -240,9 +240,6 @@ minimumReleaseAge: 10080
 
 minimumReleaseAgeExclude:
   - '@langwatch/scenario'
-  # hono 4.13.28 (GHSA-mw99-gmf7-9h45, GHSA-fp85-3h2p-83r3, GHSA-c3fr-c59r-vjqg), published 2026-12-22.
-  # temporary security exception, remove after 2026-12-29, once it clears the 7-day gate.
-  - hono@4.13.28
   # https-proxy-agent 5.0.2, 7.0.7 and 9.1.2 (GHSA-vm7h-wv5r-wjv6), published 2026-12-29.
   # 9.1.2 pins agent-base 9.0.1 and proxy-agent-negotiate 1.1.1 exactly, published 2026-12-26.
   # temporary security exception, remove after 2027-01-05, once they clear the 7-day gate.

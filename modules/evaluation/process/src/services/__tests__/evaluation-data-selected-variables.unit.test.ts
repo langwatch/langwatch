@@ -9,6 +9,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import type { EvaluationExecutionDeps } from "../../features/execution/services/evaluation-execution.service.ts";
+import { draftDataOfVariables } from "../../rules/evaluation-dispatch.rules.ts";
 import { EvaluationDataService } from "../evaluation-data.service.ts";
 
 const TRACE: Trace = {
@@ -27,7 +28,7 @@ function dataFor(input: {
   upstream?: Record<string, unknown>;
 }) {
   return EvaluationDataService.create(
-    createApiFixture<EvaluationExecutionDeps>({}),
+    createApiFixture<EvaluationExecutionDeps>({ editorFlag: { isOn: async () => true } }),
   ).buildDataForEvaluation({
     evaluatorType: input.evaluatorType,
     trace: TRACE,
@@ -53,6 +54,19 @@ describe("given a matched run carrying the statement's variables", () => {
         type: "default",
         data: { output: "answer", expected_output: "" },
       });
+    });
+  });
+
+  describe("when a selected text variable is the word null", () => {
+    /** @scenario "The word null in a trace is judged in a test as in the live run" */
+    it("hands a judge the same data in the live run and in a draft's", async () => {
+      const evaluatorType = "langevals/llm_boolean";
+      const variables = { output: "null" };
+
+      const live = await dataFor({ evaluatorType, variables });
+
+      expect(live).toMatchObject({ data: { output: "null" }, isNullText: true });
+      expect(live).toMatchObject(draftDataOfVariables({ evaluatorType, variables }));
     });
   });
 

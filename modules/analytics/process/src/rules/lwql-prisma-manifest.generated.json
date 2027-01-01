@@ -10169,7 +10169,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "The backfill's window and last sent trace, `<since>..<before>|<ts>:<traceId>`; saved as\n`<since>..<before>|` when the evaluation is marked created, before the first page."
+          "documentation": "The backfill's window and last sent trace, `<since>..<before>|<ts>:<traceId>`; saved as\n`<since>..<before>|` when the evaluation is marked created, before the first page. The clean-up\nof unused evaluations saves `removing` before it deletes one, and `removed` once it is gone."
         },
         {
           "name": "movedAt",

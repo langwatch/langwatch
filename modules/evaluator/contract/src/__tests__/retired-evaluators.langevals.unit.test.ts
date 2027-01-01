@@ -4,10 +4,13 @@ import { describe, expect, it } from "vitest";
 import {
   AVAILABLE_EVALUATORS,
   evaluatorSettingsSchemaFor,
+  LANGUAGE_DETECTION,
+  mayBeRetiredQuestion,
   promptVariablesOf,
   readRetiredEvaluator,
   refusedEvaluatorTypeMessage,
   retiredEvaluatorDefinitions,
+  retiredEvaluatorTypes,
   settledPromptOf,
 } from "../index.ts";
 import { LANGEVALS_RETIRED_EVALUATORS } from "../retired-evaluators.langevals.ts";
@@ -25,6 +28,30 @@ const askedOf = (evaluatorType: string, texts: string[], settings?: Record<strin
     prompt: promptOf(evaluatorType, settings),
     hasValue: (name) => texts.includes(name),
   });
+
+describe("a question the upgrade writes", () => {
+  /** @scenario "A moved check is sent the fields its check was sent" */
+  it("is one its versions are read for, whatever its settings", () => {
+    const off = Object.fromEntries(
+      ["Hate", "SelfHarm", "Sexual", "Violence"].map((name) => [name, false]),
+    );
+    const questions = [
+      ...retiredEvaluatorTypes().map((type) => promptOf(type)),
+      promptOf(LANGUAGE_DETECTION, { expected_language: "FR" }),
+      promptOf(LANGUAGE_DETECTION, {
+        check_for: "output_matches_language",
+        expected_language: "FR",
+      }),
+      promptOf("azure/content_safety", { categories: off }),
+      promptOf("langevals/competitor_llm_function_call", { competitors: [] }),
+      promptOf("langevals/similarity", { field: "input", rule: "is_similar_to", value: "Hi" }),
+      promptOf("langevals/llm_answer_match", { prompt: "Same answer?" }),
+    ];
+
+    expect(questions.filter((question) => !mayBeRetiredQuestion(question))).toEqual([]);
+    expect(mayBeRetiredQuestion("Is {{output}} kind?")).toBe(false);
+  });
+});
 
 describe("the checks of a retired service", () => {
   /** @scenario "A retired evaluator is not in the catalogue" */

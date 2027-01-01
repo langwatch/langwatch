@@ -57,7 +57,7 @@ constraint-dependencies = [
   "setuptools>=84.1.0", # security: setuptools advisory covering <84.1.0 (#3207)
   "opentelemetry-api>=1.45.2", # security: quadratic-time traceparent parsing covering <=1.45.1 (#3468)
   "litellm>=1.112.9,<1.113", # security: GHSA-6g5v-v6mm-qqfv (CVSS 9.9) and 3 more fixed in 1.112.9; the cap keeps out 1.113.0-1.113.6 and 1.114.0, which the same advisory covers
-  "httpx2>=2.18.0", # security: CVE-2026-132651, CVE-2026-140868, CVE-2026-142020 and CVE-2026-142230, fixed in 2.18.0
+  "httpx2>=2.18.2", # security: CVE-2026-132651, CVE-2026-140868, CVE-2026-142020 and CVE-2026-142230, fixed in 2.18.0, then CVE-2026-147464 and CVE-2026-157059, fixed in 2.18.2
   "pydantic>=2.14.2", # security: CVE-2026-133424, CVE-2026-133426, CVE-2026-133428 and CVE-2026-133429, fixed in 2.14.0 and 2.14.2
   "jupyterlab>=4.6.7", # security: GHSA-2v7v-5fcf-3c6m and 15 more covering <=4.6.6
   "nbconvert>=7.18.0", # security: GHSA-2jj5-w3xv-pmqg, GHSA-5j5r-362v-cxq3 and GHSA-rqhv-8q8m-8cx5 covering <7.18.0

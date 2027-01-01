@@ -50,6 +50,7 @@ function serviceFailingWith(error: unknown) {
     }),
     reportedEvents,
     failures,
+    retiredJudges: { askedModelOf: async () => ({}) },
   });
   return { service, lines, retried };
 }

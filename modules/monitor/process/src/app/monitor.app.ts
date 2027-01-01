@@ -292,11 +292,7 @@ export class MonitorModule implements MonitorApi {
 
   async getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator> {
     const monitor = await this.#monitors.getById(input);
-    const [shown] = await this.#queries.forReaders({
-      projectId: input.projectId,
-      monitors: [monitor],
-    });
-    return shown ?? monitor;
+    return this.#queries.forReader({ projectId: input.projectId, monitor });
   }
 
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription> {

@@ -161,6 +161,7 @@ describe.skipIf(!databaseUrl)("Prisma topic move store", () => {
       find: (input) => defaults.find(input),
       create: async (row) => (await gate.arrive(), defaults.create(row)),
       save: async (row) => (await gate.arrive(), defaults.save(row)),
+      findProjectIdsPage: (input) => defaults.findProjectIdsPage(input),
     };
     let tick = NOW;
     const traces = Array.from({ length: 5 }, (_, index) =>
@@ -219,6 +220,53 @@ describe.skipIf(!databaseUrl)("Prisma topic move store", () => {
     });
     await expect(h.move()).resolves.toMatchObject({ report: { alreadyMoved: true } });
     expect(h.liveMonitorIds).toEqual([moved]);
+  });
+
+  /** @scenario "The clean-up walks the projects the move wrote a row for" */
+  it("pages the projects that have a row, ascending, and no other", async () => {
+    await connection.client.topicDefaultEvaluation.deleteMany({ where: { projectId } });
+    const ids = [1, 2, 3].map((index) => `${namespace}-row-${index}`);
+    for (const id of ids) await defaults.create({ ...draft, projectId: id });
+    try {
+      const first = await defaults.findProjectIdsPage({ afterId: namespace, take: 2 });
+      const second = await defaults.findProjectIdsPage({ afterId: first.at(-1)!, take: 2 });
+      const fromStart = await defaults.findProjectIdsPage({ afterId: null, take: 1 });
+
+      expect(first).toEqual(ids.slice(0, 2));
+      expect(second[0]).toBe(ids[2]);
+      expect(second).not.toContain(projectId);
+      expect(fromStart).toHaveLength(1);
+    } finally {
+      await connection.client.topicDefaultEvaluation.deleteMany({
+        where: { projectId: { in: ids } },
+      });
+    }
+  });
+
+  /** @scenario "A removed evaluation and the one that takes its place are kept on the project's one row" */
+  it("keeps the removal and the new evaluation on the project's row", async () => {
+    await connection.client.topicDefaultEvaluation.deleteMany({ where: { projectId } });
+    const traces: ReturnType<typeof assigned>[] = [assigned("trace_a", "topic_billing", 1)];
+    const h = harness({ project: projectId, defaults, traces });
+    await h.pass();
+    const first = (await defaults.find({ projectId }))!;
+    traces.length = 0;
+
+    await expect(h.cleanUp()).resolves.toMatchObject({ status: "migrated" });
+    expect(h.liveMonitorIds).toEqual([]);
+    await expect(defaults.find({ projectId })).resolves.toMatchObject({
+      monitorCreated: false,
+      backfillAfter: "removed",
+    });
+
+    traces.push(assigned("trace_b", "topic_billing", 1));
+    await h.cleanUp();
+    await expect(h.cleanUp()).resolves.toMatchObject({ status: "finalized" });
+    const second = (await defaults.find({ projectId }))!;
+    expect(second.monitorId).toBe(h.liveMonitorIds[0]);
+    expect(second.monitorId).not.toBe(first.monitorId);
+    expect(second.evaluatorId).not.toBe(first.evaluatorId);
+    expect(second.movedAtMs).not.toBeNull();
   });
 
   /** @scenario "The most the daily clustering spent in a day is read from its cost rows" */

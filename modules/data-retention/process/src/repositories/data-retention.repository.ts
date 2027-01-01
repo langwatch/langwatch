@@ -21,5 +21,12 @@ export interface DataRetentionRepository {
     category: RetentionCategory;
     retentionDays: number;
   }): Promise<RetentionPolicy>;
+  /** Writes the rule only where the scope has none; answers the one that stands. */
+  createIfAbsentForScope(input: {
+    organizationId: string;
+    scope: ScopeAssignment;
+    category: RetentionCategory;
+    retentionDays: number;
+  }): Promise<RetentionPolicy>;
   deleteForScope(input: { scope: ScopeAssignment; category: RetentionCategory }): Promise<void>;
 }
