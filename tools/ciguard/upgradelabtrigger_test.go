@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/langwatch/langwatch/pkg/ciscan"
+	"github.com/langwatch/langwatch/tools/upgradelab/seed"
 )
 
 const goodGoCI = `on:
@@ -21,6 +22,7 @@ const goodGoCI = `on:
       - "modules/*/process/src/migrations/*.ts"
       - "enterprise/modules/*/process/src/migrations/*.ts"
       - "modules/evaluator/contract/src/evaluators.catalogue.ts"
+      - "modules/evaluator/contract/src/evaluators.ts"
 jobs:
   changes:
     outputs:
@@ -39,6 +41,7 @@ jobs:
               - 'modules/*/process/src/migrations/*.ts'
               - 'enterprise/modules/*/process/src/migrations/*.ts'
               - 'modules/evaluator/contract/src/evaluators.catalogue.ts'
+              - 'modules/evaluator/contract/src/evaluators.ts'
   test:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.heavy == 'true' }}
@@ -83,11 +86,13 @@ func TestUpgradelabTriggerReportsMissingGlobs(t *testing.T) {
 		upgradelabProblems(t, filter))
 }
 
-// @scenario "The evaluator list missing from go-ci's upgradelab filter is reported"
-func TestUpgradelabTriggerReportsTheMissingEvaluatorList(t *testing.T) {
-	filter := withoutLine(t, goodGoCI, `              - 'modules/evaluator/contract/src/evaluators.catalogue.ts'`)
-	assert.Equal(t, []string{goCIWorkflow + ": the upgradelab filter misses modules/evaluator/contract/src/evaluators.catalogue.ts, so upgradelab's tests skip on it"},
-		upgradelabProblems(t, filter))
+// @scenario "An evaluator list missing from go-ci's upgradelab filter is reported"
+func TestUpgradelabTriggerReportsAMissingEvaluatorList(t *testing.T) {
+	for _, file := range []string{seed.EvaluatorListFile, seed.RetiredEvaluatorListFile} {
+		filter := withoutLine(t, goodGoCI, "              - '"+file+"'")
+		assert.Equal(t, []string{goCIWorkflow + ": the upgradelab filter misses " + file + ", so upgradelab's tests skip on it"},
+			upgradelabProblems(t, filter))
+	}
 }
 
 // @scenario "A changes job that does not output the upgradelab filter is reported"
