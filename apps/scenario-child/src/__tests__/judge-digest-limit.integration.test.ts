@@ -157,7 +157,10 @@ async function verdictRequestOf({
     agents: [],
   };
   const agents = vi.mocked(ScenarioRunner.run).mock.calls.at(-1)?.[0].agents ?? [];
-  const judge = agents.find((agent) => agent.role === ScenarioRunner.AgentRole.JUDGE);
+  const judge = agents.find(
+    (agent): agent is ScenarioRunner.AgentAdapter =>
+      "role" in agent && agent.role === ScenarioRunner.AgentRole.JUDGE,
+  );
   if (!judge) throw new Error("the run has no judge");
   await Promise.resolve(
     judge.call({
