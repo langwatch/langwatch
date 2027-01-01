@@ -42,8 +42,7 @@ const database = (): PrismaClient => {
   return connection.client;
 };
 
-const repository = (): PrismaExperimentRepository =>
-  PrismaExperimentRepository.create(database());
+const repository = (): PrismaExperimentRepository => PrismaExperimentRepository.create(database());
 
 let slugCounter = 0;
 async function createExperiment(input: {
@@ -141,7 +140,11 @@ describe.skipIf(!databaseUrl)("the evaluations list page against Postgres", () =
     await createExperiment({ name: "sdk one", type: "BATCH_EVALUATION_V2" });
     await createExperiment({ name: "batch one", type: "BATCH_EVALUATION" });
     await createExperiment({ name: "workbench one", type: "EVALUATIONS_V3" });
-    await createExperiment({ name: "scan one", type: "EVALUATIONS_V3", workbenchState: { task: "scan" } });
+    await createExperiment({
+      name: "scan one",
+      type: "EVALUATIONS_V3",
+      workbenchState: { task: "scan" },
+    });
 
     const sdk = await repository().findEvaluationsListPage({
       projectId,
@@ -170,7 +173,11 @@ describe.skipIf(!databaseUrl)("the evaluations list page against Postgres", () =
 
   it("keeps a legacy live workflow out of the list", async () => {
     await createExperiment({ name: "sdk one", type: "BATCH_EVALUATION_V2" });
-    await createExperiment({ name: "legacy live", type: "EVALUATIONS_V3", workbenchState: { task: "real_time" } });
+    await createExperiment({
+      name: "legacy live",
+      type: "EVALUATIONS_V3",
+      workbenchState: { task: "real_time" },
+    });
 
     const page = await repository().findEvaluationsListPage({ projectId, skip: 0, take: 10 });
 
@@ -189,7 +196,10 @@ describe.skipIf(!databaseUrl)("the evaluations list page against Postgres", () =
     expect(second.totalHits).toBe(5);
     expect(first.experiments).toHaveLength(2);
     expect(second.experiments).toHaveLength(2);
-    expect(new Set([...first.experiments, ...second.experiments].map((experiment) => experiment.id)).size).toBe(4);
+    expect(
+      new Set([...first.experiments, ...second.experiments].map((experiment) => experiment.id))
+        .size,
+    ).toBe(4);
   });
 
   it("keys the status path to the same filters as the page", async () => {
