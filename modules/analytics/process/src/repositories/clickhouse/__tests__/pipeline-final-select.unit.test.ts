@@ -49,32 +49,31 @@ describe("buildTimeseriesQuery() date-bucketed pipeline final select", () => {
   });
 
   describe("when two pipeline metrics are requested", () => {
-    it("anchors on the first pipeline CTE and full-outer-joins the second", () => {
+    it("joins the two sources on their shared bucket", () => {
       const { sql } = buildTimeseriesQuery(hourlyInput([threadsPerUser, tracesPerUser]));
       const finalSelect = finalSelectOf(sql);
 
+      expect(finalSelect).toContain("SELECT * FROM cte_0__metadata_thread_id__cardinality");
       expect(finalSelect).toContain(
-        "SELECT cte_0__metadata_thread_id__cardinality.period, cte_0__metadata_thread_id__cardinality.date, cte_0__metadata_thread_id__cardinality.`0__metadata_thread_id__cardinality`",
-      );
-      expect(finalSelect).toContain(
-        "FULL OUTER JOIN cte_1__metadata_trace_id__cardinality ON cte_0__metadata_thread_id__cardinality.period = cte_1__metadata_trace_id__cardinality.period AND cte_0__metadata_thread_id__cardinality.date = cte_1__metadata_trace_id__cardinality.date",
+        "FULL OUTER JOIN cte_1__metadata_trace_id__cardinality USING (period, date)",
       );
     });
   });
 
   describe("when a simple metric is mixed with a pipeline metric", () => {
-    it("anchors on simple_metrics and joins every pipeline CTE", () => {
-      const { sql } = buildTimeseriesQuery(hourlyInput([traceCount, threadsPerUser]));
+    it("joins the simple and pipeline results by date and group", () => {
+      const { sql } = buildTimeseriesQuery({
+        ...hourlyInput([traceCount, threadsPerUser]),
+        groupBy: "error.has_error",
+      });
       const finalSelect = finalSelectOf(sql);
 
       expect(sql).toContain("simple_metrics AS (");
+      expect(finalSelect).toContain("SELECT * FROM simple_metrics");
       expect(finalSelect).toContain(
-        "SELECT simple_metrics.period, simple_metrics.date, simple_metrics.`0__metadata_trace_id__cardinality`",
+        "FULL OUTER JOIN cte_1__metadata_thread_id__cardinality USING (period, date, group_key)",
       );
-      expect(finalSelect).toContain(
-        "FULL OUTER JOIN cte_1__metadata_thread_id__cardinality ON simple_metrics.period = cte_1__metadata_thread_id__cardinality.period",
-      );
-      expect(finalSelect).toContain("WHERE simple_metrics.period IS NOT NULL");
+      expect(finalSelect).toContain("WHERE period IS NOT NULL ORDER BY period, date");
     });
   });
 });
