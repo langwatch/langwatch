@@ -95,7 +95,7 @@ const atGateway: Run = ({ service, saved, sent }) => {
     data: { type: "default", data },
   });
 };
-/** A guardrail over the API with the editor on, where a judge gets the conversation beside its fields. */
+/** A guardrail over the API with the editor on: a judge gets the conversation beside its fields. */
 const failsClosed: Run = ({ service, saved, sent }) => {
   const data = guardrailDataOf({ checkType: saved.evaluatorType, settings: saved.settings, sent });
   return service.executeForData({ ...lineage, ...saved, isGuardrail: true, data });
@@ -231,13 +231,7 @@ describe("a run that lacks a field, with the new editor off", () => {
       refused("expected_output"),
       refused("expected_output"),
     ],
-    [
-      "langevals/llm_answer_match",
-      { output: "null" },
-      { off: mapped, on: mapped },
-      judged,
-      judged,
-    ],
+    ["langevals/llm_answer_match", { output: "null" }, { off: mapped, on: mapped }, judged, judged],
   ])("%s with %j: as its old id with the editor off", async (type, given, run, off, on) => {
     const { before, after } = savedOf(type, {});
     const sent = { ...ALL, ...given };
