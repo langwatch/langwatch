@@ -104,6 +104,7 @@ export class LangyConversationService {
       repository,
       events,
       turnStates,
+      runtime,
       teamGate,
     });
     this.turns = LangyConversationTurnService.create({
@@ -112,6 +113,7 @@ export class LangyConversationService {
       finalParts,
       runtime,
       turnOrder,
+      events,
     });
     this.lifecycle = LangyConversationLifecycleService.create({
       repository,
