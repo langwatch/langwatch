@@ -54,7 +54,8 @@ export const testOnDataset = async (
       console.log();
       printRows(answer);
       const agreement = agreementLine({ ...answer.agreement, comparedWith: "expected answers" });
-      for (const line of [agreement, ...spendingLines(answer), ...nextLines(next)]) {
+      const spending = spendingLines(answer, { rowCap: "the number of rows, which is --limit," });
+      for (const line of [agreement, ...spending, ...nextLines(next)]) {
         console.log(line);
       }
       console.log();

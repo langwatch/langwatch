@@ -300,6 +300,42 @@ describe("TriggerMatchPreviewService", () => {
       expect(calls).toEqual([]);
     });
 
+    /** @scenario "A query that gives TraceId another meaning is not listed" */
+    it.each([
+      "WITH CapturedOutput AS TraceId SELECT TraceId FROM traces",
+      "/* x */ WITH traces AS (SELECT CapturedOutput AS TraceId FROM traces) SELECT TraceId FROM traces",
+      'SELECT TraceId, length(CapturedOutput AS "TraceId") FROM traces',
+      "SELECT TraceId FROM traces WHERE (CapturedOutput AS TraceId) != ''",
+    ])("does not list %s", async (query) => {
+      const { check, calls } = rig({ describe: describedAs(), rows: ["t1"] });
+
+      expect(await check(query)).toMatchObject({
+        matches: { status: "unavailable", reason: "trace_id" },
+      });
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "A query that gives TraceId another meaning is not listed" */
+    it("does not list an id named without AS beside text named TraceId inside an expression", async () => {
+      const selections = [{ text: "any(TraceId) TraceId", alias: "TraceId" }];
+      const { check, calls } = rig({ describe: describedAs({ selections }), rows: ["t1"] });
+      const query = "SELECT any(TraceId) TraceId, length(CapturedOutput AS TraceId) FROM traces";
+
+      expect(await check(query)).toMatchObject({
+        matches: { status: "unavailable", reason: "trace_id" },
+      });
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "A TraceId written with its name is listed" */
+    it("lists the matches of a query behind a comment", async () => {
+      const { check } = rig({ describe: describedAs(), rows: ["t1"] });
+
+      expect(await check(`-- costly\n/* ones */ ${TRACES_QUERY}`)).toMatchObject({
+        matches: { status: "ready", traceIds: ["t1"] },
+      });
+    });
+
     // As analytics describes a selection: its text keeps the alias the statement writes.
     /** @scenario "A TraceId written with its name is listed" */
     it.each([

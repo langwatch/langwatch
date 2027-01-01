@@ -44636,7 +44636,7 @@ LangWatch estimates the price of a call before it runs, and then uses what the c
 
 - **Unknown cost**: LangWatch cannot read what a workflow, custom code, your own decision model or a model with no known price spends. `unknownCostCalls` counts those calls. `totalCostUsd` leaves them out, so the run cost at least that. It is `null`, never 0, when no call has a known cost. The limit cannot stop them: the number of rows is the only cap, which is `--limit`, the ids in `--trace-ids`, or the rows you send.
 - **A lost connection**: do not send the request again without checking. It may have run, and a second request is a new paid run. A client that disconnects stops new judge calls; those already running finish and are paid.
-- **A call still running**: `hasLateCosts` is true when a call had not answered in time. Its cost is recorded later.
+- **A call still running**: `hasLateCosts` is true when a call that had not answered in time was still running as the total was counted. Its cost is recorded later.
 
 A preview needs `evaluations:manage` and `traces:view` on the API key. A test also needs `cost:view`, and a test on a dataset needs `datasets:view` in place of `traces:view`. The evaluator reads only what the key may see: hidden content is not judged.
 
@@ -92363,7 +92363,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
    ```
 
-   To change a saved online evaluation, name it: `langwatch monitor test <monitorId>` with the changed flags. Each answer then has the `previous` one beside it and `agreement` counts the same ones. To judge a dataset, add `--dataset <id> --column <variable>=<column> --expected <column>`.
+   To change a saved online evaluation, name it: `langwatch monitor test <monitorId>` with the changed flags. Each answer then has the `previous` one beside it and `agreement` counts the same ones. To judge a dataset there is no query: `langwatch monitor test --evaluator-id <id> --dataset <id> --column <variable>=<column> --expected <column> --limit-usd <usd> --format json`.
 
    To try the judge on examples the user gives you, before there is a query, send them as rows: `langwatch evaluator test <id> --row '{"variables":{"input":"..."},"expected":"true"}' --limit-usd <usd> --format json`.
 
@@ -96261,7 +96261,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
    ```
 
-   To change a saved online evaluation, name it: `langwatch monitor test <monitorId>` with the changed flags. Each answer then has the `previous` one beside it and `agreement` counts the same ones. To judge a dataset, add `--dataset <id> --column <variable>=<column> --expected <column>`.
+   To change a saved online evaluation, name it: `langwatch monitor test <monitorId>` with the changed flags. Each answer then has the `previous` one beside it and `agreement` counts the same ones. To judge a dataset there is no query: `langwatch monitor test --evaluator-id <id> --dataset <id> --column <variable>=<column> --expected <column> --limit-usd <usd> --format json`.
 
    To try the judge on examples the user gives you, before there is a query, send them as rows: `langwatch evaluator test <id> --row '{"variables":{"input":"..."},"expected":"true"}' --limit-usd <usd> --format json`.
 

@@ -61816,7 +61816,7 @@
                     },
                     "hasLateCosts": {
                       "type": "boolean",
-                      "description": "Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes."
+                      "description": "Whether a call that had not answered within the 60 seconds of the request was still running when the total was counted. Its cost is recorded once it finishes."
                     },
                     "agreement": {
                       "description": "With monitorId: how many answers match the ones the saved evaluation stored for the same traces, of those that could be compared. Left out without monitorId, for topics, and when the stored answers could not be read.",
@@ -62358,7 +62358,7 @@
                     },
                     "hasLateCosts": {
                       "type": "boolean",
-                      "description": "Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes."
+                      "description": "Whether a call that had not answered within the 60 seconds of the request was still running when the total was counted. Its cost is recorded once it finishes."
                     },
                     "limitUsd": {
                       "description": "The spending limit that was sent; null for an evaluator that costs nothing.",
@@ -62722,7 +62722,7 @@
                     },
                     "hasLateCosts": {
                       "type": "boolean",
-                      "description": "Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes."
+                      "description": "Whether a call that had not answered within the 60 seconds of the request was still running when the total was counted. Its cost is recorded once it finishes."
                     },
                     "limitUsd": {
                       "description": "The spending limit that was sent; null for an evaluator that costs nothing.",

@@ -466,6 +466,27 @@ describe("testMonitorCommand()", () => {
     expect(text).toContain("--limit-usd cannot stop such calls");
   });
 
+  /** @scenario A test whose cost cannot be read says so */
+  it("names only --limit as what caps a dataset's calls", async () => {
+    platform({
+      "/api/v1/monitors/test/dataset": {
+        ...SPENT,
+        rows: [],
+        rowCount: 0,
+        agreement: { matched: 0, compared: 0 },
+        totalCostUsd: null,
+        judgeCalls: 1,
+        unknownCostCalls: 1,
+      },
+    });
+
+    const flags = { dataset: "answers", column: ["input=question"], limitUsd: "0.5" };
+    const text = printed(await testMonitorCommand("monitor_1", flags));
+
+    expect(text).toContain("only the number of rows, which is --limit, caps them");
+    expect(text).not.toContain("--trace-ids");
+  });
+
   /** @scenario A test whose last call was still running shows a lower bound */
   it("says at least while a call's cost is still to come", async () => {
     platform({ "/api/v1/monitors/test": testAnswer({ hasLateCosts: true }) });

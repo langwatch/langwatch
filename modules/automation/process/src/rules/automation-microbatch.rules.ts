@@ -99,6 +99,23 @@ export function selectsOwnTraceId(selections: readonly SelectionName[]): boolean
   );
 }
 
+/** Opens with SELECT, past comments and brackets: a WITH can give any name another meaning. */
+const OPENS_WITH_SELECT = /^(?:\s|\(|--[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*SELECT\b/i;
+
+/** Whether a WITH, or an alias inside an expression, can make `TraceId` another value. */
+export function rebindsTraceId({
+  sql,
+  selections,
+}: {
+  sql: string;
+  selections: readonly SelectionName[];
+}): boolean {
+  const plain = (text: string) => text.replaceAll(/["`]/g, "").trim();
+  const named = plain(sql).match(/\bas\s+TraceId\b/gi)?.length ?? 0;
+  const outputs = selections.filter(({ text }) => /\bas\s+TraceId$/i.test(plain(text)));
+  return !OPENS_WITH_SELECT.test(sql) || named > outputs.length;
+}
+
 /** A result is matched by its own id, so a statement over evaluations outputs `EvaluationId`. */
 export function selectsEvaluationId(selections: readonly SelectionName[]): boolean {
   return selectsColumn(selections, EVALUATION_ID_COLUMN);

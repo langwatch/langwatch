@@ -25,8 +25,8 @@ class PostApiMonitorsTestResponse200:
         has_more (bool):
         total_cost_usd (float | None): What the calls that answered cost, in USD. null when no call's cost could be
             read; with some unread, unknownCostCalls counts them.
-        has_late_costs (bool): Whether a call was still running when the 60 seconds of the request ended. Its cost is
-            recorded once it finishes.
+        has_late_costs (bool): Whether a call that had not answered within the 60 seconds of the request was still
+            running when the total was counted. Its cost is recorded once it finishes.
         limit_usd (float | None): The spending limit that was sent; null for an evaluator that costs nothing.
         judge_calls (int): How many judge calls were started.
         unknown_cost_calls (int): Calls that may have cost money and answered no cost. They are not in totalCostUsd.

@@ -144,7 +144,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
    ```
 
-   To change a saved online evaluation, name it: `langwatch monitor test <monitorId>` with the changed flags. Each answer then has the `previous` one beside it and `agreement` counts the same ones. To judge a dataset, add `--dataset <id> --column <variable>=<column> --expected <column>`.
+   To change a saved online evaluation, name it: `langwatch monitor test <monitorId>` with the changed flags. Each answer then has the `previous` one beside it and `agreement` counts the same ones. To judge a dataset there is no query: `langwatch monitor test --evaluator-id <id> --dataset <id> --column <variable>=<column> --expected <column> --limit-usd <usd> --format json`.
 
    To try the judge on examples the user gives you, before there is a query, send them as rows: `langwatch evaluator test <id> --row '{"variables":{"input":"..."},"expected":"true"}' --limit-usd <usd> --format json`.
 

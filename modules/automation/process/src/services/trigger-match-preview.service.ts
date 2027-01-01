@@ -16,7 +16,7 @@ import {
 import { PRIVACY_SETTING_MARKER, type TraceApi } from "@langwatch/trace-contract";
 import { z } from "zod";
 
-import { selectsOwnTraceId } from "../rules/automation-microbatch.rules.ts";
+import { rebindsTraceId, selectsOwnTraceId } from "../rules/automation-microbatch.rules.ts";
 import { withAddedConditions, withRowTime } from "../rules/trigger-statement.rules.ts";
 import type { TriggerQueryService } from "./trigger-query.service.ts";
 
@@ -125,7 +125,7 @@ export class TriggerMatchPreviewService {
     description: AcceptedQuery;
     signal: AbortSignal;
   }): Promise<TriggerMatchPreview> {
-    const [reason] = findPreviewGaps(description);
+    const [reason] = findPreviewGaps({ sql: query, description });
     if (reason) return { status: "unavailable", reason };
     const to = this.deps.now();
     const window = { from: to - PREVIEW_WINDOW_MS, to };
@@ -219,9 +219,15 @@ function lacksPermission(error: unknown): boolean {
 }
 
 /** What keeps an accepted query from listing traces; empty when it can. */
-function findPreviewGaps({ plan, selections }: AcceptedQuery): TriggerMatchPreviewGap[] {
+function findPreviewGaps({
+  sql,
+  description: { plan, selections },
+}: {
+  sql: string;
+  description: AcceptedQuery;
+}): TriggerMatchPreviewGap[] {
   if (plan.shape === "value") return ["value"];
-  if (!selectsOwnTraceId(selections)) return ["trace_id"];
+  if (!selectsOwnTraceId(selections) || rebindsTraceId({ sql, selections })) return ["trace_id"];
   return [];
 }
 

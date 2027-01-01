@@ -93,6 +93,12 @@ Feature: The statement editor previews what an automation matches, before it is 
       Then no matches are listed, so the text is not returned as an id
 
     @unit
+    Scenario: A query that gives TraceId another meaning is not listed
+      Given a query that names captured text TraceId in a WITH or inside an expression
+      When a key checks it
+      Then no matches are listed, so the text is not returned as an id
+
+    @unit
     Scenario: A TraceId written with its name is listed
       Given a query that selects any(TraceId) AS TraceId, or TraceId AS TraceId
       When a key checks it

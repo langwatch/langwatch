@@ -210927,7 +210927,7 @@ type PostApiEvaluatorsTestResponse struct {
 		// ContentHidden true when the project hides captured content from this key.
 		ContentHidden *PostApiEvaluatorsTest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
 
-		// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+		// HasLateCosts Whether a call that had not answered within the 60 seconds of the request was still running when the total was counted. Its cost is recorded once it finishes.
 		HasLateCosts bool `json:"hasLateCosts"`
 
 		// JudgeCalls How many judge calls were started.
@@ -220822,7 +220822,7 @@ type PostApiMonitorsTestResponse struct {
 		// ContentHidden true when the project hides captured content from this key.
 		ContentHidden *PostApiMonitorsTest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
 
-		// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+		// HasLateCosts Whether a call that had not answered within the 60 seconds of the request was still running when the total was counted. Its cost is recorded once it finishes.
 		HasLateCosts bool `json:"hasLateCosts"`
 		HasMore      bool `json:"hasMore"`
 
@@ -220913,7 +220913,7 @@ type PostApiMonitorsTestDatasetResponse struct {
 		// ContentHidden true when the project hides captured content from this key.
 		ContentHidden *PostApiMonitorsTestDataset200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
 
-		// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+		// HasLateCosts Whether a call that had not answered within the 60 seconds of the request was still running when the total was counted. Its cost is recorded once it finishes.
 		HasLateCosts bool `json:"hasLateCosts"`
 
 		// JudgeCalls How many judge calls were started.
@@ -253121,7 +253121,7 @@ func ParsePostApiEvaluatorsTestResponse(rsp *http.Response) (*PostApiEvaluatorsT
 			// ContentHidden true when the project hides captured content from this key.
 			ContentHidden *PostApiEvaluatorsTest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
 
-			// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+			// HasLateCosts Whether a call that had not answered within the 60 seconds of the request was still running when the total was counted. Its cost is recorded once it finishes.
 			HasLateCosts bool `json:"hasLateCosts"`
 
 			// JudgeCalls How many judge calls were started.
@@ -263970,7 +263970,7 @@ func ParsePostApiMonitorsTestResponse(rsp *http.Response) (*PostApiMonitorsTestR
 			// ContentHidden true when the project hides captured content from this key.
 			ContentHidden *PostApiMonitorsTest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
 
-			// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+			// HasLateCosts Whether a call that had not answered within the 60 seconds of the request was still running when the total was counted. Its cost is recorded once it finishes.
 			HasLateCosts bool `json:"hasLateCosts"`
 			HasMore      bool `json:"hasMore"`
 
@@ -264075,7 +264075,7 @@ func ParsePostApiMonitorsTestDatasetResponse(rsp *http.Response) (*PostApiMonito
 			// ContentHidden true when the project hides captured content from this key.
 			ContentHidden *PostApiMonitorsTestDataset200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
 
-			// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+			// HasLateCosts Whether a call that had not answered within the 60 seconds of the request was still running when the total was counted. Its cost is recorded once it finishes.
 			HasLateCosts bool `json:"hasLateCosts"`
 
 			// JudgeCalls How many judge calls were started.

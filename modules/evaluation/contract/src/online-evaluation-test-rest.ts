@@ -223,7 +223,7 @@ const spendingShape = {
   hasLateCosts: z
     .boolean()
     .describe(
-      "Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.",
+      "Whether a call that had not answered within the 60 seconds of the request was still running when the total was counted. Its cost is recorded once it finishes.",
     ),
   contentHidden,
 };

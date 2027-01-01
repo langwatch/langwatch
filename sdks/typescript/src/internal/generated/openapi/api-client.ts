@@ -10250,7 +10250,7 @@ export interface operations {
                         };
                         /** @description What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them. */
                         totalCostUsd: number | null;
-                        /** @description Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes. */
+                        /** @description Whether a call that had not answered within the 60 seconds of the request was still running when the total was counted. Its cost is recorded once it finishes. */
                         hasLateCosts: boolean;
                         /** @description The spending limit that was sent; null for an evaluator that costs nothing. */
                         limitUsd: number | null;
