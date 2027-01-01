@@ -628,7 +628,7 @@ Feature: Instant Evals decision model column in Default models
   Scenario: LangWatch Instant (preview) reads the same whether or not the judge router flag is on
     Given the judge router flag is on for my organization
     When the Instant Evals choices are built
-    Then "LangWatch Instant (preview)" reads its published result
+    Then "LangWatch Instant (preview)" reads "Optimized for search and quick classification"
     And it reads the same with the router flag off
 
   @integration

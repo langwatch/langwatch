@@ -22,7 +22,7 @@ describe("decisionModelPickerOptions", () => {
     )?.subtitle;
 
   /** @scenario "LangWatch Instant (preview) reads the same whether or not the judge router flag is on" */
-  it("reads its published result with the router flag on or off", () => {
+  it("reads the same line with the router flag on or off", () => {
     expect(hostedSubtitle(true)).toBe(LANGWATCH_MODEL_CLAIMS.instant);
     expect(hostedSubtitle(false)).toBe(LANGWATCH_MODEL_CLAIMS.instant);
   });
