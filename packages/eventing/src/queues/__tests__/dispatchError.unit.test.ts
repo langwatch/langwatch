@@ -156,6 +156,12 @@ describe("parseRetryAfterMs", () => {
       expect(parseRetryAfterMs("soon", NOW)).toBeUndefined();
     });
   });
+  describe("when the header is a signed number", () => {
+    it("returns undefined instead of reading it as a year", () => {
+      expect(parseRetryAfterMs("-9999", NOW)).toBeUndefined();
+      expect(parseRetryAfterMs("+5", NOW)).toBeUndefined();
+    });
+  });
 
   describe("when the value is absurdly large", () => {
     it("caps it at one hour", () => {

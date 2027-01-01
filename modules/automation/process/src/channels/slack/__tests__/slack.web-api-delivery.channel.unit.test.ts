@@ -20,9 +20,9 @@ const PAYLOAD = {
   ],
 } satisfies SlackPayload;
 
-function transportAnswering(
-  answer: { status: number; body: string } | (() => { status: number; body: string }),
-) {
+type TransportAnswer = Awaited<ReturnType<SlackApiTransport["request"]>>;
+
+function transportAnswering(answer: TransportAnswer | (() => TransportAnswer)) {
   const requests: Parameters<SlackApiTransport["request"]>[0][] = [];
 
   const transport: SlackApiTransport = {
@@ -90,6 +90,26 @@ describe("SlackWebApiDeliveryChannel.post", () => {
 
         await expect(post(transport)).rejects.toMatchObject({ retryable: true });
         await expect(post(transport)).rejects.toBeInstanceOf(DispatchError);
+      });
+    });
+
+    describe("when Slack answers HTTP 429 with a Retry-After header", () => {
+      /** @scenario "Retry-After is honored" */
+      it("fails retryably with retryAfterMs set from the header", async () => {
+        const { transport } = transportAnswering({ status: 429, body: "", retryAfter: "7" });
+        const error = await post(transport).catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(DispatchError);
+        expect(error).toMatchObject({ retryable: true, retryAfterMs: 7_000 });
+      });
+    });
+
+    describe("when Slack answers HTTP 429 without a Retry-After header", () => {
+      /** @scenario "A 429 without Retry-After still retries" */
+      it("fails retryably with no retryAfterMs", async () => {
+        const { transport } = transportAnswering({ status: 429, body: "", retryAfter: null });
+        const error = await post(transport).catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(DispatchError);
+        expect(error).toMatchObject({ retryable: true, retryAfterMs: undefined });
       });
     });
 
