@@ -6,7 +6,7 @@
 import { cleanup, screen } from "@testing-library/react";
 import type React from "react";
 import "@testing-library/jest-dom/vitest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { fakeGatewayHost, renderWithGatewayHost } from "../../../../testing.tsx";
 
@@ -152,6 +152,9 @@ describe("Usage page view-all-traces button", () => {
 
     /** @scenario "Periods the Trace Explorer has no preset for travel as exact bounds" */
     it("sends exact instants for the periods with no preset to name", () => {
+      // Inside a month: in its first minute the month to date is empty.
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-15T12:00:00Z") });
+      onTestFinished(() => void vi.useRealTimers());
       for (const days of ["90", "mtd"]) {
         renderUsagePage(`/gateway/usage?vk=${VK_ID}&days=${days}`);
         const params = fragmentParams(hrefOfButton());
