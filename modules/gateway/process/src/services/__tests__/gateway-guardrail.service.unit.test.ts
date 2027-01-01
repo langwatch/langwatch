@@ -573,14 +573,15 @@ describe("GatewayGuardrailService", () => {
         config: { guardrailAttachments: [{ direction: "pre", guardrailIds: [id] }] },
         traceProjectId: PROJECT_ID,
       });
-      vi.spyOn(repositories.changeEvents, "append").mockRejectedValue(new Error("offline"));
+      const offline = new Error("offline");
+      vi.spyOn(repositories.changeEvents, "append").mockRejectedValue(offline);
       const audited = vi.spyOn(repositories.audit, "append");
 
       await expect(
         change === "edit"
           ? edit({ id, name: "Renamed" })
           : service().archive({ id, projectId: PROJECT_ID, actorUserId: "user-1" }),
-      ).rejects.toThrow("offline");
+      ).rejects.toBe(offline);
 
       expect(await service().findById({ id, projectId: PROJECT_ID })).toMatchObject({
         name: "Guardrail",
@@ -596,10 +597,11 @@ describe("GatewayGuardrailService", () => {
         seeds: { judge: { versions: [decisionJudge] }, other: { versions: [decisionJudge] } },
       });
       const { id } = await create({ evaluatorId: "judge" });
-      vi.spyOn(repositories.audit, "append").mockRejectedValue(new Error("offline"));
+      const offline = new Error("offline");
+      vi.spyOn(repositories.audit, "append").mockRejectedValue(offline);
 
-      await expect(create({ evaluatorId: "judge", name: "Second" })).rejects.toThrow("offline");
-      await expect(edit({ id, evaluatorId: "other" })).rejects.toThrow("offline");
+      await expect(create({ evaluatorId: "judge", name: "Second" })).rejects.toBe(offline);
+      await expect(edit({ id, evaluatorId: "other" })).rejects.toBe(offline);
 
       const saved = await repositories.guardrails.findAll(PROJECT_ID);
       expect(saved.map(({ name, evaluatorId }) => ({ name, evaluatorId }))).toEqual([

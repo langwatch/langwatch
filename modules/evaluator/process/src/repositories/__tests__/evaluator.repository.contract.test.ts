@@ -70,6 +70,40 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when a write that holds the guardrails fails after it wrote", () => {
+    /** @scenario "A write that fails while it holds the guardrails changes nothing" */
+    it("puts the evaluator, its versions and its labels back", async () => {
+      const repository = backend.repository();
+      const saved = await create();
+      const held = { id: saved.id, projectId: saved.projectId };
+      const evaluator = { projectId: saved.projectId, evaluatorId: saved.id };
+      const before = await repository.findVersions(evaluator);
+      const holdLost = new Error("the hold is lost");
+
+      await expect(
+        repository.holdGuardrails({
+          evaluators: [held],
+          write: async (writes) => {
+            await writes.update({ ...held, data: { name: "Renamed" } });
+            await writes.assignLabel({
+              ...evaluator,
+              label: "production",
+              versionId: before[0]!.id,
+              actorId: null,
+            });
+            throw holdLost;
+          },
+        }),
+      ).rejects.toBe(holdLost);
+
+      expect(await repository.findVersions(evaluator)).toEqual(before);
+      expect(await repository.findById(held)).toMatchObject({ name: "Exact match" });
+      expect(await repository.findLabels({ projectId: saved.projectId, ids: [saved.id] })).toEqual(
+        [],
+      );
+    });
+  });
+
   describe("when a list asks which evaluators ever held a type", () => {
     /** @scenario "The check an evaluator was moved from is read from its versions" */
     it("names those with an older version of it, in the project and among the ids asked", async () => {
@@ -998,26 +1032,6 @@ describe.skipIf(!databaseUrl)("given the Postgres evaluator repository", () => {
     const names = async (id: string) =>
       (await repository.findVersions({ projectId, evaluatorId: id })).map(({ name }) => name);
 
-    /** @scenario "A write that fails while it holds the guardrails changes nothing" */
-    it("undoes what it wrote when it fails afterwards", async () => {
-      const saved = await create();
-
-      await expect(
-        repository.holdGuardrails({
-          evaluators: [saved],
-          write: async (held) => {
-            await held.update({ id: saved.id, projectId, data: { name: "Renamed" } });
-            throw new Error("the hold is lost");
-          },
-        }),
-      ).rejects.toThrow("the hold is lost");
-
-      expect(await names(saved.id)).toEqual(["Exact match"]);
-      expect(await repository.findById({ id: saved.id, projectId })).toMatchObject({
-        name: "Exact match",
-      });
-    });
-
     it("goes on with its other writes after the database refuses one", async () => {
       const saved = await create();
       const rename = (held: Pick<EvaluatorRepository, "update">, name: string) =>
@@ -1027,7 +1041,9 @@ describe.skipIf(!databaseUrl)("given the Postgres evaluator repository", () => {
         evaluators: [saved],
         write: async (held) => {
           // Postgres keeps no null character in a text.
-          await expect(rename(held, "Broken\u0000name")).rejects.toThrow("invalid byte sequence");
+          await expect(rename(held, "Broken\u0000name")).rejects.toMatchObject({
+            meta: { driverAdapterError: { cause: { originalCode: "22021" } } },
+          });
           await rename(held, "Renamed");
         },
       });
