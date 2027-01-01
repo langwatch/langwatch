@@ -226,6 +226,12 @@ const registry = {
     ],
     docsPath: "/platform/data-retention",
   },
+  span_content_withheld: {
+    tips: [
+      "On a plan with a visibility window, spans older than the window can't be opened in the playground; upgrade the plan or open a newer span",
+    ],
+    docsPath: "/platform/data-privacy",
+  },
   scenario_run_has_many_traces: {
     tips: [
       "Open one of the listed traces: `langwatch trace get <traceId>`",

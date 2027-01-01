@@ -253,6 +253,7 @@ import {
   type TraceReadSampleTracesInput,
   TrackedEventInvalidError,
   trackEventRESTParamsValidatorSchema,
+  SpanContentWithheldError,
   SpanNotFoundError,
   traceListPageSchema,
   type TracesConversationContext,
@@ -391,6 +392,11 @@ import {
   describeTraceLegacyValidationError,
   traceLegacySearchBodySchema,
 } from "../features/legacy/rules/trace-legacy-search-body.rules.ts";
+import {
+  hideSystemPrompt,
+  promptStudioSpanAccess,
+  redactPromptStudioRows,
+} from "../features/legacy/rules/trace-prompt-studio-protection.rules.ts";
 import { LegacyFilterMatchingService } from "../features/legacy/services/legacy-filter-matching.service.ts";
 import { LegacyTraceMappingService } from "../features/legacy/services/legacy-trace-mapping.service.ts";
 import { AmbiguousTraceIdPrefixError } from "../features/legacy/services/trace-alternate-id.service.ts";
@@ -2744,13 +2750,14 @@ export class TraceModule implements TraceApi, CollectorApp {
         traceId: input.trace.traceId,
         ...occurredAtHint(input.trace.occurredAtMs),
       });
+      // Attribute policies apply before any variable or parameter is read (#8549).
       const span = derivePromptStudioSpan({
-        rows: spans.map(promptStudioRowFromStoredSpan),
+        rows: redactPromptStudioRows(spans.map(promptStudioRowFromStoredSpan), protections),
         spanId: input.spanId,
         protections,
       });
       if (!span) throw new SpanNotFoundError(input.spanId);
-      return span;
+      return openedInWindow({ spanId: input.spanId, span, protections });
     }
     const protections = await this.resolveViewerProtections({
       projectId: input.projectId,
@@ -2762,7 +2769,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       protections,
     });
     if (!span) throw new SpanNotFoundError(input.spanId);
-    return span;
+    return openedInWindow({ spanId: input.spanId, span, protections });
   }
 
   /** The viewer's protections and whether the trace sits past their visibility window. */
@@ -3647,7 +3654,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   findPromptStudioSpan(input: {
     projectId: string;
     spanId: string;
-    protections: unknown;
+    protections: Protections;
   }): Promise<PromptStudioSpanResult | null> {
     return this.#dependencies.traces.read.findSpanForPromptStudio(input);
   }
@@ -5481,4 +5488,19 @@ function foldReadAuthorizer({
       permission: "traces:view",
       purpose,
     });
+}
+
+/** A span past the plan's visibility window is refused; a hidden system prompt is redacted (#8549). */
+function openedInWindow({
+  spanId,
+  span,
+  protections,
+}: {
+  spanId: string;
+  span: PromptStudioSpanResult;
+  protections: Protections;
+}): PromptStudioSpanResult {
+  const access = promptStudioSpanAccess({ span, protections });
+  if (access !== "open") throw new SpanContentWithheldError(spanId, access);
+  return hideSystemPrompt({ span, protections });
 }
