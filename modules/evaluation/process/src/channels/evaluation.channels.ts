@@ -24,4 +24,6 @@ export interface EvaluationChannels {
   readonly topics: EvaluationTopics;
   /** The public address of an image or audio clip a judge is asked about (ADR-238 decision 9). */
   readonly mediaLinks: EvaluationMediaLinkChannel;
+  /** The pages an agent judge opens: public addresses alone, on every deployment (ADR-293). */
+  readonly pageLinks: EvaluationMediaLinkChannel;
 }

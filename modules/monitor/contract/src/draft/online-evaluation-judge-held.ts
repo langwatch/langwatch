@@ -4,7 +4,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-filled-in-by-langy.feature
  */
 import { exactCheckWriteOf, isExactCheck } from "./online-evaluation-exact-checks.ts";
-import type { JudgeDraft } from "./online-evaluation-judge.ts";
+import { isPromptedJudge, type JudgeDraft } from "./online-evaluation-judge.ts";
 import { PII_ENTITY_CHOICES } from "./online-evaluation-pii.ts";
 
 type Named = Readonly<Record<string, unknown>>;
@@ -45,8 +45,6 @@ function unheldNamesOf({
     .map((name) => `${under}.${name}`);
 }
 
-const isPrompted = ({ engine }: JudgeDraft) => engine === "llm_judge" || engine === "decision";
-
 function heldSettingsOf(judge: JudgeDraft): readonly string[] {
   if (judge.engine === "query") return Object.keys(judge.query);
   if (judge.engine === "pii") return ["entities", "min_threshold"];
@@ -54,11 +52,12 @@ function heldSettingsOf(judge: JudgeDraft): readonly string[] {
     const { settings } = exactCheckWriteOf({ check: judge.engine, checks: judge.exact });
     return Object.keys(settings);
   }
-  if (!isPrompted(judge)) return [];
+  if (!isPromptedJudge(judge)) return [];
   return [
     "model",
     "prompt",
     ...(judge.engine === "llm_judge" ? ["messages"] : []),
+    ...(judge.engine === "agent" ? ["resultType", "tools"] : []),
     ...(judge.resultType === "category" ? ["categories"] : []),
     ...(judge.resultType === "score" ? ["min", "max"] : []),
   ];
@@ -105,7 +104,7 @@ export function findUnheldNames({
 }): string[] {
   const isCode = judge.engine === "code";
   const held = isCode ? ["code"] : ["evaluatorType", "settings"];
-  const marksAnswers = isPrompted(judge) && judge.resultType !== "score";
+  const marksAnswers = isPromptedJudge(judge) && judge.resultType !== "score";
   return [
     ...unheldNamesOf({ sent: config, held, now, under: "judge.config" }),
     ...(isCode ? [] : unheldSettingsOf({ judge, config, now: now.settings })),

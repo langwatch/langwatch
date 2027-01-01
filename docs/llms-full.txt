@@ -44547,7 +44547,7 @@ A guardrail answers within 30 seconds. It answers `passed: false` with a `code` 
 | `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail, score or label.                                                                       |
 | `permission_denied`       | The evaluator had to read the stored conversation of `thread_id` and the API key has no `traces:view`.                                |
 | `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
-| `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
+| `engine_not_realtime`     | The evaluation is Deterministic or an agent judge, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
 
 A guardrail whose judge fails answers `passed: false` too, with the code of the failure, such as `evaluator_rate_limited`. So does an evaluator the server cannot run, with `evaluator_error`; its `hint` says what is missing.
 
@@ -45359,6 +45359,13 @@ A create through the [REST API](/api-reference/monitors/overview) never adds a q
 | Score from 0 to 1 | `langevals/llm_score` | `model`, `prompt` |
 | Sort into categories | `langevals/llm_category` | `model`, `prompt`, `categories` |
 | Judge with the query alone, with no model | `langwatch/query` | `resultType`, `column`, `failOnMatch` |
+| Look things up before judging | `langwatch/agent_judge` | `model`, `prompt`, `resultType`, `tools`, `categories`, `min`, `max` |
+
+An agent judge can call read-only tools before it answers. `tools` holds any of `spans` (the trace and its conversation), `lwql` (queries on the project) and `links` (pages the judged text links to). Without `tools` it gets `spans`, and an empty list gives it none.
+
+`resultType` is `pass_fail` (the default), `score` or `category`. A `score` runs from `min` to `max`, 0 to 1 unless you set them. A `category` needs `categories`, at least two of `{ "name", "description" }`.
+
+One run makes up to 8 model calls, so judge a share of the matches with `--sample` or set `--daily-cap`. It reads stored traces, so it cannot run as a guardrail.
 
 A judge runs on an LLM or on a decision model, whichever `model` names. A judge on a decision model can answer up to 4 more questions in the same call, and pick a reason when it fails:
 
@@ -78479,6 +78486,7 @@ Instant Evals are not events. A judged query or run is charged per input token s
 - Reading your data: dashboards, the Trace Explorer, analytics queries, and search.
 - Anything you create: prompts, evaluators, scenarios, agents, datasets, dashboards, custom graphs, automations, projects, or teams.
 - Users. Seats are priced separately from events, not metered as events.
+- The spans an agent judge adds to the trace it judged. Its result is billed as any other evaluation result.
 - Retries and replays of an event you already sent (see deduplication below).
 - The skipped result an online evaluation records when its daily cap or a budget stopped it. Only that monitor's skipped result is excluded: the trace's spans, and results from other evaluations of the same trace, are billed as usual. Skips counted before this rule shipped stay in their billing period.
 - Platform-internal work: projections, rollups, queue processing, and background jobs.
@@ -92955,7 +92963,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
-   `langwatch/query` judges with the query alone and costs nothing. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
+   `langwatch/query` judges with the query alone and costs nothing. `langwatch/agent_judge` looks things up before it judges, with settings `model`, `prompt`, `resultType` (`pass_fail`, `score` with `min` and `max`, or `category` with at least two `categories` of `name` and `description`) and `tools` (`spans`, `lwql`, `links`; `spans` when left out); one run makes up to 8 model calls, so give it a small `--sample` or a `--daily-cap`. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
 
 3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
 
@@ -96919,7 +96927,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
-   `langwatch/query` judges with the query alone and costs nothing. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
+   `langwatch/query` judges with the query alone and costs nothing. `langwatch/agent_judge` looks things up before it judges, with settings `model`, `prompt`, `resultType` (`pass_fail`, `score` with `min` and `max`, or `category` with at least two `categories` of `name` and `description`) and `tools` (`spans`, `lwql`, `links`; `spans` when left out); one run makes up to 8 model calls, so give it a small `--sample` or a `--daily-cap`. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
 
 3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
 

@@ -99,6 +99,9 @@ export class TestModelProviderService implements ModelProviderApi {
   judgeStructured(): Promise<never> {
     throw new Error("Not used by Workflow tests.");
   }
+  judgeWithTools(): Promise<never> {
+    throw new Error("Not used by Workflow tests.");
+  }
 
   generateText(): Promise<never> {
     throw new Error("Not used by Workflow tests.");

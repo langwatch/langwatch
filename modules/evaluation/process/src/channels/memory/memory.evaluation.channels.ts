@@ -21,6 +21,7 @@ export class MemoryEvaluationChannels {
       instantEvalResults: MemoryEvaluationInstantEvalResultsChannel.create(),
       topics: MemoryEvaluationTopicsChannel.create(),
       mediaLinks: MemoryEvaluationMediaLinkChannel.create(),
+      pageLinks: MemoryEvaluationMediaLinkChannel.create(),
     };
   }
 }

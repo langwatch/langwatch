@@ -708,7 +708,12 @@ export function useOnlineEvaluationForm({
     onFailed,
   });
   const dropGone = useGoneCorrections({ projectId, edit: held.edit });
-  const cap = sentDailyCapOf({ dailyCap, judge });
+  const cap = sentDailyCapOf({
+    dailyCap,
+    judge,
+    sample: sentSampleOf({ isBatch: what.isBatch, sample }),
+    isBatch: what.isBatch,
+  });
   const refusal = useQueryRefusal({
     statement: what.statement,
     endRuleKey: JSON.stringify(what.sent.endRule),

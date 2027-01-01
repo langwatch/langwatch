@@ -1,4 +1,5 @@
 import { ATTR_KEYS } from "@langwatch/span-normalisation";
+import { AGENT_JUDGE_SCOPE_NAME, RESERVED_CAUSALITY_DEPTH } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,6 +10,40 @@ import { TraceOriginService } from "../../../../services/trace-origin.service.ts
 import { TraceAttributeAccumulationService } from "../trace-attribute-accumulation.service.ts";
 
 describe("TraceAttributeAccumulationService", () => {
+  describe("given the spans an agent judge left in the trace it judged", () => {
+    const own = createTestSpan({ spanId: "own" });
+    const judge = {
+      ...createTestSpan({
+        spanId: "judge",
+        spanAttributes: { [RESERVED_CAUSALITY_DEPTH]: 1 },
+      }),
+      instrumentationScope: { name: AGENT_JUDGE_SCOPE_NAME, version: null },
+    };
+
+    /** @scenario "The spans an agent judge adds to the trace it judged do not raise the trace's depth" */
+    it.each([
+      ["after", [own, judge]],
+      ["before", [judge, own]],
+    ])("keeps the trace's own depth when they arrive %s its spans", (_when, spans) => {
+      const service = TraceAttributeAccumulationService.create(TraceOriginService.create());
+      const state = createInitState();
+      for (const span of spans) {
+        state.attributes = service.accumulateAttributes({
+          state,
+          span,
+          outputSource: "test",
+          inputIsFallback: false,
+          outputIsFallback: false,
+          inputSpanStartTimeMs: null,
+          inputMediaRefs: null,
+          outputMediaRefs: null,
+        });
+      }
+
+      expect(state.attributes).not.toHaveProperty([RESERVED_CAUSALITY_DEPTH]);
+    });
+  });
+
   describe("given spans marked partial and fully-skipped by PII redaction", () => {
     /** @scenario "Trace summary separates partial and fully-skipped span IDs" */
     it("separates partial and fully-skipped span ids in the trace summary attributes", () => {

@@ -70,6 +70,8 @@ export type FormDraft = Readonly<{
   filledModel: string | undefined;
   /** The share of matches judged, 0 to 1. */
   sample: number;
+  /** The share an agent judge started on by itself, until a share is set by hand. */
+  filledSample: number | undefined;
   /** As typed. */
   dailyCap: string;
   /** The deploy label the evaluation follows; undefined follows the latest version. */

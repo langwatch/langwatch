@@ -30,6 +30,12 @@ Feature: The stored traces of a project are listed page by page for a background
     When the project's traces are listed, counted and sampled
     Then none of the three is read
 
+  @unit
+  Scenario: A trace an agent judge left its spans in stays listed
+    Given a customer's trace with the spans of an agent judge under it
+    When the project's traces are listed
+    Then the trace is among them
+
   @integration
   Scenario: A page reads its own day, not the project's history
     Given a project with traces over 20 weeks

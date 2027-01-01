@@ -5,7 +5,11 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
-import type { EvaluatorJudgeEngine } from "./evaluator-engine.ts";
+import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
+  type EvaluatorJudgeEngine,
+  QUERY_EVALUATOR_TYPE,
+} from "./evaluator-engine.ts";
 import type { EvaluatorCategory, EvaluatorDefinition } from "./evaluator.ts";
 import {
   AVAILABLE_EVALUATORS as CATALOGUE_EVALUATORS,
@@ -122,6 +126,28 @@ export const LLM_JUDGE_EVALUATOR_TYPES = [
 export const isLlmJudgeEvaluator = (evaluatorType: string): boolean =>
   (LLM_JUDGE_EVALUATOR_TYPES as readonly string[]).includes(evaluatorType);
 
+/** A judge asked with a prompt of its own: the LLM judges, and the agent judge (ADR-293). */
+export const isPromptJudgeEvaluator = (evaluatorType: string): boolean =>
+  isLlmJudgeEvaluator(evaluatorType) || evaluatorType === AGENT_JUDGE_EVALUATOR_TYPE;
+
+/** The definitions whose fields a check reads: an agent judge reads what an LLM judge does. */
+export const findFieldDefinitions = (evaluatorType: string): EvaluatorDefinition[] =>
+  findEvaluatorDefinitions(
+    evaluatorType === AGENT_JUDGE_EVALUATOR_TYPE ? "langevals/llm_boolean" : evaluatorType,
+  );
+
+/** The engines no catalogue entry describes, by the name their cards carry. */
+const ENGINE_TYPE_NAMES: Readonly<Record<string, string>> = {
+  [QUERY_EVALUATOR_TYPE]: "Deterministic",
+  [AGENT_JUDGE_EVALUATOR_TYPE]: "Agent judge",
+};
+
+/** What a person calls this evaluator type; a type nothing here knows keeps its id. */
+export const evaluatorTypeNameOf = (evaluatorType: string): string =>
+  findEvaluatorDefinitions(evaluatorType)[0]?.name ??
+  ENGINE_TYPE_NAMES[evaluatorType] ??
+  evaluatorType;
+
 /** The checks the evaluator page writes from plain choices: Exact match and Text rules. */
 export const PLAIN_CHECK_TYPES: ReadonlySet<string> = new Set([
   "langevals/exact_match",
@@ -133,7 +159,7 @@ export function hasEvaluatorPage({ type, config }: { type?: string; config: unkn
   if (type === "code") return true;
   const evaluatorType = (config as { evaluatorType?: unknown } | null)?.evaluatorType;
   if (typeof evaluatorType !== "string") return false;
-  if (isLlmJudgeEvaluator(evaluatorType)) return true;
+  if (isPromptJudgeEvaluator(evaluatorType)) return true;
   return evaluatorType === PII_DETECTION_EVALUATOR || PLAIN_CHECK_TYPES.has(evaluatorType);
 }
 

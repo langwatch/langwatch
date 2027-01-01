@@ -47,6 +47,21 @@ describe("monitorEvaluatorReadsOf()", () => {
       },
     ],
     [
+      "an agent judge",
+      evaluatorOf({
+        config: {
+          evaluatorType: "langwatch/agent_judge",
+          settings: { model: "openai/gpt-6-luna", prompt: "Is {{output}} true?" },
+        },
+      }),
+      {
+        checkType: "langwatch/agent_judge",
+        variables: ["output"],
+        needsAll: true,
+        engine: { kind: "agent", model: "openai/gpt-6-luna", prompt: "Is {{output}} true?" },
+      },
+    ],
+    [
       "PII detection",
       evaluatorOf({ config: { evaluatorType: "presidio/pii_detection" }, fields: FIELDS }),
       {

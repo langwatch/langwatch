@@ -186,6 +186,9 @@ export const TRACK_EVENT_SPAN_NAME = "langwatch.track_event" as const;
 /** Span names that represent synthetic events, not real execution. */
 export const SYNTHETIC_TRACE_SPAN_NAMES: ReadonlySet<string> = new Set([TRACK_EVENT_SPAN_NAME]);
 
+/** The scope of the spans an agent judge leaves in the trace it judged (ADR-293). */
+export const AGENT_JUDGE_SCOPE_NAME = "langwatch.agent_judge" as const;
+
 export const TRACE_SUMMARY_PROJECTION_VERSIONS = [
   "2026-04-23",
   TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR,

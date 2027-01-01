@@ -8,6 +8,9 @@ import {
   type OnlineEvaluationEstimateEngine,
 } from "@langwatch/evaluation-contract";
 import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
+  type AgentJudgeTool,
+  agentEngineOfSettings,
   type DecisionQuestion,
   type DecisionReasons,
   DECISION_QUESTIONS_MAX,
@@ -70,6 +73,7 @@ import {
 export const WRITABLE_ENGINES = [
   "llm_judge",
   "decision",
+  "agent",
   "code",
   "exact_match",
   "text_rules",
@@ -116,6 +120,7 @@ function savedSentenceOf(judge: JudgeDraft): SentenceReading {
 export const ENGINE_CHOICES = [
   { kind: "llm_judge", label: "LLM judge", needs: null },
   { kind: "decision", label: "Decision model", needs: null },
+  { kind: "agent", label: "Agent judge", needs: null },
   { kind: "code", label: "Code", needs: null },
   { kind: "exact_checks", label: "Exact checks", needs: null },
   { kind: "pii", label: "PII detection", needs: null },
@@ -141,6 +146,28 @@ export const QUERY_RESULT_NEEDS_MICROBATCH =
 export function engineTileOf(engine: JudgeEngineKind): EngineTile {
   return isExactCheck(engine) || engine === "query" ? "exact_checks" : engine;
 }
+
+/** Whether a language model reads the judge's prompt: once, or in each step of an agent judge. */
+export function asksLanguageModel({ engine }: Pick<JudgeDraft, "engine">): boolean {
+  return engine === "llm_judge" || engine === "agent";
+}
+
+/** The judge a language model answers for, in words. */
+export function languageJudgeOf({ engine }: Pick<JudgeDraft, "engine">): string {
+  return engine === "agent" ? "agent judge" : "LLM judge";
+}
+
+/** Whether the judge is asked with a prompt of its own, whatever kind of model reads it. */
+export function isPromptedJudge(judge: Pick<JudgeDraft, "engine">): boolean {
+  return asksLanguageModel(judge) || judge.engine === "decision";
+}
+
+/** An agent judge's tools as the form and its versions name them. */
+export const AGENT_TOOL_LABELS: Readonly<Record<AgentJudgeTool, string>> = {
+  spans: "Read and search spans",
+  lwql: "Run queries",
+  links: "Open links",
+};
 
 /** Whether the engine runs without any model call, so it has no spend to cap. */
 export function callsNoModel({ engine }: JudgeDraft): boolean {
@@ -170,6 +197,7 @@ export const TOPICS_NEED_BATCH = "Topic clustering runs only at batch level.";
 const ENGINE_PURPOSE: Readonly<Record<EngineTile, string>> = {
   llm_judge: "A model reads each trace and answers a question you write in plain words.",
   decision: "Fast, low-cost answers to simple questions, on every trace.",
+  agent: "A model that looks things up in your traces before it judges. Slower, and it costs more.",
   code: "Your own Python code, for exact rules such as checking a format.",
   exact_checks:
     "Checks with one right answer: the same text, rules on the text, or a query result.",
@@ -218,6 +246,8 @@ export type JudgeDraft = Readonly<{
   reasons: readonly string[];
   /** The corrected results an LLM judge or a decision model learns from (ADR-283). */
   examples: readonly JudgeExample[];
+  /** What an agent judge may look up before it judges (ADR-293). */
+  tools: readonly AgentJudgeTool[];
   code: string;
   /** Set once the code is an edited check, until the member goes back to the check. */
   ownCode?: OwnCodeOrigin;
@@ -319,6 +349,7 @@ export const DEFAULT_JUDGE: JudgeDraft = {
   questions: [],
   reasons: [],
   examples: [],
+  tools: ["spans"],
   code: DEFAULT_CODE,
   exact: DEFAULT_EXACT_CHECKS,
   query: DEFAULT_QUERY_JUDGE,
@@ -338,7 +369,18 @@ const RESULT_BY_LEGACY_TYPE: Readonly<Record<string, EvaluatorJudgeResultType>> 
 };
 
 /** The settings keys the form writes; every other key a saved evaluator holds is kept. */
-const JUDGE_SETTING_KEYS = ["model", "prompt", "messages", "categories", "min", "max"] as const;
+const JUDGE_SETTING_KEYS = [
+  "model",
+  "prompt",
+  "messages",
+  "categories",
+  "min",
+  "max",
+  "resultType",
+  "tools",
+] as const;
+/** The one setting beyond those an agent judge takes; a write that names another is refused. */
+const AGENT_KEPT_KEYS: readonly string[] = ["max_tokens"];
 
 /** Whether the judge sends its messages: an LLM judge in messages mode. */
 export function isMessagesJudge(judge: JudgeDraft): boolean {
@@ -450,7 +492,7 @@ export function unreadVariablesOf({
   variables: readonly string[];
 }): string[] {
   const run = judgeRunOf(judge);
-  if (run.engine !== "llm_judge" && run.engine !== "decision") return [];
+  if (!isPromptedJudge(run)) return [];
   const read = promptVariablesOf(judgePromptText(run));
   return variables.filter((name) => !read.includes(name));
 }
@@ -754,8 +796,8 @@ export function judgeIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
     ...promptIssuesOf(judge, variables),
     ...resultIssuesOf(judge),
     ...(judge.engine === "decision" ? decisionIssuesOf(judge) : []),
-    ...(judge.engine === "llm_judge" && !judge.llmModel
-      ? [{ field: "model" as const, message: "Pick a model for the LLM judge." }]
+    ...(asksLanguageModel(judge) && !judge.llmModel
+      ? [{ field: "model" as const, message: `Pick a model for the ${languageJudgeOf(judge)}.` }]
       : []),
   ];
 }
@@ -862,6 +904,53 @@ function parseSpecialisedReading({
   return { kind: "editable", judge: { ...DEFAULT_JUDGE, engine: check, exact: checks }, base };
 }
 
+/** An agent judge read into the form: its tools beside what every prompt judge holds. */
+function agentReadingOf({
+  config,
+  failOn,
+}: {
+  config: Record<string, unknown>;
+  failOn: readonly string[] | undefined;
+}): JudgeReading {
+  const { resultType, tools } = agentEngineOfSettings(config.settings);
+  // One saved without a model runs on the project's default, which the page then fills in.
+  const settings = parseJudgeSettings({ model: "", ...recordOf(config.settings) }, resultType);
+  if (!settings) return READ_ONLY("The evaluator holds settings this editor cannot show.");
+  const { model, prompt, categories, scoreMin, scoreMax } = settings;
+  return {
+    kind: "editable",
+    judge: {
+      ...DEFAULT_JUDGE,
+      engine: "agent",
+      llmModel: model,
+      resultType,
+      prompt,
+      categories,
+      failOn: failOn ?? (resultType === "pass_fail" ? ["false"] : []),
+      scoreMin,
+      scoreMax,
+      tools,
+    },
+    base: { type: "evaluator", config },
+  };
+}
+
+/** The engine an evaluator was saved with; none when it names no evaluator this build knows. */
+function findStoredEngine(
+  evaluator: Readonly<{ type: string; config: unknown; engine?: unknown }>,
+): EvaluatorEngine[] {
+  const reading = readEvaluatorEngine({
+    type: evaluator.type,
+    config: evaluator.config,
+    engine: evaluator.engine,
+    isDecisionModel: isDecisionModelId,
+  });
+  return reading.kind === "engine" ? [reading.engine] : [];
+}
+
+const failOnOf = (engine: EvaluatorEngine | null) =>
+  engine && "failOn" in engine ? engine.failOn : undefined;
+
 /** A saved evaluator read into the form, or a reason it is shown read-only. */
 export function judgeOfEvaluator(evaluator: {
   id: string;
@@ -878,6 +967,10 @@ export function judgeOfEvaluator(evaluator: {
   const legacyType = typeof config.evaluatorType === "string" ? config.evaluatorType : "";
   const specialised = parseSpecialisedReading({ legacyType, config });
   if (specialised) return specialised;
+  const [engine = null] = findStoredEngine(evaluator);
+  if (legacyType === AGENT_JUDGE_EVALUATOR_TYPE) {
+    return agentReadingOf({ config, failOn: failOnOf(engine) });
+  }
   const resultType = RESULT_BY_LEGACY_TYPE[legacyType];
   if (!resultType) {
     return READ_ONLY(
@@ -887,18 +980,10 @@ export function judgeOfEvaluator(evaluator: {
   const settings = parseJudgeSettings(recordOf(config.settings), resultType);
   if (!settings) return READ_ONLY("The evaluator holds settings this editor cannot show.");
   const { model, prompt, categories, scoreMin, scoreMax } = settings;
-  const reading = readEvaluatorEngine({
-    type: evaluator.type,
-    config: evaluator.config,
-    engine: evaluator.engine,
-    isDecisionModel: isDecisionModelId,
-  });
-  const engine: EvaluatorEngine | null = reading.kind === "engine" ? reading.engine : null;
   if (hasDescribedReasons(engine)) {
     return READ_ONLY("Its reasons on fail have descriptions this editor does not show yet.");
   }
   const isDecision = isDecisionModelId(model);
-  const storedFailOn = engine && "failOn" in engine ? engine.failOn : undefined;
   const asks = decisionAsksOf(engine);
   return {
     kind: "editable",
@@ -911,7 +996,7 @@ export function judgeOfEvaluator(evaluator: {
       prompt,
       ...messagesModeOf({ isDecision, settings: config.settings }),
       categories,
-      failOn: storedFailOn ?? (resultType === "pass_fail" ? ["false"] : []),
+      failOn: failOnOf(engine) ?? (resultType === "pass_fail" ? ["false"] : []),
       scoreMin,
       scoreMax,
       questions: asks.questions ?? [],
@@ -944,9 +1029,12 @@ function savedIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
   // The evaluator an evaluation already runs reads as it was saved, so nothing holds its save.
   if (!judge.saved.fields) return [];
   const run = judgeRunOf(judge);
-  const own = run.engine === "specialised" ? [] : judgeIssuesOf({ ...input, judge: run });
-  const isPrompted = run.engine === "llm_judge" || run.engine === "decision";
-  const missing = isPrompted ? undefined : describeMissingFields({ saved: judge.saved, variables });
+  const issues = run.engine === "specialised" ? [] : judgeIssuesOf({ ...input, judge: run });
+  // It is not edited here, and without a model of its own it runs on the project's default.
+  const own = issues.filter((issue) => issue.field !== "model");
+  const missing = isPromptedJudge(run)
+    ? undefined
+    : describeMissingFields({ saved: judge.saved, variables });
   const messages = missing ? [missing] : own.map((issue) => issue.message);
   return messages.map((message) => ({ field: "saved" as const, message }));
 }
@@ -1120,6 +1208,29 @@ function piiEvaluatorWriteOf({
   };
 }
 
+/** An agent judge's evaluator fields; its result type and tools are settings (ADR-293). */
+function agentWriteOf({
+  judge,
+  baseConfig,
+}: {
+  judge: JudgeDraft;
+  baseConfig: Record<string, unknown>;
+}): JudgeWrite {
+  const evaluatorType = AGENT_JUDGE_EVALUATOR_TYPE;
+  const written = judgeSettingsWriteOf({ judge, kind: "agent", baseConfig });
+  const settings = { ...written, resultType: judge.resultType, tools: [...judge.tools] };
+  const failOn = judge.resultType === "score" ? null : [...judge.failOn];
+  return {
+    type: "evaluator",
+    config: { ...baseConfig, evaluatorType, settings },
+    failOn,
+    decisionAsks: null,
+    evaluatorType,
+    settings,
+    engine: { ...agentEngineOfSettings(settings), ...(failOn ? { failOn } : {}) },
+  };
+}
+
 /** A decision model judge's written questions and reasons, each only when it has one. */
 function writtenAsksOf(judge: JudgeDraft): DecisionAsksWrite {
   const questions = writtenQuestionsOf(judge);
@@ -1143,6 +1254,7 @@ export function judgeWriteOf({
   if (judge.engine === "code") return codeWriteOf({ judge, variables, base, evaluatorId });
   const baseConfig = base?.type === "evaluator" ? base.config : {};
   if (judge.engine === "topics") return topicsWriteOf(baseConfig);
+  if (judge.engine === "agent") return agentWriteOf({ judge, baseConfig });
   if (judge.engine === "query") return queryEvaluatorWriteOf({ judge, baseConfig });
   if (judge.engine === "pii") return piiEvaluatorWriteOf({ judge, baseConfig });
   if (isExactCheck(judge.engine)) {
@@ -1172,13 +1284,15 @@ function judgeSettingsWriteOf({
   baseConfig,
 }: {
   judge: JudgeDraft;
-  kind: "decision" | "llm_judge";
+  kind: "decision" | "llm_judge" | "agent";
   baseConfig: Record<string, unknown>;
 }): Record<string, unknown> {
+  const isKept = (key: string) =>
+    kind === "agent"
+      ? AGENT_KEPT_KEYS.includes(key)
+      : !(JUDGE_SETTING_KEYS as readonly string[]).includes(key);
   const kept = Object.fromEntries(
-    Object.entries(recordOf(baseConfig.settings)).filter(
-      ([key]) => !(JUDGE_SETTING_KEYS as readonly string[]).includes(key),
-    ),
+    Object.entries(recordOf(baseConfig.settings)).filter(([key]) => isKept(key)),
   );
   return {
     ...kept,
@@ -1273,12 +1387,8 @@ function writtenQuestionsOf(judge: JudgeDraft): DecisionQuestion[] {
   return judge.questions.filter((question) => question.instructions.trim().length > 0);
 }
 
-/** The engine a draft is priced as; this editor writes none that runs an agent. */
-export type EstimatedEngine = Readonly<
-  Omit<OnlineEvaluationEstimateEngine, "kind"> & {
-    kind: Exclude<OnlineEvaluationEstimateEngine["kind"], "agent">;
-  }
->;
+/** The engine a draft is priced as. */
+export type EstimatedEngine = Readonly<OnlineEvaluationEstimateEngine>;
 
 /**
  * What the cost strip prices: the picked engine with its model, its prompt, the questions a save
@@ -1291,6 +1401,13 @@ export function deriveEstimateEngine(draft: JudgeDraft): EstimatedEngine | undef
   if (isExactCheck(judge.engine)) return { kind: "code" };
   if (judge.engine === "code" || judge.engine === "query" || judge.engine === "pii") {
     return { kind: judge.engine };
+  }
+  if (judge.engine === "agent") {
+    return {
+      kind: "agent",
+      ...(judge.llmModel ? { model: judge.llmModel } : {}),
+      prompt: judge.prompt,
+    };
   }
   const examples = judgeExamplesBytesOf(answerableExamplesOf({ judge, examples: judge.examples }));
   const examplesBytes = examples > 0 ? { examplesBytes: examples } : {};

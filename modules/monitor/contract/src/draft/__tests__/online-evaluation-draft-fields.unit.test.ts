@@ -31,6 +31,12 @@ const JUDGES: Readonly<Record<string, Partial<JudgeDraft>>> = {
     ],
     failOn: ["bad"],
   },
+  "an agent judge": {
+    engine: "agent",
+    llmModel: "openai/gpt-5.5",
+    prompt: "Is {{output}} true?",
+    tools: ["spans", "lwql"],
+  },
   "a decision model": {
     engine: "decision",
     decisionModel: LANGWATCH_WRITTEN_MODEL_ID,

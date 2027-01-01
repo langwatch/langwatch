@@ -120,10 +120,12 @@ describe("Feature: The engine an evaluator judges with", () => {
     });
 
     /** @scenario The legacy evaluator type is derived back from the engine */
-    it("has no legacy type for an agent engine", () => {
+    it("derives the agent judge from an agent engine", () => {
       expect(
-        evaluatorTypeAliasOfEngine({ engine: { kind: "agent", resultType: "pass_fail" } }),
-      ).toEqual({ kind: "no_alias" });
+        evaluatorTypeAliasOfEngine({
+          engine: { kind: "agent", resultType: "pass_fail", tools: [] },
+        }),
+      ).toEqual(alias("langwatch/agent_judge"));
     });
 
     /** @scenario The legacy evaluator type is derived back from the engine */
@@ -274,7 +276,7 @@ describe("Feature: The engine an evaluator judges with", () => {
           engine: { kind: "agent", resultType: "score" },
           isDecisionModel,
         }),
-      ).toEqual(read({ kind: "agent", resultType: "score" }));
+      ).toEqual(read({ kind: "agent", resultType: "score", tools: [] }));
     });
   });
 
@@ -322,6 +324,13 @@ describe("Feature: The engine an evaluator judges with", () => {
           type: "evaluator",
           config: {},
           engine: { kind: "agent", resultType: "pass_fail" },
+        }),
+      ).toEqual(alias("langwatch/agent_judge"));
+      expect(
+        evaluatorTypeAliasOfVersion({
+          type: "evaluator",
+          config: {},
+          engine: { kind: "code", source: "inline" },
         }),
       ).toEqual({ kind: "no_alias" });
     });

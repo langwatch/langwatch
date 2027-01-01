@@ -7,7 +7,7 @@ import {
   decisionAsksSchema,
   deriveEvaluatorEngine,
   type EvaluatorEngine,
-  isJudgeEngine,
+  isVerdictEngine,
   judgeFailOnSchema,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
@@ -25,6 +25,7 @@ import {
   TEMPLATE_DAILY_CAP_USD,
 } from "../index.ts";
 import { batchBoundingOf } from "./online-evaluation-batch.ts";
+import { AGENT_JUDGE_START_SAMPLE } from "./online-evaluation-draft-edits.ts";
 import {
   openedWhatOf,
   UNCHANGED,
@@ -116,14 +117,37 @@ export function readDailyCap(text: string): DailyCapReading {
 /** Why a field cannot be written, by the API's name for it. */
 export type DraftIssue = Readonly<{ field: string; message: string }>;
 
-/** The daily cap a save writes. One that calls no model has none (ADR-247). */
-export function sentDailyCapOf({ dailyCap, judge }: { dailyCap: string; judge: JudgeDraft }): {
+const AGENT_NEEDS_CAP =
+  "An agent judge on every match needs a daily cap. Set one, or judge a share of the matches.";
+/** A batch judges every match, so it has no share to lower. */
+const AGENT_BATCH_NEEDS_CAP = "An agent judge in a batch needs a daily cap. Set one.";
+
+/**
+ * The daily cap a save writes. One that calls no model has none (ADR-247), and an agent judge on
+ * every match must have one (ADR-293).
+ */
+export function sentDailyCapOf({
+  dailyCap,
+  judge,
+  sample,
+  isBatch,
+}: {
+  dailyCap: string;
+  judge: JudgeDraft;
+  /** The share of matches the save writes. */
+  sample: number;
+  isBatch: boolean;
+}): {
   usd: number | null;
-  /** Why what was typed is no amount; the cap is then not known, and nothing may be written. */
+  /** Why the cap cannot be written; nothing else may be written then either. */
   issue: string | undefined;
 } {
-  if (callsNoModel(judgeRunOf(judge))) return { usd: null, issue: undefined };
+  const run = judgeRunOf(judge);
+  if (callsNoModel(run)) return { usd: null, issue: undefined };
   const cap = readDailyCap(dailyCap);
+  if (cap.kind === "none" && run.engine === "agent" && sample === 1) {
+    return { usd: null, issue: isBatch ? AGENT_BATCH_NEEDS_CAP : AGENT_NEEDS_CAP };
+  }
   return {
     usd: cap.kind === "amount" ? cap.usd : null,
     issue: cap.kind === "invalid" ? cap.message : undefined,
@@ -201,11 +225,17 @@ export function monitorDraftOf({
   const { what, form } = draft;
   const judge = shownJudgeOf({ draft, variables });
   const isPicked = judge.engine === "specialised";
-  const cap = sentDailyCapOf({ dailyCap: form.dailyCap, judge });
+  const sample = sentSampleOf({ isBatch: what.isBatch, sample: form.sample });
+  const cap = sentDailyCapOf({
+    dailyCap: form.dailyCap,
+    judge,
+    sample,
+    isBatch: what.isBatch,
+  });
   const fields = {
     ...sentWhatOf(what),
     name: form.name.trim(),
-    sample: sentSampleOf({ isBatch: what.isBatch, sample: form.sample }),
+    sample,
     dailyCapUsd: cap.usd,
     preconditions: sentConditionsOf(form.conditions),
     evaluatorId: (isPicked ? judge.saved?.id : evaluatorId) ?? null,
@@ -219,7 +249,7 @@ function engineOf({ type, config, failOn, decisionAsks }: MonitorDraftJudge) {
   const read = deriveEvaluatorEngine({ type, config, isDecisionModel: isDecisionModelId });
   if (read.kind !== "derived") return undefined;
   const { engine } = read;
-  if (!isJudgeEngine(engine)) return engine;
+  if (!isVerdictEngine(engine)) return engine;
   const judged = { ...engine, ...(failOn ? { failOn } : {}) };
   const asks = engine.kind === "decision" ? decisionAsks : null;
   return { ...judged, ...asks } satisfies EvaluatorEngine;
@@ -254,6 +284,12 @@ export function openedDraftOf({
 }): EditorDraft {
   const what = openedWhatOf(query);
   const { judge = DEFAULT_JUDGE, followsDefaults, dailyCapUsd = TEMPLATE_DAILY_CAP_USD } = form;
+  const startsOnShare =
+    form.sample === undefined &&
+    !what.isSaved &&
+    !what.isBatch &&
+    judgeRunOf(judge).engine === "agent";
+  const filledSample = startsOnShare ? AGENT_JUDGE_START_SAMPLE : undefined;
   return {
     ...UNCHANGED,
     what,
@@ -262,7 +298,8 @@ export function openedDraftOf({
       judge: judgeSourceOf({ judge, level: variablesLevelOf(what), followsDefaults }),
       fittedTo: undefined,
       filledModel: undefined,
-      sample: form.sample ?? 1,
+      sample: form.sample ?? filledSample ?? 1,
+      filledSample,
       dailyCap: dailyCapUsd ? String(dailyCapUsd) : "",
       label: form.label,
       conditions: form.conditions ?? NO_CONDITIONS,

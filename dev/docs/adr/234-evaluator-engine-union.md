@@ -7,6 +7,9 @@
 **Amended by:** [ADR-247](./247-online-deterministic-engine.md), which gives `query` its fields, its
 mapping from `langwatch/query` and its alias (decisions 1, 3, 4 and 5 below).
 
+**Amended by:** [ADR-293](./293-the-agent-judge-reads-and-never-writes.md), which does the same for
+`agent`.
+
 **Amended by:** [ADR-274](./274-online-evaluations-move-to-engines-and-queries.md), whose move step
 stores the engine whatever the editor flag says (rule 7 below).
 
@@ -38,7 +41,7 @@ stores the engine whatever the editor flag says (rule 7 below).
    | ------------- | ---------------------------------------- | ------------------------------------------- |
    | `llm_judge`   | `resultType`: pass_fail, score, category | prompt, model, categories, failOn, examples |
    | `decision`    | `resultType`                             | questions, verdict question, reason codes   |
-   | `agent`       | `resultType`                             | instructions, model, tools, maxSteps        |
+   | `agent`       | `resultType`, `tools`, `failOn`          | instructions, model (ADR-293)               |
    | `code`        | `source`: inline, workflow               | language, code, variables (inline only)     |
    | `query`       | `resultType`, `column`, `failOnMatch`    | (ADR-247)                                   |
    | `specialised` | `evaluatorType`                          | kind (pii, topics, ...) and settings        |
@@ -55,17 +58,18 @@ stores the engine whatever the editor flag says (rule 7 below).
    | `type: "code"`                                                                                   | `code`, source inline                       |
    | `type: "workflow"`                                                                               | `code`, source workflow                     |
    | `langwatch/query`, its fields read from `settings` (ADR-247)                                     | `query`                                     |
+   | `langwatch/agent_judge`, its result and tools read from `settings` (ADR-293)                     | `agent`                                     |
    | a type the catalogue does not hold, or none                                                      | no engine (`unknown_evaluator_type`)        |
 
 4. **The alias back** (`evaluatorTypeAliasOfEngine`): `llm_judge` and `decision` read as the `langevals/llm_*`
    type of their result type, `specialised` as the type it names, inline code as `code/<evaluator id>`,
-   workflow code as `custom/<workflow id>`, `query` as `langwatch/query` (ADR-247). `agent` has no
-   alias yet.
+   workflow code as `custom/<workflow id>`, `query` as `langwatch/query` (ADR-247),
+   `agent` as `langwatch/agent_judge` (ADR-293).
 5. **Reading** (`readEvaluatorEngine`): while a previous release can write the legacy fields without the
    engine, the legacy fields win. A stored engine they no longer map onto is stale and the derived one is
-   read; a version with no stored engine reads the derived one; a stored engine with no legacy type to
-   compare with (agent) is read as stored. `query` is derived from `config.evaluatorType` like the
-   others (ADR-247). A read's output schema answers a stored engine it cannot parse, such as a kind a
+   read; a version with no stored engine reads the derived one; a stored engine whose version names
+   no legacy type is read as stored. `query` and `agent` are derived from `config.evaluatorType` like
+   the others (ADR-247, ADR-293). A read's output schema answers a stored engine it cannot parse, such as a kind a
    later release added, as none (`storedEvaluatorEngineSchema`), so the legacy fields decide and a list
    holding it still answers. A new engine kind therefore ships one release after this tolerance; until
    then a writer keeps a kind every supported release parses (PII detection writes `specialised`).

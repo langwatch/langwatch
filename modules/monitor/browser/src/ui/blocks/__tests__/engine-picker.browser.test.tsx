@@ -13,8 +13,8 @@ afterEach(cleanup);
 
 /** @scenario "The form fits its column beside Langy" */
 it.each([
-  { width: 340, rows: [4, 3] },
-  { width: 460, rows: [7] },
+  { width: 340, rows: [4, 4] },
+  { width: 520, rows: [8] },
 ])("lays the engine tiles in rows of $rows inside $width px", ({ width, rows }) => {
   renderWithDesignSystem(
     <div data-testid="form" style={{ width }}>

@@ -21,8 +21,8 @@ describe("changeWords", () => {
         { kind: "sample", of: "conversations", from: 0.125, to: 1 },
         {
           kind: "judge",
-          from: { model: "", embeddingsModel: "", textLimit: 2048 },
-          to: { model: "openai/gpt-5.5", embeddingsModel: "", textLimit: 2048 },
+          from: { model: "", embeddingsModel: "", textLimit: 2048, mostCalls: 1 },
+          to: { model: "openai/gpt-5.5", embeddingsModel: "", textLimit: 2048, mostCalls: 1 },
         },
       ]),
     ).toBe(

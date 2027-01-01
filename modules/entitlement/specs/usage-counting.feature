@@ -74,6 +74,13 @@ Feature: Entitlement owns all counting
     And the event is billed under its producer's key, as any other event
 
   @unit @usage
+  Scenario: A span the platform added to a trace is not billed
+    Given a span an agent judge left in the trace it judged
+    When the meter projection maps it
+    Then nothing is counted
+    And a span the customer sent under the same scope name is counted
+
+  @unit @usage
   Scenario: The trace-side log contribution is not billed
     Given the trace pipeline records a log record against its trace
     When the meter's subscribed event types are read

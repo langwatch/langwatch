@@ -10,6 +10,7 @@ import {
   replaceExamples,
   setLevel,
   setName,
+  setSample,
   writeQuery,
 } from "../online-evaluation-draft-edits.ts";
 import { openedDraftOf, shownJudgeOf } from "../online-evaluation-draft-fields.ts";
@@ -75,6 +76,18 @@ describe("undoing what Langy wrote", () => {
     expect(draft.what).toEqual(start.what);
     expect(draft.form).toEqual(start.form);
     expect(litOf(draft)).toEqual([]);
+  });
+
+  /** @scenario "Undo of the share leaves it the page's own, as it was before Langy" */
+  it("takes the share back with who set it", () => {
+    const withEngine = (draft: EditorDraft, engine: JudgeDraft["engine"]) =>
+      withJudge(draft, (judge) => ({ ...judge, engine }));
+    const agent = withEngine(opened(), "agent");
+    const written = asLangy(agent, (draft) => setSample({ draft, sample: 0.5 }));
+
+    const draft = undo(written, ["sample"]);
+    expect(draft.form.sample).toBe(0.02);
+    expect(withEngine(draft, "llm_judge").form.sample).toBe(1);
   });
 
   /** @scenario "Undo leaves a field the member changed after Langy" */

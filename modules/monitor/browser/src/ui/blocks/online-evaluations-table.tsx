@@ -8,7 +8,7 @@ import { Menu } from "@langwatch/design-system/menu";
 import { Badge, Box, HStack, IconButton, Text, VStack } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import type { OnlineEvaluationPerformance } from "@langwatch/evaluation-contract";
-import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
+import { evaluatorTypeNameOf } from "@langwatch/evaluator-contract";
 import type { SavedModelNotice } from "@langwatch/model-provider-contract";
 import {
   LuChartNoAxesCombined,
@@ -103,13 +103,14 @@ export const analyticsHref = (projectSlug: string, monitorId: string) =>
 
 /** The evaluation's name, what it checks with, and its model's shutdown when that is near. */
 function NameAndModel({ row }: { row: OnlineEvaluationRow }) {
-  const [definition] = findEvaluatorDefinitions(row.checkType);
-
   return (
     <VStack align="start" gap={0.5}>
       <Text fontWeight="medium">{row.name}</Text>
       <Text textStyle="xs" color="fg.muted">
-        {[definition?.name ?? row.checkType, row.createdByName && `Created by ${row.createdByName}`]
+        {[
+          evaluatorTypeNameOf(row.checkType),
+          row.createdByName && `Created by ${row.createdByName}`,
+        ]
           .filter(Boolean)
           .join(" • ")}
       </Text>

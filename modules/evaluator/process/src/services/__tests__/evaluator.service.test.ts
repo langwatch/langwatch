@@ -379,6 +379,15 @@ describe("EvaluatorService", () => {
       outputFields: [{ identifier: "passed", type: "bool" }],
     },
     {
+      evaluatorType: "langwatch/agent_judge",
+      fields: [
+        { identifier: "input", type: "str", optional: true },
+        { identifier: "output", type: "str", optional: true },
+        { identifier: "contexts", type: "list", optional: true },
+      ],
+      outputFields: [{ identifier: "passed", type: "bool" }],
+    },
+    {
       evaluatorType: "ragas/response_relevancy",
       fields: [
         { identifier: "input", type: "str" },
@@ -418,6 +427,28 @@ describe("EvaluatorService", () => {
       );
     },
   );
+
+  it.each([
+    { resultType: "score", answer: { identifier: "score", type: "float" } },
+    { resultType: "category", answer: { identifier: "label", type: "str" } },
+  ])("answers an agent judge's $resultType in $answer.identifier", async (one) => {
+    const config = {
+      evaluatorType: "langwatch/agent_judge",
+      settings: {
+        model: "openai/gpt-6-luna",
+        prompt: "Judge {{output}}",
+        resultType: one.resultType,
+        categories: [{ name: "kept", description: "The promise was kept" }],
+      },
+    };
+    const evaluators = service({
+      repository: repository({ findById: vi.fn().mockResolvedValue(evaluator({ config })) }),
+    });
+
+    const [result] = await evaluators.findByIdWithFields({ id: "e1", projectId: "p1" });
+
+    expect(result?.outputFields).toContainEqual(one.answer);
+  });
 
   it("uses empty inputs and standard outputs for an unknown evaluator", async () => {
     const evaluators = service({

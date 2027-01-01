@@ -70,12 +70,13 @@ export function monitorEvaluatorReadsOf(
   const { engine } = reading;
   switch (engine.kind) {
     case "llm_judge":
+    case "agent":
     case "decision": {
       const judge = judgeOf(evaluator.config);
       const prompt =
-        engine.kind === "llm_judge"
-          ? judgeTextOf(judgeSettingsOf(evaluator.config))
-          : (judge.prompt ?? "");
+        engine.kind === "decision"
+          ? (judge.prompt ?? "")
+          : judgeTextOf(judgeSettingsOf(evaluator.config));
       const named = promptVariablesOf(prompt);
       const optional = optionalPromptVariablesOf(prompt);
       const required = named.filter((name) => !optional.includes(name));
@@ -110,7 +111,6 @@ export function monitorEvaluatorReadsOf(
         engine: { kind: "pii" },
       };
     case "code":
-    case "agent":
       return { ...declared, engine: { kind: engine.kind } };
   }
 }

@@ -1,4 +1,4 @@
-import { SYNTHETIC_TRACE_SPAN_NAMES } from "../../trace.constants.ts";
+import { AGENT_JUDGE_SCOPE_NAME, SYNTHETIC_TRACE_SPAN_NAMES } from "../../trace.constants.ts";
 import type { NormalizedSpan } from "../../trace.spans.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
 import { isStorableSpanTimeMs } from "./span-storability.ts";
@@ -7,7 +7,7 @@ import type { LogTraceContribution } from "./trace-log-contribution.ts";
 /**
  * Accumulates trace-level timing from individual spans: the earliest
  * `occurredAt` and the total wall-clock duration covering all spans seen
- * so far.
+ * so far. An agent judge runs after the application answered, so its spans widen nothing.
  */
 export function accumulateSpanTiming({
   state,
@@ -21,6 +21,7 @@ export function accumulateSpanTiming({
 } {
   const hasMeasurableWindow =
     !SYNTHETIC_TRACE_SPAN_NAMES.has(span.name) &&
+    span.instrumentationScope.name !== AGENT_JUDGE_SCOPE_NAME &&
     isStorableSpanTimeMs(span.startTimeUnixMs) &&
     isStorableSpanTimeMs(span.endTimeUnixMs);
   if (!hasMeasurableWindow) {

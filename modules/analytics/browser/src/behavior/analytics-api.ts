@@ -116,6 +116,8 @@ export type AnalyticsMonitorSummary = {
   enabled: boolean;
   /** What each run judges: `trace`, or `thread` for a whole conversation. */
   level?: string;
+  parameters?: unknown;
+  evaluator?: { config?: unknown } | null;
 };
 
 /** A saved chart as the workbench toolbar lists it. */

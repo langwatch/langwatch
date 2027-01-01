@@ -622,7 +622,8 @@ describe("given a new evaluator", () => {
     renderNew();
     expect(await screen.findByTestId("judge-prompt")).toHaveDisplayValue(/\{\{input\}\}/);
     expect(screen.getByTestId("judge-prompt")).toHaveDisplayValue(/\{\{output\}\}/);
-    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii", "specialised"]) {
+    const kinds = ["llm_judge", "decision", "agent", "code", "exact_checks", "pii", "specialised"];
+    for (const kind of kinds) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
     expect(screen.queryByTestId("engine-topics")).not.toBeInTheDocument();
@@ -1488,6 +1489,21 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
       config: { settings: { prompt: `${PROMPT} Say why.` } },
     });
     expect(written("evaluators.assignLabel")).toEqual([]);
+  });
+
+  /** @scenario "Saving a shared judge as an agent judge says what it does to those that run it" */
+  it("says which guardrail stops and which evaluation has no cap once it is an agent judge", async () => {
+    store.monitors = [monitorOf({ sample: 1, dailyCapUsd: null }), GUARDRAIL];
+    renderSaved();
+    await user().click(await screen.findByTestId("engine-agent"));
+    await save();
+
+    const uncapped = await screen.findByTestId("save-use-monitor_1");
+    const guardrail = screen.getByTestId("save-use-guardrail_1");
+    expect(uncapped).toHaveTextContent("up to 8 model calls a match");
+    expect(guardrail).not.toHaveTextContent("stops working");
+    await user().click(screen.getByTestId("move-label-production"));
+    expect(guardrail).toHaveTextContent("this guardrail stops working");
   });
 
   /** @scenario "The evaluator page asks the price before a version starts PII detection" */

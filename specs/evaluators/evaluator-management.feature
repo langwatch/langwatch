@@ -184,6 +184,12 @@ Feature: Evaluator management
     Then I see all three evaluators listed
     And I see a "New Evaluator" button at the top
 
+  @integration
+  Scenario: EvaluatorListDrawer leaves out a saved agent judge
+    Given an agent judge, which runs as an online evaluation alone, and other evaluators
+    When the EvaluatorListDrawer opens for an experiment
+    Then the other evaluators are listed and the agent judge is not
+
   Scenario: EvaluatorListDrawer empty state
     Given no evaluators exist
     When the EvaluatorListDrawer opens

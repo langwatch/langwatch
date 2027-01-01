@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   accumulateSpanTiming,
+  AGENT_JUDGE_SCOPE_NAME,
   addReservedTokenSum,
   extractSpanStatus,
   foldSpanIntoTraceAnalytics,
@@ -189,6 +190,21 @@ describe("accumulateSpanTiming", () => {
         span: span({ startTimeUnixMs: 5000, endTimeUnixMs: 4000 }),
       }),
     ).toEqual({ occurredAt: 5000, totalDurationMs: 0 });
+  });
+
+  /** @scenario "The judge's own time is not the trace's" */
+  it("leaves the window alone for a judge that ran after the application answered", () => {
+    const state = emptyState({ occurredAt: 1000, totalDurationMs: 1000 });
+    const judge = span({
+      startTimeUnixMs: 60_000,
+      endTimeUnixMs: 90_000,
+      instrumentationScope: { name: AGENT_JUDGE_SCOPE_NAME, version: null },
+    });
+
+    expect(accumulateSpanTiming({ state, span: judge })).toEqual({
+      occurredAt: 1000,
+      totalDurationMs: 1000,
+    });
   });
 
   it("keeps the window when a span sits inside it", () => {

@@ -1,9 +1,9 @@
 /** A priced call in an online evaluation test, as its EVALUATION_TEST cost row (ADR-244). */
 import type { OnlineEvaluationTestInput } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
+import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 
 const logger = createLogger("langwatch:evaluation:draft-test");
@@ -40,9 +40,10 @@ export async function recordDraftTestCost({
   traceId: string;
   /** A row judged in place of a trace, named on the cost row; a typed one has no dataset. */
   row?: Readonly<{ datasetId?: string; rowId: string }>;
-  result: SingleEvaluationResult;
+  /** An error carries a cost too, when the judge was paid and gave no verdict. */
+  result: CausedEvaluationResult;
 }): Promise<void> {
-  const cost = result.status === "error" ? null : result.cost;
+  const { cost } = result;
   if (!cost || !(cost.amount > 0)) return;
   try {
     await costs.recordEntry({

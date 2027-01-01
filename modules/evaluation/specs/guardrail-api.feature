@@ -200,6 +200,12 @@ Feature: Any evaluation answers as a guardrail
     Then it answers 422 with code "engine_not_realtime"
 
   @integration
+  Scenario: A saved agent judge called over REST says that it runs as an online evaluation
+    Given a project without the online evaluations editor
+    When an evaluate call that is not a guardrail names a saved agent judge
+    Then it answers 422 with code "engine_not_realtime" and that it runs as an online evaluation
+
+  @integration
   Scenario: A guardrail whose evaluator failed does not pass
     Given an evaluator that answers an error, throws, or skips
     When a guardrail call runs it

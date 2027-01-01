@@ -63,10 +63,12 @@ export function judgeVariablesCheckOf({
       "PII detection reads input or output, and the query selects neither. Add input or output in What to evaluate.",
     );
   }
-  if (engine.kind !== "llm_judge" && engine.kind !== "decision") return READABLE;
+  if (engine.kind !== "llm_judge" && engine.kind !== "agent" && engine.kind !== "decision") {
+    return READABLE;
+  }
   const readable = new Set(selectedVariables);
-  // The LLM judge also gets the trace's own system instructions, whatever the query selects.
-  if (engine.kind === "llm_judge") readable.add(TRACE_SYSTEM_INSTRUCTIONS_VARIABLE);
+  // A language model also gets the trace's own system instructions, whatever the query selects.
+  if (engine.kind !== "decision") readable.add(TRACE_SYSTEM_INSTRUCTIONS_VARIABLE);
   const prompt = typeof settings?.prompt === "string" ? settings.prompt : "";
   const isGiven = (name: string) => readable.has(name);
   const missing = requiredPromptVariablesOf({ prompt, isGiven }).filter((name) => !isGiven(name));

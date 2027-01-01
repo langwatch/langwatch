@@ -116,6 +116,30 @@ describe("EvaluatorListDrawer", () => {
     });
   });
 
+  describe("given a saved agent judge", () => {
+    /** @scenario EvaluatorListDrawer leaves out a saved agent judge */
+    it("lists the other evaluators alone", async () => {
+      const config = { evaluatorType: "langwatch/agent_judge", caseSensitive: false };
+      const createdAt = new Date("2025-01-10T10:00:00Z");
+      const agentJudge = {
+        id: "evaluator-3",
+        name: "Truth judge",
+        type: "evaluator",
+        config,
+        workflowId: null,
+        projectId: "test-project-id",
+        archivedAt: null,
+        createdAt,
+        updatedAt: createdAt,
+      };
+      evaluatorsQueryData = [...mockEvaluators, agentJudge];
+      renderDrawer();
+
+      expect(await screen.findByText("Exact Match")).toBeInTheDocument();
+      expect(screen.queryByText("Truth judge")).not.toBeInTheDocument();
+    });
+  });
+
   describe("when selecting an evaluator", () => {
     /** @scenario Select evaluator from drawer */
     it("calls onSelect with the chosen evaluator", async () => {

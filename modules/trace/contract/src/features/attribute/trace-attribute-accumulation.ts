@@ -1,5 +1,6 @@
 import { ATTR_KEYS } from "@langwatch/span-normalisation";
 
+import { AGENT_JUDGE_SCOPE_NAME } from "../../trace.constants.ts";
 import type { NormalizedSpan } from "../../trace.spans.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
 import { SPAN_MODEL_ATTRIBUTES } from "../span/span-cost-metrics.ts";
@@ -107,6 +108,10 @@ export function accumulateTraceAttributes({
   outputMediaRefs: string | null;
 }): Record<string, string> {
   const spanAttrs = extractTraceSpanAttributes(span);
+  // An agent judge looks at the trace from outside: its spans do not make the trace a run of one.
+  if (span.instrumentationScope.name === AGENT_JUDGE_SCOPE_NAME) {
+    delete spanAttrs[RESERVED_CAUSALITY_DEPTH];
+  }
   // State wins on a plain key: the first span to set one keeps it. The steps
   // below are the exceptions, each for its own reason.
   const merged = { ...spanAttrs, ...state.attributes };

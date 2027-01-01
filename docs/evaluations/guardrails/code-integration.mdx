@@ -184,7 +184,7 @@ A guardrail answers within 30 seconds. It answers `passed: false` with a `code` 
 | `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail, score or label.                                                                       |
 | `permission_denied`       | The evaluator had to read the stored conversation of `thread_id` and the API key has no `traces:view`.                                |
 | `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
-| `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
+| `engine_not_realtime`     | The evaluation is Deterministic or an agent judge, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
 
 A guardrail whose judge fails answers `passed: false` too, with the code of the failure, such as `evaluator_rate_limited`. So does an evaluator the server cannot run, with `evaluator_error`; its `hint` says what is missing.
 

@@ -271,8 +271,9 @@ export class EvaluationExecutionOutcomeService {
   }
 
   /**
-   * An LLM judge's automatic prompt cache (ADR-249): the variables that repeat across traces go
-   * ahead of the rest, and the marker lasts as long as the monitor's last hour of runs earns.
+   * An LLM or agent judge's automatic prompt cache (ADR-249): the variables that repeat across
+   * traces go ahead of the rest, and the marker lasts as long as the monitor's last hour of runs
+   * earns.
    */
   private async promptCacheOf({
     data,
@@ -281,7 +282,8 @@ export class EvaluationExecutionOutcomeService {
     data: ExecuteEvaluationCommandData;
     prepared: PreparedEvaluation;
   }): Promise<EvaluationMonitorPromptCache | undefined> {
-    if (prepared.engine?.kind !== "llm_judge") return undefined;
+    const kind = prepared.engine?.kind;
+    if (kind !== "llm_judge" && kind !== "agent") return undefined;
     const stableVariables = stableVariablesOf(prepared.monitor.matchPlan);
     // Only counted runs have a rate; the rest never earn a marker, so the store is not read.
     const counted = isCountedMonitorRun({

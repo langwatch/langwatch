@@ -1,5 +1,6 @@
 import type { WireOf } from "@langwatch/api/web";
 import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
   type Evaluator,
   type EvaluatorWithFields,
   judgeTextOf,
@@ -38,7 +39,11 @@ function evaluatorTypeOf({ config }: Pick<GuardrailEvaluator, "config">): unknow
 export function readsStoredResults(evaluator: Pick<GuardrailEvaluator, "config">): boolean {
   const type = evaluatorTypeOf(evaluator);
 
-  return type === QUERY_EVALUATOR_TYPE || type === TOPIC_CLUSTERING_EVALUATOR_TYPE;
+  return (
+    type === QUERY_EVALUATOR_TYPE ||
+    type === TOPIC_CLUSTERING_EVALUATOR_TYPE ||
+    type === AGENT_JUDGE_EVALUATOR_TYPE
+  );
 }
 
 /**

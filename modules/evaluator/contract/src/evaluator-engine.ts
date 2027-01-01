@@ -326,6 +326,59 @@ export function keptJudgeExamplesOf({
   return kept.length > 0 ? { examples: kept } : {};
 }
 
+/** The legacy `evaluatorType` of an agent judge, which looks things up first (ADR-293). */
+export const AGENT_JUDGE_EVALUATOR_TYPE = "langwatch/agent_judge";
+
+/**
+ * What an agent judge may look up, all of it read-only: `spans` reads and searches the spans of
+ * the judged trace and its conversation, `lwql` runs a query on the project, `links` opens an
+ * address the judged content holds (ADR-293).
+ */
+export const AGENT_JUDGE_TOOLS = ["spans", "lwql", "links"] as const;
+export const agentJudgeToolSchema = z.enum(AGENT_JUDGE_TOOLS);
+/** The most model calls of one agent judge run, the verdict's included. */
+export const AGENT_JUDGE_MAX_STEPS = 8;
+export type AgentJudgeTool = z.infer<typeof agentJudgeToolSchema>;
+
+/** What an agent judge may use when its settings name no tools; an empty list takes them away. */
+const AGENT_JUDGE_DEFAULT_TOOLS: AgentJudgeTool[] = ["spans"];
+
+/** The tools a list names, each once and in one order; names there is no tool for are dropped. */
+export function agentJudgeToolsOf(names: unknown): AgentJudgeTool[] {
+  const listed: unknown[] = Array.isArray(names) ? names : [];
+  return AGENT_JUDGE_TOOLS.filter((tool) => listed.includes(tool));
+}
+
+const agentEngineSchemaDefinition = z.object({
+  kind: z.literal("agent"),
+  resultType: evaluatorJudgeResultTypeSchema,
+  tools: z.unknown().optional().transform(agentJudgeToolsOf),
+  failOn: judgeFailOnSchema.optional(),
+});
+
+const agentJudgeCategorySchema = z
+  .object({ name: z.string().trim().min(1), description: z.string().default("") })
+  .strict();
+
+/** An agent judge's settings as a REST write sends them: a tool there is none of is refused. */
+const agentJudgeSettingsSchemaDefinition = z
+  .object({
+    prompt: z.string().trim().min(1),
+    model: z.string().min(1).optional(),
+    resultType: evaluatorJudgeResultTypeSchema.default("pass_fail"),
+    tools: z.array(agentJudgeToolSchema).default(AGENT_JUDGE_DEFAULT_TOOLS),
+    categories: z.array(agentJudgeCategorySchema).min(2).optional(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    max_tokens: z.number().int().positive().optional(),
+  })
+  .strict();
+export interface AgentJudgeSettingsSchema extends Named<
+  typeof agentJudgeSettingsSchemaDefinition
+> {}
+export const agentJudgeSettingsSchema: AgentJudgeSettingsSchema =
+  agentJudgeSettingsSchemaDefinition;
+
 /** Unknown keys are dropped, not refused, so an older reader parses what a newer writer adds. */
 const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({
@@ -342,7 +395,7 @@ const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
     reasons: decisionReasonsSchema.optional(),
     examples: judgeExamplesSchema,
   }),
-  z.object({ kind: z.literal("agent"), resultType: evaluatorJudgeResultTypeSchema }),
+  agentEngineSchemaDefinition,
   z.object({ kind: z.literal("code"), source: evaluatorCodeSourceSchema }),
   queryEngineSchemaDefinition,
   z.object({ kind: z.literal("specialised"), evaluatorType: z.string().min(1) }),
@@ -380,11 +433,32 @@ export function queryEngineOfSettings(settings: unknown): EvaluatorQueryEngine {
   return queryEngineSchemaDefinition.parse({ ...Object.fromEntries(readable), kind: "query" });
 }
 
+/** The agent engine, whose judge calls read-only tools before its verdict (ADR-293). */
+export type EvaluatorAgentEngine = Extract<EvaluatorEngine, { kind: "agent" }>;
+
+/** The agent engine an agent judge's settings describe; an unreadable result is pass or fail. */
+export function agentEngineOfSettings(settings: unknown): EvaluatorAgentEngine {
+  const { resultType, tools } = recordOf(settings);
+  const named = evaluatorJudgeResultTypeSchema.safeParse(resultType);
+  return {
+    kind: "agent",
+    resultType: named.success ? named.data : "pass_fail",
+    tools: agentJudgeToolsOf(tools ?? AGENT_JUDGE_DEFAULT_TOOLS),
+  };
+}
+
 /** A judge engine: the LLM judge or the decision model, which share a result type and answers. */
 export type EvaluatorJudgeEngine = Extract<EvaluatorEngine, { kind: "llm_judge" | "decision" }>;
 
 export function isJudgeEngine(engine: EvaluatorEngine): engine is EvaluatorJudgeEngine {
   return engine.kind === "llm_judge" || engine.kind === "decision";
+}
+
+/** An engine whose model answers a result type, so its answers can be marked as failing. */
+export type EvaluatorVerdictEngine = EvaluatorJudgeEngine | EvaluatorAgentEngine;
+
+export function isVerdictEngine(engine: EvaluatorEngine): engine is EvaluatorVerdictEngine {
+  return isJudgeEngine(engine) || engine.kind === "agent";
 }
 
 /** The corrected results a judge learns from; none for any engine but a judge. */

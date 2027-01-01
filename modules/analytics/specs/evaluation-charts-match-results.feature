@@ -119,6 +119,12 @@ Feature: Evaluation charts agree with the evaluation results lists
     Then they draw a verdict chart, a score chart and a label chart, in that order of preference
 
   @unit
+  Scenario: An agent judge draws the chart of its result
+    Given online evaluations whose agent judges pass or fail, score and pick a category
+    When their cards are built
+    Then they draw a verdict chart, a score chart and a label chart
+
+  @unit
   Scenario: A click on an evaluator card opens the traces it counted
     Given an evaluator card that draws labels, verdicts or scores
     When a data point on it is clicked

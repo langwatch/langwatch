@@ -40,6 +40,7 @@ import {
 } from "../../../../__tests__/support/evaluation-draft-examples.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
+import type { CausedEvaluationResult } from "../../../../rules/evaluation-failure-cause.rules.ts";
 import type { JudgeTraceMedia } from "../../../../rules/evaluation-judge-media-scan.rules.ts";
 import { EvaluationDraftPreconditionService } from "../evaluation-draft-precondition.service.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
@@ -806,6 +807,24 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       ]);
       expect(result.totalCostUsd).toBeCloseTo(0.004);
       expect(result.traces.map((trace) => trace.costUsd)).toEqual([0.002, 0.002]);
+    });
+
+    /** @scenario "Each call's cost is a Cost row of type EVALUATION_TEST" */
+    it("counts what a paid call cost when it gave no verdict", async () => {
+      const failed: CausedEvaluationResult = {
+        status: "error",
+        error_type: "JudgeCallFailed",
+        details: "The judge gave no verdict.",
+        traceback: [],
+        cost: { amount: 0.003, currency: "USD" },
+      };
+      const { service, costs } = harness({ run: async () => failed });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(costs).toEqual([expect.objectContaining({ amount: 0.003 })]);
+      expect(result.traces[0]).toMatchObject({ status: "error", costUsd: 0.003 });
+      expect(result.totalCostUsd).toBe(0.003);
     });
 
     /** @scenario "A member without cost:view gets the verdicts with every cost hidden" */

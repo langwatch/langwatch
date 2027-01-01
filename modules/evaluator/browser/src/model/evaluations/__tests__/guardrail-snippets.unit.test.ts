@@ -108,9 +108,11 @@ describe("guardrailVariablesOf", () => {
 });
 
 describe("readsStoredResults", () => {
+  /** @scenario "An agent judge offers no guardrail code" */
   it.each([
     ["langwatch/query", true],
     ["langwatch/topic_clustering", true],
+    ["langwatch/agent_judge", true],
     ["langevals/llm_boolean", false],
   ])("answers for %s", (evaluatorType, expected) => {
     expect(readsStoredResults({ config: { evaluatorType } })).toBe(expected);

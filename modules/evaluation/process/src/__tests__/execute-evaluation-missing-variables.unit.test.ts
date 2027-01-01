@@ -27,6 +27,13 @@ const llmJudge = (prompt: string) => ({
   type: "evaluator",
   config: { evaluatorType: "langevals/llm_boolean", settings: { model: "openai/gpt-5", prompt } },
 });
+const agentJudge = (prompt: string) => ({
+  type: "evaluator",
+  config: {
+    evaluatorType: "langwatch/agent_judge",
+    settings: { model: "openai/gpt-6-luna", prompt },
+  },
+});
 const decisionJudge = (prompt: string) => ({
   type: "evaluator",
   config: {
@@ -73,6 +80,7 @@ describe("a judge that reads a variable its query does not select", () => {
   it.each([
     ["LLM judge", llmJudge("Does {{output}} answer {{question}}?")],
     ["decision model", decisionJudge("Does {{output}} answer {{question}}?")],
+    ["agent judge", agentJudge("Does {{output}} answer {{question}}?")],
   ])(
     "records the %s's run as an error, with no judge and no budget check",
     async (_name, evaluator) => {

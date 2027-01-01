@@ -388,6 +388,23 @@ describe("given the evaluator a guardrail call names", () => {
     expect(runEvaluator).not.toHaveBeenCalled();
   });
 
+  /** @scenario "An agent judge refuses a guardrail call" */
+  it("refuses an agent judge by name and calls no model", async () => {
+    const { post, runEvaluator } = door({
+      resolveSavedEvaluator: async () => ({ ...JUDGE, checkType: "langwatch/agent_judge" }),
+    });
+
+    const { status, body } = await post(JUDGE_PATH, { output: "No" });
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      code: "engine_not_realtime",
+      meta: { engine: "agent" },
+      passed: false,
+    });
+    expect(runEvaluator).not.toHaveBeenCalled();
+  });
+
   /** @scenario "A batch evaluation is refused as a guardrail" */
   it("refuses an evaluation that judges a window of traces", async () => {
     const { post } = door({ findMonitorBySlug: async () => ({ ...MONITOR, level: "batch" }) });
@@ -413,6 +430,23 @@ describe("given the evaluator a guardrail call names", () => {
 
     expect(status).toBe(422);
     expect(body).toMatchObject({ code: "engine_not_realtime" });
+  });
+
+  /** @scenario "A saved agent judge called over REST says that it runs as an online evaluation" */
+  it.each([true, false])("says where an agent judge runs, with the editor on: %s", async (isOn) => {
+    const { post, runEvaluator } = door({
+      resolveSavedEvaluator: async () => ({ ...JUDGE, checkType: "langwatch/agent_judge" }),
+      isOn,
+    });
+
+    const { status, body } = await post("/api/evaluations/evaluators/truth/evaluate", {
+      data: { output: "No" },
+    });
+
+    expect(status).toBe(422);
+    expect(body).toMatchObject({ code: "engine_not_realtime", meta: { engine: "agent" } });
+    expect(JSON.stringify(body)).toContain("runs as an online evaluation");
+    expect(runEvaluator).not.toHaveBeenCalled();
   });
 
   it("answers a batch evaluation with the same 422 on the evaluate door", async () => {

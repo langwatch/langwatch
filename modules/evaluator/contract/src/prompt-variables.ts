@@ -1,4 +1,4 @@
-import { isLlmJudgeEvaluator } from "./evaluators.ts";
+import { isPromptJudgeEvaluator } from "./evaluators.ts";
 
 /** Every text a judge is asked with: its messages when it has them, else its prompt. */
 export function judgeTextsOf(
@@ -213,7 +213,7 @@ export function judgePromptTagCountsOf({
   settings: Readonly<Record<string, unknown>>;
 }): EvaluatorPromptTagCounts {
   const total = noPromptTags();
-  if (!isLlmJudgeEvaluator(evaluatorType)) return total;
+  if (!isPromptJudgeEvaluator(evaluatorType)) return total;
   const messages: unknown[] = Array.isArray(settings.messages) ? settings.messages : [];
   for (const text of [settings.prompt, ...messages.flatMap(contentsOf)]) {
     if (typeof text === "string") addPromptTags({ total, counts: promptTagCountsOf(text) });

@@ -1,9 +1,9 @@
 /**
- * The model a new LLM judge starts on: one this project's providers can answer, never a name
- * written into the editor. @see online-evaluation-editor-how-to-judge.feature
+ * The model a new LLM or agent judge starts on: one this project's providers can answer, never a
+ * name written into the editor. @see online-evaluation-editor-how-to-judge.feature
  */
 import { defaultChatModelOf } from "@langwatch/model-provider-contract";
-import type { JudgeDraft } from "@langwatch/monitor-contract/draft";
+import { asksLanguageModel, type JudgeDraft } from "@langwatch/monitor-contract/draft";
 import { useState } from "react";
 
 import { monitorApi } from "./monitor-api.ts";
@@ -33,7 +33,7 @@ export function useDefaultJudgeModel({
   /** The model to fill in; undefined when the judge needs none or none is known. */
   model?: string;
 } {
-  const needsModel = enabled && judge.engine === "llm_judge" && judge.llmModel === "";
+  const needsModel = enabled && asksLanguageModel(judge) && judge.llmModel === "";
   const resolved = monitorApi.modelProvider.getResolvedDefault.useQuery(
     { projectId, featureKey: "evaluator.create_default" },
     { enabled: needsModel },

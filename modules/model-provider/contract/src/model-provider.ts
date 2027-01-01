@@ -998,6 +998,60 @@ export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readon
   onlineEvaluation?: SpendOnlineEvaluation | undefined;
 }>;
 
+/** One read-only tool a judge may call before its verdict (ADR-293). */
+export type JudgeTool = Readonly<{
+  name: string;
+  /** What the model reads to decide whether and how to call it. */
+  description: string;
+  inputSchema: z.ZodType;
+  /**
+   * The answer the model is given, for an input the schema accepted. What it throws never reaches
+   * the model, which is told only that the tool could not be used.
+   */
+  answer(call: Readonly<{ id: string; input: unknown; signal: JudgeCallSignal }>): Promise<string>;
+}>;
+
+/** One model call of a judge with tools: what it asked for, how long it took and what it cost. */
+export type JudgeStep = Readonly<{
+  /** 1 for the first call. */
+  number: number;
+  startedAt: number;
+  endedAt: number;
+  usage: JudgeUsage;
+  /** Null for the reasons a structured call's cost is null. */
+  costUsd: number | null;
+  /** The tools the model called; empty for a step that wrote text or gave the verdict. */
+  toolCalls: readonly Readonly<{ id: string; name: string }>[];
+}>;
+
+/** A judge that calls tools until it submits its verdict (ADR-293). */
+export type ModelProviderJudgeWithToolsInput<Schema extends z.ZodType> = Omit<
+  ModelProviderJudgeStructuredInput<Schema>,
+  "timeoutMs"
+> &
+  Readonly<{
+    tools: readonly JudgeTool[];
+    /** The most model calls; the last one may only submit the verdict. */
+    maxSteps: number;
+    /** The verdict is asked for once a call has read this many tokens. */
+    maxReadTokens: number;
+    /** How long the whole loop may take, its tools included. */
+    timeoutMs: number;
+    /** Called as each step ends, so a run that fails later still knows what it did. */
+    onStep?: (step: JudgeStep) => void;
+  }>;
+
+/** What a judge with tools came to: its verdict, or why it gave none. */
+export type ModelProviderJudgeWithToolsResult<Output> = Readonly<{
+  model: string;
+  /** The finished steps' cost together; null when one of them has no price. */
+  costUsd: number | null;
+}> &
+  (
+    | Readonly<{ outcome: "verdict"; object: Output }>
+    | Readonly<{ outcome: "no_verdict"; reason: "steps_used" | "no_verdict_written" | "timed_out" }>
+  );
+
 /** The verdict parsed by the caller's schema, what the call used, and what it cost. */
 export type ModelProviderJudgeStructuredResult<Output> = Readonly<{
   object: Output;

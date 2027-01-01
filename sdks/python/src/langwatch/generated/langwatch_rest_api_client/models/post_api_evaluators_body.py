@@ -24,15 +24,16 @@ class PostApiEvaluatorsBody:
         name (str):
         config (PostApiEvaluatorsBodyConfig): For a built-in evaluator: { evaluatorType, settings }; langwatch/query
             judges with no model, by a column of the online evaluation's own query: settings { resultType, column,
-            failOnMatch }. For a code evaluator: { code, inputs: [{ identifier, type }] }; outputs are the fixed passed,
-            score, label and details. For a workflow evaluator: {}.
+            failOnMatch }; langwatch/agent_judge looks things up with read-only tools before it judges: settings { prompt,
+            model, resultType, tools }. For a code evaluator: { code, inputs: [{ identifier, type }] }; outputs are the
+            fixed passed, score, label and details. For a workflow evaluator: {}.
         type_ (PostApiEvaluatorsBodyType | Unset): The kind of evaluator. "evaluator" (the default) is a built-in type
             named by config.evaluatorType; "code" is a custom Python evaluator whose config carries code and inputs;
             "workflow" wraps the workflow named by workflowId. Default: PostApiEvaluatorsBodyType.EVALUATOR.
         workflow_id (str | Unset): The workflow a "workflow" evaluator wraps. Only for type "workflow".
         fail_on (list[str] | Unset): The answers of an LLM judge that count as a fail: "true" or "false" for
-            langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only
-            when this is set.
+            langevals/llm_boolean, category names for langevals/llm_category; langwatch/agent_judge follows its resultType.
+            A judge of categories passes or fails only when this is set.
         decision_asks (PostApiEvaluatorsBodyDecisionAsks | Unset): Up to four extra yes/no questions and up to twelve
             reason codes a judge on a decision model answers next to its verdict. Refused for any other evaluator.
     """

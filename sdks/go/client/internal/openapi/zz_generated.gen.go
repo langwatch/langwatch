@@ -62891,7 +62891,7 @@ type GetApiEvaluators200JSONResponseBody_Version struct {
 
 // PostApiEvaluatorsJSONBody defines parameters for PostApiEvaluators.
 type PostApiEvaluatorsJSONBody struct {
-	// Config For a built-in evaluator: { evaluatorType, settings }; langwatch/query judges with no model, by a column of the online evaluation's own query: settings { resultType, column, failOnMatch }. For a code evaluator: { code, inputs: [{ identifier, type }] }; outputs are the fixed passed, score, label and details. For a workflow evaluator: {}.
+	// Config For a built-in evaluator: { evaluatorType, settings }; langwatch/query judges with no model, by a column of the online evaluation's own query: settings { resultType, column, failOnMatch }; langwatch/agent_judge looks things up with read-only tools before it judges: settings { prompt, model, resultType, tools }. For a code evaluator: { code, inputs: [{ identifier, type }] }; outputs are the fixed passed, score, label and details. For a workflow evaluator: {}.
 	Config map[string]interface{} `json:"config"`
 
 	// DecisionAsks Up to four extra yes/no questions and up to twelve reason codes a judge on a decision model answers next to its verdict. Refused for any other evaluator.
@@ -62906,7 +62906,7 @@ type PostApiEvaluatorsJSONBody struct {
 		} `json:"reasons,omitempty"`
 	} `json:"decisionAsks,omitempty"`
 
-	// FailOn The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set.
+	// FailOn The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category; langwatch/agent_judge follows its resultType. A judge of categories passes or fails only when this is set.
 	FailOn *[]string `json:"failOn,omitempty"`
 	Name   string    `json:"name"`
 
@@ -63390,7 +63390,7 @@ type PutApiEvaluatorsByIdJSONBody struct {
 	// DecisionAsks Up to four extra yes/no questions and up to twelve reason codes a judge on a decision model answers next to its verdict. Refused for any other evaluator. Left out keeps the saved ones; null clears them.
 	DecisionAsks *PutApiEvaluatorsByIdJSONBody_DecisionAsks `json:"decisionAsks,omitempty"`
 
-	// FailOn The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set. Left out keeps the saved ones; null clears them.
+	// FailOn The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category; langwatch/agent_judge follows its resultType. A judge of categories passes or fails only when this is set. Left out keeps the saved ones; null clears them.
 	FailOn *PutApiEvaluatorsByIdJSONBody_FailOn `json:"failOn,omitempty"`
 	Name   *string                              `json:"name,omitempty"`
 }

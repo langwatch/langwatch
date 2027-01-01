@@ -1,15 +1,20 @@
 /** The fields an evaluator reads and answers with, and the types a new one may name. */
 import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
+  agentEngineOfSettings,
   codeEvaluatorConfigSchema,
   type Evaluator,
   type EvaluatorConfig,
   evaluatorConfigSchema,
+  type EvaluatorDefinition,
   type EvaluatorField,
+  type EvaluatorJudgeResultType,
   evaluatorOwnSettingsOf,
   EvaluatorInvalidTypeError,
   type EvaluatorWithFields,
   fieldType,
   findEvaluatorDefinitions,
+  findFieldDefinitions,
   isLlmJudgeEvaluator,
   isRetiredEvaluatorType,
   judgeTextOf,
@@ -38,6 +43,23 @@ export function codeEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFiel
   };
 }
 
+/** The LLM judge whose answer fields an agent judge of each result type shares. */
+const ANSWERS_AS: Readonly<Record<EvaluatorJudgeResultType, string>> = {
+  pass_fail: "langevals/llm_boolean",
+  score: "langevals/llm_score",
+  category: "langevals/llm_category",
+};
+
+/** The definition whose results an evaluator answers with: an agent judge's follow its settings. */
+function findAnswerDefinitions({
+  evaluatorType,
+  settings,
+}: EvaluatorConfig): EvaluatorDefinition[] {
+  if (typeof evaluatorType !== "string") return [];
+  if (evaluatorType !== AGENT_JUDGE_EVALUATOR_TYPE) return findEvaluatorDefinitions(evaluatorType);
+  return findEvaluatorDefinitions(ANSWERS_AS[agentEngineOfSettings(settings).resultType]);
+}
+
 /** A built-in evaluator with the fields its catalogue entry names. */
 export function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
   const evaluatorConfig = evaluatorConfigSchema.safeParse(evaluator.config);
@@ -45,7 +67,7 @@ export function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithF
     evaluatorConfig.success && typeof evaluatorConfig.data.evaluatorType === "string"
       ? evaluatorConfig.data.evaluatorType
       : undefined;
-  const [definition] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];
+  const [definition] = evaluatorType ? findFieldDefinitions(evaluatorType) : [];
   const fields: EvaluatorField[] = definition
     ? [
         ...definition.requiredFields.map((identifier) => ({
@@ -59,8 +81,9 @@ export function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithF
         })),
       ]
     : [];
-  const outputFields = definition
-    ? Object.keys(definition.result).map((identifier) => ({
+  const [answers] = evaluatorConfig.success ? findAnswerDefinitions(evaluatorConfig.data) : [];
+  const outputFields = answers
+    ? Object.keys(answers.result).map((identifier) => ({
         identifier,
         type: evaluatorResultFieldType(identifier),
       }))

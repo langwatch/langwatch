@@ -98,6 +98,15 @@ const defaultProps = {
 };
 
 describe("<OnlineEvaluationsTable />", () => {
+  /** @scenario "The list names an agent judge" */
+  it("calls an agent judge by its name, not by its id", () => {
+    const row = { ...rows[0]!, checkType: "langwatch/agent_judge" };
+    renderTable(<OnlineEvaluationsTable {...defaultProps} rows={[row]} />);
+
+    expect(screen.getByText("Agent judge")).toBeInTheDocument();
+    expect(screen.queryByText("langwatch/agent_judge")).not.toBeInTheDocument();
+  });
+
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();

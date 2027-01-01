@@ -274,3 +274,9 @@ Feature: Mapping Validation and Missing Mapping Detection
     When I choose "Remove mappings to missing columns" in the runner menu
     Then "plan" is unmapped
     And the warning is gone
+
+  @unit
+  Scenario: An agent judge on the workbench says where it runs
+    Given an experiment that holds an agent judge
+    When its mappings are checked
+    Then it cannot run, with the reason that it runs as an online evaluation

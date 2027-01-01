@@ -929,12 +929,12 @@ async function setPrompt(text: string) {
 
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
-  it("offers five engines, a way to the specialised models, no agent judge, and asks to pick one", () => {
+  it("offers six engines and a way to the specialised models, and asks to pick one", () => {
     renderNew({ editorEnabled: true });
-    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii", "specialised"]) {
+    const kinds = ["llm_judge", "decision", "agent", "code", "exact_checks", "pii", "specialised"];
+    for (const kind of kinds) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
-    expect(screen.queryByTestId("engine-agent")).not.toBeInTheDocument();
     expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
   });
 
@@ -1381,6 +1381,75 @@ describe("given a new online evaluation", () => {
         engine: { kind: "decision", questions: 1, resultType: "pass_fail" },
       }),
     );
+  });
+});
+
+describe("given Agent judge is picked", () => {
+  const ticked = () =>
+    ["spans", "lwql", "links"].filter(
+      (tool) =>
+        within(screen.getByTestId(`agent-tool-${tool}`)).getByRole<HTMLInputElement>("checkbox")
+          .checked,
+    );
+
+  /** @scenario "The agent judge asks for a model, a prompt and its tools" */
+  it("asks for a model, a prompt and its tools, and offers no examples or messages", async () => {
+    renderNew();
+    await pickEngine("agent");
+
+    expect(await screen.findByTestId("judge-prompt")).toHaveDisplayValue(/\{\{output\}\}/);
+    expect(screen.getByText("Model", { selector: "label" })).toBeInTheDocument();
+    expect(answer("false")).toHaveAttribute("aria-pressed", "true");
+    const tools = screen.getByTestId("agent-tools");
+    for (const label of ["Read and search spans", "Run queries", "Open links"]) {
+      expect(tools).toHaveTextContent(label);
+    }
+    expect(ticked()).toEqual(["spans"]);
+    expect(screen.queryByTestId("judge-examples")).toBeNull();
+    expect(screen.queryByTestId("judge-messages")).toBeNull();
+  });
+
+  /** @scenario "Opening links warns what a trace could do with it" */
+  it("warns while Open links is ticked", async () => {
+    renderNew();
+    await pickEngine("agent");
+    expect(screen.queryByTestId("agent-links-warning")).toBeNull();
+
+    await user().click(screen.getByTestId("agent-tool-links"));
+    expect(screen.getByTestId("agent-links-warning")).toHaveTextContent(
+      "could make it send data away",
+    );
+    expect(ticked()).toEqual(["spans", "links"]);
+
+    await user().click(screen.getByTestId("agent-tool-links"));
+    expect(screen.queryByTestId("agent-links-warning")).toBeNull();
+  });
+
+  /** @scenario "The cost strip shows no price it cannot know" */
+  it("says up to 8 calls a match and that the cost depends on what it looks up", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+      traces: { perDay: 100, isAtLeast: false },
+      matched: { perDay: 100, isAtLeast: false },
+      matchedUnit: "trace",
+      calls: { perDay: 100, isAtLeast: false },
+      costPerCallUsd: null,
+      costPerDayUsd: null,
+      pricing: { basis: "unpriced", tokensPerCall: null, sizedFrom: "sample" },
+      countedAt: "2026-12-08T00:00:00Z",
+      isCached: false,
+    };
+    renderNew();
+    await pickEngine("agent");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "an agent judge's cost depends on what it looks up",
+      ),
+    );
+    expect(screen.getByText("up to 8 a match")).toBeInTheDocument();
+    expect(screen.getByText("Not priced")).toBeInTheDocument();
   });
 });
 

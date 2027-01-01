@@ -2,7 +2,10 @@
  * Mapping Validation Utility for Evaluations V3
  */
 
-import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
+import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
+  findEvaluatorDefinitions,
+} from "@langwatch/evaluator-contract";
 
 import type {
   ComparisonEvaluatorConfig,
@@ -513,7 +516,10 @@ const unavailableEvaluatorResult = (evaluatorType: string): EvaluatorValidationR
   missingMappings: [
     {
       fieldId: "evaluatorType",
-      fieldName: `${evaluatorType} is not available`,
+      fieldName:
+        evaluatorType === AGENT_JUDGE_EVALUATOR_TYPE
+          ? "An agent judge runs as an online evaluation, not in an experiment"
+          : `${evaluatorType} is not available`,
       isRequired: true,
     },
   ],

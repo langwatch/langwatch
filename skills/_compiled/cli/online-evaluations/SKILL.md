@@ -112,7 +112,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
-   `langwatch/query` judges with the query alone and costs nothing. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
+   `langwatch/query` judges with the query alone and costs nothing. `langwatch/agent_judge` looks things up before it judges, with settings `model`, `prompt`, `resultType` (`pass_fail`, `score` with `min` and `max`, or `category` with at least two `categories` of `name` and `description`) and `tools` (`spans`, `lwql`, `links`; `spans` when left out); one run makes up to 8 model calls, so give it a small `--sample` or a `--daily-cap`. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
 
 3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
 

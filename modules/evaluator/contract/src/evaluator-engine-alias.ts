@@ -4,15 +4,20 @@
  */
 import { CODE_EVALUATOR_CHECK_PREFIX } from "./code-evaluator.ts";
 import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
+  AGENT_JUDGE_MAX_STEPS,
+  agentEngineOfSettings,
   decisionAsksOf,
   evaluatorEngineSchema,
   isJudgeEngine,
+  isVerdictEngine,
   judgeAnswersOf,
   keptFailOnOf,
   keptJudgeExamplesOf,
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
   type EvaluatorJudgeResultType,
+  type EvaluatorVerdictEngine,
   QUERY_EVALUATOR_TYPE,
   queryEngineOfSettings,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
@@ -105,6 +110,8 @@ export type EvaluatorPaidSettings = Readonly<{
   embeddingsModel: string;
   /** The most tokens of text the judge reads. */
   textLimit: number;
+  /** The most model calls one run can make. */
+  mostCalls: number;
 }>;
 
 /** What a saved evaluator pays for on each run, as its config says it. */
@@ -119,6 +126,7 @@ export function evaluatorPaidSettingsOf({
     model: typeof model === "string" ? model : "",
     embeddingsModel: typeof embeddings_model === "string" ? embeddings_model : "",
     textLimit: isLimit ? max_tokens : unsetTextLimitOf(fields.evaluatorType),
+    mostCalls: fields.evaluatorType === AGENT_JUDGE_EVALUATOR_TYPE ? AGENT_JUDGE_MAX_STEPS : 1,
   };
 }
 
@@ -149,6 +157,11 @@ export function paidSettingsChangeWords({
       : [
           `raise the text limit of the judge${of} from ${tokens(from.textLimit)} to ` +
             `${tokens(to.textLimit)} tokens`,
+        ]),
+    ...(to.mostCalls <= from.mostCalls
+      ? []
+      : [
+          `let the judge${of} make up to ${to.mostCalls} model calls a run instead of ${from.mostCalls}`,
         ]),
   ];
 }
@@ -186,6 +199,9 @@ export function deriveEvaluatorEngine({
   const evaluatorType = typeof fields.evaluatorType === "string" ? fields.evaluatorType : null;
   if (type === "evaluator" && evaluatorType === QUERY_EVALUATOR_TYPE) {
     return { kind: "derived", engine: queryEngineOfSettings(fields.settings) };
+  }
+  if (type === "evaluator" && evaluatorType === AGENT_JUDGE_EVALUATOR_TYPE) {
+    return { kind: "derived", engine: agentEngineOfSettings(runSettingsOf(fields)) };
   }
   if (type === "evaluator" && evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE) {
     return { kind: "derived", engine: { kind: "specialised", evaluatorType } };
@@ -250,7 +266,7 @@ function judgeEngineAs({
 /** The legacy `evaluatorType` a caller reads: one alias, or none and why. */
 export type EvaluatorTypeAlias =
   | { kind: "alias"; evaluatorType: string }
-  /** The engine has no legacy type yet (agent), or its alias needs an id not given. */
+  /** The engine's alias needs an id not given. */
   | { kind: "no_alias" };
 
 const NO_ALIAS: EvaluatorTypeAlias = { kind: "no_alias" };
@@ -279,7 +295,7 @@ export function evaluatorTypeAliasOfEngine({
     case "query":
       return aliasOf(QUERY_EVALUATOR_TYPE);
     case "agent":
-      return NO_ALIAS;
+      return aliasOf(AGENT_JUDGE_EVALUATOR_TYPE);
   }
 }
 
@@ -307,15 +323,18 @@ function engineReadOver({
   derived: EvaluatorEngine;
   config: unknown;
 }): EvaluatorEngine {
-  if (!isJudgeEngine(stored) || !isJudgeEngine(derived)) return derived;
+  if (!isVerdictEngine(stored) || !isVerdictEngine(derived)) return derived;
   if (stored.resultType !== derived.resultType) return derived;
+  if ((stored.kind === "agent") !== (derived.kind === "agent")) return derived;
   const { resultType } = derived;
   const settings = judgeSettingsOfConfig({ resultType, config });
   const answers = judgeAnswersOf({ resultType, settings });
   const failOn = keptFailOnOf({ failOn: stored.failOn ?? [], answers });
+  const marked = failOn.length > 0 ? { failOn } : {};
+  if (derived.kind === "agent" || stored.kind === "agent") return { ...derived, ...marked };
   const kept = {
     ...derived,
-    ...(failOn.length > 0 ? { failOn } : {}),
+    ...marked,
     ...keptJudgeExamplesOf({ examples: stored.examples, resultType, settings }),
   };
   if (kept.kind !== "decision") return kept;
@@ -362,6 +381,17 @@ export function evaluatorRunsQueryEngine(
   return reading.kind === "engine" && reading.engine.kind === "query";
 }
 
+/**
+ * Whether an evaluator version runs the agent judge, which works for up to a minute and so never
+ * answers a live request (ADR-293).
+ */
+export function evaluatorRunsAgentJudge(
+  version: EvaluatorLegacyFields & { engine?: unknown },
+): boolean {
+  const reading = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
+  return reading.kind === "engine" && reading.engine.kind === "agent";
+}
+
 /** Whether an evaluator version runs topic clustering, which only a batch window runs (ADR-262). */
 export function evaluatorRunsTopicClustering(
   version: EvaluatorLegacyFields & { engine?: unknown },
@@ -398,7 +428,7 @@ export function evaluatorTypeAliasOfVersion({
 
 /** Whether a version's results have failing answers to apply, and the judge engine naming them. */
 export type EvaluatorVerdictReading =
-  | { kind: "fails_on_answers"; engine: EvaluatorJudgeEngine }
+  | { kind: "fails_on_answers"; engine: EvaluatorVerdictEngine }
   | { kind: "no_failing_answers" };
 
 /**
@@ -409,7 +439,7 @@ export function readVerdictEngine(
   version: EvaluatorLegacyFields & { engine?: unknown },
 ): EvaluatorVerdictReading {
   const read = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
-  if (read.kind !== "engine" || !isJudgeEngine(read.engine) || !read.engine.failOn?.length) {
+  if (read.kind !== "engine" || !isVerdictEngine(read.engine) || !read.engine.failOn?.length) {
     return { kind: "no_failing_answers" };
   }
   return { kind: "fails_on_answers", engine: read.engine };

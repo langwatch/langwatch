@@ -3,6 +3,7 @@
  * daily cap, and what they were counted on. A judge without a model shows no calls. ADR-243.
  */
 import { HStack, Separator, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { AGENT_JUDGE_MAX_STEPS } from "@langwatch/evaluator-contract";
 import { Clock } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
@@ -22,6 +23,12 @@ const USD = new Intl.NumberFormat("en-US", {
 
 function perDay({ perDay, isAtLeast }: { perDay: number; isAtLeast: boolean }): string {
   return `${isAtLeast ? "at least " : ""}${COUNT.format(perDay)} a day`;
+}
+
+/** The model calls a day; an agent judge decides itself how many it makes of each match. */
+function callsPerDay({ estimate, engine }: Pick<Estimated, "estimate" | "engine">): string {
+  if (engine === "agent") return `up to ${AGENT_JUDGE_MAX_STEPS} a match`;
+  return perDay(estimate.calls);
 }
 
 function costPerDay({ estimate, engine }: Pick<Estimated, "estimate" | "engine">): string {
@@ -88,6 +95,7 @@ const HOSTED_NAME = "Instant (preview)";
 function pricedAs({ estimate, engine: kind }: Estimated): string | undefined {
   if (!kind || kind === "code" || kind === "query") return undefined;
   if (kind === "specialised") return PRICED_AS.specialised;
+  if (kind === "agent") return "an agent judge's cost depends on what it looks up";
   if (estimate.pricing.detail === "own_model") {
     return "your own decision model is billed by its provider";
   }
@@ -181,7 +189,7 @@ export function CostStrip({
           <>
             <Cell
               label="Model calls"
-              value={figures ? perDay(figures.calls) : empty}
+              value={estimate.status === "estimated" ? callsPerDay(estimate) : empty}
               isLoading={isLoading}
             />
             <Separator orientation="vertical" height="28px" />

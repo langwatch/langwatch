@@ -126,6 +126,23 @@ describe("EventingRecordSpanAdapter", () => {
     });
   });
 
+  describe("given a span the platform records without a bill", () => {
+    /** @scenario "A span the platform added to a trace is not billed" */
+    it("carries the mark to its event, and leaves it off any other span's", async () => {
+      const handler = EventingRecordSpanAdapter.create(createOptions(() => undefined));
+      const command = createCommand([]);
+
+      const [marked] = await handler.handle({
+        ...command,
+        data: { ...command.data, unbilled: true },
+      });
+      const [plain] = await handler.handle(command);
+
+      expect(marked?.data.unbilled).toBe(true);
+      expect(plain?.data).not.toHaveProperty("unbilled");
+    });
+  });
+
   describe("given a span carrying a user-submitted reserved attribute", () => {
     /** @scenario "Strips user-submitted langwatch.reserved.* attributes from spans" */
     it("strips langwatch.reserved.* attributes from the emitted span", async () => {

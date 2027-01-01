@@ -75,6 +75,34 @@ describe("given two versions of an LLM judge", () => {
   });
 });
 
+describe("given two versions of an agent judge", () => {
+  const agent = (tools: readonly string[]) => ({
+    id: "version",
+    type: "evaluator",
+    config: {
+      evaluatorType: "langwatch/agent_judge",
+      settings: { model: "openai/gpt-6-luna", prompt: "Same", resultType: "pass_fail", tools },
+    },
+    engine: { kind: "agent", resultType: "pass_fail", tools, failOn: ["false"] },
+  });
+
+  /** @scenario "A version that changed the tools says so" */
+  it("reads the tools before and after", () => {
+    expect(
+      evaluatorVersionChanges({ before: agent(["spans"]), after: agent(["spans", "links"]) }),
+    ).toEqual([
+      {
+        key: "tools",
+        label: "Tools",
+        status: "changed",
+        kind: "value",
+        before: "Read and search spans",
+        after: "Read and search spans, Open links",
+      },
+    ]);
+  });
+});
+
 describe("given two versions of a deterministic judge", () => {
   const deterministic = (settings: Record<string, unknown>) => ({
     id: "version",

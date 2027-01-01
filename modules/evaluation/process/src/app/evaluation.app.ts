@@ -792,6 +792,12 @@ export class EvaluationModule implements EvaluationApiContract {
       media,
       stableBlocks: monitorErrorRates,
       hasLangevals: Boolean(config.langevalsEndpoint),
+      agent: {
+        models: dependencies.modelProviders,
+        traces: dependencies.traces,
+        analytics: dependencies.analytics,
+        links: channels.pageLinks,
+      },
     });
     const execution = EvaluationExecutionService.create({
       media,

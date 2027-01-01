@@ -68,6 +68,13 @@ export interface TraceOriginGuardEvent {
   createdAt?: number;
 }
 
+/** A span the platform made about a trace, such as an agent judge's step: no bill follows it. */
+export function isUnbilledSpan(event: { type: string; data?: unknown }): boolean {
+  if (event.type !== SPAN_RECEIVED_EVENT_TYPE) return false;
+  const { data } = event;
+  return typeof data === "object" && data !== null && "unbilled" in data && data.unbilled === true;
+}
+
 /** The summary with the origin an origin resolution names, when its fold has not caught up yet. */
 export function withResolvedOrigin(
   foldState: TraceSummaryData,

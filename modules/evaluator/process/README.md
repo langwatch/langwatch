@@ -513,16 +513,16 @@ Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:342`
 Answers at `/api/evaluators/:idOrSlug`, `/api/v1/evaluators/:idOrSlug`; also, undocumented, `/api/evaluators/2026-08-07/:idOrSlug`, `/api/v1/evaluators/2026-08-07/:idOrSlug`, `/api/evaluators/latest/:idOrSlug`, `/api/v1/evaluators/latest/:idOrSlug`.
 
 ```typescript
-// Params: evaluatorIdOrSlugParamsSchema, ../contract/src/evaluator-rest.schemas.ts:93
+// Params: evaluatorIdOrSlugParamsSchema, ../contract/src/evaluator-rest.schemas.ts:96
 interface Params {
   idOrSlug: string;
 }
-// Query: evaluatorRestGetQuerySchema, ../contract/src/evaluator-rest.schemas.ts:301
+// Query: evaluatorRestGetQuerySchema, ../contract/src/evaluator-rest.schemas.ts:327
 interface Query {
   label?: string;
   version?: number;
 }
-type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:78
+type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:81
 ```
 
 #### `POST /` · `postApiEvaluators`
@@ -534,8 +534,8 @@ Permission `evaluations:create`. Credential `project`. Declared at `src/transpor
 Answers at `/api/evaluators`, `/api/v1/evaluators`; also, undocumented, `/api/evaluators/2026-08-07`, `/api/v1/evaluators/2026-08-07`, `/api/evaluators/latest`, `/api/v1/evaluators/latest`.
 
 ```typescript
-type Body = z.infer<typeof createEvaluatorInputSchema>; // ../contract/src/evaluator-rest.schemas.ts:252
-type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:78
+type Body = z.infer<typeof createEvaluatorInputSchema>; // ../contract/src/evaluator-rest.schemas.ts:278
+type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:81
 ```
 
 #### `PUT /:id` · `putApiEvaluatorsById`
@@ -547,12 +547,12 @@ Permission `evaluations:update`. Credential `project`. Declared at `src/transpor
 Answers at `/api/evaluators/:id`, `/api/v1/evaluators/:id`; also, undocumented, `/api/evaluators/2026-08-07/:id`, `/api/v1/evaluators/2026-08-07/:id`, `/api/evaluators/latest/:id`, `/api/v1/evaluators/latest/:id`.
 
 ```typescript
-// Params: evaluatorIdParamsSchema, ../contract/src/evaluator-rest.schemas.ts:84
+// Params: evaluatorIdParamsSchema, ../contract/src/evaluator-rest.schemas.ts:87
 interface Params {
   id: string;
 }
-type Body = z.infer<typeof updateEvaluatorInputSchema>; // ../contract/src/evaluator-rest.schemas.ts:276
-type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:78
+type Body = z.infer<typeof updateEvaluatorInputSchema>; // ../contract/src/evaluator-rest.schemas.ts:302
+type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:81
 ```
 
 #### `DELETE /:id` · `deleteApiEvaluatorsById`
@@ -564,8 +564,8 @@ Permission `evaluations:delete`. Credential `project`. Declared at `src/transpor
 Answers at `/api/evaluators/:id`, `/api/v1/evaluators/:id`; also, undocumented, `/api/evaluators/2026-08-07/:id`, `/api/v1/evaluators/2026-08-07/:id`, `/api/evaluators/latest/:id`, `/api/v1/evaluators/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof evaluatorIdParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:84
-// Response: archivedEvaluatorResponseSchema, ../contract/src/evaluator-rest.schemas.ts:100
+type Params = z.infer<typeof evaluatorIdParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:87
+// Response: archivedEvaluatorResponseSchema, ../contract/src/evaluator-rest.schemas.ts:103
 interface Response {
   success: boolean;
 }
@@ -580,11 +580,11 @@ Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:448`
 Answers at `/api/evaluators/:evaluatorId/versions`, `/api/v1/evaluators/:evaluatorId/versions`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/versions`, `/api/v1/evaluators/2026-08-07/:evaluatorId/versions`, `/api/evaluators/latest/:evaluatorId/versions`, `/api/v1/evaluators/latest/:evaluatorId/versions`.
 
 ```typescript
-// Params: evaluatorVersionsRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:310
+// Params: evaluatorVersionsRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:336
 interface Params {
   evaluatorId: string;
 }
-type Response = z.infer<typeof evaluatorVersionListResponseSchema>; // ../contract/src/evaluator-rest.schemas.ts:376
+type Response = z.infer<typeof evaluatorVersionListResponseSchema>; // ../contract/src/evaluator-rest.schemas.ts:402
 ```
 
 #### `POST /:evaluatorId/versions/:version/restore` · `postApiEvaluatorsVersionRestore`
@@ -596,16 +596,16 @@ Permission `evaluations:update`. Credential `project`. Declared at `src/transpor
 Answers at `/api/evaluators/:evaluatorId/versions/:version/restore`, `/api/v1/evaluators/:evaluatorId/versions/:version/restore`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/versions/:version/restore`, `/api/v1/evaluators/2026-08-07/:evaluatorId/versions/:version/restore`, `/api/evaluators/latest/:evaluatorId/versions/:version/restore`, `/api/v1/evaluators/latest/:evaluatorId/versions/:version/restore`.
 
 ```typescript
-// Params: evaluatorVersionRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:320
+// Params: evaluatorVersionRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:346
 interface Params {
   evaluatorId: string;
   version: number;
 }
-// Body: evaluatorRestoreRestBodySchema, ../contract/src/evaluator-rest.schemas.ts:333
+// Body: evaluatorRestoreRestBodySchema, ../contract/src/evaluator-rest.schemas.ts:359
 interface Body {
   commitMessage?: string;
 }
-type Response = z.infer<typeof evaluatorRestoreResponseSchema>; // ../contract/src/evaluator-rest.schemas.ts:346
+type Response = z.infer<typeof evaluatorRestoreResponseSchema>; // ../contract/src/evaluator-rest.schemas.ts:372
 ```
 
 #### `PUT /:evaluatorId/labels/:label` · `putApiEvaluatorsLabel`
@@ -617,16 +617,16 @@ Permission `evaluators:deploy`. Credential `project`. Declared at `src/transport
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 
 ```typescript
-// Params: evaluatorLabelRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:356
+// Params: evaluatorLabelRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:382
 interface Params {
   evaluatorId: string;
   label: string;
 }
-// Body: evaluatorLabelRestBodySchema, ../contract/src/evaluator-rest.schemas.ts:365
+// Body: evaluatorLabelRestBodySchema, ../contract/src/evaluator-rest.schemas.ts:391
 interface Body {
   version: number;
 }
-// Response: evaluatorLabelResponseSchema, ../contract/src/evaluator-rest.schemas.ts:387
+// Response: evaluatorLabelResponseSchema, ../contract/src/evaluator-rest.schemas.ts:413
 interface Response {
   label: string;
   version: number;
@@ -643,8 +643,8 @@ Permission `evaluators:deploy`. Declared at `src/transport/evaluator.rest.ts:538
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 
 ```typescript
-type Params = z.infer<typeof evaluatorLabelRestParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:356
-// Response: evaluatorLabelRemovedSchema, ../contract/src/evaluator-rest.schemas.ts:397
+type Params = z.infer<typeof evaluatorLabelRestParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:382
+// Response: evaluatorLabelRemovedSchema, ../contract/src/evaluator-rest.schemas.ts:423
 interface Response {
   label: string;
   removed: true;

@@ -31,6 +31,8 @@ import {
   type JudgeIssue,
   type JudgeMessage,
   type JudgePromptMode,
+  isPromptedJudge,
+  languageJudgeOf,
   type SavedEvaluator,
   withMessages,
   withPrompt,
@@ -51,6 +53,7 @@ import {
 import { decisionModelRowsOf, decisionModelsListedOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
+import { AgentJudgeTools } from "../blocks/agent-judge-tools.tsx";
 import { CodeJudgeBody } from "../blocks/code-judge-body.tsx";
 import { type EngineKind, EnginePicker } from "../blocks/engine-picker.tsx";
 import { ExactCheckPicker, ExactChecksBody } from "../blocks/exact-checks-body.tsx";
@@ -68,6 +71,15 @@ import type { UsesVersion } from "./version-history-dialog.tsx";
 const DECISION_TAKES_ONE_PROMPT =
   "A decision model reads one question, so it takes a single prompt.";
 
+const AGENT_TAKES_ONE_PROMPT =
+  "An agent judge writes its own messages as it looks things up, so it takes a single prompt.";
+
+/** Why an engine takes a prompt alone and no list of messages. */
+const ONE_PROMPT_ONLY: Partial<Record<JudgeEngineKind, string>> = {
+  decision: DECISION_TAKES_ONE_PROMPT,
+  agent: AGENT_TAKES_ONE_PROMPT,
+};
+
 const RESULT_TYPES = [
   { value: "pass_fail", label: "Pass or fail" },
   { value: "score", label: "Score" },
@@ -80,8 +92,8 @@ function issueOf(issues: readonly JudgeIssue[], field: JudgeIssue["field"]): str
 }
 
 /** Whether the engine reads only the variables it is given: a prompt judge or code. */
-function readsVariables({ engine }: JudgeDraft): boolean {
-  return engine === "llm_judge" || engine === "decision" || engine === "code";
+function readsVariables(judge: JudgeDraft): boolean {
+  return isPromptedJudge(judge) || judge.engine === "code";
 }
 
 /** Room for the model's name and, once priced, its whole price; never wider than a narrow row. */
@@ -197,7 +209,7 @@ function LlmModelField({
                 onChange: (model: string) => onChange({ ...judge, llmModel: model }),
                 size: "sm",
                 showConfigureAction: true,
-                forFeatureLabel: "the LLM judge",
+                forFeatureLabel: `the ${languageJudgeOf(judge)}`,
                 detail: price,
                 nameFont: "body",
               }}
@@ -213,7 +225,7 @@ function LlmModelField({
       </HStack>
       {defaultModel.status === "none" && (
         <Text textStyle="xs" color="fg.muted" data-testid="llm-model-none">
-          An LLM judge calls a model from your own provider. Add one in Model providers.
+          This judge calls a model from your own provider. Add one in Model providers.
         </Text>
       )}
       {error && <Field.ErrorText>{error}</Field.ErrorText>}
@@ -243,6 +255,7 @@ function JudgeBody({
 }) {
   const promptError = issueOf(issues, "prompt");
   const promptErrorId = useId();
+  const onePromptOnly = judge.engine ? ONE_PROMPT_ONLY[judge.engine] : undefined;
   const resultType = (
     <SegmentedControl
       size="xs"
@@ -294,7 +307,7 @@ function JudgeBody({
               value: judge.messages,
               onChange: (messages: readonly JudgeMessage[]) =>
                 onChange(withMessages({ judge, messages })),
-              ...(judge.engine === "decision" ? { unavailable: DECISION_TAKES_ONE_PROMPT } : {}),
+              ...(onePromptOnly ? { unavailable: onePromptOnly } : {}),
             },
           }}
           fallback={<Skeleton height="96px" borderRadius="xl" />}
@@ -302,7 +315,11 @@ function JudgeBody({
         {promptError && <Field.ErrorText id={promptErrorId}>{promptError}</Field.ErrorText>}
       </RowField>
 
-      <JudgeExamplesField {...{ projectId, evaluatorId, judge, onChange }} />
+      {judge.engine === "agent" ? (
+        <AgentJudgeTools tools={judge.tools} onChange={(tools) => onChange({ ...judge, tools })} />
+      ) : (
+        <JudgeExamplesField {...{ projectId, evaluatorId, judge, onChange }} />
+      )}
       <JudgeAnswers judge={judge} onChange={onChange} error={issueOf(issues, "answers")} />
       <ScoreRange judge={judge} onChange={onChange} error={issueOf(issues, "score")} />
     </VStack>
@@ -502,7 +519,7 @@ export function HowToJudgeSection({
             {engineError ?? "Pick how to judge."}
           </Text>
         )}
-        {(judge.engine === "llm_judge" || judge.engine === "decision") && (
+        {isPromptedJudge(judge) && (
           <JudgeBody
             projectId={projectId}
             evaluatorId={evaluatorId}

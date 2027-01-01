@@ -37,7 +37,11 @@ import type {
   TraceSummaryPage,
   ThreadTraceIds,
 } from "@langwatch/trace-contract";
-import { isStorageAnchoredVersion, latestTraceVersionOnly } from "@langwatch/trace-contract";
+import {
+  isStorageAnchoredVersion,
+  latestTraceVersionOnly,
+  TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR,
+} from "@langwatch/trace-contract";
 import { getLangWatchTracer } from "langwatch";
 import { z } from "zod";
 
@@ -235,6 +239,19 @@ const JOINED_SPAN_READ_SETTINGS = {
 const SPAN_READ_FLOOR_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000;
 /** Per-trace cap on projected events (events are a small subset of spans). */
 const MAX_EVENTS_PER_TRACE = 1_000;
+
+/**
+ * Keeps the traces that started before a moment, by the start each reports: its first span's, or
+ * the row's own time on a row written before that was kept apart (ADR-087) or without a span yet.
+ */
+const STARTED_BEFORE = `HAVING argMax(
+          if(
+            Version > {unanchored:String} AND EarliestSpanStartMs > 0,
+            toInt64(EarliestSpanStartMs),
+            toUnixTimestamp64Milli(OccurredAt)
+          ),
+          UpdatedAt
+        ) < {startedBeforeMs:Int64}`;
 
 /** Traces one thread read may return when the caller names no ceiling. */
 const DEFAULT_THREAD_TRACES_LIMIT = 1_000;
@@ -1180,6 +1197,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
    * The threads' newest traces with their spans.
    * @param maxTraces traces the read may return across every thread asked for.
    * @param maxBytesPerThread stored span bytes each thread may read; the newest trace always is.
+   * @param startedBeforeMs leaves out every trace that started at this moment or later.
    */
   async findTracesWithSpansByThreadIds({
     authorization,
@@ -1187,6 +1205,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
     threadIds,
     maxTraces,
     maxBytesPerThread,
+    startedBeforeMs,
     retentionDays,
   }: {
     authorization: Authorization;
@@ -1194,6 +1213,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
     threadIds: string[];
     maxTraces?: number | undefined;
     maxBytesPerThread?: number | undefined;
+    startedBeforeMs?: number | undefined;
     retentionDays: RetentionDaysProvider | undefined;
   }): Promise<TraceLegacyRow[]> {
     return this.tracer.withActiveSpan(
@@ -1222,6 +1242,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             threadIds,
             maxTraces: maxTraces ?? DEFAULT_THREAD_TRACES_LIMIT,
             maxBytesPerThread,
+            startedBeforeMs,
           });
           if (newest.length === 0) return [];
 
@@ -1257,11 +1278,13 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
     threadIds,
     maxTraces,
     maxBytesPerThread,
+    startedBeforeMs,
   }: {
     reader: TenantScopedReader;
     threadIds: readonly string[];
     maxTraces: number;
     maxBytesPerThread?: number | undefined;
+    startedBeforeMs?: number | undefined;
   }): Promise<ThreadTraceRow[]> {
     const result = await reader.query({
       query: `
@@ -1273,10 +1296,17 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         WHERE ${tenantScope("OccurredAt")}
           AND Attributes['gen_ai.conversation.id'] IN ({threadIds:Array(String)})
         GROUP BY TraceId
+        ${startedBeforeMs === undefined ? "" : STARTED_BEFORE}
         ORDER BY FirstOccurredAtMs DESC, TraceId DESC
         LIMIT {maxTraces:UInt32}
       `,
-      query_params: { threadIds, maxTraces },
+      query_params: {
+        threadIds,
+        maxTraces,
+        ...(startedBeforeMs === undefined
+          ? {}
+          : { startedBeforeMs, unanchored: TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR }),
+      },
       format: "JSONEachRow",
     });
     const newest = newestThreadTraceRowsSchema.parse(await result.json()).map((row) => ({

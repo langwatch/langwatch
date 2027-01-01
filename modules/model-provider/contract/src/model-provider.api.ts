@@ -38,6 +38,8 @@ import type {
   ModelProviderExecutionPrepareInput,
   ModelProviderJudgeStructuredInput,
   ModelProviderJudgeStructuredResult,
+  ModelProviderJudgeWithToolsInput,
+  ModelProviderJudgeWithToolsResult,
   ModelProviderStructuredGenerationInput,
   ModelProviderTextGenerationInput,
   ModelProviderListOrganizationInput,
@@ -327,6 +329,14 @@ export interface ModelProviderApi {
   judgeStructured<Schema extends z.ZodType>(
     input: ModelProviderJudgeStructuredInput<Schema>,
   ): Promise<ModelProviderJudgeStructuredResult<z.infer<Schema>>>;
+  /**
+   * A judge that may call the caller's tools before its verdict (ADR-293). Refuses a model that
+   * takes no tools as `evaluator_config_error`; a provider's failure is `ai_call_failed` with
+   * what the finished steps cost.
+   */
+  judgeWithTools<Schema extends z.ZodType>(
+    input: ModelProviderJudgeWithToolsInput<Schema>,
+  ): Promise<ModelProviderJudgeWithToolsResult<z.infer<Schema>>>;
   /**
    * Runs a feature's plain-text completion on its configured model. Throws
    * `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when the provider fails.

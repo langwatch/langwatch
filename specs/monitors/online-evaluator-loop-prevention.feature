@@ -129,6 +129,13 @@ Feature: Online-evaluator infinite-loop prevention
     When the spans arrive in either order
     Then the trace counts as having been through the evaluator
 
+  @unit @loop-prevention @depth-fold
+  Scenario: The spans an agent judge adds to the trace it judged do not raise the trace's depth
+    Given a customer's trace and the spans an agent judge left under it
+    When the spans arrive in either order
+    Then the trace still counts as one that never went through the evaluator
+    And none of the judge's own spans starts an evaluation
+
   @unit @loop-prevention @depth-fold @known-limitation
   Scenario: A manual evaluation run marks the customer trace it ran against
     Given a customer trace whose origin has not yet settled

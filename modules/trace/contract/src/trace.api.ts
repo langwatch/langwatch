@@ -532,9 +532,9 @@ export interface TraceApi
     protections: unknown;
   }): Promise<Trace[]>;
   /**
-   * The named threads' newest traces. `maxTraces` is the ceiling across all of them together;
-   * `maxBytesPerThread` cuts each thread to its newest traces whose stored spans fit, weighed
-   * before any span is read, always keeping the newest.
+   * The threads' newest traces, those from `startedBeforeMs` on left out first. `maxTraces` is the
+   * ceiling across all threads; `maxBytesPerThread` cuts each to its newest traces whose stored
+   * spans fit, weighed before any span is read, always keeping the newest.
    */
   readThreadsTraces(input: {
     projectId: string;
@@ -543,6 +543,7 @@ export interface TraceApi
     withEditOverlay?: boolean;
     maxTraces?: number;
     maxBytesPerThread?: number;
+    startedBeforeMs?: number;
   }): Promise<Trace[]>;
   /**
    * The newest trace ids of the named threads, one list per thread, oldest first. Reads

@@ -27,6 +27,7 @@ import {
 import { Temporal } from "@langwatch/time";
 
 import { batchTimeWindowOf, getLatestClosedBatchWindow } from "./evaluation-batch.rules.ts";
+import type { CausedEvaluationResult } from "./evaluation-failure-cause.rules.ts";
 import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
 
 /** How far back a test looks for traces its query matches. */
@@ -168,11 +169,11 @@ export type MappedDraftInput =
 export function draftTestTraceOf({
   result,
   ...input
-}: DraftTestTraceInput & { result: SingleEvaluationResult }): OnlineEvaluationTestTrace {
+}: DraftTestTraceInput & { result: CausedEvaluationResult }): OnlineEvaluationTestTrace {
   const { traceId, variables } = input;
   const conversation =
     input.conversationId === undefined ? {} : { conversationId: input.conversationId };
-  const cost = result.status === "error" ? undefined : result.cost;
+  const { cost } = result;
   const costUsd = cost?.currency.toUpperCase() === "USD" ? cost.amount : null;
   if (result.status !== "processed") {
     return {

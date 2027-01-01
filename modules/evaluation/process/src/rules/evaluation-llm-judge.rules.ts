@@ -8,10 +8,10 @@ import type { EvaluatorFailureCause } from "@langwatch/evaluation-contract";
  */
 import {
   AVAILABLE_EVALUATORS,
-  isJudgeEngine,
+  isVerdictEngine,
   judgeCategoryNamesOf,
   type EvaluatorEngine,
-  type EvaluatorJudgeEngine,
+  type EvaluatorVerdictEngine,
   type EvaluatorJudgeResultType,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
@@ -950,7 +950,7 @@ export function failOnApplied<Result extends JudgedFields>({
   engine: EvaluatorEngine | null | undefined;
   result: Result;
 }): Result {
-  if (!engine || !isJudgeEngine(engine) || result.status !== "processed") return result;
+  if (!engine || !isVerdictEngine(engine) || result.status !== "processed") return result;
   const failOn = engine.failOn ?? [];
   if (failOn.length === 0) return result;
   if (engine.resultType === "category") {
@@ -975,7 +975,7 @@ export function llmJudgeResultOf({
   note,
   list = {},
 }: {
-  engine: EvaluatorJudgeEngine;
+  engine: EvaluatorVerdictEngine;
   verdict: LlmJudgeVerdict;
   costUsd: number | null;
   note?: string | undefined;

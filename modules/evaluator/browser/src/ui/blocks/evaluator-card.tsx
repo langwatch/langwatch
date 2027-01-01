@@ -1,7 +1,7 @@
 import type { WireOf } from "@langwatch/api/web";
 import { Badge, Box } from "@langwatch/design-system/primitives";
 import { ResourceTile } from "@langwatch/design-system/resource-tile";
-import type { Evaluator } from "@langwatch/evaluator-contract";
+import { type Evaluator, evaluatorTypeNameOf } from "@langwatch/evaluator-contract";
 import { CheckSquare, Workflow } from "lucide-react";
 
 import { type EvaluatorCardActions, EvaluatorCardMenu } from "./evaluator-card-menu.tsx";
@@ -52,7 +52,7 @@ export function EvaluatorCard({
       }
       meta={[
         typeLabel,
-        evaluatorType,
+        evaluatorType && evaluatorTypeNameOf(evaluatorType),
         evaluator.createdBy?.name ? `Created by ${evaluator.createdBy.name}` : null,
         updatedAtLabel,
       ]

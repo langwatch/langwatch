@@ -4,6 +4,7 @@ import type {
   EvaluationResultColumns,
 } from "@langwatch/evaluation-contract";
 import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
   isCodeEvaluatorCheckType,
   isLlmJudgeEvaluator,
   type EvaluatorEngine,
@@ -18,6 +19,7 @@ import type { JudgeTokens } from "./evaluation-judge-tokens.rules.ts";
 export function engineColumn(evaluatorType: string): Pick<EvaluationResultColumns, "engine"> {
   if (evaluatorType === "workflow" || evaluatorType.startsWith("custom/")) return { engine: null };
   if (isLlmJudgeEvaluator(evaluatorType)) return { engine: "llm_judge" };
+  if (evaluatorType === AGENT_JUDGE_EVALUATOR_TYPE) return { engine: "agent" };
   if (isCodeEvaluatorCheckType(evaluatorType)) return { engine: "code" };
   return { engine: "specialised" };
 }

@@ -5,6 +5,7 @@
  */
 
 import {
+  AGENT_TOOL_LABELS,
   EXACT_CHECK_LABELS,
   EXACT_MATCH_CHOICES,
   isExactCheck,
@@ -47,6 +48,7 @@ const ROLE_LABELS = { system: "System", user: "User", assistant: "Assistant" } a
 const ENGINE_LABELS = {
   llm_judge: "LLM judge",
   decision: "Decision model",
+  agent: "Agent judge",
   code: "Code",
   exact_match: EXACT_CHECK_LABELS.exact_match,
   text_rules: EXACT_CHECK_LABELS.text_rules,
@@ -119,6 +121,15 @@ function exampleFieldText({
   return [judged, [`Should be ${expected}`, note].filter(Boolean).join(". ")].join("\n");
 }
 
+function setAgentTools(
+  fields: Map<string, { label: string; kind: "text" | "value"; text: string }>,
+  judge: JudgeDraft,
+): void {
+  if (judge.engine !== "agent") return;
+  const tools = judge.tools.map((tool) => AGENT_TOOL_LABELS[tool]).join(", ");
+  fields.set("tools", { label: "Tools", kind: "value", text: tools || "None" });
+}
+
 /** Each part of a judge a reader compares, as words; absent when the version does not have it. */
 function fieldsOf(
   judge: JudgeDraft,
@@ -145,6 +156,7 @@ function fieldsOf(
   });
   fields.set("result", { label: "Result", kind: "value", text: RESULT_LABELS[judge.resultType] });
   fields.set("prompt", { label: "Prompt", kind: "text", text: promptFieldText(judge) });
+  setAgentTools(fields, judge);
   if (judge.resultType === "category") {
     fields.set("answers", {
       label: "Answers",

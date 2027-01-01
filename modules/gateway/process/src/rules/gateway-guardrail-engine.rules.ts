@@ -124,7 +124,8 @@ function mappedNamesOf(mappings: unknown): string[] {
 
 /**
  * Whether a guardrail made on a monitor can run a version. It gives the input and the output, and
- * gives code and workflows the names its monitor maps from them; a query reads stored results.
+ * gives code and workflows the names its monitor maps from them. A query and an agent judge read
+ * stored traces, so neither runs on one.
  */
 export function monitorGuardrailRuns({
   evaluator,
@@ -133,7 +134,8 @@ export function monitorGuardrailRuns({
   evaluator: FieldsReading;
   mappings: unknown;
 }): boolean {
-  if (guardrailEngineOf(evaluator).refusal === "deterministic") return false;
+  const { refusal } = guardrailEngineOf(evaluator);
+  if (refusal === "deterministic" || refusal === "agent") return false;
   const mapped = evaluator.type === "evaluator" ? [] : mappedNamesOf(mappings);
   const given = new Set([...CALL_FIELDS, ...mapped]);
   const required = evaluator.fields.filter(({ optional }) => optional !== true);

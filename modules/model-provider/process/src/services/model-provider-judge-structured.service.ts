@@ -6,17 +6,9 @@
 import {
   AiCallFailedError,
   findFeatureByKey,
-  getStaticModelCostRates,
   judgeMessageSchema,
-  type JudgeMessage,
-  type JudgeUsage,
-  ModelInputUnsupportedError,
-  modelCostRatesOf,
-  type ModelCost,
-  type ModelCostRate,
   type ModelProviderJudgeStructuredInput,
   type ModelProviderJudgeStructuredResult,
-  type SpendOnlineEvaluation,
 } from "@langwatch/model-provider-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
@@ -30,18 +22,18 @@ import {
 } from "ai";
 import { z } from "zod";
 
-import type { ExecutionDialect } from "../rules/execution-handle.rules.ts";
 import {
-  judgeCostOf,
+  cacheOptionOf,
+  executionRequestOf,
+  pricedCallOf,
+  refuseUnsendableMedia,
+} from "../rules/judge-call.rules.ts";
+import {
   judgeInvalidVerdictReasonOf,
   judgePromptOf,
-  type JudgePromptCache,
   judgeTemperatureOptionOf,
-  judgeUsageOf,
   isTemperatureRefused,
   refuseMissingNlpService,
-  unreadableMediaKindsOf,
-  unsendableAudioMediaTypesOf,
 } from "../rules/judge-structured.rules.ts";
 import {
   askedToolInstruction,
@@ -49,93 +41,17 @@ import {
   judgeVerdictWireOf,
   type JudgeVerdictWire,
 } from "../rules/judge-verdict-wire.rules.ts";
-import { hourCacheWritesOf, inputAudioTokensOf } from "../rules/vercel-provider-usage.rules.ts";
+import { hourCacheWritesOf } from "../rules/vercel-provider-usage.rules.ts";
 import type { AiCallFailureService } from "./ai-call-failure.service.ts";
 import type { ModelProviderExecutionHandleService } from "./model-provider-execution-handle.service.ts";
+import {
+  type JudgeCostRules,
+  ModelProviderJudgeRatesService,
+} from "./model-provider-judge-rates.service.ts";
 
 const judgeMessagesSchema = z.array(judgeMessageSchema).min(1);
 const VERDICT_TOOL = "submit_verdict";
 const VERDICT_TOOL_DESCRIPTION = "Submit the judgement. Call it exactly once.";
-
-/** The project's stored cost rules, read to price the call ahead of the catalogue. */
-export interface JudgeCostRules {
-  listCosts(input: { projectId: string }): Promise<ModelCost[]>;
-}
-
-/** Refuses media the call cannot carry or the model cannot read, before the provider is asked. */
-function refuseUnsendableMedia({
-  model,
-  messages,
-}: {
-  model: string;
-  messages: readonly JudgeMessage[];
-}): void {
-  const mediaTypes = unsendableAudioMediaTypesOf(messages);
-  if (mediaTypes.length > 0) {
-    throw new ModelInputUnsupportedError({ model, kinds: ["audio"], mediaTypes });
-  }
-  const kinds = unreadableMediaKindsOf({ model, messages });
-  if (kinds.length > 0) throw new ModelInputUnsupportedError({ model, kinds });
-}
-
-/** The call's deadline, cut short when the caller's own signal aborts first. */
-function judgeAbortSignal({
-  timeoutMs,
-  signal,
-}: Pick<ModelProviderJudgeStructuredInput<z.ZodType>, "timeoutMs" | "signal">): AbortSignal {
-  const deadline = AbortSignal.timeout(timeoutMs);
-  if (!signal) return deadline;
-  const controller = new AbortController();
-  const abort = (reason: unknown) => controller.abort(reason);
-  if (signal.aborted) abort(signal.reason);
-  signal.addEventListener("abort", () => abort(signal.reason), { once: true });
-  deadline.addEventListener("abort", () => abort(deadline.reason), { once: true });
-  return controller.signal;
-}
-
-/**
- * What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). The
- * project's rules ride along, so the spend row is priced by the same lookup as the run (10986).
- */
-function executionRequestOf({
-  input,
-  projectRates,
-}: {
-  input: ModelProviderJudgeStructuredInput<z.ZodType>;
-  projectRates: readonly ModelCostRate[] | undefined;
-}): {
-  projectId: string;
-  featureKey: string;
-  model?: string;
-  preferMessagesDialect?: boolean;
-  onlineEvaluation?: SpendOnlineEvaluation | undefined;
-  projectRates?: readonly ModelCostRate[];
-} {
-  return {
-    ...(projectRates?.length ? { projectRates } : {}),
-    projectId: input.projectId,
-    featureKey: input.featureKey,
-    ...(input.model === undefined ? {} : { model: input.model }),
-    ...(input.promptCache?.ttl ? { preferMessagesDialect: true } : {}),
-    ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
-  };
-}
-
-/** The call's prompt-cache request, when it asked for one. */
-function cacheOptionOf({
-  input,
-  dialect,
-  model,
-}: {
-  input: ModelProviderJudgeStructuredInput<z.ZodType>;
-  dialect: ExecutionDialect;
-  model: string;
-}): { cache?: JudgePromptCache } {
-  const promptCache = input.promptCache;
-  if (!promptCache) return {};
-  const ttl = promptCache.ttl === undefined ? {} : { ttl: promptCache.ttl };
-  return { cache: { dialect, model, key: promptCache.key, ...ttl } };
-}
 
 /** What the model answered: the parsed verdict, why the schema refused it, or none at all. */
 type JudgeAnswer = {
@@ -237,35 +153,6 @@ function systemFor({ system, wire }: { system: string; wire: JudgeVerdictWire })
   return wire === "asked_tool" ? `${system}\n\n${askedToolInstruction(VERDICT_TOOL)}` : system;
 }
 
-/** What the answered call used and cost, whether or not its verdict is valid. */
-function pricedCallOf({
-  model,
-  answered,
-  projectRates,
-}: {
-  model: string;
-  answered: Pick<JudgeAnswer, "usage" | "responseBody"> & {
-    hourWrites: ReturnType<typeof hourCacheWritesOf>;
-  };
-  /** Absent when the project's rules could not be read, which leaves the call unpriced. */
-  projectRates: readonly ModelCostRate[] | undefined;
-}): { usage: JudgeUsage; costUsd: number | null } {
-  const usage = judgeUsageOf(answered.usage);
-  if (!projectRates) return { usage, costUsd: null };
-  const cost = judgeCostOf({
-    model,
-    usage,
-    inputAudioTokens: inputAudioTokensOf({
-      responseBody: answered.responseBody,
-      uncached: usage.inputTokens,
-    }),
-    cacheWrite1hTokens: answered.hourWrites,
-    projectRates,
-    catalogueRates: getStaticModelCostRates(),
-  });
-  return { usage, costUsd: cost.priced ? cost.usd : null };
-}
-
 type JudgeStructuredDependencies = {
   execution: Pick<ModelProviderExecutionHandleService, "resolveWithModel">;
   aiCallFailures: AiCallFailureService;
@@ -280,6 +167,21 @@ type JudgeStructuredDependencies = {
 const TEMPERATURE_REFUSAL_LIMIT = 1_000;
 
 export class ModelProviderJudgeStructuredService {
+  /** The call's deadline, cut short when the caller's own signal aborts first. */
+  static abortSignalOf({
+    timeoutMs,
+    signal,
+  }: Pick<ModelProviderJudgeStructuredInput<z.ZodType>, "timeoutMs" | "signal">): AbortSignal {
+    const deadline = AbortSignal.timeout(timeoutMs);
+    if (!signal) return deadline;
+    const controller = new AbortController();
+    const abort = (reason: unknown) => controller.abort(reason);
+    if (signal.aborted) abort(signal.reason);
+    signal.addEventListener("abort", () => abort(signal.reason), { once: true });
+    deadline.addEventListener("abort", () => abort(deadline.reason), { once: true });
+    return controller.signal;
+  }
+
   static create(
     input: Omit<JudgeStructuredDependencies, "logger"> & { logger?: Logger },
   ): ModelProviderJudgeStructuredService {
@@ -291,7 +193,7 @@ export class ModelProviderJudgeStructuredService {
 
   private readonly execution: JudgeStructuredDependencies["execution"];
   private readonly aiCallFailures: AiCallFailureService;
-  private readonly costRules: JudgeCostRules;
+  private readonly rates: ModelProviderJudgeRatesService;
   private readonly isNlpServiceMissing: boolean;
   private readonly logger: Logger;
   private readonly temperatureRefusalLimit: number;
@@ -301,7 +203,7 @@ export class ModelProviderJudgeStructuredService {
   private constructor(dependencies: JudgeStructuredDependencies) {
     this.execution = dependencies.execution;
     this.aiCallFailures = dependencies.aiCallFailures;
-    this.costRules = dependencies.costRules;
+    this.rates = ModelProviderJudgeRatesService.create(dependencies);
     this.isNlpServiceMissing = dependencies.isNlpServiceMissing ?? false;
     this.logger = dependencies.logger;
     this.temperatureRefusalLimit =
@@ -316,7 +218,7 @@ export class ModelProviderJudgeStructuredService {
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
     const messages = judgeMessagesSchema.parse(input.messages);
 
-    const rules = await this.projectRates(input.projectId);
+    const rules = await this.rates.ofProject(input.projectId);
     const resolved = await this.aiCallFailures.wrapAiCall(feature, () =>
       this.execution.resolveWithModel(
         executionRequestOf({ input, projectRates: rules.readable ? rules.rates : undefined }),
@@ -337,7 +239,7 @@ export class ModelProviderJudgeStructuredService {
           ...cacheOptionOf({ input, dialect, model }),
           reasoningEffort: input.reasoningEffort,
         }),
-        abortSignal: judgeAbortSignal(input),
+        abortSignal: ModelProviderJudgeStructuredService.abortSignalOf(input),
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
         ...judgeTemperatureOptionOf({
           model,
@@ -471,24 +373,6 @@ export class ModelProviderJudgeStructuredService {
         "The judge model refuses tools while it reasons; asking for JSON",
       );
       return verdictByJson({ call, schema });
-    }
-  }
-
-  /**
-   * An unreadable rule set leaves the call unpriced, never failed: a project rule may name the
-   * model, and the catalogue price would then be wrong.
-   */
-  private async projectRates(
-    projectId: string,
-  ): Promise<{ readable: true; rates: ModelCostRate[] } | { readable: false }> {
-    try {
-      return {
-        readable: true,
-        rates: modelCostRatesOf(await this.costRules.listCosts({ projectId })),
-      };
-    } catch (error) {
-      this.logger.warn({ projectId, error }, "custom model costs unreadable; judge call unpriced");
-      return { readable: false };
     }
   }
 }

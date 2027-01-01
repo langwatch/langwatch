@@ -18,6 +18,7 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createEvaluatorTestApp } from "../../app/__tests__/evaluator.fixture.ts";
+import { spendingChangeWords } from "../../rules/evaluator-spending-card.rules.ts";
 import { createEvaluatorRest } from "../evaluator.rest.ts";
 
 const PROJECT = { id: "project-1", slug: "project-one", teamId: "team-1" };
@@ -407,6 +408,43 @@ describe("given a Langy key that points a deploy label", () => {
 
     expect((await put(PRODUCTION, { version: 9 })).status).toBe(404);
     expect(cards).toEqual([]);
+  });
+});
+
+describe("given an LLM judge that becomes an agent judge on the same model", () => {
+  const AGENT = {
+    evaluatorType: "langwatch/agent_judge",
+    settings: { model: MINI, prompt: "Did the agent tell the truth?", max_tokens: 128_000 },
+  };
+  const SAVE = { id: "evaluator_1", projectId: PROJECT.id, caller: ADA };
+  const SCOPE = { projectId: PROJECT.id, evaluatorId: "evaluator_1", caller: ADA };
+  const MORE_CALLS = "make up to 8 model calls a run instead of 1";
+
+  /** @scenario "Making an evaluator that runs an agent judge waits for a click" */
+  it("counts the model calls a save adds, and none when it goes back", async () => {
+    const { app } = await mount({ monitors: [running(null)] });
+    const wordsOf = async (config: typeof AGENT) =>
+      spendingChangeWords({ preview: await app.previewUpdate({ ...SAVE, data: { config } }) });
+
+    expect(await wordsOf(AGENT)).toBe(`let the judge ${MORE_CALLS}`);
+    await app.update({ ...SAVE, data: { config: AGENT } });
+    const back = await app.previewUpdate({ ...SAVE, data: { config: judgeOn(MINI) } });
+    expect(spendingChangeWords({ preview: back })).toBe("");
+  });
+
+  /** @scenario "Making an evaluator that runs an agent judge waits for a click" */
+  it("asks before it labels or restores a version that is one", async () => {
+    const { app, put, post } = await mount({ monitors: [running("production"), running(null)] });
+    await app.update({ ...SAVE, data: { config: AGENT } });
+    await app.update({ ...SAVE, data: { config: judgeOn(MINI) } });
+    await app.assignLabel({ ...SCOPE, label: "production", version: 1 });
+
+    expect((await put(`${EVALUATOR}/labels/production`, { version: 2 })).status).toBe(409);
+    expect((await post(`${EVALUATOR}/versions/2/restore`, {})).status).toBe(409);
+    expect(cards.map(({ starts }) => starts)).toEqual([
+      expect.objectContaining({ change: `let the judge of production ${MORE_CALLS}` }),
+      expect.objectContaining({ change: `let the judge ${MORE_CALLS}` }),
+    ]);
   });
 });
 

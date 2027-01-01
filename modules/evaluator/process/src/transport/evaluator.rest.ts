@@ -32,7 +32,7 @@ import {
   type EvaluatorConfig,
   type EvaluatorSpendingPreview,
   type EvaluatorWithFields,
-  isJudgeEngine,
+  isVerdictEngine,
   recordedEvaluatorEngineSchema,
   evaluatorLabelRemovedSchema,
   evaluatorLabelResponseSchema,
@@ -75,7 +75,7 @@ function evaluatorWire(params: {
 
   return {
     ...parsed,
-    failOn: (engine && isJudgeEngine(engine) && engine.failOn) || null,
+    failOn: (engine && isVerdictEngine(engine) && engine.failOn) || null,
     decisionAsks: Object.keys(decisionAsks).length > 0 ? decisionAsks : null,
     platformUrl: params.app.platformUrl({
       projectSlug: params.projectSlug,

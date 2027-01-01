@@ -7,7 +7,7 @@ import {
   type Evaluator,
   type EvaluatorConfig,
   evaluatorOwnSettingsOf,
-  isLlmJudgeEvaluator,
+  isPromptJudgeEvaluator,
   judgeTextsOf,
   promptConditionCheckOf,
 } from "@langwatch/evaluator-contract";
@@ -18,7 +18,7 @@ const recordOf = (value: unknown): Readonly<Record<string, unknown>> =>
 /** The texts of a judge's prompt; none for any other evaluator. */
 function promptTextsOf(config: unknown): string[] {
   const { evaluatorType } = recordOf(config);
-  if (typeof evaluatorType !== "string" || !isLlmJudgeEvaluator(evaluatorType)) return [];
+  if (typeof evaluatorType !== "string" || !isPromptJudgeEvaluator(evaluatorType)) return [];
   // A config written before `settings` existed holds its prompt at the top level.
   const own = evaluatorOwnSettingsOf(config);
   return own.kind === "none" ? [] : judgeTextsOf(own.settings);

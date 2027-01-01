@@ -12,6 +12,7 @@ import {
   type EvaluatorFailureCause,
   providerErrorTextOf,
 } from "@langwatch/evaluation-contract";
+import type { Money } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { AiCallFailedError, AiContentFilteredError } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
@@ -43,11 +44,13 @@ function judgeProviderUnavailable({
   const message = SAYS_WHY.has(failure.cause)
     ? failure.hint
     : "The judge model could not be reached";
-  return new EvaluatorExecutionError(providerErrorTextOf({ provider, text: message }), {
-    httpStatus: 503,
-    retryable: true,
-    reasons: [cause],
-  });
+  const unavailable = new EvaluatorExecutionError(
+    providerErrorTextOf({ provider, text: message }),
+    { httpStatus: 503, retryable: true, reasons: [cause] },
+  );
+  // The next attempt starts over, so what this one paid is recorded with its failure.
+  unavailable.spentUsd = cause.costUsd;
+  return unavailable;
 }
 
 /** The fields a refused verdict broke, e.g. a label outside the categories; names, never values. */
@@ -61,6 +64,11 @@ function schemaRefusalOf({
   if (failure.cause !== "evaluator_no_verdict") return "";
   const fields = /tool schema accepts \((.+)\)$/.exec(error.originalErrorMessage)?.[1];
   return fields ? ` What the judge got wrong: ${fields}.` : "";
+}
+
+/** What the finished calls of a failed run cost, when the provider's error carries it. */
+function costOf({ costUsd }: Readonly<{ costUsd: number | undefined }>): { cost?: Money } {
+  return costUsd === undefined ? {} : { cost: { currency: "USD", amount: costUsd } };
 }
 
 export class EvaluationJudgeFailureService {
@@ -92,6 +100,7 @@ export class EvaluationJudgeFailureService {
         details,
         traceback: [],
         reason: "evaluator_content_filtered",
+        ...costOf(error),
       };
     }
     if (!AiCallFailedError.is(error)) throw error;
@@ -118,7 +127,7 @@ export class EvaluationJudgeFailureService {
       details,
       traceback: [],
       reason: failure.cause,
-      ...(error.costUsd !== undefined ? { cost: { currency: "USD", amount: error.costUsd } } : {}),
+      ...costOf(error),
     };
   }
 }

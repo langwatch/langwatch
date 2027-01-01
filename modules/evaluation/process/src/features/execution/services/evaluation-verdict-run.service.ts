@@ -46,6 +46,8 @@ export class EvaluationVerdictRunService {
       droppedCategories?: string[] | undefined;
       /** The trace's own system instructions, which the LLM judge reads as context. */
       systemInstructions?: string | undefined;
+      /** The trace the data was read from, which an agent judge's tools read. */
+      traceId?: string | undefined;
       /** The files of the trace's input and output, which its captured text leaves out. */
       traceMedia?: JudgeTraceMedia | undefined;
     },

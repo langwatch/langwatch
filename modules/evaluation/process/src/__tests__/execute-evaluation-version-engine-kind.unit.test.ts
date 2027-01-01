@@ -107,8 +107,8 @@ describe("Feature: An online evaluation runs the engine of the evaluator version
 
   describe("given the version stores the agent engine and names no evaluator type", () => {
     describe("when an evaluation runs for a trace", () => {
-      /** @scenario A version whose engine has no legacy type keeps the monitor's engine */
-      it("calls the monitor's engine and records the agent engine", async () => {
+      /** @scenario A version that names its engine alone runs that engine */
+      it("runs the agent judge and records the agent engine", async () => {
         const { call, reported } = await runWith({
           checkType: "custom/test",
           evaluator: {
@@ -118,7 +118,7 @@ describe("Feature: An online evaluation runs the engine of the evaluator version
           },
         });
 
-        expect(call.evaluatorType).toBe("custom/test");
+        expect(call.evaluatorType).toBe("langwatch/agent_judge");
         expect(reported.engine).toBe("agent");
       });
     });

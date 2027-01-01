@@ -313,6 +313,14 @@ Feature: Langy asks before it switches on something that spends
     And a version the evaluator does not have is refused with no card
 
   @unit
+  Scenario: Making an evaluator that runs an agent judge waits for a click
+    Given an online evaluation that is on runs the evaluator "Angry judge", an LLM judge
+    When Langy saves it as an agent judge, restores a version that is one or labels such a version
+    Then the request is refused with langy_confirmation_required
+    And a card asks "Let the judge make up to 8 model calls a run instead of 1 for evaluator "Angry judge"?"
+    And an agent judge saved as an LLM judge on the same model is saved with no card
+
+  @unit
   Scenario: Raising the text limit of an evaluator that runs waits for a click
     Given an online evaluation that is on runs the evaluator "Angry judge", whose judge reads up to 2,048 tokens
     When Langy raises that limit to 200,000 tokens, or removes it, which allows the 128,000 of an LLM judge

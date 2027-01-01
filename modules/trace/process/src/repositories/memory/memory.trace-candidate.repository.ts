@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  AGENT_JUDGE_SCOPE_NAME,
   deriveTraceConversationId,
   RESERVED_CAUSALITY_DEPTH,
   type SpanInsertData,
@@ -103,7 +104,8 @@ export class MemoryTraceCandidateRepository extends TraceCandidateRepository {
       const known = traces.get(traceId);
       const attributes = textAttributesOf(span);
       // An evaluation's own run is never judged again.
-      if (Number(attributes[RESERVED_CAUSALITY_DEPTH] ?? 0) >= 1) leftOut.add(traceId);
+      const isJudges = span.instrumentationScope.name === AGENT_JUDGE_SCOPE_NAME;
+      if (!isJudges && Number(attributes[RESERVED_CAUSALITY_DEPTH] ?? 0) >= 1) leftOut.add(traceId);
       traces.set(traceId, {
         traceId,
         occurredAt: Math.min(known?.occurredAt ?? Infinity, span.startTimeUnixMs),

@@ -157,7 +157,13 @@ describe("GatewayGuardrailService", () => {
       ["deterministic", builtIn("langwatch/query")],
       ["calls_language_model", builtIn("langevals/off_topic")],
       ["not_a_guardrail", builtIn("langevals/exact_match")],
-      ["agent", { ...builtIn("acme/agent"), engine: { kind: "agent", resultType: "pass_fail" } }],
+      [
+        "agent",
+        {
+          ...builtIn("acme/agent"),
+          engine: { kind: "agent", resultType: "pass_fail", tools: ["spans"] },
+        },
+      ],
       ["unknown_engine", builtIn("acme/retired")],
     ])("refuses with the reason %s", async (reason, version) => {
       const { create } = catalogueWith({ seeds: { slow: { versions: [version] } } });

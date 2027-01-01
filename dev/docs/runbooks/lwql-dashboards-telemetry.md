@@ -90,6 +90,7 @@ choose it.
   LangWatch board's widgets count as `dashboard_widget`.
 - Saved chart and source check: `saved_chart` and `source_presence`.
 - A daily insights run's look at a board's widgets: `insight_run`.
+- An agent judge's query while it judges a trace: `agent_judge`.
 - `/api/v1/query`: `langy` for Langy's session key; `cli` and `mcp` from the
   headers the CLI and MCP servers already send; anything else is `rest_api`. A
   copied header only moves a run between `cli`, `mcp` and `rest_api`, so the

@@ -1,4 +1,9 @@
-import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
+import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
+  agentEngineOfSettings,
+  type EvaluatorJudgeResultType,
+  findEvaluatorDefinitions,
+} from "@langwatch/evaluator-contract";
 
 /** Which charts a card draws: verdict share, label share, or average score. */
 export type EvaluatorCardChart = "verdict" | "label" | "score";
@@ -16,7 +21,16 @@ export type EvaluatorCard = {
   chart: EvaluatorCardChart;
 };
 
-type Monitor = { id: string; name: string; checkType: string; enabled: boolean; level?: string };
+type Monitor = {
+  id: string;
+  name: string;
+  checkType: string;
+  enabled: boolean;
+  level?: string;
+  /** The settings it runs when it runs no saved evaluator. */
+  parameters?: unknown;
+  evaluator?: { config?: unknown } | null;
+};
 type EvaluatorOption = { field: string; label: string };
 
 /** The level a monitor judges whole conversations at, as its results list counts them. */
@@ -24,8 +38,18 @@ const CONVERSATION_LEVEL = "thread";
 
 const CATEGORY_CHECK_TYPE = "langevals/llm_category";
 
-/** A monitor's chart follows its evaluator's definition, as the tab always drew it. */
-function monitorChart(checkType: string): EvaluatorCardChart {
+const RESULT_CHARTS: Readonly<Record<EvaluatorJudgeResultType, EvaluatorCardChart>> = {
+  pass_fail: "verdict",
+  score: "score",
+  category: "label",
+};
+
+/** A monitor's chart follows its evaluator's definition; an agent judge's follows its result. */
+function monitorChart({ checkType, evaluator, parameters }: Monitor): EvaluatorCardChart {
+  if (checkType === AGENT_JUDGE_EVALUATOR_TYPE) {
+    const saved = evaluator?.config as { settings?: unknown } | null | undefined;
+    return RESULT_CHARTS[agentEngineOfSettings(saved?.settings ?? parameters).resultType];
+  }
   const [definition] = findEvaluatorDefinitions(checkType);
   if (definition?.isGuardrail) return "verdict";
   return checkType === CATEGORY_CHECK_TYPE ? "label" : "score";
@@ -102,7 +126,7 @@ export function evaluatorCardsOf({
       enabled: monitor.enabled,
       isMonitor: true,
       latestPerConversation: monitor.level === CONVERSATION_LEVEL,
-      chart: monitorChart(monitor.checkType),
+      chart: monitorChart(monitor),
     })),
     ...resultsOnly,
   ];

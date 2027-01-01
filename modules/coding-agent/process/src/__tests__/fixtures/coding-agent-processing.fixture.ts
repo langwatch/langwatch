@@ -199,6 +199,9 @@ export class TestModelProviderService implements ModelProviderApi {
   judgeStructured(): Promise<never> {
     throw new Error("Not used by Coding Agent tests.");
   }
+  judgeWithTools(): Promise<never> {
+    throw new Error("Not used by Coding Agent tests.");
+  }
   generateText(): Promise<never> {
     throw new Error("Not used by coding-agent tests.");
   }
