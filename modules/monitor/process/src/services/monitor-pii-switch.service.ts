@@ -18,7 +18,11 @@ import { createLogger } from "@langwatch/observability";
 import { fromDate } from "@langwatch/time";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
-import { runsPiiDetection, savesPiiDetectionNext } from "../rules/monitor-pii.rules.ts";
+import {
+  runsPiiDetection,
+  savesOtherJudgeNext,
+  savesPiiDetectionNext,
+} from "../rules/monitor-pii.rules.ts";
 
 const logger = createLogger("langwatch:monitor:pii-switch");
 
@@ -48,6 +52,11 @@ function isChangedSince({
 
 /** What a write stores of the age of PII detection; empty where it stays as stored. */
 type PiiAgeMark = { keepsPiiAge?: boolean };
+
+/** The mark of one that runs another judge from now on. */
+function forgottenAgeOf(existing: Pick<Monitor, "keepsPiiAge"> | undefined): PiiAgeMark {
+  return existing?.keepsPiiAge ? { keepsPiiAge: false } : {};
+}
 
 /**
  * PII detection is paid, so a write that switches it on needs the paid plan or the licence and an
@@ -91,10 +100,9 @@ export class MonitorPiiSwitchService {
     const isMoved = !!evaluatorId && !!existing.evaluator && evaluatorId !== existing.evaluator.id;
     const switchesOn = isOn && !(existing.enabled && ranPii);
     if (!switchesOn && !isMoved && !existing.keepsPiiAge) return {};
-    if (!(await this.savesPii({ input, existing }))) {
-      return existing.keepsPiiAge ? { keepsPiiAge: false } : {};
-    }
-    if (switchesOn) await this.switchOn({ projectId, ...(ranPii && { existing }) });
+    if (!(await this.savesPii({ input, existing }))) return forgottenAgeOf(existing);
+    if (switchesOn) await this.switchOn({ projectId, existing: ranPii ? existing : undefined });
+    if (savesOtherJudgeNext({ input, existing })) return forgottenAgeOf(existing);
     if (!isMoved || !ranPii) return {};
     return this.markMoved({ projectId, existing, ranFree: isOn && !switchesOn });
   }
@@ -147,7 +155,7 @@ export class MonitorPiiSwitchService {
     input: MonitorExperimentUpsertInput;
     existing: Monitor | undefined;
   }): Promise<PiiAgeMark> {
-    if (!runsPiiDetection(input)) return existing?.keepsPiiAge ? { keepsPiiAge: false } : {};
+    if (!runsPiiDetection(input)) return forgottenAgeOf(existing);
     const ranPii = existing !== undefined && runsPiiDetection(existing);
     if (!input.enabled || (ranPii && existing.enabled)) return {};
     await this.switchOn({ projectId: input.projectId, ...(ranPii && { existing }) });
@@ -234,7 +242,7 @@ export class MonitorPiiSwitchService {
     existing,
   }: {
     projectId: string;
-    existing?: Existing;
+    existing?: Existing | undefined;
   }): Promise<void> {
     const access = await this.deps.privacy.getPiiEvaluationAccess({ projectId });
     const isUnpaid =

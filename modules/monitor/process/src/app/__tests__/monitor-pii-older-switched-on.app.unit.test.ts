@@ -301,6 +301,26 @@ describe("given PII detection that is moved to an evaluator from after the price
 
     expect((await app.getById(TARGET)).keepsPiiAge).toBe(false);
   });
+
+  /** @scenario "PII detection turned into another judge no longer keeps its age" */
+  it("forgets the age when its own evaluator is about to be saved as an LLM judge", async () => {
+    const row = { evaluatorId: "later", evaluatorSince: AFTER, keepsPiiAge: true };
+    const { app } = await storedOff({ row });
+
+    await app.update({ ...SAVE, enabled: false, checkType: JUDGE_TYPE, evaluatorId: "later" });
+
+    expect((await app.getById(TARGET)).keepsPiiAge).toBe(false);
+  });
+
+  /** @scenario "PII detection turned into another judge no longer keeps its age" */
+  it("keeps the age on a save of the same PII evaluator", async () => {
+    const row = { evaluatorId: "later", evaluatorSince: AFTER, keepsPiiAge: true };
+    const { app } = await storedOff({ row });
+
+    await app.update({ ...SAVE, enabled: false, evaluatorId: "later" });
+
+    expect((await app.getById(TARGET)).keepsPiiAge).toBe(true);
+  });
 });
 
 describe("given a reader who opens the list or a page", () => {
