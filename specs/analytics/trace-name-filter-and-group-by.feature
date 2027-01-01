@@ -95,6 +95,44 @@ Feature: Trace Name Filter and Group-By
     And both fallback flags resolve to false
 
   # ---------------------------------------------------------------------------
+  # A span that arrives late
+  #
+  # A few minutes after a trace's last span its summary is read back from
+  # ClickHouse. The stored row has the name but not the start of the span that
+  # gave it, so a late span cannot be compared with it by time.
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A late child span leaves the trace's name alone
+    Given a trace named "support agent" by its root span
+    And its summary is read back from storage
+    When a span with a parent arrives for it
+    Then the trace is still named "support agent"
+    And its root span type is unchanged
+
+  @unit
+  Scenario: A late child span leaves a user's name alone
+    Given a trace a user renamed to "refund gone wrong"
+    And its summary is read back from storage
+    When a span with a parent arrives for it
+    Then the trace is still named "refund gone wrong"
+
+  @unit
+  Scenario: A late real root still replaces a fallback name read back from storage
+    Given a trace named after a child span because its root has not arrived
+    And its summary is read back from storage
+    When the root span "support agent" arrives
+    Then the trace is named "support agent"
+    And the stored summary no longer marks the name as a fallback
+
+  @unit
+  Scenario: A late real root leaves a user's name alone
+    Given a trace named after a child span and then renamed by a user
+    And its summary is read back from storage
+    When the root span arrives
+    Then the trace keeps the user's name
+
+  # ---------------------------------------------------------------------------
   # Filter: trace name appears as a filter dimension
   #
   # The remaining `@unimplemented` scenarios in this file describe analytics

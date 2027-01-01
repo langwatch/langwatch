@@ -3,6 +3,9 @@ import { ATTR_KEYS } from "@langwatch/span-normalisation";
 import type { NormalizedSpan } from "../../trace.spans.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
 
+/** Kept with the stored summary: its name came from the fallback path, so a real root replaces it. */
+export const TRACE_NAME_FALLBACK_ATTRIBUTE = "langwatch.reserved.trace_name_is_fallback";
+
 export interface ResolvedTraceName {
   traceName: string;
   rootSpanType: string | null;
@@ -33,7 +36,8 @@ export function resolveTraceNameFromSpan({
   state: TraceSummaryData;
   span: NormalizedSpan;
 }): ResolvedTraceName {
-  const nameFromFallback = state.traceNameFromFallback ?? false;
+  const nameFromFallback =
+    state.traceNameFromFallback ?? state.attributes[TRACE_NAME_FALLBACK_ATTRIBUTE] === "true";
   const metadataFromFallback = state.rootMetadataFromFallback ?? nameFromFallback;
   const unchanged: ResolvedTraceName = {
     traceName: state.traceName,
@@ -146,6 +150,12 @@ function fromFallbackCandidate({
   // A user-overridden name is final, even with no real root: they told us
   // what to call this trace.
   if (state.traceNameUserOverridden) {
+    return unchanged;
+  }
+
+  // A stored summary keeps its name but not the start of the span that gave it. Without that
+  // start nothing says this span is the earlier one, so the name stands.
+  if (currentStartMs === undefined && state.traceName !== "") {
     return unchanged;
   }
 
