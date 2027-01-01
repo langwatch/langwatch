@@ -45,6 +45,8 @@ func main() {
 		Token:   os.Getenv("GH_TOKEN"),
 		Webhook: os.Getenv("SLACK_RELEASE_NOTIFICATION_WEBHOOK_URL"),
 		HTTP:    &http.Client{Timeout: 20 * time.Second},
+
+		ReadLimit: 30 * time.Second,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	subject, _, _ := strings.Cut(slacknotify.Checkout{Dir: "."}.Or(ctx, os.Getenv("COMMIT_SUBJECT"), "%s"), "\n")

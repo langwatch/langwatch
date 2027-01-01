@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,6 +50,8 @@ var (
 type fake struct {
 	history []earlier
 	broken  bool
+	hangs   bool // GitHub never answers
+	pages   int  // how many pages of runs were asked for
 	raw     []string
 }
 
@@ -57,6 +60,7 @@ func (f *fake) runs(t *testing.T, q url.Values) []map[string]any {
 	t.Helper()
 	assert.Equal(t, "main", q.Get("branch"))
 	assert.Equal(t, "completed", q.Get("status"))
+	f.pages++
 	all := []map[string]any{{"id": failing.RunID, "conclusion": "failure"}}
 	for i, past := range f.history {
 		all = append(all, map[string]any{"id": i, "conclusion": past.run})
@@ -86,6 +90,10 @@ func (f *fake) jobs(path string) []map[string]any {
 func (f *fake) start(t *testing.T) slacknotify.Notifier {
 	t.Helper()
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.hangs {
+			<-r.Context().Done()
+			return
+		}
 		if f.broken {
 			http.Error(w, "boom", http.StatusBadGateway)
 			return
@@ -106,7 +114,7 @@ func (f *fake) start(t *testing.T) slacknotify.Notifier {
 	}))
 	t.Cleanup(slack.Close)
 
-	return slacknotify.Notifier{API: gh.URL, Webhook: slack.URL, HTTP: http.DefaultClient}
+	return slacknotify.Notifier{API: gh.URL, Webhook: slack.URL, HTTP: http.DefaultClient, ReadLimit: 10 * time.Second}
 }
 
 // @scenario "A red package-suites run on main posts to Slack"
@@ -192,6 +200,28 @@ func TestAnUnreadableHistoryStillPosts(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, result.Posted)
+	assert.Len(t, f.raw, 1)
+}
+
+// @scenario "A red package-suites run on main posts to Slack"
+func TestAJobNoEarlierRunHoldsPostsAfterAFewPages(t *testing.T) {
+	f := &fake{history: slices.Repeat([]earlier{neverStarted}, 500)}
+	result, err := f.start(t).Notify(context.Background(), failing)
+
+	require.NoError(t, err)
+	assert.True(t, result.Posted, result.Reason)
+	assert.Equal(t, 3, f.pages)
+}
+
+// @scenario "A red package-suites run on main posts to Slack"
+func TestAReadThatTakesTooLongStillPosts(t *testing.T) {
+	f := &fake{hangs: true}
+	n := f.start(t)
+	n.ReadLimit = 50 * time.Millisecond
+	result, err := n.Notify(context.Background(), failing)
+
+	require.NoError(t, err)
+	assert.True(t, result.Posted, result.Reason)
 	assert.Len(t, f.raw, 1)
 }
 

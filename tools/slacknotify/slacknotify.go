@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Run is the failing run and job.
@@ -34,6 +35,8 @@ type Notifier struct {
 	Token   string
 	Webhook string
 	HTTP    *http.Client
+	// ReadLimit is how long reading earlier runs may take, so the caller's time still covers the post.
+	ReadLimit time.Duration
 }
 
 // Result says what Notify did and why.
@@ -48,7 +51,9 @@ func (n Notifier) Notify(ctx context.Context, run Run) (Result, error) {
 	if n.Webhook == "" {
 		return Result{Reason: "no webhook set"}, nil
 	}
-	repeat, why := n.wasRed(ctx, run)
+	readCtx, cancel := context.WithTimeout(ctx, n.ReadLimit)
+	repeat, why := n.wasRed(readCtx, run)
+	cancel()
 	if repeat {
 		return Result{Reason: why}, nil
 	}
@@ -75,13 +80,16 @@ type jobsPage struct {
 	} `json:"jobs"`
 }
 
-// runsPerPage is how many finished runs one page of history holds.
-const runsPerPage = 50
+// The history read back: a job that is new or renamed is in no earlier run.
+const (
+	runsPerPage = 50
+	maxPages    = 3
+)
 
 // wasRed reports whether run.Job failed or timed out in the newest earlier
 // finished run on main whose result counts (see seen.counts).
 func (n Notifier) wasRed(ctx context.Context, run Run) (bool, string) {
-	for page := 1; ; page++ {
+	for page := 1; page <= maxPages; page++ {
 		runs, err := n.finishedRuns(ctx, run, page)
 		if err != nil {
 			return false, "could not read earlier runs, posting: " + err.Error()
@@ -99,9 +107,11 @@ func (n Notifier) wasRed(ctx context.Context, run Run) (bool, string) {
 			}
 		}
 		if len(runs) < runsPerPage {
-			return false, "no earlier finished run on main ran " + run.Job
+			break
 		}
 	}
+
+	return false, "no recent finished run on main ran " + run.Job
 }
 
 // finishedRuns is one page of the workflow's finished runs on main, newest first.
