@@ -7,6 +7,7 @@ import { createTenantId, type Event, type EventSubscriberDefinition } from "@lan
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   USER_DEACTIVATED_EVENT_TYPE,
+  USER_ERASED_EVENT_TYPE,
   USER_LIFECYCLE_EVENT_VERSION,
 } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
@@ -26,7 +27,7 @@ const LANE = "organization_seat_peak.seatPeakAccountDeactivated";
 const OPENED_AT = Date.UTC(2026, 10, 2, 9);
 const DEACTIVATED_AT = Date.UTC(2026, 10, 2, 12);
 
-function setup({ foldLags }: { foldLags: boolean }) {
+function setup({ foldLags }: { foldLags: boolean }, laneName = LANE) {
   let state: SeatPeakState = foldSeatPeak({
     state: emptySeatPeak(),
     fact: {
@@ -50,7 +51,7 @@ function setup({ foldLags }: { foldLags: boolean }) {
       findCountedHold: async () => [],
     },
     peaks: { getState: async () => state },
-    organizationIdsForMember: async () => [ORG],
+    organizationIdsForMember: async () => (laneName === LANE ? [ORG] : []),
     changes: () => ({
       send: async (change) => {
         sent.push(change);
@@ -72,8 +73,8 @@ function setup({ foldLags }: { foldLags: boolean }) {
     registerEventSubscriber: (subscriber) => void lanes.set(subscriber.name, subscriber),
   });
   for (const projection of pipeline.globalProjections ?? []) projection.register(registry);
-  const lane = lanes.get(LANE);
-  if (!lane) throw new Error(`no ${LANE} lane mounted`);
+  const lane = lanes.get(laneName);
+  if (!lane) throw new Error(`no ${laneName} lane mounted`);
   return { lane, sent, fold, counts: () => state.counts };
 }
 
@@ -113,5 +114,33 @@ describe("organization's account deactivated seat correction", () => {
       expect(new Set(sent.map(({ changeId }) => changeId)).size).toBe(1);
       expect(counts().full).toBe(0);
     });
+  });
+});
+
+describe("when an erased account no longer has memberships", () => {
+  it("removes the named seat once even if the erasure is delivered twice", async () => {
+    const { lane, sent, counts } = setup(
+      { foldLags: false },
+      "organization_seat_peak.seatPeakAccountErased",
+    );
+    const erased: Event = {
+      ...deactivated,
+      id: "evt-erased",
+      type: USER_ERASED_EVENT_TYPE,
+      data: {
+        tenantId: "leaver",
+        userId: "leaver",
+        occurredAt: DEACTIVATED_AT,
+        organizationIds: [ORG],
+        fullSeatOrganizationIds: [ORG],
+      },
+    };
+
+    await lane.handle(erased, context);
+    await lane.handle(erased, context);
+
+    expect(new Set(sent.map(({ changeId }) => changeId)).size).toBe(1);
+    expect(sent[0]).toMatchObject({ organizationId: ORG, from: "full", to: "none" });
+    expect(counts().full).toBe(0);
   });
 });
