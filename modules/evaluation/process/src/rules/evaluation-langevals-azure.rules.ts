@@ -12,7 +12,7 @@ import {
   pickJudgeOptions,
   promptVariablesOf,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 
 import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
 import { findLlmJudgeMessages } from "./evaluation-llm-judge.rules.ts";
@@ -76,7 +76,7 @@ export function isLangevalsAzureCheck(check: LangevalsAzureCheck): boolean {
   const model = settings?.model;
   if (!settings || typeof model !== "string" || !model.startsWith("azure/")) return false;
   // langevals has no call for a decision model.
-  if (isDecisionModelId(model)) return false;
+  if (isInstantEvalJudgedModelId(model)) return false;
   if (Object.keys(pickJudgeOptions(settings)).length > 0) return false;
   if (isLlmJudgeEvaluator(evaluatorType)) return isPlainJudge(check);
   if (evaluatorType === NOT_ANSWERED) return false;

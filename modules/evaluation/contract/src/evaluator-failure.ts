@@ -10,6 +10,9 @@ import { z } from "zod";
 /** The code a run stores when the judge refused an organization that pays, at the $1 limit. */
 export const INSTANT_EVAL_LIMIT_REACHED_CODE = "instant_eval_limit_reached";
 
+/** A judge on LangWatch Judge (preview) where the organization does not have it. */
+export const LANGWATCH_JUDGE_OFF_CODE = "langwatch_judge_off";
+
 /**
  * Why an evaluator could not produce a verdict, as the evaluate API names it. It is the public
  * projection of `evaluatorFailureCauseSchema`, so its enum never grows under a generated SDK.
@@ -34,6 +37,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_credential_invalid",
   "evaluator_model_disabled",
   "evaluator_hosted_models_off",
+  "evaluator_langwatch_judge_off",
   "evaluator_model_retired",
   "evaluator_address_not_found",
   "evaluator_out_of_credit",
@@ -198,6 +202,13 @@ const CAUSE_RULES: readonly CauseRule[] = [
     pattern:
       "instant_eval_hosted_(?:disabled|classifier_only)|hosted models are switched off for|is kept on langwatch instant",
     hint: "LangWatch's hosted models are switched off or limited for your organization. Use a model of your own for this evaluator, or contact LangWatch.",
+  },
+  {
+    // LangWatch Judge (preview), saved on an evaluator and then turned off for the organization.
+    cause: "evaluator_langwatch_judge_off",
+    kind: "evaluator_error",
+    pattern: `${LANGWATCH_JUDGE_OFF_CODE}|langwatch judge \\(preview\\) is not turned on`,
+    hint: "LangWatch Judge (preview) is not turned on for your organization. Pick another model for this evaluator, or contact LangWatch.",
   },
   {
     // LangWatch's own judge: a free organization's Instant Evals allowance is spent (ADR-174).
@@ -471,6 +482,7 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["instant_eval_hosted_disabled", "evaluator_hosted_models_off"],
   ["instant_eval_hosted_classifier_only", "evaluator_hosted_models_off"],
   ["instant_eval_hosted_unreadable", "evaluator_error"],
+  [LANGWATCH_JUDGE_OFF_CODE, "evaluator_langwatch_judge_off"],
   ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
   [INSTANT_EVAL_LIMIT_REACHED_CODE, "evaluator_instant_evals_limit_reached"],
 ]);

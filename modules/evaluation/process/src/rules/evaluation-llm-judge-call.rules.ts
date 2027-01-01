@@ -11,7 +11,7 @@ import {
   readEvaluatorEngine,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 
 import type { JudgeTokensResult } from "./evaluation-judge-tokens.rules.ts";
 
@@ -26,7 +26,7 @@ export function callEngineReadingOf({
   return readEvaluatorEngine({
     type: "evaluator",
     config: { evaluatorType, settings: settings ?? {} },
-    isDecisionModel: isDecisionModelId,
+    isDecisionModel: isInstantEvalJudgedModelId,
   });
 }
 
@@ -46,7 +46,11 @@ export function runEngineReadingOf({
   const { settings } = run;
   return {
     kind: "engine",
-    engine: judgeEngineOnSettings({ engine, settings, isDecisionModel: isDecisionModelId }),
+    engine: judgeEngineOnSettings({
+      engine,
+      settings,
+      isDecisionModel: isInstantEvalJudgedModelId,
+    }),
   };
 }
 

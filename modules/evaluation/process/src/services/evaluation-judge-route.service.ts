@@ -40,6 +40,8 @@ export type EvaluationJudgeRouting = Readonly<{
   isInstantRouted: (input: EvaluationFlagTarget & { isEveryCall?: true }) => Promise<boolean>;
   /** Whether LangWatch switched its hosted model off for the organization, whatever its plan. */
   isHostedOff: (input: EvaluationFlagTarget) => Promise<boolean>;
+  /** Whether the organization has LangWatch Judge (preview). */
+  isLangWatchJudgeOn: (input: EvaluationFlagTarget) => Promise<boolean>;
 }>;
 
 type JudgeRouteCall = Readonly<{
@@ -47,6 +49,8 @@ type JudgeRouteCall = Readonly<{
   isHostedModel: boolean;
   /** The judge picked LangWatch Evals (preview). */
   isRoutable: boolean;
+  /** The judge picked LangWatch Judge (preview), which has one route whatever the flags say. */
+  isLangWatchJudge?: boolean | undefined;
   isGuardrail: boolean;
   text: string;
   questions: readonly InstantEvalQuestion[];
@@ -65,6 +69,8 @@ export const ROUTE_FLAG_WAIT_MS = 2_000;
 
 /** What an LLM-as-judge evaluator asks the router for; the table picks its slot and mode. */
 const LLM_JUDGE_ROUTE: InstantEvalJudgeRouteRequest = { job: "llm_judge" };
+/** What LangWatch Judge (preview) is asked as, here and on a scenario. */
+const LANGWATCH_JUDGE_ROUTE: InstantEvalJudgeRouteRequest = { job: "scenario_judge" };
 
 export class EvaluationJudgeRouteService {
   private constructor(private readonly deps: EvaluationJudgeRouteDeps) {}
@@ -83,11 +89,13 @@ export class EvaluationJudgeRouteService {
   private async routeOf({
     isHostedModel,
     isRoutable,
+    isLangWatchJudge = false,
     text,
     questions,
     call,
   }: JudgeRouteCall): Promise<InstantEvalJudgeRouteRequest | undefined> {
     if (!isHostedModel) return undefined;
+    if (isLangWatchJudge) return LANGWATCH_JUDGE_ROUTE;
     const flags = await this.flagsOf({ isRoutable, call });
     if (flags.isJudgeRouted) return LLM_JUDGE_ROUTE;
     return this.instantRouteOf({ projectId: call.projectId, text, questions, flags });

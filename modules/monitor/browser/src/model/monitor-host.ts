@@ -78,6 +78,9 @@ export abstract class MonitorHostApi {
   /** Whether LangWatch's judge router answers for the organization (ADR-190); see above. */
   abstract isJudgeRouted(): boolean | undefined;
 
+  /** Whether the organization has LangWatch Judge (preview); undefined while not yet answered. */
+  abstract isLangWatchJudgeOn(): boolean | undefined;
+
   abstract openOverlay(request: MonitorOverlayRequest): void;
 
   /** Opens "Add to Dataset" over the page on these rows, each its values by name. */

@@ -4,7 +4,7 @@
  * one the judge runs on.
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 
 const INSTANT_EVAL_ONLY_SETTINGS: Readonly<Record<string, readonly string[]>> = {
   "langevals/llm_score": ["min", "max"],
@@ -20,5 +20,5 @@ export function isSettingShownForModel({
   model: unknown;
 }): boolean {
   const instantEvalOnly = INSTANT_EVAL_ONLY_SETTINGS[evaluatorType]?.includes(settingKey) ?? false;
-  return !instantEvalOnly || (typeof model === "string" && isDecisionModelId(model));
+  return !instantEvalOnly || (typeof model === "string" && isInstantEvalJudgedModelId(model));
 }

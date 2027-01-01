@@ -19,7 +19,7 @@ import {
   type JudgeExample,
   type JudgeExamplesHeld,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import { changedExamplesOf } from "../rules/evaluator-example.rules.ts";
@@ -143,7 +143,12 @@ export class EvaluatorExampleService {
     const read = await this.deps.repository.findById({ id: evaluatorId, projectId });
     if (!read) throw new EvaluatorNotFoundError(evaluatorId);
     const { type, config, engine } = read;
-    const judge = readEvaluatorEngine({ type, config, engine, isDecisionModel: isDecisionModelId });
+    const judge = readEvaluatorEngine({
+      type,
+      config,
+      engine,
+      isDecisionModel: isInstantEvalJudgedModelId,
+    });
     if (judge.kind !== "engine" || !isJudgeEngine(judge.engine)) {
       throw new EvaluatorExamplesUnavailableError(evaluatorId);
     }

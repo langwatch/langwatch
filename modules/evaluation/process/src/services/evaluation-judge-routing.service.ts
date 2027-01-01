@@ -54,6 +54,12 @@ export class EvaluationJudgeRoutingService implements EvaluationJudgeRouting {
   }): Promise<boolean> =>
     this.isOrganizationFlagged({ flagKey: INSTANT_EVALS_HOSTED_DISABLED_FLAG, ...input });
 
+  readonly isLangWatchJudgeOn = (input: {
+    projectId: string;
+    organizationId: string | undefined;
+  }): Promise<boolean> =>
+    this.isOrganizationFlagged({ flagKey: "release_langwatch_judge_preview", ...input });
+
   /** A routing flag, which an organization kept on the hosted classifier never follows. */
   private async isRouteFlagged(input: OrganizationFlagRead): Promise<boolean> {
     if (!(await this.isOrganizationFlagged(input))) return false;

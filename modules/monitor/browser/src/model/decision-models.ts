@@ -4,11 +4,14 @@ import {
   decisionModelPickerTitle,
   findDecisionModel,
   isLangWatchDecisionModelId,
+  isLangWatchJudgeModelId,
   isOfferedDecisionModel,
   isJudgeRoutedModelId,
   LANGWATCH_DECISION_MODEL_ID,
   LANGWATCH_DECISION_PREVIEWS,
   LANGWATCH_EVALS_MODEL_ID,
+  LANGWATCH_JUDGE_MODEL_ID,
+  LANGWATCH_MODEL_CLAIMS,
   modelDisplayLabel,
   type ModelPickerOption,
   ownDecisionModelPickerOptions,
@@ -25,7 +28,18 @@ export const HOSTED_DECISION_MODEL = {
 export const EVALS_JUDGE_MODEL = {
   value: LANGWATCH_EVALS_MODEL_ID,
   label: "LangWatch Evals (preview)",
+  description: LANGWATCH_MODEL_CLAIMS.evals,
 } as const;
+
+/** LangWatch's own judge model, which an LLM judge picks where the organization has it. */
+export const LANGWATCH_JUDGE_MODEL = {
+  value: LANGWATCH_JUDGE_MODEL_ID,
+  label: "LangWatch Judge (preview)",
+  description: LANGWATCH_MODEL_CLAIMS.judge,
+} as const;
+
+/** Said where a judge is saved on it and the organization does not have it. */
+export const LANGWATCH_JUDGE_OFF = `${LANGWATCH_JUDGE_MODEL.label} is not turned on for this organization. Pick another model.`;
 
 /** The mark every decision model's id carries after its provider. */
 const DECISION_MODEL_MARK = "/decisions:";
@@ -51,6 +65,7 @@ export function modelNameOf({
   isJudgeRouted: boolean;
 }): string {
   if (isRetiredModel(modelId)) return RETIRED_NAME;
+  if (isLangWatchJudgeModelId(modelId)) return LANGWATCH_JUDGE_MODEL.label;
   if (isLangWatchDecisionModelId(modelId)) {
     const isEvals = isJudgeRouted && isJudgeRoutedModelId(modelId);
     return isEvals ? EVALS_JUDGE_MODEL.label : HOSTED_DECISION_MODEL.label;

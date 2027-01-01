@@ -4,7 +4,7 @@
  * prose compared word by word, single settings as before and after. Pure.
  */
 
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 import {
   EXACT_CHECK_LABELS,
   EXACT_MATCH_CHOICES,
@@ -131,7 +131,7 @@ function comparedModelOf({
   isJudgeRouted: boolean;
 }): string {
   if (judge.engine !== "decision" && judge.isOnProjectModel) return "The project's default model";
-  const isNamed = judge.engine === "decision" || isDecisionModelId(judge.llmModel);
+  const isNamed = judge.engine === "decision" || isInstantEvalJudgedModelId(judge.llmModel);
   return isNamed ? judgeModelNameOf({ judge, isJudgeRouted }) : judge.llmModel;
 }
 

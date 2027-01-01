@@ -756,6 +756,22 @@ describe("given an LLM judge on LangWatch Evals", () => {
     });
   });
 
+  /** @scenario "An LLM judge can run on LangWatch Judge" */
+  it("is stored, priced and opened the same way on LangWatch Judge", () => {
+    const onJudge: JudgeDraft = { ...LLM, llmModel: "langwatch/judge-preview" };
+    const { type, config, engine, settings } = judgeWriteOf({
+      judge: onJudge,
+      variables: VARIABLES,
+    });
+    expect(settings.model).toBe("langwatch/judge-preview");
+    expect(deriveEstimateEngine(onJudge)).toMatchObject({ model: "langwatch/judge-preview" });
+    expect(judgeIssuesOf({ judge: onJudge, variables: VARIABLES })).toEqual([]);
+    expect(judgeOfEvaluator({ id: "evaluator_1", type, config, engine })).toMatchObject({
+      kind: "editable",
+      judge: { engine: "llm_judge", llmModel: "langwatch/judge-preview", decisionModel: "" },
+    });
+  });
+
   it("opens as a Decision model where it asks questions of its own, so a save keeps them", () => {
     const questions = [{ id: "question_1", kind: "boolean", instructions: "Did it ask?" }];
     expect(saved({ questions })).toMatchObject({

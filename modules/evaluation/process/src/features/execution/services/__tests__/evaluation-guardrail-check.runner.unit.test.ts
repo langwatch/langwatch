@@ -97,6 +97,7 @@ function guardrailsOver({
       isRouted: unused("judgeRouting.isRouted"),
       isInstantRouted: unused("judgeRouting.isInstantRouted"),
       isHostedOff: unused("judgeRouting.isHostedOff"),
+      isLangWatchJudgeOn: unused("judgeRouting.isLangWatchJudgeOn"),
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),

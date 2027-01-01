@@ -60,6 +60,19 @@ describe("EvaluationJudgeRoutingService", () => {
     });
   });
 
+  it("reads whether the organization has LangWatch Judge", async () => {
+    const { routing, isEnabled } = buildRouting();
+
+    await expect(
+      routing.isLangWatchJudgeOn({ projectId: "proj-1", organizationId: "org-1" }),
+    ).resolves.toBe(true);
+    expect(isEnabled).toHaveBeenCalledWith("release_langwatch_judge_preview", {
+      kind: "project",
+      projectId: "proj-1",
+      organizationId: "org-1",
+    });
+  });
+
   it("never reads the hosted switch for a project with no organization", async () => {
     const { routing, isEnabled } = buildRouting();
 

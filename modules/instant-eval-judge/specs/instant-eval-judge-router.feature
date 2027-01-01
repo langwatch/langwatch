@@ -1079,6 +1079,21 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And the flag is read for the project within its organization, so an organization rule applies
 
   @unit
+  Scenario: An LLM judge on LangWatch Judge (preview) is answered and billed as that model
+    Given an organization that has LangWatch Judge (preview)
+    And an LLM judge evaluation whose model is LangWatch Judge (preview)
+    When it runs, whatever the router flag and the project's own decision model say
+    Then the judge call carries the route for the "scenario_judge" job
+    And its spend row names LangWatch Judge, not LangWatch Evals
+
+  @unit
+  Scenario: An LLM judge on LangWatch Judge (preview) never runs on another model
+    Given an LLM judge evaluation saved on LangWatch Judge (preview)
+    When it runs in an organization that does not have it, or that is kept on the hosted classifier
+    Then no model is called
+    And its result is an error, which says LangWatch Judge (preview) is not turned on where that is why
+
+  @unit
   Scenario: LangWatch Instant's own id and its earlier one each keep their route
     Given a pass or fail, a score or a category judge, run on a trace or as a guardrail
     When it is on "langwatch/instant-preview"

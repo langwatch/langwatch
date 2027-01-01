@@ -18,7 +18,7 @@ import {
   type JudgeExample,
   type JudgeExamplesChange,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 
 import { saysTheSame } from "./evaluator-version.rules.ts";
 
@@ -76,7 +76,7 @@ export function withChangedExamples({
     type,
     config,
     engine: stored,
-    isDecisionModel: isDecisionModelId,
+    isDecisionModel: isInstantEvalJudgedModelId,
   });
   if (read.kind !== "engine" || !isJudgeEngine(read.engine)) {
     if (change.add.length > 0) throw new EvaluatorExamplesUnavailableError(evaluatorId);

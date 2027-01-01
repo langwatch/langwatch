@@ -154,6 +154,7 @@ function executionService(): EvaluationExecutionService {
       isRouted: async () => false,
       isInstantRouted: async () => false,
       isHostedOff: async () => false,
+      isLangWatchJudgeOn: async () => false,
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),

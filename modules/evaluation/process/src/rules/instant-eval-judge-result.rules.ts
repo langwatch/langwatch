@@ -4,7 +4,10 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
-import { INSTANT_EVAL_LIMIT_REACHED_CODE } from "@langwatch/evaluation-contract";
+import {
+  INSTANT_EVAL_LIMIT_REACHED_CODE,
+  LANGWATCH_JUDGE_OFF_CODE,
+} from "@langwatch/evaluation-contract";
 import type {
   EvaluationResult,
   EvaluationResultError,
@@ -295,6 +298,15 @@ export function instantEvalRefusalResultOf({
     return errorResultOf({ code: INSTANT_EVAL_LIMIT_REACHED_CODE, message: LIMIT_REACHED_MESSAGE });
   }
   return errorResultOf({ code, message });
+}
+
+/** A judge on LangWatch Judge (preview) where the organization no longer has it. */
+export function langWatchJudgeOffResultOf(): SingleEvaluationResult {
+  return errorResultOf({
+    code: LANGWATCH_JUDGE_OFF_CODE,
+    message:
+      "LangWatch Judge (preview) is not turned on for this organization. Pick another model for this judge or contact LangWatch.",
+  });
 }
 
 function errorResultOf({

@@ -88,6 +88,7 @@ function setup({ enabled = true }: { enabled?: boolean } = {}) {
       isRouted: async () => false,
       isInstantRouted: async () => false,
       isHostedOff: async () => false,
+      isLangWatchJudgeOn: async () => false,
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects,

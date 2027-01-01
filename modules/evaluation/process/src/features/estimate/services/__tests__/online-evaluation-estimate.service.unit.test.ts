@@ -37,6 +37,8 @@ import {
   estimateModelCost,
   isOwnDecisionModelId,
   LANGWATCH_EVALS_MODEL_ID,
+  LANGWATCH_JUDGE_MODEL_ID,
+  getLangWatchListedCallUsd,
   type ModelCost,
   type ModelCostEstimateInput,
   ModelProviderApi,
@@ -1037,6 +1039,46 @@ describe("OnlineEvaluationEstimateService", () => {
         expect(await service.estimate(inputOf({ engine }), BY)).toEqual(off);
         expect(resolvedModels).toEqual([]);
         expect(routedCalls).toEqual([]);
+      });
+    });
+
+    describe("given the draft is on LangWatch Judge", () => {
+      const engine = {
+        kind: "decision",
+        model: LANGWATCH_JUDGE_MODEL_ID,
+        prompt: "Is it polite?",
+      } as const;
+
+      /** @scenario "A draft on LangWatch Judge is priced at its listed price" */
+      it("prices the call at the listed price for its size, whatever the router says", async () => {
+        const { service, estimatedCalls, routedCalls } = serviceOf({
+          flagsOn: ["release_langwatch_judge_preview", "release_instant_evals_judge_router"],
+        });
+        const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
+        const inputTokens = estimate.pricing.tokensPerCall ?? 0;
+
+        expect(inputTokens).toBeGreaterThan(1_000);
+        expect(estimate.pricing).toMatchObject({
+          basis: "decision_rate",
+          detail: "routed_judge_price",
+        });
+        expect(estimate.costPerCallUsd).toBe(
+          getLangWatchListedCallUsd({ id: LANGWATCH_JUDGE_MODEL_ID, inputTokens }),
+        );
+        expect(estimatedCalls).toEqual([]);
+        expect(routedCalls).toEqual([]);
+      });
+
+      /** @scenario "A draft no hosted model may answer has no price" */
+      it.each([
+        { flagsOn: [] as string[] },
+        { flagsOn: ["release_langwatch_judge_preview", INSTANT_EVALS_HOSTED_DISABLED_FLAG] },
+      ])("has no price where the organization does not have it, with $flagsOn", async (given) => {
+        const { service } = serviceOf(given);
+        const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
+
+        expect(estimate.pricing).toMatchObject({ basis: "unpriced", detail: "hosted_off" });
+        expect(estimate.costPerDayUsd).toBeNull();
       });
     });
 

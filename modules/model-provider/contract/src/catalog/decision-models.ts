@@ -333,6 +333,25 @@ export function findLangWatchHostedModel(id: string): LangWatchHostedModel | und
   return LANGWATCH_HOSTED_MODELS.find((model) => model.id === id || model.aliases.includes(id));
 }
 
+/**
+ * What a typical call to a hosted model is listed at, by its input size. Only a model of
+ * LangWatch's that is priced by the token has such a price.
+ */
+export function getLangWatchListedCallUsd({
+  id,
+  inputTokens,
+}: {
+  id: string;
+  inputTokens: number;
+}): number {
+  const price = findLangWatchHostedModel(id)?.listedPrice;
+  if (price?.unit !== "tokens") throw new Error(`${id} is not listed at a price per token`);
+  const tier = price.tiers?.find(
+    ({ belowInputTokens }) => belowInputTokens === undefined || inputTokens < belowInputTokens,
+  );
+  return (inputTokens * (tier ?? price).inputUsdPer1M) / 1_000_000;
+}
+
 /** The one feature the `INSTANT_EVALS` role carries. */
 export const INSTANT_EVAL_DECISION_FEATURE_KEY = "instant_eval.judge";
 
@@ -625,6 +644,14 @@ export function isOfferedDecisionModel(entry: DecisionModelEntry): boolean {
 
 export function isDecisionModelId(id: string): boolean {
   return findDecisionModel(id) !== undefined;
+}
+
+/**
+ * Whether LangWatch's Instant Evals judge answers an LLM judge naming this id, never a chat model
+ * of the project: a decision model, or LangWatch Judge (preview).
+ */
+export function isInstantEvalJudgedModelId(id: string): boolean {
+  return isDecisionModelId(id) || isLangWatchJudgeModelId(id);
 }
 
 /** Whether a stored column value runs on the organization's own key. */

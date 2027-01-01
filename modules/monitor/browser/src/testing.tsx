@@ -52,6 +52,7 @@ export class FakeMonitorHost extends MonitorHostApi {
       timeZone?: string;
       editorEnabled?: boolean;
       judgeRouted?: boolean;
+      langWatchJudgeOn?: boolean;
     } = {},
   ) {
     super();
@@ -90,6 +91,10 @@ export class FakeMonitorHost extends MonitorHostApi {
 
   isJudgeRouted(): boolean | undefined {
     return this.options.judgeRouted ?? false;
+  }
+
+  isLangWatchJudgeOn(): boolean | undefined {
+    return this.options.langWatchJudgeOn ?? false;
   }
 
   openOverlay(request: MonitorOverlayRequest): void {

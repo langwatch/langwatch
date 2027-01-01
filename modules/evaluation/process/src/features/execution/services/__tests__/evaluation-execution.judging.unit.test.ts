@@ -12,11 +12,13 @@ import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
   instantEvalSkipped,
   INSTANT_EVAL_JUDGE_MODEL_ID,
+  INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
 } from "@langwatch/instant-eval-judge-contract";
 import {
   LANGWATCH_EVALS_MODEL_ID,
+  LANGWATCH_JUDGE_MODEL_ID,
   type DecisionModelResolution,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
@@ -67,6 +69,7 @@ function buildService({
   decisionModel = { kind: "langwatch" },
   isRouted = false,
   isHostedOff = false,
+  isLangWatchJudgeOn = false,
   isInstantRouted = false,
   isEveryCallRouted = false,
   searchCall = { outcome: "routed", ceilingNanoUsd: 1_000 },
@@ -77,6 +80,7 @@ function buildService({
   decisionModel?: DecisionModelResolution;
   isRouted?: boolean;
   isHostedOff?: boolean;
+  isLangWatchJudgeOn?: boolean;
   isInstantRouted?: boolean | Error;
   isEveryCallRouted?: boolean;
   searchCall?: Awaited<ReturnType<InstantEvalJudgeApi["routedSearchCall"]>>;
@@ -140,6 +144,7 @@ function buildService({
     judgeRouting: {
       isRouted: isRoutedSpy,
       isHostedOff: isHostedOffSpy,
+      isLangWatchJudgeOn: async () => isLangWatchJudgeOn,
       isInstantRouted: isInstantRoutedSpy,
     },
     monitorJudgments,
@@ -633,6 +638,43 @@ describe("EvaluationExecutionService with the judge router", () => {
       });
       expect(calls[0]?.route).toEqual({ job: "llm_judge" });
       expect(calls[0]?.decisionModel).toBeUndefined();
+    });
+  });
+
+  describe("given the judge runs on LangWatch Judge (preview)", () => {
+    /** @scenario "An LLM judge on LangWatch Judge (preview) is answered and billed as that model" */
+    it("asks for it by name, whatever the router flag and the project's own model say", async () => {
+      const { service, calls, isRouted, resolveDecisionModel } = buildService({
+        isLangWatchJudgeOn: true,
+        isRouted: true,
+      });
+
+      const result = await runBooleanJudge(service, LANGWATCH_JUDGE_MODEL_ID);
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({
+        route: { job: "scenario_judge" },
+        spendModel: INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL,
+      });
+      expect(calls[0]?.decisionModel).toBeUndefined();
+      expect(resolveDecisionModel).not.toHaveBeenCalled();
+      expect(isRouted).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "An LLM judge on LangWatch Judge (preview) never runs on another model" */
+    it("is an error that names it where the organization does not have it", async () => {
+      const { service, judge, evaluate } = buildService({ isLangWatchJudgeOn: false });
+
+      const result = await runBooleanJudge(service, LANGWATCH_JUDGE_MODEL_ID);
+
+      expect(judge).not.toHaveBeenCalled();
+      expect(evaluate).not.toHaveBeenCalled();
+      expect(result.status).toBe("error");
+      const error = result.status === "error" ? result.error : "";
+      expect(evaluatorResultErrorTextOf({ details: error })).toContain(
+        "LangWatch Judge (preview) is not turned on for",
+      );
     });
   });
 

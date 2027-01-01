@@ -215,6 +215,7 @@ function setup({
       isRouted: async () => false,
       isInstantRouted: async () => false,
       isHostedOff: async () => false,
+      isLangWatchJudgeOn: async () => false,
     },
     media: judgeFiles(),
     monitorJudgments: notKeptMonitorJudgments(),

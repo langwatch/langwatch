@@ -4,13 +4,16 @@
  * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
-import type {
-  InstantEvalJudgeApi,
-  InstantEvalJudgeRouteRequest,
+import {
+  estimateInstantEvalRequestTokens,
+  type InstantEvalJudgeApi,
+  type InstantEvalJudgeRouteRequest,
 } from "@langwatch/instant-eval-judge-contract";
 import {
   customRateAttributesOf,
   inputAudioUsageAttributesOf,
+  isLangWatchJudgeModelId,
+  getLangWatchListedCallUsd,
   type ModelCostRate,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
@@ -39,8 +42,8 @@ export type OnlineEvaluationEstimatePricingDeps = Readonly<{
   >;
   /** The judge's own routing rule, so a call is priced as routed only when it would be. */
   routes: Pick<EvaluationJudgeRouteService, "routingOf">;
-  /** Whether LangWatch's hosted model is off for the organization, which skips the call. */
-  judgeRouting: Pick<EvaluationJudgeRouting, "isHostedOff">;
+  /** Whether the organization has the hosted model; a call to one it has not is never made. */
+  judgeRouting: Pick<EvaluationJudgeRouting, "isHostedOff" | "isLangWatchJudgeOn">;
   /** What the judge's own route would charge a call, so the estimate matches the charge. */
   judges: Pick<InstantEvalJudgeApi, "routedJudgeEstimate">;
   projects: Pick<ProjectApi, "findOrganizationId">;
@@ -99,6 +102,9 @@ export class OnlineEvaluationEstimatePricingService {
   > {
     if (engine.kind !== "decision") return undefined;
     const call = estimatedDecisionCallOf({ engine, textBytes });
+    if (engine.model !== undefined && isLangWatchJudgeModelId(engine.model)) {
+      return this.#langWatchJudgeOf({ projectId, model: engine.model, call });
+    }
     const chosen = await this.#routeOf({ projectId, model: engine.model, call });
     if (typeof chosen === "string") return chosen;
     try {
@@ -113,6 +119,33 @@ export class OnlineEvaluationEstimatePricingService {
       );
       return undefined;
     }
+  }
+
+  /** LangWatch Judge (preview) at its listed price, where the organization has it. */
+  async #langWatchJudgeOf({
+    projectId,
+    model,
+    call,
+  }: {
+    projectId: string;
+    model: string;
+    call: ReturnType<typeof estimatedDecisionCallOf>;
+  }): Promise<UnpricedDecision | Readonly<{ priceUsd: number; judgedTokens: number }>> {
+    const judgedTokens = estimateInstantEvalRequestTokens(call);
+    const priceUsd = getLangWatchListedCallUsd({ id: model, inputTokens: judgedTokens });
+    const { judgeRouting, projects } = this.deps;
+    try {
+      const organizationId = await projects.findOrganizationId(projectId);
+      const flags = { projectId, organizationId };
+      if (await judgeRouting.isHostedOff(flags)) return "hosted_off";
+      if (!(await judgeRouting.isLangWatchJudgeOn(flags))) return "hosted_off";
+    } catch (error) {
+      logger.warn(
+        { projectId, error },
+        "Could not read whether the organization has LangWatch Judge; pricing the call as if it had",
+      );
+    }
+    return { priceUsd, judgedTokens };
   }
 
   /** The route by the judge's own rule (ADR-190 decision 18); a read that fails sends none. */

@@ -18,7 +18,7 @@ import { ProviderModelSelector } from "@langwatch/design-system/provider-model-s
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { EvaluatorJudgeResultType } from "@langwatch/evaluator-contract";
 import { ModelSelectorToken } from "@langwatch/model-provider-client";
-import { allModelOptions } from "@langwatch/model-provider-contract";
+import { allModelOptions, isLangWatchJudgeModelId } from "@langwatch/model-provider-contract";
 import {
   engineTileOf,
   isExactCheck,
@@ -55,6 +55,8 @@ import {
   decisionModelRowsOf,
   decisionModelsListedOf,
   EVALS_JUDGE_MODEL,
+  LANGWATCH_JUDGE_MODEL,
+  LANGWATCH_JUDGE_OFF,
   HOSTED_DECISION_MODEL,
   shownDecisionModelOf,
 } from "../../model/decision-models.ts";
@@ -183,11 +185,18 @@ function LlmModelField({
   resultType: ReactNode;
   price?: string | undefined;
 }) {
-  const evals = useEvalsJudgeModel({ projectId, enabled: true });
+  const offered = useEvalsJudgeModel({ projectId, enabled: true });
+  const isJudgeOff = useMonitorHost().isLangWatchJudgeOn() === false;
   // A judge saved on LangWatch's model keeps it in the list where it is not offered any more.
-  const builtInModels = evals.isOffered || isOwnModelJudge(judge) ? [EVALS_JUDGE_MODEL] : [];
+  const isOnJudge = isLangWatchJudgeModelId(judge.llmModel);
+  const isOnEvals = isOwnModelJudge(judge) && !isOnJudge;
+  const builtInModels = [
+    ...(offered.isOffered || isOnEvals ? [EVALS_JUDGE_MODEL] : []),
+    ...(offered.isLangWatchJudgeOffered || isOnJudge ? [LANGWATCH_JUDGE_MODEL] : []),
+  ];
+  const problem = error ?? (isOnJudge && isJudgeOff ? LANGWATCH_JUDGE_OFF : undefined);
   return (
-    <RowField label="Model" invalid={!!error}>
+    <RowField label="Model" invalid={!!problem}>
       {defaultModel.status === "loading" && (
         <Skeleton height="32px" width="260px" data-testid="llm-model-loading" />
       )}
@@ -240,7 +249,7 @@ function LlmModelField({
           An LLM judge calls a model from your own provider. Add one in Model providers.
         </Text>
       )}
-      {error && <Field.ErrorText>{error}</Field.ErrorText>}
+      {problem && <Field.ErrorText>{problem}</Field.ErrorText>}
     </RowField>
   );
 }

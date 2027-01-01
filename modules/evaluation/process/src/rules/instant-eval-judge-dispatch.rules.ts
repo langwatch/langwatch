@@ -6,8 +6,9 @@
 
 import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
 import {
-  isDecisionModelId,
+  isInstantEvalJudgedModelId,
   isJudgeRoutedModelId,
+  isLangWatchJudgeModelId,
   isOwnDecisionModelId,
 } from "@langwatch/model-provider-contract";
 
@@ -37,11 +38,13 @@ export function instantEvalJudgeOf({
       judge: InstantEvalJudge;
       decisionModel?: string | undefined;
       isRoutable?: true;
+      isLangWatchJudge?: true;
     }
   | { kind: "runs_as_today" } {
   if (!settings) return { kind: "runs_as_today" };
   const { model } = settings;
-  if (typeof model !== "string" || !isDecisionModelId(model)) return { kind: "runs_as_today" };
+  if (typeof model !== "string" || !isInstantEvalJudgedModelId(model))
+    return { kind: "runs_as_today" };
   const picked = instantEvalJudgePickOf(model);
 
   const prompt = textOr({
@@ -85,14 +88,16 @@ export function instantEvalJudgeOf({
 
 /**
  * An own model is carried for the resolver; LangWatch Evals (preview) only marks the judge as
- * routable.
+ * routable, and LangWatch Judge (preview) is asked for by name.
  */
 export function instantEvalJudgePickOf(model: string): {
   decisionModel?: string;
   isRoutable?: true;
+  isLangWatchJudge?: true;
 } {
   if (isOwnDecisionModelId(model)) return { decisionModel: model };
   if (isJudgeRoutedModelId(model)) return { isRoutable: true };
+  if (isLangWatchJudgeModelId(model)) return { isLangWatchJudge: true };
   return {};
 }
 

@@ -13,6 +13,12 @@ import {
 } from "../decision-models.ts";
 
 describe("modelNameOf", () => {
+  it("names LangWatch Judge (preview) whether or not the router answers", () => {
+    const modelId = "langwatch/judge-preview";
+    expect(modelNameOf({ modelId, isJudgeRouted: true })).toBe("LangWatch Judge (preview)");
+    expect(modelNameOf({ modelId, isJudgeRouted: false })).toBe("LangWatch Judge (preview)");
+  });
+
   /** @scenario "A LangWatch model reads by its product name with the LangWatch logo" */
   it.each([
     ["langwatch/instant-preview", "LangWatch Instant (preview)", "LangWatch Instant (preview)"],

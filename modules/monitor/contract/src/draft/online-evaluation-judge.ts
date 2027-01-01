@@ -31,7 +31,11 @@ import {
   requiredPromptVariablesOf,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId, LANGWATCH_EVALS_MODEL_ID } from "@langwatch/model-provider-contract";
+import {
+  isDecisionModelId,
+  isInstantEvalJudgedModelId,
+  LANGWATCH_EVALS_MODEL_ID,
+} from "@langwatch/model-provider-contract";
 
 import { isReservedInPython, requiredCodeParametersOf } from "./online-evaluation-code-names.ts";
 import {
@@ -373,7 +377,7 @@ const JUDGE_SETTING_KEYS = ["model", "prompt", "messages", "categories", "min", 
 
 /** Whether an LLM judge runs on LangWatch's own model, which reads one prompt and no messages. */
 export function isOwnModelJudge({ engine, llmModel }: JudgeDraft): boolean {
-  return engine === "llm_judge" && isDecisionModelId(llmModel);
+  return engine === "llm_judge" && isInstantEvalJudgedModelId(llmModel);
 }
 
 /** Whether the judge sends its messages: an LLM judge in messages mode. */
@@ -965,7 +969,7 @@ export function judgeOfEvaluator(evaluator: {
     type: evaluator.type,
     config: evaluator.config,
     engine: evaluator.engine,
-    isDecisionModel: isDecisionModelId,
+    isDecisionModel: isInstantEvalJudgedModelId,
   });
   const engine: EvaluatorEngine | null = reading.kind === "engine" ? reading.engine : null;
   if (hasDescribedReasons(engine)) {
@@ -980,7 +984,10 @@ export function judgeOfEvaluator(evaluator: {
       ...pickedModelOf({ model, engine }),
       resultType,
       prompt,
-      ...messagesModeOf({ isDecision: isDecisionModelId(model), settings: config.settings }),
+      ...messagesModeOf({
+        isDecision: isInstantEvalJudgedModelId(model),
+        settings: config.settings,
+      }),
       categories,
       failOn: storedFailOn ?? (resultType === "pass_fail" ? ["false"] : []),
       scoreMin,
@@ -1328,7 +1335,8 @@ function exactEvaluatorWriteOf(
 /** A saved evaluator as a test runs it; nothing of it is ever written back. */
 function savedWriteOf(saved: SavedEvaluator | null): JudgeWrite {
   const config = recordOf(saved?.config);
-  const reading = saved && readEvaluatorEngine({ ...saved, isDecisionModel: isDecisionModelId });
+  const reading =
+    saved && readEvaluatorEngine({ ...saved, isDecisionModel: isInstantEvalJudgedModelId });
   const evaluatorType = saved ? savedRunTypeOf(saved) : "";
   return {
     type: saved?.type === "code" ? "code" : "evaluator",

@@ -23,7 +23,7 @@ import {
   type EvaluatorJudgeEngine,
   type JudgeScoreRange,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 
 /** The judge an online evaluation runs, or that its evaluator is no judge. */
 export type ReviewedJudge =
@@ -42,7 +42,12 @@ const NO_JUDGE: ReviewedJudge = { kind: "no_judge" };
 export function reviewedJudgeOf(evaluator: Evaluator | null | undefined): ReviewedJudge {
   if (!evaluator) return NO_JUDGE;
   const { type, config, engine } = evaluator;
-  const read = readEvaluatorEngine({ type, config, engine, isDecisionModel: isDecisionModelId });
+  const read = readEvaluatorEngine({
+    type,
+    config,
+    engine,
+    isDecisionModel: isInstantEvalJudgedModelId,
+  });
   if (read.kind !== "engine" || !isJudgeEngine(read.engine)) return NO_JUDGE;
   const { resultType } = read.engine;
   const settings = judgeSettingsOfConfig({ resultType, config });

@@ -153,7 +153,8 @@ export class InstantEvalJudgeService {
     const admission = await this.admit({
       projectId,
       isRouted: route !== undefined,
-      needsLlm,
+      // LangWatch Judge is never answered by the classifier, whoever asks it.
+      needsLlm: needsLlm || route?.job === "scenario_judge",
       checksFreeBudget: billedAs === undefined,
     });
     if (admission.outcome === "refused") return admission;

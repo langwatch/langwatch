@@ -109,6 +109,7 @@ function buildService({ flag = true, output }: { flag?: boolean; output?: string
       isRouted: async () => false,
       isInstantRouted: async () => false,
       isHostedOff: async () => false,
+      isLangWatchJudgeOn: async () => false,
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects,

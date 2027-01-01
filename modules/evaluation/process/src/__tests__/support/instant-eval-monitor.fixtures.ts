@@ -75,6 +75,7 @@ export function buildInstantEvalMonitor({
     isRouted: async () => false,
     isInstantRouted: async () => false,
     isHostedOff: async () => false,
+    isLangWatchJudgeOn: async () => false,
   },
   projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
   plans,

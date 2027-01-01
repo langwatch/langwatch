@@ -1,6 +1,7 @@
 /**
- * Whether an LLM judge may pick LangWatch Evals (preview), LangWatch's own judge: where the hosted
- * models are released and the judge router answers for this organization.
+ * Which of LangWatch's own models an LLM judge may pick, where the hosted models are released:
+ * LangWatch Evals (preview) where the judge router answers for this organization, and LangWatch
+ * Judge (preview) where the organization has it.
  */
 import { useMonitorHost } from "../model/monitor-host.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -11,15 +12,27 @@ export function useEvalsJudgeModel({
 }: {
   projectId: string;
   enabled: boolean;
-}): { isOffered: boolean; isLoading: boolean } {
+}): {
+  /** LangWatch Evals (preview). */
+  isOffered: boolean;
+  /** LangWatch Judge (preview). */
+  isLangWatchJudgeOffered: boolean;
+  /** Whether it is still unknown if LangWatch Evals is offered. */
+  isLoading: boolean;
+} {
   const host = useMonitorHost();
   const isRouted = host.isJudgeRouted();
+  const isJudgeOn = host.isLangWatchJudgeOn();
   // The hosted models' release is read with `analytics:view`; without it none is offered.
-  const canRead = enabled && isRouted !== false && host.hasPermission("analytics:view");
+  const isAnyOn = isRouted !== false || isJudgeOn !== false;
+  const canRead = enabled && isAnyOn && host.hasPermission("analytics:view");
   const access = monitorApi.instantEval.access.useQuery({ projectId }, { enabled: canRead });
-  if (!canRead) return { isOffered: false, isLoading: false };
+  if (!canRead) return { isOffered: false, isLangWatchJudgeOffered: false, isLoading: false };
+  const isReleased = access.data?.hostedReleased === true;
+  const isReading = !access.data && !access.isError;
   return {
-    isOffered: isRouted === true && access.data?.hostedReleased === true,
-    isLoading: isRouted === undefined || (!access.data && !access.isError),
+    isOffered: isRouted === true && isReleased,
+    isLangWatchJudgeOffered: isJudgeOn === true && isReleased,
+    isLoading: isRouted === undefined || (isRouted && isReading),
   };
 }

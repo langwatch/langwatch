@@ -5,7 +5,7 @@
  */
 import { HandledError } from "@langwatch/handled-error";
 import {
-  isDecisionModelId,
+  isInstantEvalJudgedModelId,
   isShutDownFor,
   type ModelProviderApi,
   type ModelProviderExecution,
@@ -34,7 +34,7 @@ export class EvaluationProjectChatModelsService {
 
   /** Whether a chat model still answers and one of the project's providers serves it. */
   async canCall(model: string): Promise<boolean> {
-    if (!model || isDecisionModelId(model)) return false;
+    if (!model || isInstantEvalJudgedModelId(model)) return false;
     const providers = await this.providers();
     if (isShutDownFor({ model, providers })) return false;
     const { models, projectId } = this.deps;

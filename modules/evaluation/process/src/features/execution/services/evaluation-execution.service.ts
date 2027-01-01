@@ -442,6 +442,7 @@ export class EvaluationExecutionService {
       judge: dispatch.judge,
       ...(dispatch.decisionModel === undefined ? {} : { decisionModel: dispatch.decisionModel }),
       ...(dispatch.isRoutable ? { isRoutable: true } : {}),
+      ...(dispatch.isLangWatchJudge ? { isLangWatchJudge: true } : {}),
       droppedCategories,
     });
   }

@@ -20,7 +20,12 @@ export type EditModelProviderFormProps = {
 };
 
 /** A model LangWatch serves itself, offered without a provider of the project's own. */
-export type LentBuiltInModel = { value: string; label: string };
+export type LentBuiltInModel = {
+  value: string;
+  label: string;
+  /** One line under the name in the picker, saying what the model is for. */
+  description?: string;
+};
 
 /** What a screen hands model-provider's display of one chosen model. */
 export type ModelDisplayProps = {

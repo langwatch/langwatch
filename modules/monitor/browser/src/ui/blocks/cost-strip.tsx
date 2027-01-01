@@ -7,6 +7,7 @@ import { HStack, Separator, Skeleton, Text, VStack } from "@langwatch/design-sys
 import type { ReactNode } from "react";
 
 import type { CostEstimate, KeptCounts } from "../../behavior/use-online-evaluation-estimate.ts";
+import { LANGWATCH_JUDGE_MODEL } from "../../model/decision-models.ts";
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
 import { CostHelp } from "../elements/cost-help.tsx";
 import { LangyLight } from "../elements/langy-light.tsx";
@@ -125,11 +126,21 @@ const WITHHELD_NOTE = {
 } as const;
 
 /** Why there is no cost to show, said on the strip; nothing while there is one or it is coming. */
-function problemOf(estimate: CostEstimate): string | undefined {
+function problemOf({
+  estimate,
+  modelName,
+}: {
+  estimate: CostEstimate;
+  modelName: string;
+}): string | undefined {
   switch (estimate.status) {
     case "estimated": {
       if (estimate.withheld) return WITHHELD_NOTE[estimate.withheld];
-      return estimate.engine && SKIPPED_NOTE[estimate.estimate.pricing.detail ?? ""];
+      const { detail } = estimate.estimate.pricing;
+      if (detail === "hosted_off" && modelName === LANGWATCH_JUDGE_MODEL.label) {
+        return `${modelName} is not turned on for this organization`;
+      }
+      return estimate.engine && SKIPPED_NOTE[detail ?? ""];
     }
     case "refused":
       return estimate.message;
@@ -148,7 +159,7 @@ function helpOf({
   estimate: CostEstimate;
   modelName: string;
 }): string | undefined {
-  if (problemOf(estimate) !== undefined) return undefined;
+  if (problemOf({ estimate, modelName }) !== undefined) return undefined;
   switch (estimate.status) {
     case "estimated": {
       const counted = `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`;
@@ -191,7 +202,7 @@ export function CostStrip({
   const cached = promptCacheShareText(promptCacheShare);
   const isLoading = estimate.status === "counting";
   const empty = "None yet";
-  const problem = problemOf(estimate);
+  const problem = problemOf({ estimate, modelName });
   const help = helpOf({ estimate, modelName });
 
   return (

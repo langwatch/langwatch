@@ -20,12 +20,15 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId, type SavedModelNotice } from "@langwatch/model-provider-contract";
+import {
+  isInstantEvalJudgedModelId,
+  type SavedModelNotice,
+} from "@langwatch/model-provider-contract";
 import { batchItemOf } from "@langwatch/monitor-contract/draft";
 import { Temporal, toEpochMs } from "@langwatch/time";
 import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
-import { EVALS_JUDGE_MODEL } from "./decision-models.ts";
+import { EVALS_JUDGE_MODEL, LANGWATCH_JUDGE_MODEL } from "./decision-models.ts";
 import { reasonTextOf, skipDetailOf, skipWaitsForRaise } from "./online-evaluation-skip-words.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
@@ -110,7 +113,7 @@ export function engineBadgeOf({
     config: evaluator ? evaluator.config : { evaluatorType: checkType },
     engine: evaluator?.engine,
     workflowId: evaluator?.workflowId ?? null,
-    isDecisionModel: isDecisionModelId,
+    isDecisionModel: isInstantEvalJudgedModelId,
   });
   if (read.kind !== "engine") return null;
   if (
@@ -127,14 +130,16 @@ export function engineBadgeOf({
   if (engine.kind === "specialised" && PLAIN_CHECK_TYPES.has(engine.evaluatorType)) {
     return engineBadgeOfKind("query");
   }
-  // LangWatch Evals answers as a decision model and is picked as an LLM judge.
-  if (
-    engine.kind === "decision" &&
-    evaluationModelsOf(evaluator).includes(EVALS_JUDGE_MODEL.value)
-  ) {
+  // LangWatch Evals and Judge answer as a decision model and are picked as an LLM judge.
+  if (engine.kind === "decision" && evaluationModelsOf(evaluator).some(isPickedAsLlmJudge)) {
     return engineBadgeOfKind("llm_judge");
   }
   return engineBadgeOfKind(engineRunsCode(engine) ? "code" : engine.kind);
+}
+
+/** Whether an LLM judge, never a Decision model, is where this model is picked. */
+function isPickedAsLlmJudge(model: string): boolean {
+  return model === EVALS_JUDGE_MODEL.value || model === LANGWATCH_JUDGE_MODEL.value;
 }
 
 /** The models an evaluation's evaluator calls, which its own settings name at run time. */
@@ -155,7 +160,7 @@ export function matchReadingOf(
     config: evaluator.config,
     engine: evaluator.engine,
     workflowId: evaluator.workflowId ?? null,
-    isDecisionModel: isDecisionModelId,
+    isDecisionModel: isInstantEvalJudgedModelId,
   });
   if (read.kind !== "engine" || read.engine.kind !== "query") return undefined;
   return read.engine.resultType === "matched"

@@ -301,8 +301,14 @@ Feature: Cost strip for a draft online evaluation
       Then each question it does not name is priced with the prompt as its text
 
     @unit
+    Scenario: A draft on LangWatch Judge is priced at its listed price
+      Given an organization that has LangWatch Judge, and a draft whose LLM judge runs on it
+      When the estimate of the draft is asked for
+      Then the call is priced at what LangWatch Judge lists for a call of that size
+
+    @unit
     Scenario: A draft no hosted model may answer has no price
-      Given LangWatch's hosted model is switched off for the organization
+      Given LangWatch's hosted model, or the LangWatch Judge the draft names, is off for the organization
       When the estimate of a draft on it is asked for, from the editor, over REST or for a backfill
       Then the cost reads as unpriced and says hosted models are off, because a run is skipped
       And the matches and calls are still counted

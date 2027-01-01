@@ -13,8 +13,11 @@ import {
 import {
   findDecisionModel,
   isLangWatchDecisionModelId,
+  isLangWatchJudgeModelId,
   LANGWATCH_DECISION_MODEL_ID,
   LANGWATCH_EVALS_MODEL_ID,
+  LANGWATCH_JUDGE_MODEL_ID,
+  LANGWATCH_MODEL_CLAIMS,
   type BuiltInModel,
 } from "@langwatch/model-provider-contract";
 
@@ -40,6 +43,13 @@ export const EVALS_PREVIEW_BUILT_IN_MODEL: BuiltInModel = {
 const INSTANT_PREVIEW_SHOWN: BuiltInModel = {
   value: LANGWATCH_DECISION_MODEL_ID,
   label: "LangWatch Instant (preview)",
+};
+
+/** LangWatch Judge (preview), listed here only for a judge already saved on it. */
+const JUDGE_PREVIEW_BUILT_IN_MODEL: BuiltInModel = {
+  value: LANGWATCH_JUDGE_MODEL_ID,
+  label: "LangWatch Judge (preview)",
+  description: LANGWATCH_MODEL_CLAIMS.judge,
 };
 
 const NONE: readonly BuiltInModel[] = [];
@@ -88,7 +98,9 @@ export function useInstantEvalJudgeModels({
   const offered = isJudgeRouted ? EVALS_PREVIEW_BUILT_IN_MODEL : INSTANT_EVALS_BUILT_IN_MODEL;
   const keepsHosted = isLangWatchDecisionModelId(currentModel);
   const hosted = access.data?.hostedReleased || keepsHosted ? [offered] : NONE;
-  const builtInModels = own.length === 0 ? hosted : [...hosted, ...own];
+  const saved = isLangWatchJudgeModelId(currentModel) ? [JUDGE_PREVIEW_BUILT_IN_MODEL] : NONE;
+  const added = [...saved, ...own];
+  const builtInModels = added.length === 0 ? hosted : [...hosted, ...added];
 
   return {
     builtInModels,
