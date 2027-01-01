@@ -47,6 +47,7 @@ function catalogueWith({
   seeds,
   isEditorOn = true,
   monitored = [],
+  mappings,
   piiAccess = { kind: "available" },
   piiTerms = { kind: "charged", by: "checks_price", since: 0 },
 }: {
@@ -54,6 +55,8 @@ function catalogueWith({
   isEditorOn?: boolean;
   /** The evaluators that have an enabled guardrail monitor. */
   monitored?: string[];
+  /** How those monitors map the evaluator's variables. */
+  mappings?: EnabledGuardrailMonitor["mappings"];
   piiAccess?: PiiEvaluationAccess;
   piiTerms?: PiiCheckTerms["terms"];
 }) {
@@ -69,6 +72,7 @@ function catalogueWith({
           evaluatorId: id,
           checkType: checkTypeOf(id),
           parameters: {},
+          mappings,
         })),
   );
   const { repositories } = new MemoryGatewayRepositories(MemoryGatewayStore.create());
@@ -651,16 +655,18 @@ describe("GatewayGuardrailService", () => {
     const onMonitor = async ({
       check,
       monitor = {},
+      direction = "POST",
     }: {
       check: SeededEvaluator;
       monitor?: Partial<EnabledGuardrailMonitor>;
+      direction?: "PRE" | "POST";
     }) => {
       const catalogue = catalogueWith({
         seeds: { check },
         isEditorOn: false,
         monitored: ["check"],
       });
-      const { id } = await catalogue.create({ evaluatorId: "check", direction: "POST" });
+      const { id } = await catalogue.create({ evaluatorId: "check", direction });
       const [enabled] = await catalogue.listEnabledGuardrailMonitors({
         projectId: PROJECT_ID,
         evaluatorIds: ["check"],
@@ -691,6 +697,26 @@ describe("GatewayGuardrailService", () => {
         await expect(askAbout({ ...catalogue, after })).resolves.toEqual(isStopped ? named : []);
       }
     });
+
+    /** @scenario "A guardrail made on a monitor is named when nothing is left to read on its side" */
+    it.each([
+      { direction: "PRE" as const, reads: "input", isStopped: false },
+      { direction: "PRE" as const, reads: "output", isStopped: true },
+      { direction: "POST" as const, reads: "input", isStopped: true },
+      { direction: "POST" as const, reads: "output", isStopped: false },
+    ])(
+      "answers a $direction one whose check then reads only the $reads with $isStopped",
+      async ({ direction, reads, isStopped }) => {
+        const { catalogue, named } = await onMonitor({
+          check: { versions: [textCheck] },
+          direction,
+        });
+
+        await expect(askAbout({ ...catalogue, after: codeTaking(reads) })).resolves.toEqual(
+          isStopped ? named : [],
+        );
+      },
+    );
 
     /** @scenario "A guardrail made on a monitor follows the label of that monitor" */
     it("reads the version at the label of the monitor, while one is enabled", async () => {
@@ -863,6 +889,172 @@ describe("GatewayGuardrailService", () => {
       await expect(create({ evaluatorId: "judge" })).rejects.toMatchObject({
         code: "gateway_guardrail_evaluator_invalid",
       });
+    });
+  });
+
+  describe("when a guardrail on a monitor is put where its check has nothing to read", () => {
+    const mapped = (source: string) => ({ mapping: { text: { source } }, expansions: [] });
+    const readingText: SeededEvaluator["versions"][0] = {
+      ...codeEvaluator,
+      fields: [text("text")],
+    };
+    const requiring = (type: string, ...fields: string[]): SeededEvaluator["versions"][0] => ({
+      ...builtIn(type),
+      fields: fields.map(text),
+    });
+    const catalogueOn = ({
+      check,
+      mappings,
+      isEditorOn = false,
+    }: {
+      check: SeededEvaluator["versions"][0];
+      mappings?: EnabledGuardrailMonitor["mappings"];
+      isEditorOn?: boolean;
+    }) =>
+      catalogueWith({
+        seeds: { check: { versions: [check] }, fits: { versions: [builtIn("langevals/basic")] } },
+        isEditorOn,
+        monitored: ["check", "fits"],
+        mappings,
+      });
+    const refusedNaming = (field: string) => ({
+      code: "gateway_guardrail_variables_invalid",
+      meta: { fieldErrors: { [field]: [expect.any(String)] } },
+    });
+
+    const WRONG_SIDES = [
+      ["a check that requires the output", requiring("langevals/valid_format", "output"), "output"],
+      ["a check that requires the input", requiring("langevals/basic", "input"), "input"],
+      ["a judge that asks about the output", judgeAsking("Is {{output}} kind?"), "output"],
+      ["a judge that asks about the input", judgeAsking("Is {{input}} kind?"), "input"],
+    ] as const;
+    const wrongSideOf = (field: "input" | "output") => (field === "output" ? "PRE" : "POST");
+    const rightSideOf = (field: "input" | "output") => (field === "output" ? "POST" : "PRE");
+
+    /** @scenario "A guardrail on a monitor is refused where its check has nothing to read" */
+    it.each(WRONG_SIDES)("refuses a new one on %s", async (_name, check, field) => {
+      const { create } = catalogueOn({ check });
+
+      await expect(
+        create({ evaluatorId: "check", direction: wrongSideOf(field) }),
+      ).rejects.toMatchObject(refusedNaming(field));
+    });
+
+    /** @scenario "A guardrail on a monitor is refused where its check has nothing to read" */
+    it.each(["PRE", "POST", "STREAM_CHUNK"] as const)(
+      "refuses a check that requires an expected output on %s",
+      async (direction) => {
+        const check = requiring("langevals/similarity", "expected_output");
+
+        await expect(
+          catalogueOn({ check }).create({ evaluatorId: "check", direction }),
+        ).rejects.toMatchObject(refusedNaming("expected_output"));
+      },
+    );
+
+    /** @scenario "A guardrail on a monitor is refused where its check has nothing to read" */
+    it("refuses code whose monitor maps only the other side", async () => {
+      const { create } = catalogueOn({ check: readingText, mappings: mapped("output") });
+
+      await expect(create({ evaluatorId: "check" })).rejects.toMatchObject(refusedNaming("text"));
+    });
+
+    /** @scenario "Code on a monitor is refused when it reads no text of the call" */
+    it.each([
+      ["code whose variable is not mapped", codeEvaluator, undefined],
+      ["code whose variable comes from metadata", codeEvaluator, mapped("metadata")],
+      ["a workflow whose variable is not mapped", workflowEvaluator, undefined],
+    ])("refuses %s on either side", async (_name, version, mappings) => {
+      for (const direction of ["PRE", "POST"] as const) {
+        const check = { ...version, fields: [text("text")] };
+
+        await expect(
+          catalogueOn({ check, mappings }).create({ evaluatorId: "check", direction }),
+        ).rejects.toMatchObject(refusedNaming("text"));
+      }
+    });
+
+    /** @scenario "A guardrail on a monitor is refused where its check has nothing to read" */
+    it.each(WRONG_SIDES)(
+      "refuses to move one on %s to the other side, or to it, whatever the flag",
+      async (_name, check, field) => {
+        for (const isEditorOn of [false, true]) {
+          const { create, edit, flag } = catalogueOn({ check });
+          const own = await create({ evaluatorId: "check", direction: rightSideOf(field) });
+          const other = await create({ evaluatorId: "fits", direction: wrongSideOf(field) });
+          flag.isEditorOn = isEditorOn;
+
+          await expect(edit({ id: own.id, direction: wrongSideOf(field) })).rejects.toMatchObject(
+            refusedNaming(field),
+          );
+          await expect(edit({ id: other.id, evaluatorId: "check" })).rejects.toMatchObject(
+            refusedNaming(field),
+          );
+        }
+      },
+    );
+
+    /** @scenario "A guardrail on a monitor is saved where its check has something to read" */
+    it.each([
+      ["a check of either text", builtIn("presidio/pii_detection"), undefined],
+      ["a judge that names no text", llmJudge, undefined],
+      ["a judge that asks about both", judgeAsking("{{input}} {{output}}"), undefined],
+      [
+        "code that maps both",
+        { ...codeEvaluator, fields: [text("question"), text("answer")] },
+        {
+          mapping: { question: { source: "input" }, answer: { source: "output" } },
+          expansions: [],
+        },
+      ],
+    ])("saves %s on either side", async (_name, check, mappings) => {
+      for (const direction of ["PRE", "POST"] as const) {
+        const { create } = catalogueOn({ check, mappings });
+
+        await expect(create({ evaluatorId: "check", direction })).resolves.toMatchObject({
+          direction,
+          usesMonitor: true,
+        });
+      }
+    });
+
+    /** @scenario "A judge on a monitor is saved when its prompt names no text of the call" */
+    it.each(["{{contexts}}", "{{policy}}"])("saves a judge that names only %s", async (named) => {
+      for (const direction of ["PRE", "POST"] as const) {
+        const { create } = catalogueOn({ check: judgeAsking(`Is it kind? ${named}`) });
+
+        await expect(create({ evaluatorId: "check", direction })).resolves.toMatchObject({
+          direction,
+        });
+      }
+    });
+
+    /** @scenario "A guardrail on a monitor that checks the wrong side can still be edited" */
+    it("saves the edit that leaves the side alone, and the one that puts it right", async () => {
+      const check: SeededEvaluator = { versions: [builtIn("langevals/basic")] };
+      const { create, edit } = catalogueWith({
+        seeds: { check },
+        isEditorOn: false,
+        monitored: ["check"],
+      });
+      const { id } = await create({ evaluatorId: "check" });
+      check.versions = [requiring("langevals/valid_format", "output")];
+
+      await expect(
+        edit({ id, name: "Renamed", evaluatorId: "check", direction: "PRE" }),
+      ).resolves.toMatchObject({ name: "Renamed", direction: "PRE" });
+      await expect(edit({ id, direction: "POST" })).resolves.toMatchObject({ direction: "POST" });
+    });
+
+    /** @scenario "A guardrail whose monitor is switched off can still change sides" */
+    it("does not ask for the monitor of one that only changes sides", async () => {
+      const { create, edit, listEnabledGuardrailMonitors } = catalogueOn({
+        check: requiring("langevals/basic", "input"),
+      });
+      const { id } = await create({ evaluatorId: "check" });
+      listEnabledGuardrailMonitors.mockResolvedValue([]);
+
+      await expect(edit({ id, direction: "POST" })).resolves.toMatchObject({ direction: "POST" });
     });
   });
 

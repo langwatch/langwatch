@@ -27,8 +27,11 @@ import {
   guardrailEngineOf,
   guardrailFieldsOf,
   guardrailSettingsOf,
-  monitorGuardrailRuns,
 } from "../rules/gateway-guardrail-engine.rules.ts";
+import {
+  monitorGuardrailProblems,
+  monitorGuardrailRuns,
+} from "../rules/gateway-guardrail-monitor-reads.rules.ts";
 import { isWorkflowNotFound } from "../rules/gateway-guardrail-workflow.rules.ts";
 
 export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
@@ -175,6 +178,28 @@ export class GatewayGuardrailEvaluatorService {
     return { variables: chosen, detectsPii: engine.detectsPii };
   }
 
+  /**
+   * Refuses a guardrail on a monitor where its check has nothing to read, at the monitor's label.
+   * @throws GatewayGuardrailVariablesInvalidError naming each variable that cannot be read.
+   */
+  async assertMonitorReads({
+    evaluator,
+    monitor: { evaluatorLabel, mappings },
+    direction,
+  }: {
+    evaluator: Evaluator;
+    monitor: Pick<EnabledGuardrailMonitor, "evaluatorLabel" | "mappings">;
+    direction: GatewayGuardrailDirection;
+  }): Promise<void> {
+    const at = { evaluator, label: evaluatorLabel ?? null };
+    const version = await this.deps.evaluators.atLabelOrLatest(at);
+    const described = await this.deps.evaluators.describeFields({ evaluator: version });
+    const problems = monitorGuardrailProblems({ evaluator: described, mappings, direction });
+    if (Object.keys(problems).length > 0) {
+      throw new GatewayGuardrailVariablesInvalidError(problems);
+    }
+  }
+
   /** Whether a saved guardrail's evaluator detects personal data at its label today. */
   async runsPii({
     projectId,
@@ -295,7 +320,9 @@ export class GatewayGuardrailEvaluatorService {
   }): Promise<boolean> {
     if (monitor) {
       const described = await this.deps.evaluators.describeFields({ evaluator });
-      return monitorGuardrailRuns({ evaluator: described, mappings: monitor.mappings });
+      const on = { evaluator: described, mappings: monitor.mappings };
+      const unread = monitorGuardrailProblems({ ...on, direction });
+      return monitorGuardrailRuns(on) && Object.keys(unread).length === 0;
     }
     const { kind } = await this.readVersion({ evaluator, direction, variables });
     return kind === "runs";
