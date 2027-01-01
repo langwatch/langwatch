@@ -51,6 +51,8 @@ import {
   instantEvalRefusalResultOf,
   instantEvalSkipResultOf,
   langWatchJudgeOffResultOf,
+  langWatchModelNameOf,
+  withUnreadNote,
 } from "../../../rules/instant-eval-judge-result.rules.ts";
 import { settledJudgePromptOf } from "../../../rules/judge-prompt-conditions.rules.ts";
 import {
@@ -101,30 +103,6 @@ type JudgedAnswer = {
   judgement?: InstantEvalJudgement;
   judgedOn?: JudgeMediaView["judgedOn"];
 };
-
-/** A verdict with the files its judge did not read named after its details. */
-function withUnreadNote({
-  result,
-  note,
-}: {
-  result: SingleEvaluationResult;
-  note: string;
-}): SingleEvaluationResult {
-  if (!note || result.status !== "processed") return result;
-  return { ...result, details: [result.details, note].filter(Boolean).join("\n\n") };
-}
-
-/** The LangWatch model the judge picked, as the customer reads its name. */
-function hostedNameOf({
-  isRoutable,
-  isLangWatchJudge,
-}: {
-  isRoutable: boolean;
-  isLangWatchJudge: boolean;
-}): string {
-  if (isLangWatchJudge) return "LangWatch Judge (preview)";
-  return isRoutable ? "LangWatch Evals (preview)" : "LangWatch Instant (preview)";
-}
 
 /** What a call carries only when it is so: the files read, the project's own model, the route. */
 function judgeOptionsOf({
@@ -385,7 +363,7 @@ export class EvaluationJudgingService {
       data: mappedData,
       prompt,
       traceMedia,
-      hostedName: hostedNameOf({ isRoutable, isLangWatchJudge }),
+      hostedName: langWatchModelNameOf({ isRoutable, isLangWatchJudge }),
       isOn: async () => (await this.deps.llmJudge?.isOn({ projectId, organizationOf })) ?? false,
       resolve,
       signal,

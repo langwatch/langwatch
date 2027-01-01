@@ -332,3 +332,27 @@ function confidenceLine({ answer, confidence }: { answer: string; confidence: nu
 function roundForDetails(score: number): number {
   return Math.round(score * 100) / 100;
 }
+
+/** A verdict with the files its judge did not read named after its details. */
+export function withUnreadNote({
+  result,
+  note,
+}: {
+  result: SingleEvaluationResult;
+  note: string;
+}): SingleEvaluationResult {
+  if (!note || result.status !== "processed") return result;
+  return { ...result, details: [result.details, note].filter(Boolean).join("\n\n") };
+}
+
+/** The LangWatch model the judge picked, as the customer reads its name. */
+export function langWatchModelNameOf({
+  isRoutable,
+  isLangWatchJudge,
+}: {
+  isRoutable: boolean;
+  isLangWatchJudge: boolean;
+}): string {
+  if (isLangWatchJudge) return "LangWatch Judge (preview)";
+  return isRoutable ? "LangWatch Evals (preview)" : "LangWatch Instant (preview)";
+}
