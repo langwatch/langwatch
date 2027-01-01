@@ -108,6 +108,25 @@ describe("EvaluatorEngineMoveService", () => {
       expect(outcome.report).toMatchObject({ held: [], items: [{ outcome: "moved" }] });
     });
 
+    /** @scenario "An archived project does not stop the move of its organization" */
+    it("moves the live projects and writes nothing in an archived one", async () => {
+      const { repository, service, create } = setup({
+        projectIds: ["project-2"],
+        archivedProjectIds: [projectId],
+      });
+      const config = { evaluatorType: "langevals/off_topic", settings: { allowed_topics: [] } };
+      await create({ id: "archived", config });
+      await create({ id: "live", project: "project-2", config });
+
+      const outcome = await service.migrateOrganization({ tenantId: organizationId });
+
+      expect(outcome).toMatchObject({
+        status: "finalized",
+        report: { held: [], items: [{ evaluatorId: "live", outcome: "moved" }] },
+      });
+      expect(await repository.findVersions({ projectId, evaluatorId: "archived" })).toHaveLength(1);
+    });
+
     /** @scenario "An evaluator waiting on the install never holds the organization for a person" */
     it("settles an organization whose evaluators wait on the install, with each reason", async () => {
       const { service, create } = setup({

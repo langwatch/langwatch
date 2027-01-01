@@ -34,7 +34,7 @@ type Deps = Readonly<{
     EvaluatorRepository,
     "findAll" | "findById" | "findVersion" | "findLabels" | "appendEngineMove"
   >;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  projects: Pick<ProjectApi, "findLiveNonGovernanceIdsByOrganization">;
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
@@ -122,7 +122,10 @@ export class EvaluatorEngineMoveService {
     return items;
   }
 
-  /** One organization: every project moved, or held on Cloud while its editor flag is off. */
+  /**
+   * One organization: every live project moved, or held on Cloud while its editor flag is off. An
+   * archived project has no scope to read its models in, and runs nothing.
+   */
   async migrateOrganization({
     tenantId: organizationId,
     signal,
@@ -130,7 +133,9 @@ export class EvaluatorEngineMoveService {
     tenantId: string;
     signal?: AbortSignal;
   }): Promise<EngineMoveTenantOutcome> {
-    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
+    const projectIds = await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
+      organizationId,
+    });
     const report: EngineMoveTenantReport = { items: [], held: [] };
     for (const projectId of projectIds.toSorted()) {
       if (signal?.aborted) {

@@ -28,7 +28,7 @@ type MonitorMoveDeps = Readonly<{
   repository: Pick<MonitorRepository, "findAll" | "findUnreadableQuerySettings" | "recordMove">;
   evaluators: Pick<EvaluatorApi, "moveToEngines" | "findById" | "atLabelOrLatest">;
   queries: Pick<MonitorQueryService, "movedQueryColumns">;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  projects: Pick<ProjectApi, "findLiveNonGovernanceIdsByOrganization">;
   holds: Pick<MonitorMoveHoldService, "holdsOf">;
 }>;
 
@@ -46,8 +46,8 @@ type ProjectPass = Readonly<{
 
 /**
  * Moves an organization's online evaluations onto LangWatch engines and the every-trace or
- * every-conversation query. Touches no enabled state, mapping, sample or parameter; a second pass
- * is a no-op.
+ * every-conversation query. Touches no enabled state, mapping, sample or parameter, and no archived
+ * project; a second pass is a no-op.
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 export class MonitorMoveService {
@@ -63,7 +63,9 @@ export class MonitorMoveService {
     signal?: AbortSignal;
   }): Promise<MonitorMoveReport & { aborted: boolean }> {
     const { organizationId, dryRun, signal } = input;
-    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
+    const projectIds = await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
+      organizationId,
+    });
     const held: MonitorMoveReport["held"][number][] = [];
     const items: MonitorMoveItem[] = [];
     for (const projectId of projectIds.toSorted()) {

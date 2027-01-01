@@ -38,7 +38,8 @@ every row the move writes, and so does this release with the editor flag turned 
    `tenants: "organization"`, with no `after`. Each is level-triggered and order independent: the
    monitor step moves its monitors' evaluators first through `EvaluatorApi.moveToEngines`, so its
    report is the one that counts. A second pass changes nothing. A dry run writes nothing and
-   reports what a pass would do. Neither step sends an evaluation command.
+   reports what a pass would do. Neither step sends an evaluation command. Both move live projects
+   only: an archived project runs nothing, and its models and scope cannot be read.
 
 2. **The evaluator step.** Candidates are non-archived evaluators of `type: "evaluator"` whose
    config names a langevals-run type, or language detection. Native, code, workflow,

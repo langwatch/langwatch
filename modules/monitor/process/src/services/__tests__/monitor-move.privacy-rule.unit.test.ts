@@ -60,7 +60,7 @@ function organization(describeStatement: { current: Describe }) {
     }),
     projects: createApiFixture<ProjectApi>({
       findOrganizationId: async () => ORGANIZATION,
-      listIdsByOrganization: async () => [RESTRICTED, OPEN],
+      findLiveNonGovernanceIdsByOrganization: async () => [RESTRICTED, OPEN],
     }),
   });
   const queryOf = async (projectId: string) =>
