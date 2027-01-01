@@ -146,6 +146,12 @@ export abstract class GatewayVirtualKeyRepository {
   }): Promise<{ id: string; createdAt: Instant }[]>;
   /** The keys among these ids in any organization, product-managed ones included, oldest first. */
   abstract findOpsRowsByIds(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsRow[]>;
+  /** The first `limit` keys that serve at `now`, product-managed ones included, oldest first. */
+  abstract findLiveInOrganization(input: {
+    organizationId: string;
+    now: Instant;
+    limit: number;
+  }): Promise<GatewayVirtualKeyRecord[]>;
   abstract findAllInOrganization(
     organizationId: string,
     transaction?: GatewayPersistenceTransaction,

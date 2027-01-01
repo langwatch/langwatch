@@ -81,6 +81,7 @@ import {
   modelProviderConfig,
   type ModelProviderServerConfig,
   type PlatformProviderEntry,
+  type ModelProviderConnectionFacts,
   type ModelProviderOpsFacts,
   type ModelDefaultModelCount,
   type ModelProviderUsageCount,
@@ -168,6 +169,7 @@ import { opsFingerprintKeyOf } from "../rules/model-provider-ops.rules.ts";
 import { AiCallFailureService } from "../services/ai-call-failure.service.ts";
 import { ManagedModelProviderGatewayService } from "../services/managed-model-provider-gateway.service.ts";
 import { ModelProviderAuthorizationService } from "../services/model-provider-authorization.service.ts";
+import { ModelProviderConnectionFactsService } from "../services/model-provider-connection-facts.service.ts";
 import { ModelProviderEmbeddingService } from "../services/model-provider-embedding.service.ts";
 import { ModelProviderExecutionHandleService } from "../services/model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../services/model-provider-judge-structured.service.ts";
@@ -559,6 +561,7 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #embedding: ModelProviderEmbeddingService;
   /** Staff investigation reads of the organization's provider rows (ADR-202). */
   readonly #opsFacts: ModelProviderOpsFactsService;
+  readonly #connectionFacts: ModelProviderConnectionFactsService;
   /** Retries a platform call's usage the ledger did not take on the call's own write (ADR-193). */
   readonly #platformSpend: ModelProviderPlatformSpendPipeline;
   /** The calls' hand-off of that usage, bound to the pipeline's sender at registration. */
@@ -595,6 +598,10 @@ export class ModelProviderModule implements ModelProviderApi {
     this.#opsFacts = ModelProviderOpsFactsService.create({
       repository: repositories.providers,
       fingerprintKey: opsFingerprintKey,
+    });
+    this.#connectionFacts = ModelProviderConnectionFactsService.create({
+      repository: repositories.providers,
+      catalog: infrastructure.catalog,
     });
     this.#dataPrivacy = dependencies.dataPrivacy;
     this.#privateEndpoints = PrivateModelEndpointService.create({
@@ -1090,6 +1097,12 @@ export class ModelProviderModule implements ModelProviderApi {
 
   findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]> {
     return this.#opsFacts.findForOrganization(input);
+  }
+
+  findConnectionFactsForOrganization(input: {
+    organizationId: string;
+  }): Promise<ModelProviderConnectionFacts[]> {
+    return this.#connectionFacts.findForOrganization(input);
   }
 
   getCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys> {

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  hasModelDenyRule,
   issuedPersonalVirtualKeySchema,
   routingPolicySchema,
   toRoutingPolicyScopeType,
@@ -27,6 +28,23 @@ describe("enterprise gateway routing-policy and personal-key contracts", () => {
     });
     expect(JSON.parse(JSON.stringify(policy))).toEqual(policy);
     expect(toRoutingPolicyScopeType("project")).toBe("PROJECT");
+  });
+
+  /** @scenario "Only a rule that denies models counts as a model deny rule" */
+  it.each([
+    { holds: "a denied model", policyRules: { models: { deny: ["acme-model"] } }, expected: true },
+    { holds: "an empty list", policyRules: { models: { deny: [] } }, expected: false },
+    { holds: "an empty text", policyRules: { models: { deny: [""] } }, expected: false },
+    { holds: "no list", policyRules: { models: { deny: "acme-model" } }, expected: false },
+    {
+      holds: "allowed models",
+      policyRules: { models: { allow: ["acme-model"] } },
+      expected: false,
+    },
+    { holds: "a denied tool", policyRules: { tools: { deny: ["acme-tool"] } }, expected: false },
+    { holds: "no rules", policyRules: {}, expected: false },
+  ])("answers $expected for a policy that holds $holds", ({ policyRules, expected }) => {
+    expect(hasModelDenyRule({ policyRules })).toBe(expected);
   });
 
   it("round-trips issued personal keys through JSON", () => {

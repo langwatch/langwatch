@@ -3,13 +3,19 @@
  * owning modules answer them. Each module's own read is proven in that module.
  * @see modules/staff-access/specs/staff-access-functions-providers.feature
  */
+import type { EnterpriseGatewayApi, RoutingPolicy } from "@langwatch/enterprise-gateway-contract";
 import type {
   GatewayApi,
   GatewayBudgetWithSeats,
   GatewayKeyDispatchChain,
+  GatewayLiveKeyProviderUse,
   GatewayVirtualKeyOpsFacts,
 } from "@langwatch/gateway-contract";
-import type { ModelProviderApi, ModelProviderOpsFacts } from "@langwatch/model-provider-contract";
+import type {
+  ModelProviderApi,
+  ModelProviderConnectionFacts,
+  ModelProviderOpsFacts,
+} from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
 
 export type ProviderPeerState = {
@@ -23,6 +29,16 @@ export type ProviderPeerState = {
   budgets: Map<string, GatewayBudgetWithSeats[]>;
   /** The budget ledger is down: a limit is known, what is spent on it is not. */
   spendUnavailable: boolean;
+  /** Each organization's Azure and Vertex AI rows; none for one left out. */
+  connections: Map<string, ModelProviderConnectionFacts[]>;
+  /** Which rows each organization's live keys use; every key checked and none used by default. */
+  liveKeyUse: Map<string, GatewayLiveKeyProviderUse>;
+  /** The organization and rows each live key read was asked for. */
+  liveKeyUseAsks: { organizationId: string; modelProviderIds: readonly string[] }[];
+  /** The rules of each organization's one routing policy; no policy for one left out. */
+  policyRules: Map<string, RoutingPolicy["policyRules"]>;
+  /** The organizations whose routing policies were asked for. */
+  policyAsks: string[];
 };
 
 const BUDGET_AT = Temporal.Instant.from("2026-12-01T00:00:00Z");
@@ -71,6 +87,11 @@ export function providerPeerState(): ProviderPeerState {
     opsFactAsks: [],
     budgets: new Map(),
     spendUnavailable: false,
+    connections: new Map(),
+    liveKeyUse: new Map(),
+    liveKeyUseAsks: [],
+    policyRules: new Map(),
+    policyAsks: [],
   };
 }
 
@@ -188,13 +209,49 @@ const KEYS: Record<string, string[]> = {
   org_globex: ["vk_globex"],
 };
 
+function policyOf({
+  organizationId,
+  policyRules,
+}: Pick<RoutingPolicy, "organizationId" | "policyRules">): RoutingPolicy {
+  return {
+    id: "policy_" + organizationId,
+    organizationId,
+    policyRules,
+    name: "Company policy",
+    description: null,
+    modelProviderIds: [],
+    modelAliases: {},
+    defaultModel: null,
+    isDefault: true,
+    createdAtMs: 1,
+    updatedAtMs: 1,
+    createdById: null,
+    updatedById: null,
+    scopes: [{ scopeType: "ORGANIZATION", scopeId: organizationId }],
+  };
+}
+
 export const providerPeers = {
   modelProviders: (
     state: ProviderPeerState,
-  ): Pick<ModelProviderApi, "findOpsFactsForOrganization"> => ({
+  ): Pick<
+    ModelProviderApi,
+    "findConnectionFactsForOrganization" | "findOpsFactsForOrganization"
+  > => ({
+    findConnectionFactsForOrganization: async ({ organizationId }) =>
+      state.connections.get(organizationId) ?? [],
     findOpsFactsForOrganization: async ({ organizationId }) => {
       state.providerAsks.push(organizationId);
       return ROWS[organizationId] ?? [];
+    },
+  }),
+  enterpriseGateway: (
+    state: ProviderPeerState,
+  ): Pick<EnterpriseGatewayApi, "listRoutingPolicies"> => ({
+    listRoutingPolicies: async ({ organizationId }) => {
+      state.policyAsks.push(organizationId);
+      const policyRules = state.policyRules.get(organizationId);
+      return policyRules ? [policyOf({ organizationId, policyRules })] : [];
     },
   }),
   gateway: (
@@ -204,8 +261,18 @@ export const providerPeers = {
     | "findKeyDispatchChains"
     | "findVirtualKeysForProject"
     | "findVirtualKeyOpsFacts"
+    | "getLiveKeyProviderUse"
     | "listBudgetsWithHealth"
   > => ({
+    getLiveKeyProviderUse: async (input) => {
+      state.liveKeyUseAsks.push(input);
+      return (
+        state.liveKeyUse.get(input.organizationId) ?? {
+          usedModelProviderIds: [],
+          everyKeyChecked: true,
+        }
+      );
+    },
     listBudgetsWithHealth: async (organizationId) => ({
       budgets: state.budgets.get(organizationId) ?? [],
       spendAvailable: !state.spendUnavailable,

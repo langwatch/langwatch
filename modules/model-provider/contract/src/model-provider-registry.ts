@@ -599,6 +599,22 @@ export function lookUpMappedDeployment({
   return deployment ? { kind: "mapped", deployment } : { kind: "unmapped" };
 }
 
+/** Whether a mapping sends any model, by bare or qualified id, to a deployment named otherwise. */
+export function hasDeploymentNamedOtherwise({
+  deploymentMapping,
+}: {
+  deploymentMapping: unknown;
+}): boolean {
+  const entries = Object.entries(deploymentMapping ?? {}) as [string, unknown][];
+  return entries.some(
+    ([model, deployment]) =>
+      typeof deployment === "string" &&
+      deployment !== "" &&
+      deployment !== model &&
+      deployment !== model.split("/").slice(1).join("/"),
+  );
+}
+
 /** A Google Cloud service account key, not an OAuth client file; `token_uri` is optional. */
 const serviceAccountKeySchema = z.object({
   type: z.literal("service_account"),

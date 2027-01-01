@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable model-provider operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/model-provider.api.ts:261`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/model-provider.api.ts:289`; nothing else in this package is public.
 
 #### `estimateCost`
 
@@ -428,6 +428,14 @@ Every row of the organization, at any of its scopes, as staff investigation read
 
 ```typescript
 findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]>;
+```
+
+#### `findConnectionFactsForOrganization`
+
+How each Azure and Vertex AI row of the organization is connected, oldest first (ADR-202).
+
+```typescript
+findConnectionFactsForOrganization(input: { organizationId: string; }): Promise<ModelProviderConnectionFacts[]>;
 ```
 
 #### `getCustomKeys`
@@ -1215,8 +1223,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                         | Environment variable                           | Declared at                                   |
 | ------ | -------------------------------------------- | ---------------------------------------------- | --------------------------------------------- |
-| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:338`           |
-| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:339`           |
+| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:340`           |
+| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:341`           |
 | config | `blockLocalHttpCalls`                        | `BLOCK_LOCAL_HTTP_CALLS`                       | `../contract/src/model-provider.config.ts:32` |
 | config | `allowedProxyHosts`                          | `ALLOWED_PROXY_HOSTS`                          | `../contract/src/model-provider.config.ts:33` |
 | config | `defaultModel`                               | `LANGWATCH_DEFAULT_MODEL`                      | `../contract/src/model-provider.config.ts:34` |

@@ -721,6 +721,13 @@ export interface GatewayKeyDispatchChain {
   readonly accessExcluded: readonly GatewayDispatchChainEntry[];
 }
 
+/** Which of the asked provider rows an organization's live keys dispatch to (ADR-202). */
+export interface GatewayLiveKeyProviderUse {
+  readonly usedModelProviderIds: readonly string[];
+  /** False when the organization has more live keys than one read checks: a row may be missed. */
+  readonly everyKeyChecked: boolean;
+}
+
 /** One UTC day of the metered lane: charged requests at their latest status, nano-USD. */
 export interface GatewaySpendDay {
   readonly day: string;
@@ -1267,6 +1274,14 @@ export interface GatewayApi extends GatewayInternalProtocol {
    * first. An id no key has is left out.
    */
   findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]>;
+  /**
+   * Staff investigation reads (ADR-202): which of these provider rows a live key (not revoked,
+   * disabled or expired, product-managed ones included) of the organization dispatches to.
+   */
+  getLiveKeyProviderUse(input: {
+    organizationId: string;
+    modelProviderIds: readonly string[];
+  }): Promise<GatewayLiveKeyProviderUse>;
   /** One user's principal-scope ledger totals and most-used model (main's personal usage). */
   getPrincipalSpendSummary(input: {
     projectId: string;

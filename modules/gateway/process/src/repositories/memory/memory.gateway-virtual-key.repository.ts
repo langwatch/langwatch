@@ -134,6 +134,20 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     }));
   }
 
+  async findLiveInOrganization(input: {
+    organizationId: string;
+    now: Instant;
+    limit: number;
+  }): Promise<GatewayVirtualKeyRecord[]> {
+    return this.#oldestFirst(
+      (key) =>
+        key.organizationId === input.organizationId &&
+        key.status === "ACTIVE" &&
+        key.revokedAt === null &&
+        (key.expiresAt === null || Temporal.Instant.compare(key.expiresAt, input.now) > 0),
+    ).slice(0, input.limit);
+  }
+
   async findAllInOrganization(organizationId: string): Promise<GatewayVirtualKeyRecord[]> {
     return this.#newestFirst(
       (key) => key.organizationId === organizationId && key.purpose === "USER",

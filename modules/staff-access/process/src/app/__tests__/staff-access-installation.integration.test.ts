@@ -13,6 +13,7 @@ import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { DigestApi } from "@langwatch/enterprise-digest-contract";
+import { EnterpriseGatewayApi } from "@langwatch/enterprise-gateway-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -78,6 +79,10 @@ async function boot(role: "api" | "worker") {
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
       testPeer({ token: CodingAgentApi, instance: createApiFixture<CodingAgentApi>() }),
       testPeer({ token: GatewayApi, instance: createApiFixture<GatewayApi>() }),
+      testPeer({
+        token: EnterpriseGatewayApi,
+        instance: createApiFixture<EnterpriseGatewayApi>(),
+      }),
       testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
       testPeer({ token: LogApi, instance: createApiFixture<LogApi>() }),

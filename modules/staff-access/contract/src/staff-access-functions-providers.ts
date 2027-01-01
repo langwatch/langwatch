@@ -1,7 +1,7 @@
 /**
  * Provider ops functions (ADR-202): an organization's provider rows, a key's dispatch chain, which
- * organization owns a key id, and who is over a budget. Ids, settings and times; never a key.
- * Spec: modules/staff-access/specs/staff-access-functions-providers.feature
+ * organization owns a key id, who is over a budget, and how rows are connected. Never a key.
+ * Specs: modules/staff-access/specs/staff-access-functions-{providers,connections}.feature
  */
 import { z } from "zod";
 
@@ -21,6 +21,13 @@ export const STAFF_ACCESS_VIRTUAL_KEY_IDS_MAX = 100;
 const chainPage = staffAccessPageSchema(
   z.object({ modelProviderId: z.string(), provider: z.string() }).strict(),
 );
+
+const connectedRow = {
+  modelProviderId: z.string(),
+  enabled: z.boolean(),
+  /** False when the row's settings cannot be decrypted; what it saves is then null. */
+  readable: z.boolean(),
+};
 
 export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
   "org.model_providers": entry({
@@ -124,5 +131,67 @@ export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
       SCAN_PAGES,
     input: z.object({ ...pageInput }).strict(),
     output: staffAccessPageSchema(z.object({ organizationId: z.string() }).strict()),
+  }),
+  "orgs.model_provider_connections": entry({
+    title: "How each organization's Azure OpenAI and Vertex AI provider rows are connected",
+    scope: "platform",
+    answers:
+      "Which organizations connect Azure OpenAI directly, through a gateway of their own or with " +
+      "both saved, whether an active virtual key uses that row, and which Google Cloud region " +
+      "their Vertex AI rows save. Only what a row itself saves counts, never this deployment's " +
+      "own settings. Also whether a gateway policy of the organization has a deny rule on " +
+      "models, and whether an Azure row maps a model to a deployment with another name; give " +
+      "modelDenyRuleSet or deploymentNameDiffers to list only the organizations that answer so. " +
+      "Yes, no and region names only: never an address, key, header, project, service account, " +
+      "rule or deployment name. An organization with neither provider is left out. " +
+      SCAN_PAGES,
+    input: z
+      .object({
+        /** Only organizations that answer this for the field of the same name. */
+        modelDenyRuleSet: z.boolean().optional(),
+        /** Only organizations where an Azure row answers true, or with false where none does. */
+        deploymentNameDiffers: z.boolean().optional(),
+        ...pageInput,
+      })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          organizationId: z.string(),
+          /** Null, as are plan and paid, when the organization no longer exists. */
+          slug: z.string().nullable(),
+          plan: z.string().nullable(),
+          paid: z.boolean().nullable(),
+          /** A gateway policy of the organization has a deny rule on models. */
+          modelDenyRuleSet: z.boolean(),
+          /** Every Azure row of the organization on one page, oldest first. */
+          azure: staffAccessPageSchema(
+            z
+              .object({
+                ...connectedRow,
+                /** The address of an Azure OpenAI resource is saved. */
+                directEndpointSet: z.boolean().nullable(),
+                /** The address of a gateway of the customer's own is saved. */
+                ownGatewaySet: z.boolean().nullable(),
+                /** The row maps a model to a deployment with another name. */
+                deploymentNameDiffers: z.boolean(),
+                /** Null when no key checked uses it and not every key could be checked. */
+                usedByActiveKey: z.boolean().nullable(),
+              })
+              .strict(),
+          ),
+          /** Every Vertex AI row of the organization on one page, oldest first. */
+          vertex: staffAccessPageSchema(
+            z
+              .object({
+                ...connectedRow,
+                /** "invalid" when what is saved is no region name; null when nothing is saved. */
+                region: z.string().nullable(),
+              })
+              .strict(),
+          ),
+        })
+        .strict(),
+    ),
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;

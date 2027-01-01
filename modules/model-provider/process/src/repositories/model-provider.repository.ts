@@ -34,6 +34,15 @@ export type ModelProviderWithKeyState = Readonly<{
   keyState: CustomKeysRead["state"];
 }>;
 
+/** A row's id, state, stored keys and deployment mapping, for a read across organizations. */
+export type ModelProviderStoredKeys = Readonly<{
+  id: string;
+  provider: string;
+  enabled: boolean;
+  read: CustomKeysRead;
+  deploymentMapping: unknown;
+}>;
+
 /** The provider row as it is stored: the contract's own shape, whole. */
 export type ModelProviderRecord = ModelProvider;
 
@@ -76,6 +85,11 @@ export interface ModelProviderRepository {
   findForOrganization(organizationId: string): Promise<ModelProvider[]>;
   /** Every row of the organization with its key's read state, in one query, oldest first. */
   findWithKeyStateForOrganization(organizationId: string): Promise<ModelProviderWithKeyState[]>;
+  /** The stored keys of the organization's rows of these providers, in one query, oldest first. */
+  findStoredKeysForOrganization(input: {
+    organizationId: string;
+    providers: readonly string[];
+  }): Promise<ModelProviderStoredKeys[]>;
   create(input: ModelProviderRecord, lineage: ModelProviderLineage): Promise<ModelProvider>;
   update(input: ModelProviderRecord): Promise<ModelProvider>;
   delete(input: { id: string; organizationId?: string; projectId?: string }): Promise<void>;

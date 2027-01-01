@@ -23,6 +23,7 @@ import {
   type DigestMemberTestsInput,
   DigestMemberNotFoundError,
 } from "@langwatch/enterprise-digest-contract";
+import type { EnterpriseGatewayApi } from "@langwatch/enterprise-gateway-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type {
@@ -588,6 +589,9 @@ export function staffAccessWorld({
         ...platformPeers.piiLedger(state.platform),
         findAttachedGuardrails: modelRunPeers.guardrails,
       }),
+      enterpriseGateway: createApiFixture<EnterpriseGatewayApi>(
+        providerPeers.enterpriseGateway(state.providers),
+      ),
       modelProviders: createApiFixture<ModelProviderApi>({
         ...providerPeers.modelProviders(state.providers),
         countDefaultsByModel: modelPeers.defaults,

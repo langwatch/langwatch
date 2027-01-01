@@ -117,6 +117,10 @@ const MP_SAFETY_ID = `mp-mat-safety-${suffix}`;
 // OUT of its modelProviderIds. Scope-reachable, so savable in a key's
 // allowlist, but the policy must keep it out of the dispatch chain.
 const MP_POLICY_OMITTED_ID = `mp-mat-omitted-${suffix}`;
+// Live key use reads: their own organization, one row a live key reaches and one only dead keys do.
+const USE_ORG_ID = `org-mat-use-${suffix}`;
+const MP_USED_ID = `mp-mat-used-${suffix}`;
+const MP_UNUSED_ID = `mp-mat-unused-${suffix}`;
 const RP_ID = `rp-mat-${suffix}`;
 const VK_NO_RP_ID = `vk-mat-norp-${suffix}`;
 const VK_POLICY_ALLOWLIST_ID = `vk-mat-policy-allow-${suffix}`;
@@ -213,11 +217,13 @@ async function createProvider({
   name,
   provider,
   customKeys,
+  organizationId = ORG_ID,
 }: {
   id: string;
   name: string;
   provider: string;
   customKeys: Record<string, string>;
+  organizationId?: string;
 }) {
   await prisma.modelProvider.create({
     data: {
@@ -225,9 +231,9 @@ async function createProvider({
       name,
       provider,
       enabled: true,
-      organizationId: ORG_ID,
+      organizationId,
       customKeys,
-      scopes: { create: [{ scopeType: "ORGANIZATION", scopeId: ORG_ID }] },
+      scopes: { create: [{ scopeType: "ORGANIZATION", scopeId: organizationId }] },
     },
   });
 }
@@ -575,6 +581,82 @@ describe.skipIf(!databaseUrl)("gateway bundle provider access (real PG)", () => 
           projectId: PROJECT_ID,
         }),
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe("when staff ask which provider rows live keys use", () => {
+    const LIVE_ID = `vk-use-live-${suffix}`;
+    const past = toDate(nowInstant().subtract({ hours: 1 }));
+    const gone = {
+      revoked: { status: "REVOKED", revokedAt: past },
+      disabled: { status: "DISABLED", disabledAt: past },
+      expired: { expiresAt: past },
+    } as const;
+    const goneIds = Object.keys(gone).map((state) => `vk-use-${state}-${suffix}`);
+
+    beforeAll(async () => {
+      const key = (id: string, modelProviderId: string) => ({
+        id,
+        organizationId: USE_ORG_ID,
+        name: id,
+        hashedSecret: `hash-${id}`,
+        displayPrefix: "lw_vk_live_xxx_7",
+        principalUserId: USER_ID,
+        createdById: USER_ID,
+        config: { providersAllowed: [modelProviderId] },
+        scopes: { create: [{ scopeType: "ORGANIZATION" as const, scopeId: USE_ORG_ID }] },
+      });
+      await prisma.organization.create({
+        data: { id: USE_ORG_ID, name: `Mat Use ${suffix}`, slug: `mat-use-${suffix}` },
+      });
+      for (const id of [MP_USED_ID, MP_UNUSED_ID]) {
+        await createProvider({
+          id,
+          name: id,
+          provider: "openai",
+          customKeys: { OPENAI_API_KEY: "sk-use-test" },
+          organizationId: USE_ORG_ID,
+        });
+      }
+      await prisma.virtualKey.create({ data: key(LIVE_ID, MP_USED_ID) });
+      for (const [state, fields] of Object.entries(gone)) {
+        await prisma.virtualKey.create({
+          data: { ...key(`vk-use-${state}-${suffix}`, MP_UNUSED_ID), ...fields },
+        });
+      }
+    });
+
+    afterAll(async () => {
+      await prisma.virtualKeyScope.deleteMany({
+        where: { virtualKeyId: { in: [LIVE_ID, ...goneIds] } },
+      });
+      await prisma.virtualKey.deleteMany({ where: { organizationId: USE_ORG_ID } });
+      await prisma.modelProviderScope.deleteMany({
+        where: { modelProviderId: { in: [MP_USED_ID, MP_UNUSED_ID] } },
+      });
+      await prisma.modelProvider.deleteMany({ where: { organizationId: USE_ORG_ID } });
+      await prisma.gatewayChangeEvent.deleteMany({ where: { organizationId: USE_ORG_ID } });
+      await prisma.organization.deleteMany({ where: { id: USE_ORG_ID } });
+    });
+
+    /** @scenario "The gateway answers which provider rows an organization's live keys use" */
+    it("answers the row a live key dispatches to, not one only dead keys reach", async () => {
+      await expect(
+        keyChains().getLiveKeyProviderUse({
+          organizationId: USE_ORG_ID,
+          modelProviderIds: [MP_UNUSED_ID, MP_USED_ID],
+        }),
+      ).resolves.toEqual({ usedModelProviderIds: [MP_USED_ID], everyKeyChecked: true });
+    });
+
+    /** @scenario "The gateway answers which provider rows an organization's live keys use" */
+    it("answers none of them for another organization", async () => {
+      await expect(
+        keyChains().getLiveKeyProviderUse({
+          organizationId: OTHER_ORG_ID,
+          modelProviderIds: [MP_UNUSED_ID, MP_USED_ID],
+        }),
+      ).resolves.toEqual({ usedModelProviderIds: [], everyKeyChecked: true });
     });
   });
 

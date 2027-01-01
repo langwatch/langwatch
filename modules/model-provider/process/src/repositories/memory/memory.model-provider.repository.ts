@@ -11,6 +11,7 @@ import type {
   ModelProviderLineage,
   ModelProviderRecord,
   ModelProviderRepository,
+  ModelProviderStoredKeys,
   ModelProviderWithKeyState,
 } from "../model-provider.repository.ts";
 import type { MemoryModelProviderDatabase } from "./memory.model-provider.database.ts";
@@ -144,6 +145,23 @@ export class MemoryModelProviderRepository implements ModelProviderRepository {
       provider,
       keyState: provider.customKeys === null ? "absent" : "read",
     }));
+  }
+
+  async findStoredKeysForOrganization(input: {
+    organizationId: string;
+    providers: readonly string[];
+  }): Promise<ModelProviderStoredKeys[]> {
+    const rows = await this.findForOrganization(input.organizationId);
+    return rows
+      .filter(({ provider }) => input.providers.includes(provider))
+      .map(({ id, provider, enabled, disabledAt, customKeys, deploymentMapping }) => ({
+        id,
+        provider,
+        enabled: enabled && !disabledAt,
+        read:
+          customKeys === null ? { state: "absent", keys: {} } : { state: "read", keys: customKeys },
+        deploymentMapping,
+      }));
   }
 
   // `async` so a refused handle arrives as a rejected promise, which is how

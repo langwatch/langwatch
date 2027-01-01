@@ -36,6 +36,7 @@
     "@langwatch/dataset-contract": "workspace:*",
     "@langwatch/enterprise-billing-contract": "workspace:*",
     "@langwatch/enterprise-digest-contract": "workspace:*",
+    "@langwatch/enterprise-gateway-contract": "workspace:*",
     "@langwatch/entitlement-contract": "workspace:*",
     "@langwatch/evaluation-contract": "workspace:*",
     "@langwatch/evaluator-contract": "workspace:*",
