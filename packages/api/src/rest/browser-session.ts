@@ -13,6 +13,16 @@ import type { SessionReader } from "../hosting/session-reader.ts";
 import { BrowserOriginGuard } from "../policy/browser-origin.ts";
 import { recordBrowserCaller } from "./credential.ts";
 
+/** The scheme, host and port of a URL-ish header value; null where it names none. */
+export function parseOrigin(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value).origin;
+  } catch {
+    return null;
+  }
+}
+
 export class BrowserOriginRefusedError extends HandledError {
   constructor() {
     super("cross_origin_refused", "The browser request came from another origin", {

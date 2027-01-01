@@ -27,10 +27,7 @@ export function runGatewayRealtimeSessionErasureSweep(
         before: startedAt - SWEEP_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Voice session erasure sweep outbox retention failed",
-      );
+      logger.warn({ error }, "Voice session erasure sweep outbox retention failed");
     }
   };
 }

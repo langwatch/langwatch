@@ -11,7 +11,8 @@ Feature: The required review check reflects a real review
   # - review-gate.yml ("review gate") starts on each submitted or dismissed review
   #   and is one step that only echoes, with no env, concurrency, shell, container or
   #   defaults. Its one condition skips comment reviews (see below).
-  #   Its job is not named "review", so a comment
+  #   Its job is not named "review" (a display name is plain text, never an
+  #   expression GitHub could turn into "review"), so a comment
   #   review from CodeRabbit or a person never turns the required check red, and it
   #   holds no token. Its name stays "review gate", the name GitHub registered the
   #   file under, so review-check.yml's workflow_run filter matches it.
@@ -64,8 +65,9 @@ Feature: The required review check reflects a real review
   #
   # On a pull request the bot opened, write access is .permission admin or write:
   # maintain and custom roles built on write show as write there. A 404 (not a
-  # collaborator, a drive-by reviewer or a deleted account) always counts as no access,
-  # so a token or repository fault fails safe: no writer is found and the check stays
+  # collaborator or a deleted account) always counts as no access. Drive-by reviewers
+  # get `read`, not a 404, so a 404 comes only from someone with no access or from a
+  # fault, and either way it fails safe: no writer is found and the check stays
   # pending or red, never green. Any other failed GitHub call fails the run and posts
   # nothing; if only the extra check run fails to post, the status already stands.
   #
@@ -94,7 +96,7 @@ Feature: The required review check reflects a real review
 
   @unit
   Scenario: A review workflow that could post the review check from the wrong run is reported
-    When review-gate.yml or review-check.yml has a job whose key or name is "review"
+    When review-gate.yml or review-check.yml has a job whose key or name is "review", or whose name is an expression
     And review-gate.yml starts on anything but a submitted or dismissed review, holds a token, or does more than echo
     And review-check.yml starts on anything but workflow_run
     Then the review-gate guard fails
@@ -119,6 +121,11 @@ Feature: The required review check reflects a real review
     When one checks out code, uses any action, reads the secrets context in any form or puts an expression in a run script
     And review-check.yml holds more than checks: write, contents: read, pull-requests: read and statuses: write
     Then the review-gate guard fails
+
+  @unit
+  Scenario: A display name on the trigger's job and prose about secrets in a run script are not reported
+    When review-gate.yml's job has a plain display name other than "review", or a run script prints prose such as "no secrets."
+    Then the review-gate guard passes, because neither can post a check or read a secret
 
   @unit
   Scenario: The review check passes only on the Laze bot's approval of the head commit
@@ -167,6 +174,11 @@ Feature: The required review check reflects a real review
     Given a review on a commit no open pull request has as its head any more
     When review-check.yml runs for it
     Then it posts nothing and succeeds
+
+  @unit
+  Scenario: The verdict run leaves no temporary file behind
+    When review-check.yml's verdict step ends, whether it posts, posts nothing or fails on a GitHub call
+    Then the file it wrote the permission lookup's errors to is gone
 
   @unit
   Scenario: A failing GitHub call fails the run and posts nothing

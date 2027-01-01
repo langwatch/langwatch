@@ -27,7 +27,7 @@ describe("provider onboarding default plans", () => {
   /** @scenario "Voyage seed plan populates only EMBEDDINGS" */
   it("only seeds embeddings for Voyage and makes no guess for unknown providers", () => {
     expect(buildProviderOnboardingDefaultPlan("voyage")).toEqual({
-      EMBEDDINGS: "voyage/voyage-3.5",
+      EMBEDDINGS: "voyage/voyage-4",
     });
     expect(buildProviderOnboardingDefaultPlan("unknown")).toEqual({});
   });

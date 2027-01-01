@@ -79,9 +79,23 @@ const compatibleKind = <K extends VirtualKeyProviderCredentialKind>(kind: K) =>
     })
     .strict();
 
+const openAIBaseUrl = endpointUrl
+  .refine((value) => /^https:\/\//i.test(value), { message: "must be an https URL" })
+  .optional()
+  .describe(
+    "The OpenAI address to call, for example https://eu.api.openai.com/v1. Left out, https://api.openai.com.",
+  );
+
 const virtualKeyProviderCredentialInputSchemaDefinition = z.discriminatedUnion("kind", [
   apiKeyKind("anthropic"),
-  apiKeyKind("openai"),
+  z
+    .object({
+      kind: z.literal("openai"),
+      api_key: secretField,
+      base_url: openAIBaseUrl,
+      models: modelsField,
+    })
+    .strict(),
   apiKeyKind("gemini"),
   apiKeyKind("openrouter"),
   z
@@ -174,7 +188,14 @@ export function providerCredentialKeysFromInput(
     case "anthropic":
       return { ...base, baseUrl: null, customKeys: { ANTHROPIC_API_KEY: input.api_key } };
     case "openai":
-      return { ...base, baseUrl: null, customKeys: { OPENAI_API_KEY: input.api_key } };
+      return {
+        ...base,
+        baseUrl: input.base_url ?? null,
+        customKeys: {
+          OPENAI_API_KEY: input.api_key,
+          ...(input.base_url ? { OPENAI_BASE_URL: input.base_url } : {}),
+        },
+      };
     case "gemini":
       return { ...base, baseUrl: null, customKeys: { GEMINI_API_KEY: input.api_key } };
     case "openrouter":
@@ -256,6 +277,8 @@ export function providerCredentialEndpoints(
           ? [{ field: "api_gateway_base_url", url: input.api_gateway_base_url }]
           : []),
       ];
+    case "openai":
+      return input.base_url ? [{ field: "base_url", url: input.base_url }] : [];
     case "anthropic-compatible":
     case "openai-compatible":
       return [{ field: "base_url", url: input.base_url }];

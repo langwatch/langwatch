@@ -248,6 +248,10 @@ export class NurturingModule implements NurturingApi {
         deliver: (input) => delivery.deliver(input),
         organizationMembers: async (organizationId) =>
           (await dependencies.organizations.getAllMembers({ organizationId })).map(({ id }) => id),
+        organizationAdmins: async (organizationId) =>
+          (await dependencies.organizations.findAdministrators({ organizationId })).map(
+            ({ userId }) => userId,
+          ),
         projectOrganization: async (projectId) => {
           const placement = await repositories.projects.getPlacement({ projectId });
           return placement.outcome === "unknown" ? null : placement.organizationId;

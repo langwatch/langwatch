@@ -42,9 +42,17 @@ Feature: Moving an organization's ClickHouse data to its own server
   the flip reads the source from its URL. Shared still holds the rows the organization had when it moved, so a
   full copy back refuses them unless --replace-existing deletes them first.
 
-  The copy runs one statement at a time, and every statement and count keeps to two limits on both
-  servers: --max-threads (2) and --max-read-mib-per-second (50 MiB/s from disk). 0 lifts a limit.
+  The copy runs one statement at a time, and every statement and count keeps to three limits on both
+  servers: --max-threads (2), --max-read-mib-per-second (50 MiB/s from disk) and --max-memory-mib
+  (1024). 0 lifts a limit. Inserts are written in blocks of 32 MiB, since a larger block takes more
+  memory than that and customers' statements run beside the copy.
   Raise them for the last deltas, where the time the organization is paused counts most.
+  Before each table the copy also waits while a replica of either server uses more than
+  --max-server-memory-percent (80) of its memory. After 10 minutes it stops.
+
+  Old rows are marked as deleted (DELETE FROM), and their disk space comes back with later merges.
+  ALTER TABLE ... DELETE would rewrite every part they share with other organizations. So a full copy
+  stops before it writes where it would leave less than --min-free-disk-percent (10) of a disk free.
 
   A rolling deploy runs old and new processes side by side, and each writes to the server its own
   route names. Stored events and spans are safe: the last delta copy brings them across. A trace
@@ -156,11 +164,189 @@ Feature: Moving an organization's ClickHouse data to its own server
     And a staged target replaces the organization's rows in it, while a live target refuses it
 
   @unit
-  Scenario: The copy reads the shared server slowly unless told otherwise
+  Scenario: The copy takes little of the shared server unless told otherwise
     When the copy's arguments name no limit
     Then every statement reads with 2 threads and at most 50 MiB a second from disk
-    And --max-threads and --max-read-mib-per-second change them, and 0 lifts one
+    And every statement takes at most 1 GiB of memory
+    And the copy waits while a server uses 80 percent of its memory or more
+    And --max-threads, --max-read-mib-per-second, --max-memory-mib and --max-server-memory-percent
+      change them, and 0 lifts one
     And anything but a whole number is refused
+
+  @integration
+  Scenario: A large insert of the copy takes a small part of the server's memory
+    Given an organization with more than 150 MiB of events in one table
+    When the copy runs with 384 MiB of memory for each statement
+    Then every row is on the target
+
+  # The server's limits in bytes go by the average row, so many large payloads beside each other pass
+  # them. Only the number of rows read at once holds.
+  @integration
+  Scenario: A week with many large payloads is copied row by row
+    Given a week with 24 payloads of 10 to 60 MB beside each other, between two weeks of small ones
+    When the full copy runs with 500 MiB of memory for each statement
+    Then it copies each week by itself, and that week a second time, one row at a time
+    And what the first try stored is deleted first, so the target stores every row once
+    And a second failure stops the copy and names the table and the partition
+
+  @integration
+  Scenario: A full copy that failed goes on where it stopped
+    Given a full copy to the staged server that stopped at the third of four weeks
+    And a row of the second week that was deleted since, two that were added, and a new week
+    When the same move runs again
+    Then both servers are compared, and the first week stays as it was copied
+    And the staged server holds what the old one does, in the tables its views fill as well
+    And the first delta starts from the time the first run began
+
+  @integration
+  Scenario: A row written or deleted late in a week that stays reaches the new server
+    Given a copied week that differs only in rows written after the first run began
+    When the same move runs again
+    Then the week is not copied again
+    And the deltas add its late rows and repeat its late deletes
+
+  @integration
+  Scenario: The start of a copy that failed can be told, and never moves forward
+    Given a full copy that failed and kept no time
+    When the operator runs the move with --copy-began-at
+    Then the first delta starts from that time
+    And a time in the future is refused, and of two times the earlier one is kept
+
+  @integration
+  Scenario: A table whose view keeps a sum starts again as a whole
+    Given a stopped copy that left one of two debits, which the view added to its sum
+    When the same move runs again
+    Then the table and its sum are deleted and copied as a whole
+    And the sum is the old server's
+
+  @integration
+  Scenario: A sum is right after a copy that took too much memory
+    Given a table whose view keeps a sum, and a copy that runs out of memory in its second month
+    When the full copy runs
+    Then the table and its sum are deleted, and copied from the first month on, one row at a time
+    And each row is stored once and the sum is the old server's
+
+  # The old server forgets its deletes after 100 later ones, and the table is then copied as a whole.
+  @integration
+  Scenario: A delta that copies a whole table goes on after it took too much memory
+    Given two tables, one of them with a sum
+    When a delta copies both as a whole and runs out of memory in each
+    Then a table that takes its rows twice is copied one partition at a time
+    And what took too much memory is deleted and copied again, one row at a time
+    And the staged server holds what the old one does, and the sum is right
+
+  # Such a value keeps its key and its version, so a comparison would not find it.
+  @integration
+  Scenario: A copy that stopped while it deleted the old rows keeps none of them
+    Given rows of an earlier copy on the staged server, and a value that changed in place since
+    When the full copy stops before those rows are deleted, and runs again
+    Then the first run stored no start, so the second one trusts no row that lies there
+    And it deletes them and copies every row, and the staged server has the new value
+
+  @integration
+  Scenario: An insert of a stopped copy ends before the next one begins
+    Given an insert of an earlier run that still runs on the old server
+    When the full copy runs
+    Then it ends that insert before it deletes or compares anything
+    And no row of it is on the staged server
+
+  @integration
+  Scenario: An insert of a stopped delta ends before the next delta begins
+    Given a recorded full copy, and an insert of a later run that still runs
+    When the move runs again
+    Then it ends that insert before its first delta, and the sums are right
+
+  @integration
+  Scenario: A move ends no insert of another organization's copy
+    Given an insert of the copy of another organization to the same database
+    When a move ends what its own stopped runs left
+    Then that insert runs to its end
+
+  @unit
+  Scenario: The server that was sent an insert is told to end it
+    Given an insert of a stopped copy that one of the servers was sent
+    When the next copy begins
+    Then that server is told to end it
+
+  # FINAL opens every part it reads at once, so one statement over all weeks needs more memory with
+  # every week. A row can count once in each week, on both servers alike.
+  @integration
+  Scenario: Counting many weeks takes the memory of one
+    Given an organization with rows in 40 weeks, more than one statement can count within its limit
+    When the copy counts them
+    Then it counts every row, one week at a time
+
+  @integration
+  Scenario: A row that is in two weeks counts the same on both servers
+    Given a row that shared holds in two weeks
+    When the full copy counts both servers
+    Then it counts the row twice on each, and the servers match
+
+  @integration
+  Scenario: Comparing many weeks takes the memory of one
+    Given both servers hold the same rows in 40 weeks, more than one statement can compare
+    When the move compares every week, and then again after one row of the oldest week is gone
+    Then it finds no difference, and then the one of the oldest week
+
+  @integration
+  Scenario: Bringing late rows over takes the same memory for a week of any size
+    Given a week with more keys on both servers than one statement can hold within its limit
+    And rows of that week that shared alone has
+    When the driver adds the late rows
+    Then the managed server has every one of them once
+    And no statement took more than its limit
+
+  @integration
+  Scenario: Rows that came back are deleted again, however many there are
+    Given rows that the server in use deleted and the move added again
+    And more of them than one statement holds the keys of
+    When the move deletes them again
+    Then every one of them is gone from the server in use
+    And its other rows and the rows of the old server stay
+
+  @integration
+  Scenario: Adding what a table gained takes the same memory for a table of any size
+    Given a table that counts a row twice where it arrives twice
+    And a base of it with more rows than one statement can hold within its limit
+    When the last copy adds the rows shared gained since that base
+    Then the managed server has every one of them once
+
+  @integration
+  Scenario: Deleting the old rows takes little of the shared server's memory
+    Given shared holds the organization's old rows in large parts of 20 weeks
+    When the full copy back runs with --replace-existing
+    Then no part takes more than 16 MiB of memory while its rows are deleted
+
+  @integration
+  Scenario: A copy waits while a server has little memory left
+    Given a server that uses more of its memory than --max-server-memory-percent allows
+    When the full copy back runs with --replace-existing
+    Then it stops after the longest wait and names the flag
+    And it has deleted no row
+
+  @integration
+  Scenario: A copy that does not fit beside the old rows is refused
+    Given shared holds the organization's old rows
+    When the copied rows would leave less of its disk free than --min-free-disk-percent
+    Then the copy back stops before it deletes or writes a row, and says how much is missing
+
+  @integration
+  Scenario: A target table with a projection is refused before any row is deleted
+    Given a table on shared has a projection
+    When the full copy back runs with --replace-existing
+    Then it stops before it deletes or writes a row, and names the table
+
+  @unit
+  Scenario: The fullest replica decides whether a copy fits
+    Given a target of three replicas
+    When one of them has too little disk space, or none says how much it has
+    Then the copy does not start
+
+  @unit
+  Scenario: Each replica's memory decides whether a copy goes on
+    Given a server of three replicas
+    When one of them uses more than its part, or does not say what it uses
+    Then the copy waits for the first and stops for the second
 
   # The tables are partitioned by week, and a server refuses a block of more than 100 partitions.
   @integration
@@ -320,8 +506,17 @@ Feature: Moving an organization's ClickHouse data to its own server
   Scenario: Every replica of a managed server catches up before the copy reads it
     Given a managed server of three replicas, where the one that answers lags
     When the copy writes a helper table and then reads it
-    Then it waits for every replica first
+    Then it waits for every replica first, with a question and no statement in the cluster's queue
     And a table whose first count is short is counted again after every replica caught up
+
+  # A replica makes a new table after the one that was asked. An insert that needs two of them is
+  # refused until then (Code 285), or waits for a replica that never counts itself in.
+  @unit @integration
+  Scenario: A new helper table is written only once every replica serves it
+    Given a managed server of three replicas
+    When the copy creates a helper table
+    Then it writes no row to it before each replica says that it serves the table
+    And a replica that never does stops the copy, which says how many do
 
   @integration
   Scenario: Shared fills a managed server with only the organization's rows

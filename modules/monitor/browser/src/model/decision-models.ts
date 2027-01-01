@@ -16,7 +16,12 @@ export const HOSTED_DECISION_MODEL = {
   label: "LangWatch Instant (preview)",
 } as const;
 
-export type DecisionModelOption = Readonly<{ value: string; label: string }>;
+/** `onlyIfPicked`: a person may pick it, nothing starts on it (`DecisionModelChoice`). */
+export type DecisionModelOption = Readonly<{
+  value: string;
+  label: string;
+  onlyIfPicked?: true | undefined;
+}>;
 
 /**
  * The decision models as the shared picker's rows, each with the line Default models shows under

@@ -6,11 +6,12 @@ import {
   type ConfigOf,
 } from "@langwatch/config";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import { storesOwner } from "@langwatch/process-stores";
 import type { RedisConnection } from "@langwatch/redis-client";
 import type { SecretsChain } from "@langwatch/secrets";
 import type { UpgradePostgres } from "@langwatch/upgrade";
 import { z } from "zod";
+
+import type { LeasedRun } from "./migration-lock.ts";
 
 /** The migration runner's own controls. Connection strings are not among them. */
 export const tasksConfig = Config.define((c) => ({
@@ -24,16 +25,6 @@ export const tasksConfig = Config.define((c) => ({
 }));
 
 export type TasksConfig = ConfigOf<typeof tasksConfig>;
-
-/**
- * The connections this runner opens, read from the handles the stores already declare so the
- * two cannot drift. Resolved at the boot seam and never handed to a task as a string.
- */
-export const tasksSecrets = {
-  databaseUrl: storesOwner.secrets.database,
-  redisUrl: storesOwner.secrets.redis,
-  redisClusterEndpoints: storesOwner.secrets.redisClusterEndpoints,
-} as const;
 
 export function resolveTasksConfig(source: Readonly<Record<string, unknown>>): TasksConfig {
   return parseProcessConfig({
@@ -57,7 +48,7 @@ export interface TasksDatabase {
   /** The same database as plain SQL, for the runner-owned upgrade ledger (packages/upgrade). */
   readonly sql: UpgradePostgres;
   /** Runs the sequence under the upgrade lease, so it never overlaps an upgrade. */
-  hold(run: () => Promise<void>): Promise<void>;
+  hold(run: LeasedRun): Promise<void>;
   close(): Promise<void>;
 }
 

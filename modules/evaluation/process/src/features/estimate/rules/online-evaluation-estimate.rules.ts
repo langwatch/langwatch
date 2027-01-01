@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import type { OnlineEvaluationReader } from "@langwatch/evaluation-contract";
 import { readsConversationsView } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 import {
@@ -14,6 +15,8 @@ import {
   RESERVED_OUTPUT_MEDIA_REFS,
   TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION,
 } from "@langwatch/trace-contract";
+
+import { hasPromptValue } from "../../../rules/judge-prompt-conditions.rules.ts";
 
 /** Above this many traces a day the estimate counts the last 24 hours instead of 7 days. */
 export const ESTIMATE_DAILY_TRACE_LIMIT = 100_000;
@@ -300,7 +303,22 @@ export function protectionsFingerprint(protections: LangWatchQLProtections): str
     // An unnamed tools category reads as visible, as the LangWatchQL gates read it.
     protections.contentCategories?.tools?.canSee !== false,
     [...protections.catalogue.permissions].toSorted(),
+    [...(protections.hiddenAttributes ?? [])].toSorted(),
   ]);
+}
+
+/** The person who asked, or the key where no person owns it; none for a key with no id. */
+export function estimateAskersOf(by: OnlineEvaluationReader): string[] {
+  if ("id" in by) return [by.id];
+  const { credential } = by;
+  switch (credential.kind) {
+    case "apiKey":
+      return [credential.userId ?? credential.apiKeyId];
+    case "cliAccessToken":
+      return [credential.userId];
+    case "legacyProjectKey":
+      return [];
+  }
 }
 
 /** One cache key from its parts, hashed so a long WHERE never becomes a long key. */
@@ -322,6 +340,27 @@ export function dailyOf({
   return { perDay: Math.min(count, limit) / days, isAtLeast };
 }
 
+/**
+ * A daily figure cut to the share of checked matches that met the draft's kept conditions. It is a
+ * minimum when the count it scales is one, or when none met and matches were left unchecked. None
+ * met with every match checked is zero, however many there are.
+ */
+export function meetingConditions({
+  matched,
+  count,
+  met,
+  checked,
+}: {
+  matched: Readonly<{ perDay: number; isAtLeast: boolean }>;
+  count: number;
+  met: number;
+  checked: number;
+}): Readonly<{ perDay: number; isAtLeast: boolean }> {
+  if (checked === 0) return matched;
+  if (met === 0) return { perDay: 0, isAtLeast: checked < count };
+  return { ...matched, perDay: matched.perDay * (met / checked) };
+}
+
 /** Read beside the variables, never sent as text. */
 const UNSIZED_COLUMNS = new Set(["TraceId", INPUT_MEDIA_COLUMN, OUTPUT_MEDIA_COLUMN]);
 
@@ -335,6 +374,36 @@ export function averageRowBytes(rows: readonly Readonly<Record<string, unknown>>
     return sum + Math.min(bytes, ESTIMATE_ROW_BYTES_CAP);
   }, 0);
   return Math.round(total / rows.length);
+}
+
+const MEDIA_COLUMN_OF = new Map([
+  ["input", INPUT_MEDIA_COLUMN],
+  ["output", OUTPUT_MEDIA_COLUMN],
+]);
+
+/** Whether a row holds files for its input or output, which count as a value without text. */
+function hasFilesOf({ name, row }: { name: string; row: Readonly<Record<string, unknown>> }) {
+  const refs = row[MEDIA_COLUMN_OF.get(name) ?? ""];
+  return typeof refs === "string" && parseMediaRefs(refs).length > 0;
+}
+
+/** The variables most sampled rows hold a value of, on which a prompt's conditions are priced. */
+export function usuallyFilledOf({
+  rows,
+  names,
+}: {
+  rows: readonly Readonly<Record<string, unknown>>[];
+  names: readonly string[];
+}): string[] {
+  return names.filter((name) => {
+    const filled = rows.filter(
+      (row) =>
+        !Object.hasOwn(row, name) ||
+        hasPromptValue({ name, data: row }) ||
+        hasFilesOf({ name, row }),
+    );
+    return filled.length * 2 >= rows.length;
+  });
 }
 
 function bytesOf(value: unknown): number {

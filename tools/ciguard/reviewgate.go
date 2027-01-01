@@ -45,7 +45,10 @@ var reviewCheckPermissions = map[string]string{"checks": "write", "contents": "r
 var (
 	gitCheckout = regexp.MustCompile(`\b(git (checkout|clone|fetch|switch)|gh (pr|repo) (checkout|clone))\b`)
 	// secretsAccess reads the secrets context (secrets.X, secrets['X'], toJSON(secrets)), not inputs.secrets.
-	secretsAccess = regexp.MustCompile(`(?m)(?:^|[^\w.-])secrets\s*[.\[]|\$\{\{(?:[^}]*[^}\w.-])?secrets\b`)
+	secretsAccess = regexp.MustCompile(`(?m)(?:^|[^\w.-])secrets\s*[.\[]|` + secretsInExpression)
+	// secretsExpression is the part a run script is checked with: outside ${{ }} it is shell text.
+	secretsExpression   = regexp.MustCompile(secretsInExpression)
+	secretsInExpression = `\$\{\{(?:[^}]*[^}\w.-])?secrets\b`
 	// echoOnly is a single echo of a plain string: a step with no side effect.
 	echoOnly = regexp.MustCompile(`^echo "[^"$\\` + "`" + `]*"$`)
 )
@@ -53,7 +56,7 @@ var (
 // reviewEventKeys are all a trigger's workflow, job and step may set.
 var reviewEventKeys = map[string][]string{
 	"workflow": {"jobs", "name", "on", "permissions"},
-	"job":      {"if", "permissions", "runs-on", "steps", "timeout-minutes"},
+	"job":      {"if", "name", "permissions", "runs-on", "steps", "timeout-minutes"},
 	"step":     {"name", "run"},
 }
 
@@ -97,12 +100,17 @@ func ReviewGate(root string) ([]string, error) {
 }
 
 // reviewNamedJobs names each job of a review workflow whose key or name is
-// "review", which would post a check of that name from the wrong run.
+// "review", which would post a check of that name from the wrong run, or whose
+// name is an expression, which GitHub could evaluate to "review".
 func reviewNamedJobs(workflow *ciscan.Workflow) []string {
 	var problems []string
 	for _, name := range workflow.JobNames() {
-		if name == ReviewCheck || strings.TrimSpace(workflow.Jobs[name].Name) == ReviewCheck {
+		display := workflow.Jobs[name].Name
+		if strings.EqualFold(name, ReviewCheck) || strings.EqualFold(strings.TrimSpace(display), ReviewCheck) {
 			problems = append(problems, fmt.Sprintf("%s: job %s posts a %q check; only %s's verdict step may post it", workflow.Path, name, ReviewCheck, ReviewCheckFile))
+		}
+		if strings.Contains(display, "${{") {
+			problems = append(problems, fmt.Sprintf("%s: job %s's name is an expression; a review workflow's job names are plain text", workflow.Path, name))
 		}
 	}
 
@@ -123,18 +131,106 @@ func loadReviewWorkflow(root, rel string) (*ciscan.Workflow, reviewTriggers, []s
 	if err != nil {
 		return nil, reviewTriggers{}, nil, err
 	}
+	var doc yaml.Node
 	var triggers reviewTriggers
-	if err := yaml.Unmarshal(raw, &triggers); err != nil {
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, reviewTriggers{}, nil, fmt.Errorf("parse %s: %w", rel, err)
+	}
+	if err := doc.Decode(&triggers); err != nil {
 		return nil, reviewTriggers{}, nil, fmt.Errorf("parse %s: %w", rel, err)
 	}
 	problems := reviewSafetyProblems(workflow)
-	if secretsAccess.Match(raw) {
+	if readsSecret(&doc, stepScripts(&doc)) {
 		problems = append(problems, rel+": reads a secret; the review workflows use github.token only")
 	}
 
 	triggers.Raw = raw
 
 	return workflow, triggers, problems, nil
+}
+
+// readsSecret reports a read of the secrets context in any value or key of the
+// workflow. A step's run script is shell, so only an expression counts there:
+// prose such as "no secrets." is not a read.
+func readsSecret(node *yaml.Node, scripts map[*yaml.Node]bool) bool {
+	if node.Kind == yaml.ScalarNode {
+		pattern := secretsAccess
+		if scripts[node] {
+			pattern = secretsExpression
+		}
+		return pattern.MatchString(node.Value)
+	}
+
+	return slices.ContainsFunc(node.Content, func(child *yaml.Node) bool { return readsSecret(child, scripts) })
+}
+
+// stepScripts are the run values of the steps under jobs.<id>.steps, the only
+// run scripts: a key named run anywhere else, such as in env, is not one. A
+// file with an alias gets none, since an alias could reuse one where GitHub
+// evaluates it.
+func stepScripts(doc *yaml.Node) map[*yaml.Node]bool {
+	scripts := map[*yaml.Node]bool{}
+	if hasAlias(doc) {
+		return scripts
+	}
+	for _, job := range childNodes(childNode(rootNode(doc), "jobs")) {
+		for _, step := range itemNodes(childNode(job, "steps")) {
+			if run := childNode(step, "run"); run != nil && run.Kind == yaml.ScalarNode {
+				scripts[run] = true
+			}
+		}
+	}
+
+	return scripts
+}
+
+// hasAlias reports a YAML alias anywhere under node.
+func hasAlias(node *yaml.Node) bool {
+	return node.Kind == yaml.AliasNode || slices.ContainsFunc(node.Content, hasAlias)
+}
+
+// rootNode is a parsed document's top node, or nil for an empty one.
+func rootNode(doc *yaml.Node) *yaml.Node {
+	if len(doc.Content) == 0 {
+		return nil
+	}
+
+	return doc.Content[0]
+}
+
+// childNode is the value under key in a mapping node, or nil.
+func childNode(node *yaml.Node, key string) *yaml.Node {
+	if node == nil || node.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == key {
+			return node.Content[i+1]
+		}
+	}
+
+	return nil
+}
+
+// childNodes are a mapping node's values, or none.
+func childNodes(node *yaml.Node) []*yaml.Node {
+	var values []*yaml.Node
+	if node != nil && node.Kind == yaml.MappingNode {
+		for i := 1; i < len(node.Content); i += 2 {
+			values = append(values, node.Content[i])
+		}
+	}
+
+	return values
+}
+
+// itemNodes are a sequence node's items, or none.
+func itemNodes(node *yaml.Node) []*yaml.Node {
+	if node == nil || node.Kind != yaml.SequenceNode {
+		return nil
+	}
+
+	return node.Content
 }
 
 // onlyTrigger reports any trigger but want and decodes want's settings.

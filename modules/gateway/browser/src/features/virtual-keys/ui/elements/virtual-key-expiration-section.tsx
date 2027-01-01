@@ -64,7 +64,7 @@ export function VirtualKeyExpirationSection({
         </Text>
         <FieldInfoTooltip
           description="After this date the key stops serving and its requests are refused with a distinct 'expired' error. The key itself is untouched: extending the date here puts it back in service with the same secret, so a temporary key never has to be re-issued. Leave it on Never for a key that should keep working."
-          docHref="/ai-gateway/virtual-keys#expiration-the-stop-nobody-presses"
+          docHref="/ai-gateway/virtual-keys#rotate-disable-expire-and-revoke"
           testId="vk-expiration-info"
         />
       </HStack>

@@ -42,6 +42,7 @@ const IDS = {
   projectId: "project-ui",
   userId: "user-ui",
   conversationId: "conv-ui",
+  canReadDatasets: false,
   turnId: "turn-ui",
 };
 

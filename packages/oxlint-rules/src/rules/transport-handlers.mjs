@@ -9,6 +9,7 @@ const FLUENT_ENDPOINT_METHODS = new Set([
   "withInput",
   "withOutput",
   "withPermission",
+  "withPermissionWhenPresent",
   "withoutPermission",
   "withStatus",
   "withMiddlewareContext",
@@ -214,6 +215,9 @@ function fieldsProducedBy(link) {
   if (name === "withPermission") return declaresPermissionTarget(link) ? ["target"] : [];
   if (name === "withCredential") return declaresKey(link) ? ["key"] : [];
   if (name === "withAccess") return declaresPublicRoute(link) ? ["recordKey"] : [];
+  if (name === "withPermissionWhenPresent") {
+    return declaresHandlerAsk(link) ? ["askFieldPermission"] : [];
+  }
   if (name !== "withResponse") return PRODUCED_BY_DECLARATION.get(name) ?? [];
   const [kind] = link.arguments;
   const readsRequest = kind?.type === "Literal" && REQUEST_READING_KINDS.has(kind.value);
@@ -240,6 +244,38 @@ function declaresPublicRoute(link) {
   const [access] = link.arguments;
 
   return access?.type === "CallExpression" && access.callee?.name === "publicRoute";
+}
+
+/** The literal an object argument gives one key, or nothing. */
+function literalOption(options, name) {
+  if (options?.type !== "ObjectExpression") return undefined;
+  const found = options.properties.find(
+    (property) => property.key?.name === name || property.key?.value === name,
+  );
+
+  return found?.value?.type === "Literal" ? found.value : undefined;
+}
+
+/** `.withPermissionWhenPresent({ askedBy: "handler" })` hands the handler the door's own ask. */
+function declaresHandlerAsk(link) {
+  return literalOption(link.arguments[0], "askedBy")?.value === "handler";
+}
+
+/** The fields whose permission a `.handle(h)` call's own route leaves to its handler. */
+export function fieldsLeftToHandler(call) {
+  const fields = [];
+  let link = call.callee.object;
+  while (link?.type === "CallExpression") {
+    const name = propertyName(link.callee);
+    if (name === undefined || CHAIN_STARTS.has(name)) break;
+    if (name === "withPermissionWhenPresent" && declaresHandlerAsk(link)) {
+      const field = literalOption(link.arguments[0], "field");
+      if (field) fields.push(field);
+    }
+    link = link.callee.object;
+  }
+
+  return fields;
 }
 
 /** `.withPermission(perm, { at })` hands the handler the target its door authorised. */

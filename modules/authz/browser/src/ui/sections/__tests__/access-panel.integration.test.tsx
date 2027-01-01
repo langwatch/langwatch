@@ -380,7 +380,7 @@ describe("the Access tab", () => {
       fireEvent.change(within(dialog).getByLabelText("Who"), { target: { value: "user:u-sam" } });
       fireEvent.change(within(dialog).getByLabelText("Role"), { target: { value: "viewer" } });
       fireEvent.change(within(dialog).getByLabelText("Ends on"), {
-        target: { value: "2026-12-31" },
+        target: { value: "2099-12-31" },
       });
       fireEvent.click(within(dialog).getByRole("button", { name: "Grant role" }));
 
@@ -390,7 +390,7 @@ describe("the Access tab", () => {
           principal: { type: "user", id: "u-sam" },
           roleId: "viewer",
           scope: { type: "organization", id: "org-1" },
-          expiresAt: toDate(expiryFromDay("2026-12-31")!),
+          expiresAt: toDate(expiryFromDay("2099-12-31")!),
         },
       });
       state.createOptions?.onSuccess?.();

@@ -6,6 +6,7 @@
  */
 import { type PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import { injectTraceContextHeaders } from "@langwatch/observability/tracing";
+import { nlpCallTimeoutHeaders } from "@langwatch/process/nlp-call-timeout";
 import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
 import { fetch as undiciFetch } from "undici";
 
@@ -24,14 +25,14 @@ function httpExecuteSyncTransport({
 }: {
   endpoint: string;
   /** Read per call, so a value resolved at request time stays so. */
-  headers: () => Record<string, string>;
+  headers: (call: { timeoutMs: number }) => Record<string, string>;
 }): ExecuteSyncTransport {
   return {
     endpoint,
     async post({ event, signal, timeoutMs }) {
       const fetchInit: FetchInitWithDispatcher = {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...headers() },
+        headers: { "Content-Type": "application/json", ...headers({ timeoutMs }) },
         body: JSON.stringify(event),
         signal,
         dispatcher: HttpNlpFetchChannel.create().dispatcher({ timeoutMs }),
@@ -57,8 +58,9 @@ export function directExecuteSyncTransport({
 }): ExecuteSyncTransport {
   return httpExecuteSyncTransport({
     endpoint: `${nlpServiceUrl.replace(/\/$/, "")}${EXECUTE_SYNC_ENGINE_PATH}`,
-    headers: () => ({
+    headers: ({ timeoutMs }) => ({
       ...nlpInternalSecretHeaders({ secret: nlpInternalSecret }),
+      ...nlpCallTimeoutHeaders({ timeoutMs }),
       ...privateEndpointsHeaders,
     }),
   });

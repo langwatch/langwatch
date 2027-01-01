@@ -568,6 +568,29 @@ describe("CheckupService", () => {
     });
   });
 
+  describe("when the last usage report was sent without some of its counts", () => {
+    /** @scenario "The usage report row names the counts the last report went without" */
+    it("fails the usage report row and names them", async () => {
+      const [identity] = await healthyDeps().usageReport.findIdentity();
+      const deps = healthyDeps({
+        usageReport: {
+          disabled: false,
+          findIdentity: async () => [
+            { ...identity!, lastReportError: "usage_report_missing_counts:gateway,traces" },
+          ],
+          getEndpoint: async () => "https://connect.langwatch.ai/v1/stats",
+        },
+      });
+      const { rows } = await CheckupService.create(deps).cheap();
+
+      expect(rowOf(rows, "usage_report")).toMatchObject({
+        outcome: "refused",
+        code: "usage_report_missing_counts",
+        detail: "The last report to connect.langwatch.ai went without: gateway, traces.",
+      });
+    });
+  });
+
   describe("when usage reporting is switched off", () => {
     /** @scenario "Usage reporting switched off is not checked rather than failed" */
     it("reads not checked and names DISABLE_USAGE_STATS", async () => {

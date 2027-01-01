@@ -51,6 +51,8 @@ export type RestResolvedProjectCredential =
       ingestionTemplateId: string | null;
       /** Set when the key belongs to an agent session rather than a person. */
       isLangySessionKey?: boolean;
+      /** Set on a team conversation's key, which no person owns: its removals need the click. */
+      isLangyTeamKey?: boolean;
       /** Set on an ownerless run key minted for a run nobody started: it acts as the system. */
       isUnattendedRunKey?: boolean;
       /** Set on an approved staff agent's key (ADR-202): every request passes the staff gate. */
@@ -76,6 +78,8 @@ export type RestResolvedOrganizationCredential = {
   organizationId: string;
   /** Set when the key belongs to an agent session rather than a person. */
   isLangySessionKey?: boolean;
+  /** Set on a team conversation's key, which no person owns: its removals need the click. */
+  isLangyTeamKey?: boolean;
   /** Set on an approved staff agent's key (ADR-202): every request passes the staff gate. */
   isStaffAccessKey?: boolean;
 };
@@ -139,6 +143,8 @@ export type RestKeyCredentialPrincipal =
       resolvedProject?: Readonly<{ id: string; teamId: string }>;
       /** Set when the key belongs to an agent session, so its removals still need the click. */
       isLangySessionKey?: boolean;
+      /** Set on a team conversation's key, which no person owns: the same click is needed. */
+      isLangyTeamKey?: boolean;
       /** Set on an approved staff agent's key (ADR-202): every request passes the staff gate. */
       isStaffAccessKey?: boolean;
       /** On a staff key the gate admitted: whether its session was approved to spend. */

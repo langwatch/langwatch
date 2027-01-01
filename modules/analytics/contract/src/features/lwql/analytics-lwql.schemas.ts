@@ -39,6 +39,7 @@ export const langWatchQLProtectionsSchema: z.ZodType<LangWatchQLProtections> = z
       .strict()
       .nullable()
       .optional(),
+    hiddenAttributes: z.array(z.string()).readonly().optional(),
     catalogue: z.object({ permissions: z.array(authzPermissionSchema).readonly() }).strict(),
     isContentPolicyUnreadable: z.boolean().optional(),
   })
@@ -75,6 +76,7 @@ export const langWatchQLKeyReachSchema: z.ZodType<LangWatchQLKeyReach> = z.discr
           .strict()
           .optional(),
         isLangySessionKey: z.boolean().optional(),
+        isLangyTeamKey: z.boolean().optional(),
         isStaffAccessKey: z.boolean().optional(),
         staffSpendApproved: z.boolean().optional(),
       })

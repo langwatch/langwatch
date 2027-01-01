@@ -56,8 +56,6 @@ on:
       - "infra/clickhouse-serverless/**"
       - ".dockerignore"
       - "pnpm-workspace.yaml"
-      - "pnpm-lock.yaml"
-      - "package.json"
   push:
     branches: [main]
     paths:
@@ -148,6 +146,7 @@ jobs:
       actions: write
     outputs:
       e2e: ${{ steps.e2e-paths.outputs.e2e }}
+      overlays: ${{ steps.e2e-paths.outputs.overlays }}
       behavioral: ${{ steps.e2e-paths.outputs.behavioral }}
     defaults:
       run:
@@ -157,8 +156,8 @@ jobs:
       - uses: ./.github/actions/docker-hub-mirror
       # The kind legs below run only when a pull request changes what they
       # deploy: the charts, the images, or how the workspace installs. A
-      # lockfile, package.json or config-declaration change still runs every
-      # render assertion here, and main runs the kind legs on every merge.
+      # config-declaration change still runs every render assertion here. Main
+      # runs both kind legs for every path above, the lockfile included.
 
       # dorny diffs a pull request from the event's base commit, which can be
       # older than the main this merge commit is built on, and so counts main's
@@ -187,6 +186,16 @@ jobs:
               - "infra/clickhouse-serverless/**"
               - ".dockerignore"
               - "pnpm-workspace.yaml"
+            # The overlays leg proves chart presets. The infra leg installs the
+            # same images, so an image change alone runs that one only.
+            overlays:
+              - "charts/langwatch/**"
+              - "charts/clickhouse-serverless/**"
+              - "charts/gateway/**"
+              - "charts/langyagent/**"
+              - "charts/lib/**"
+              - "infra/clickhouse-serverless/**"
+              - ".github/workflows/langwatch-chart.yml"
             # The behavioral suites read the rendered langwatch chart. A config
             # declaration or Dockerfile change still runs every render
             # assertion above, and main runs them on every merge.
@@ -202,7 +211,6 @@ jobs:
               - "docs/self-hosting/overview.mdx"
               - "modules/evaluation/process/src/__tests__/helm-langevals-memory.unit.test.ts"
               - ".github/workflows/langwatch-chart.yml"
-              - "pnpm-lock.yaml"
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
         with:
           version: v3.12.0
@@ -292,6 +300,10 @@ jobs:
         if: "!cancelled()"
         run: ./tests/langevals-egress.sh
 
+      - name: "assert every image can come from a private registry"
+        if: "!cancelled()"
+        run: ./tests/private-registry-images.sh
+
       - name: "assert the redis-valkey overlay swaps only the image"
         if: "!cancelled()"
         run: ./tests/redis-valkey.sh
@@ -352,6 +364,12 @@ jobs:
       - name: "assert workers carry no duplicate extraEnvs name"
         if: "!cancelled()"
         run: ./tests/workers-extra-envs.sh
+
+      # The app tells people that a judge needs the NLP service when no address is
+      # named, so the chart must not name one that nothing answers.
+      - name: "assert the NLP address is given only when a service answers"
+        if: "!cancelled()"
+        run: ./tests/nlp-service-address.sh
 
       # The app, workers, NLP service and gateway each decide whether a keyless
       # Bedrock row may sign as the deployment, so they must carry one value.
@@ -601,21 +619,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: infra
-            script: make test-e2e
-            cluster: lw-test
-            build_app: true
-          - name: overlays
-            script: make test-e2e-overlays
-            cluster: lw-overlay
-            # The overlays leg installs chart-managed ClickHouse, which now
-            # depends on the app image: the lwql-access-render Job runs it to
-            # write the access Secret every ClickHouse pod mounts (required
-            # mount). Without the image the Job hits ErrImageNeverPull and
-            # ClickHouse never leaves ContainerCreating. Build + load it like
-            # the infra leg (Resolve/Build/Load steps are gated on build_app).
-            build_app: true
+        name: >-
+          ${{ fromJSON((github.event_name != 'pull_request' || needs.render.outputs.overlays == 'true'
+          || contains(github.event.pull_request.labels.*.name, 'ci:full')) && '["infra", "overlays"]' || '["infra"]') }}
+    env:
+      CLUSTER: ${{ matrix.name == 'overlays' && 'lw-overlay' || 'lw-test' }}
     defaults:
       run:
         working-directory: charts/langwatch
@@ -627,14 +635,14 @@ jobs:
           version: v3.12.0
       - name: Build clickhouse-serverless image
         run: docker build -t langwatch/clickhouse-serverless:next ../../infra/clickhouse-serverless/
+      # Both legs run it: chart-managed ClickHouse waits for a Job that writes its
+      # access Secret from the app image.
       - name: Resolve app image
-        if: matrix.build_app
         run: |
           APP_REPO=$(helm show values . | grep -A20 '^images:' | grep -A2 '^  app:' | grep 'repository:' | awk '{print $2}')
           APP_TAG=$(helm show values . | grep -A20 '^images:' | grep -A2 '^  app:' | grep 'tag:' | head -1 | awk '{print $2}')
           echo "APP_IMAGE=${APP_REPO}:${APP_TAG}" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
-        if: matrix.build_app
         with:
           driver-opts: image=moby/buildkit:buildx-stable-1
           buildkitd-config-inline: |
@@ -643,7 +651,6 @@ jobs:
       # Reuses unchanged layers, the dependency install above all, from the
       # Actions cache. Main writes it; a pull request only reads.
       - name: Build app image
-        if: matrix.build_app
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v6
         with:
           context: .
@@ -659,21 +666,19 @@ jobs:
         run: docker build -t langwatch/ai-gateway:e2e -f ../../infra/docker/Dockerfile.go-services --target gateway ../..
       - uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1
         with:
-          cluster_name: ${{ matrix.cluster }}
+          cluster_name: ${{ env.CLUSTER }}
       - uses: ./.github/actions/kind-docker-hub-mirror
         with:
-          cluster_name: ${{ matrix.cluster }}
+          cluster_name: ${{ env.CLUSTER }}
       - name: Load images into Kind
         run: |
-          kind load docker-image langwatch/clickhouse-serverless:next --name ${{ matrix.cluster }}
-          kind load docker-image langwatch/ai-gateway:e2e --name ${{ matrix.cluster }}
-          if [ "${{ matrix.build_app }}" = "true" ]; then
-            kind load docker-image "$APP_IMAGE" --name ${{ matrix.cluster }}
-          fi
-      - run: ${{ matrix.script }}
+          kind load docker-image langwatch/clickhouse-serverless:next --name "$CLUSTER"
+          kind load docker-image langwatch/ai-gateway:e2e --name "$CLUSTER"
+          kind load docker-image "$APP_IMAGE" --name "$CLUSTER"
+      - run: make ${{ matrix.name == 'overlays' && 'test-e2e-overlays' || 'test-e2e' }}
         env:
           KEEP_CLUSTER: "true"
-          CLUSTER_NAME: ${{ matrix.cluster }}
+          CLUSTER_NAME: ${{ env.CLUSTER }}
       - name: Show pod status on failure
         if: failure()
         run: |

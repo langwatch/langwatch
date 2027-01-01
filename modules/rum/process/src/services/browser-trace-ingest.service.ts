@@ -1,3 +1,4 @@
+import { BrowserOriginRefusedError } from "@langwatch/api/rest";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { RUM_MAX_SPANS } from "@langwatch/react-rum/constants";
 import {
@@ -23,6 +24,7 @@ import {
   rumCallerKey,
   rumCallerRateLimitKey,
 } from "../rules/rum-ingest.rules.ts";
+import { isFromAppPages } from "../rules/rum-origin.rules.ts";
 
 /** Whether this deployment names a collector, and the channel to it when it does. */
 type RumCollector =
@@ -37,34 +39,48 @@ type RumCollector =
 export class BrowserTraceIngestService {
   readonly #rateLimits: RumRateLimitRepository;
   readonly #collector: RumCollector;
+  readonly #appBaseUrl: string | undefined;
   readonly #logger: Pick<Logger, "warn">;
 
-  private constructor(
-    rateLimits: RumRateLimitRepository,
-    collector: RumCollector,
-    logger: Pick<Logger, "warn">,
-  ) {
+  private constructor({
+    rateLimits,
+    collector,
+    appBaseUrl,
+    logger,
+  }: Readonly<{
+    rateLimits: RumRateLimitRepository;
+    collector: RumCollector;
+    appBaseUrl: string | undefined;
+    logger: Pick<Logger, "warn">;
+  }>) {
     this.#rateLimits = rateLimits;
     this.#collector = collector;
+    this.#appBaseUrl = appBaseUrl;
     this.#logger = logger;
   }
 
   static create({
     rateLimits,
     collector,
+    appBaseUrl,
     logger = createLogger("langwatch:rum:ingest"),
   }: Readonly<{
     rateLimits: RumRateLimitRepository;
     collector: RumCollector;
+    /** The session URL; a report is accepted only from its origin. */
+    appBaseUrl: string | undefined;
     logger?: Pick<Logger, "warn">;
   }>): BrowserTraceIngestService {
-    return new BrowserTraceIngestService(rateLimits, collector, logger);
+    return new BrowserTraceIngestService({ rateLimits, collector, appBaseUrl, logger });
   }
 
   async ingest(report: BrowserTraceReport): Promise<void> {
     if (!this.#collector.configured) throw new RumIngestDisabledError();
+    if (!isFromAppPages({ ...report, appBaseUrl: this.#appBaseUrl })) {
+      throw new BrowserOriginRefusedError();
+    }
 
-    await this.#enforceRateLimits(rumCallerKey(report));
+    await this.#enforceRateLimits(rumCallerKey(report.callerAddress));
 
     const parsed = parseTraceExport(report.body);
     if (!parsed.walkable) throw new RumPayloadInvalidError();
@@ -81,21 +97,21 @@ export class BrowserTraceIngestService {
     );
   }
 
-  /** The shared bucket first: checking the caller's first would mint a key per rotated identity. */
+  /** The address budget first, then the shared one. */
   async #enforceRateLimits(callerKey: string): Promise<void> {
-    const global = await this.#rateLimits.limit({
-      key: RUM_GLOBAL_RATE_LIMIT_KEY,
-      windowSeconds: RUM_RATE_LIMIT_WINDOW_SECONDS,
-      max: RUM_GLOBAL_PER_MINUTE,
-    });
-    if (!global.allowed) throw new RumRateLimitedError();
-
     const perCaller = await this.#rateLimits.limit({
       key: rumCallerRateLimitKey(callerKey),
       windowSeconds: RUM_RATE_LIMIT_WINDOW_SECONDS,
       max: RUM_PER_CALLER_PER_MINUTE,
     });
     if (!perCaller.allowed) throw new RumRateLimitedError();
+
+    const global = await this.#rateLimits.limit({
+      key: RUM_GLOBAL_RATE_LIMIT_KEY,
+      windowSeconds: RUM_RATE_LIMIT_WINDOW_SECONDS,
+      max: RUM_GLOBAL_PER_MINUTE,
+    });
+    if (!global.allowed) throw new RumRateLimitedError();
   }
 
   /** A failure stays in the logs: a 5xx is OTLP-retryable and would start a retry storm. */

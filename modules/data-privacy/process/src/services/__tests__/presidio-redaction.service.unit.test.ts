@@ -77,7 +77,7 @@ function askPieces(service: PresidioRedactionService) {
 
 describe("PresidioRedactionService", () => {
   describe("when the pieces of a split span are asked (ADR-207)", () => {
-    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to the fallback and nothing is stored unmasked" */
     it("pairs each piece with the model's findings and masked text, sent as a split call", async () => {
       const { contexts, service } = splittingSetup(async () => ({
         kind: "detected",
@@ -94,7 +94,7 @@ describe("PresidioRedactionService", () => {
       expect(contexts).toEqual(["split"]);
     });
 
-    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to the fallback and nothing is stored unmasked" */
     it("refuses a channel that takes no split calls, sending nothing", async () => {
       const { requests, service } = setup(async () => ({ kind: "detected", results: [] }));
 
@@ -102,7 +102,7 @@ describe("PresidioRedactionService", () => {
       expect(requests).toHaveLength(0);
     });
 
-    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to the fallback and nothing is stored unmasked" */
     it("refuses a model that is not configured, a missing result and a failed one", async () => {
       const refusals: [PiiDetectionOutcome, string][] = [
         [{ kind: "not_configured" }, "the model is not configured"],

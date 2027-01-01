@@ -120,6 +120,20 @@ export class TraceRemovalStorage {
     });
   }
 
+  /** The deletes the server was ever sent on this table for these traces. */
+  countDeletes({
+    table,
+    traceIds,
+  }: {
+    table: "trace_summaries" | "stored_spans";
+    traceIds: readonly string[];
+  }): Promise<number> {
+    return this.count({
+      sql: "SELECT count() AS n FROM system.mutations WHERE database = currentDatabase() AND table = {table:String} AND multiSearchAny(command, {traceIds:Array(String)})",
+      params: { table, traceIds: [...traceIds] },
+    });
+  }
+
   /** Index rows with no event behind them, as an erase leaves when only its second delete fails. */
   async seedIndexedEvents({
     tenantId,

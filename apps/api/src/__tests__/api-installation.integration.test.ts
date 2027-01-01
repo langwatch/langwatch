@@ -516,9 +516,9 @@ describe("the api process installation", () => {
     const { runtime } = await bootApi();
 
     try {
-      const registeredFor = (callerUserId: string | undefined) => {
+      const registeredFor = async (callerUserId: string | undefined) => {
         const registered: string[] = [];
-        runtime.service(GovernanceRestApi).registerMcpTools({
+        await runtime.service(GovernanceRestApi).registerMcpTools({
           server: {
             tool: (name) => {
               registered.push(name);
@@ -531,11 +531,11 @@ describe("the api process installation", () => {
         return registered;
       };
 
-      expect(registeredFor(undefined)).toEqual([
+      expect(await registeredFor(undefined)).toEqual([
         "governance_ingestion_templates_list",
         "governance_ingestion_templates_get",
       ]);
-      expect(registeredFor("user-1")).toEqual([
+      expect(await registeredFor("user-1")).toEqual([
         "governance_ingestion_keys_list",
         "governance_ingestion_keys_mint",
         "governance_ingestion_keys_revoke",

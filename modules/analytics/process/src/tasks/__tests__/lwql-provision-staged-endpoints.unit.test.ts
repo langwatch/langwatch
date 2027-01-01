@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { lwqlProvisioningEndpointsOf } from "../lwql-provision.task.ts";
+import { lwqlProvisioningEndpointsOf } from "../lwql-provision-plan.task.ts";
 
 describe("given a live private route and a staged one", () => {
   describe("when LangWatchQL provisioning lists its private targets", () => {

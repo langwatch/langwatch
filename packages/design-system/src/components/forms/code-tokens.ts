@@ -18,7 +18,8 @@ const PYTHON_KEYWORDS = new Set(
   ),
 );
 
-const TEMPLATE_PATTERN = /(\{\{[^{}\n]*\}\})/g;
+const TEMPLATE_PATTERN =
+  /(\{\{[^{}\n]*\}\})|(\{%[^\S\r\n]*(?:if[^\S\r\n]+[A-Za-z_][\w.]*|else|endif)[^\S\r\n]*%\})/g;
 const SQL_PATTERN = /(--[^\n]*)|('(?:[^'\\\n]|\\.)*'?|"(?:[^"\\\n]|\\.)*"?)|([A-Za-z_]\w*)/g;
 const PYTHON_PATTERN =
   /(#[^\n]*)|("""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|([A-Za-z_]\w*)/g;
@@ -47,7 +48,10 @@ function keywordGrammar({
 }
 
 const GRAMMARS: Record<Exclude<CodeLanguage, "plain">, Grammar> = {
-  template: { pattern: TEMPLATE_PATTERN, kindOf: () => "variable" },
+  template: {
+    pattern: TEMPLATE_PATTERN,
+    kindOf: (match) => (match[1] === undefined ? "keyword" : "variable"),
+  },
   sql: keywordGrammar({
     pattern: SQL_PATTERN,
     isKeyword: (word) => SQL_KEYWORDS.has(word.toLowerCase()),

@@ -256,8 +256,8 @@ describe("when the authz check throws", () => {
 });
 
 describe("given a data-privacy policy that cannot be read", () => {
-  /** @scenario "A data-privacy failure hides content only" */
-  it("lists the content columns unavailable and admits every other traces column", async () => {
+  /** @scenario "A data-privacy failure hides content and attributes only" */
+  it("lists what content and attributes fill unavailable and admits every other traces column", async () => {
     const protections = await protectionsService({
       authz: authzGranting({ grants: () => true }).authz,
       policy: () => Promise.reject(new Error("policy store away")),
@@ -267,14 +267,16 @@ describe("given a data-privacy policy that cannot be read", () => {
       lwql.describeSchema({ protections }).views.find((view) => view.name === "traces")?.columns ??
       [];
     const unavailable = columns.filter((column) => !column.available).map((column) => column.name);
-    expect(unavailable).toEqual(expect.arrayContaining(["CapturedInput", "CapturedOutput"]));
-    expect(
-      unavailable.every((name) =>
-        columns
-          .find((column) => column.name === name)
-          ?.gates.some((gate) => gate === "input" || gate === "output"),
-      ),
-    ).toBe(true);
+    expect(unavailable.toSorted()).toEqual([
+      "CapturedInput",
+      "CapturedOutput",
+      "LastUsedPromptId",
+      "LastUsedPromptVersionId",
+      "LastUsedPromptVersionNumber",
+      "Models",
+      "SelectedPromptId",
+      "UnpricedModels",
+    ]);
     accepts(protections, "SELECT TraceId, TotalCost FROM analytics.traces");
   });
 });

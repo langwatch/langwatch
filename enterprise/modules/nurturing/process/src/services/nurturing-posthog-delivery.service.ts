@@ -8,6 +8,7 @@ import {
   fireOnboardingVariantAssignedPostHog,
 } from "../rules/nurturing-guided-onboarding-service.rules.ts";
 import { fireOnlineEvaluationCappedPostHog } from "../rules/nurturing-online-evaluation-capped.rules.ts";
+import { firePiiChecksMaximumPostHog } from "../rules/nurturing-pii-checks-maximum.rules.ts";
 import {
   activationTrackInput,
   evaluationsCompletedEvent,
@@ -94,6 +95,8 @@ export class NurturingPostHogDeliveryService {
         return fireScenarioRunCapPostHog(signal).forEach((event) => posthog.track(event));
       case "online_evaluation_capped":
         return fireOnlineEvaluationCappedPostHog(signal).forEach((event) => posthog.track(event));
+      case "pii_checks_maximum_noticed":
+        return firePiiChecksMaximumPostHog(signal).forEach((event) => posthog.track(event));
       default:
         return;
     }

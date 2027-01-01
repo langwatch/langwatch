@@ -357,5 +357,21 @@ describe("EvalCard scores on an evaluator's own scale", () => {
       expect(screen.getByText("4.0")).toBeInTheDocument();
       expect(screen.getByText("/ 7")).toBeInTheDocument();
     });
+
+    it("reads a judge's answer under the same type out of 1", () => {
+      renderCard({
+        name: "Content safety",
+        evaluatorType: "azure/content_safety",
+        score: 1,
+        label: "false",
+        scoreType: "numeric",
+        passed: true,
+        status: "pass",
+        evaluationId: "eval-safety",
+      });
+
+      expect(screen.getByText("/ 1.00")).toBeInTheDocument();
+      expect(screen.queryByText("/ 7")).toBeNull();
+    });
   });
 });

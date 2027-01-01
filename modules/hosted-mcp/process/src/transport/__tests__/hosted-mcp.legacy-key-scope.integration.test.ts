@@ -4,10 +4,10 @@
 // (modules/auth/specs/legacy-project-key-scope.feature).
 import { createServer, type IncomingMessage, type Server } from "node:http";
 
-import { LEGACY_PROJECT_KEY_SCOPE_FLAGS } from "@langwatch/api-key-contract";
+import { type ApiKeyApi, LEGACY_PROJECT_KEY_SCOPE_FLAGS } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
+import type { ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -25,9 +25,9 @@ const FULL_ACCESS = "legacy_project_key_full_access";
 const ENFORCED = "legacy_project_key_scope_enforced";
 
 const SHARED_REFUSAL =
-  "This legacy project key is limited to ingestion and the scopes enabled for its project. To use the MCP server, sign in to LangWatch from your MCP client instead of sending a key.";
+  "This legacy project key is limited to ingestion and the scopes enabled for its project. To use the MCP server, sign in to LangWatch from your MCP client, or send an API key from Settings > API Keys instead.";
 const PERSONAL_REFUSAL =
-  "This is a personal project's own key, so it can only send traces, logs, metrics and tracked events. To use the MCP server, sign in to LangWatch from your MCP client instead of sending a key.";
+  "This is a personal project's own key, so it can only send traces, logs, metrics and tracked events. To use the MCP server, sign in to LangWatch from your MCP client, or send an API key from Settings > API Keys instead.";
 
 type Line = { level: string; fields: Record<string, unknown>; message: string };
 const IDENTITY: ProjectIdentity = {
@@ -79,9 +79,11 @@ async function endpoint({
     oauthTokenRecords: RedisMcpOAuthTokenRepository.create({ redis: null }),
     oauthClients: MemoryMcpOAuthClientRepository.create(),
     projects: ProjectMcpProjectLookupService.create({
-      projects: createApiFixture<ProjectApi>({
-        findIdByLegacyApiKey: async ({ token }) => (token === LEGACY_KEY ? IDENTITY.id : null),
-        findIdentity: async () => identity,
+      apiKeys: createApiFixture<ApiKeyApi>({
+        findResolvedToken: async ({ token }) =>
+          token === LEGACY_KEY ? { type: "legacyProjectKey", project: identity } : null,
+        resolveOrganizationToken: async () => ({ ok: false, reason: "unusable_credential" }),
+        recordLegacyKeyRefusal: async () => {},
       }),
       // As authz answers a caller that names nobody: every personal project is closed to it.
       authorization: createApiFixture<AuthzApi>({
@@ -159,7 +161,7 @@ describe("given a legacy project key as the MCP bearer", () => {
   describe("when its project is enforced and not on the full-access flag", () => {
     /** @scenario "The hosted MCP refuses a legacy project key on an enforced project" */
     /** @scenario "An enforced shared project's key is told of the scopes, not of a personal project" */
-    /** @scenario "The hosted MCP tells a refused project key to sign in instead" */
+    /** @scenario "The hosted MCP tells a refused project key to sign in or send an API key instead" */
     it("is refused 403 with the ingestion-only code and opens no session", async () => {
       const lines: Line[] = [];
       const { response, text } = await initialize(await endpoint({ enabled: [ENFORCED], lines }));
@@ -202,7 +204,7 @@ describe("given a legacy project key as the MCP bearer", () => {
     /** @scenario "PP13 A closed personal project's legacy project key only sends" */
     /** @scenario "PP13b With overseer access on, the legacy project key still only sends" */
     /** @scenario "Every door tells a personal project's own key what it still does and what to use" */
-    /** @scenario "The hosted MCP tells a refused project key to sign in instead" */
+    /** @scenario "The hosted MCP tells a refused project key to sign in or send an API key instead" */
     it("is refused 403 and opens no session, on the full-access flag too", async () => {
       const lines: Line[] = [];
       const { response, text } = await initialize(

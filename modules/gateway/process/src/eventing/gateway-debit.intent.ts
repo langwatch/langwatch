@@ -22,6 +22,7 @@ export const writeGatewayDebitsSchema = z.object({
       input_tokens: z.number().int().min(0),
       output_tokens: z.number().int().min(0),
       cache_read_input_tokens: z.number().int().min(0),
+      cache_read_audio_tokens: z.number().int().min(0).default(0),
       cache_creation_input_tokens: z.number().int().min(0),
       cache_creation_1h_tokens: z.number().int().min(0).default(0),
       reasoning_tokens: z.number().int().min(0),

@@ -125,7 +125,7 @@ from langchain.schema.runnable.config import RunnableConfig
 # langwatch.setup()
 
 # 2. Prepare your retriever
-loader = WebBaseLoader("https://docs.langwatch.ai/introduction") # Example source
+loader = WebBaseLoader("https://langwatch.ai/docs/introduction") # Example source
 docs = loader.load()
 documents = RecursiveCharacterTextSplitter(
     chunk_size=1000, chunk_overlap=200

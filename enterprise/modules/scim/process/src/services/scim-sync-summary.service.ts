@@ -63,10 +63,7 @@ export class ScimSyncSummaryService {
     try {
       await channel.post(message);
     } catch (error) {
-      logger.error(
-        { organizationId, error: error instanceof Error ? error.message : String(error) },
-        "SCIM sync summary could not be posted to Slack",
-      );
+      logger.error({ organizationId, error }, "SCIM sync summary could not be posted to Slack");
     }
   }
 }

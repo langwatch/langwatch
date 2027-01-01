@@ -272,6 +272,8 @@ export interface LangyColumnState {
   /** The tour ended and its kickoff waits on a model: Langy asks inline, below the tour card. */
   guidedModelPrompt: {
     organizationId: string | null;
+    /** Every pick was LangWatch Models: say what they are and ask for no provider. */
+    modelsOnly: boolean;
     onComplete: () => void;
     onLater: () => void;
   } | null;

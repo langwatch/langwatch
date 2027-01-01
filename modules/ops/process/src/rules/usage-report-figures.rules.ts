@@ -5,11 +5,11 @@
 
 import { Temporal } from "@langwatch/time";
 
-/** One answer, taken lifetime and from each window's start (epoch ms). */
+/** One answer, taken lifetime and from each window's start; empty where its count failed. */
 export interface Windowed<T> {
-  readonly lifetime: T;
-  readonly sevenDays: T;
-  readonly twentyEightDays: T;
+  readonly lifetime: readonly T[];
+  readonly sevenDays: readonly T[];
+  readonly twentyEightDays: readonly T[];
 }
 
 /** Where a lifetime total already had a name on the wire before the windows existed. */
@@ -21,32 +21,31 @@ const LIFETIME_KEYS: Readonly<Record<string, string>> = {
   langy_active_users: "langy_users",
 };
 
-/** One figure under its three dictionary keys. */
+/** One figure under its three dictionary keys, each left out where it was not counted. */
 export function windowed<T>(
-  key: string,
-  answer: Windowed<T>,
-  pick: (count: T) => number,
-): Record<string, number> {
-  return {
-    [LIFETIME_KEYS[key] ?? key]: pick(answer.lifetime),
-    [`${key}_7d`]: pick(answer.sevenDays),
-    [`${key}_28d`]: pick(answer.twentyEightDays),
-  };
-}
-
-/** One figure under its three keys, or none where its owner left any stretch uncounted. */
-export function windowedWhereCounted<T>(
   key: string,
   answer: Windowed<T>,
   pick: (count: T) => number | undefined,
 ): Record<string, number> {
-  const lifetime = pick(answer.lifetime);
-  const sevenDays = pick(answer.sevenDays);
-  const twentyEightDays = pick(answer.twentyEightDays);
-  if (lifetime === undefined || sevenDays === undefined || twentyEightDays === undefined) {
-    return {};
+  const stretches = [
+    [LIFETIME_KEYS[key] ?? key, answer.lifetime],
+    [`${key}_7d`, answer.sevenDays],
+    [`${key}_28d`, answer.twentyEightDays],
+  ] as const;
+  const figures: Record<string, number> = {};
+  for (const [name, [counted]] of stretches) {
+    const figure = counted === undefined ? undefined : pick(counted);
+    if (figure !== undefined) figures[name] = figure;
   }
-  return { [key]: lifetime, [`${key}_7d`]: sevenDays, [`${key}_28d`]: twentyEightDays };
+  return figures;
+}
+
+/** The figures of one answer, or none where its count failed. */
+export function whereCounted<T, F extends object>(
+  [counted]: readonly T[],
+  figures: (counted: T) => F,
+): F | Record<string, never> {
+  return counted === undefined ? {} : figures(counted);
 }
 
 /** The wire's timestamp shape: ISO 8601 with milliseconds, as the report has always sent. */

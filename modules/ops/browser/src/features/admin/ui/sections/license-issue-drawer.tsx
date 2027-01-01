@@ -8,8 +8,10 @@ import {
   Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
+import { useShowErrorToast } from "../../../../behavior/ops-feedback.ts";
 import { useLicenseCommands } from "../../behavior/use-license-commands.ts";
 import {
   developerSeatsProblem,
@@ -24,6 +26,8 @@ import { SignedLicenseOnce } from "../elements/signed-license-once.tsx";
 /** The controls a failed submit can land on; wrappers that carry the state are skipped. */
 const INVALID_CONTROL =
   'input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"]';
+
+const UNKNOWN_ORGANIZATION = "No organisation with this id";
 
 type IssueMode = "issue" | "register";
 type CustomerMode = "existing" | "new";
@@ -98,21 +102,58 @@ function problemsOf(form: IssueForm): Problems {
   return problems;
 }
 
+/** A refused issue: an unknown organization id shows on its field, anything else as a toast. */
+function useIssueFailure({
+  organizationId,
+  onUnknownOrganization,
+}: {
+  organizationId: string;
+  onUnknownOrganization: (id: string) => void;
+}): (error: unknown) => void {
+  const showErrorToast = useShowErrorToast();
+  return (error) => {
+    if (readHandledError(error)?.code === "organization_not_found") {
+      onUnknownOrganization(organizationId);
+      return;
+    }
+    showErrorToast({ error, fallbackTitle: "The license was not issued" });
+  };
+}
+
+/** The server said no organization has this id; the field says so until the id changes. */
+function withUnknownOrganization({
+  problems,
+  form,
+  unknownOrganization,
+}: {
+  problems: Problems;
+  form: IssueForm;
+  unknownOrganization: string | null;
+}): Problems {
+  const unknown =
+    form.customerMode === "existing" &&
+    unknownOrganization !== null &&
+    unknownOrganization === form.organizationId.trim();
+  return unknown ? { ...problems, organizationId: UNKNOWN_ORGANIZATION } : problems;
+}
+
 function sendForm({
   form,
   commands,
   onRegistered,
   onIssued,
+  onFailed,
 }: {
   form: IssueForm;
   commands: ReturnType<typeof useLicenseCommands>;
   onRegistered: () => void;
   onIssued: (key: string) => void;
+  onFailed: (error: unknown) => void;
 }) {
   if (form.mode === "register") {
     commands.registerLegacy.mutate(
       { licenseKey: form.licenseKey.trim(), organizationId: form.organizationId.trim() },
-      { onSuccess: onRegistered },
+      { onSuccess: onRegistered, onError: onFailed },
     );
     return;
   }
@@ -134,7 +175,7 @@ function sendForm({
       expiresAt: iso,
       terms: termsPayload(form.terms),
     },
-    { onSuccess: (result) => onIssued(result.licenseKey) },
+    { onSuccess: (result) => onIssued(result.licenseKey), onError: onFailed },
   );
 }
 
@@ -143,6 +184,7 @@ export function LicenseIssueDrawer({ open, onClose }: { open: boolean; onClose: 
   const [form, setForm] = useState<IssueForm>(emptyIssueForm);
   const [issuedKey, setIssuedKey] = useState<string | null>(null);
   const [attempts, setAttempts] = useState(0);
+  const [unknownOrganization, setUnknownOrganization] = useState<string | null>(null);
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const commands = useLicenseCommands();
@@ -152,14 +194,26 @@ export function LicenseIssueDrawer({ open, onClose }: { open: boolean; onClose: 
     setForm(emptyIssueForm());
     setIssuedKey(null);
     setAttempts(0);
+    setUnknownOrganization(null);
   }, [open]);
+  const onFailed = useIssueFailure({
+    organizationId: form.organizationId.trim(),
+    onUnknownOrganization: (id) => {
+      setUnknownOrganization(id);
+      setAttempts((count) => count + 1);
+    },
+  });
 
   useEffect(() => {
     if (attempts === 0) return;
     formRef.current?.querySelector<HTMLElement>(INVALID_CONTROL)?.focus();
   }, [attempts]);
 
-  const problems = attempts > 0 ? problemsOf(form) : {};
+  const problems = withUnknownOrganization({
+    problems: attempts > 0 ? problemsOf(form) : {},
+    form,
+    unknownOrganization,
+  });
   const pending = commands.issue.isPending || commands.registerLegacy.isPending;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -169,7 +223,13 @@ export function LicenseIssueDrawer({ open, onClose }: { open: boolean; onClose: 
       setAttempts((count) => count + 1);
       return;
     }
-    sendForm({ form, commands, onRegistered: onClose, onIssued: setIssuedKey });
+    sendForm({
+      form,
+      commands,
+      onRegistered: onClose,
+      onIssued: setIssuedKey,
+      onFailed,
+    });
   };
 
   return (
