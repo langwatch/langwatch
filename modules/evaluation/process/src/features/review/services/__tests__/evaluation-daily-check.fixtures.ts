@@ -123,6 +123,9 @@ const PRICES: Prices = {
   [STRONG]: { input: 0.000_005, output: 0.000_02 },
   // Below what LangWatch lists for its own hosted models.
   "acme/cheaper": { input: 0.000_000_01, output: 0.000_000_04 },
+  // Either side of what a judge on LangWatch Evals is compared at, 0.37 per 1M.
+  "acme/at-0.30": { input: 0.000_000_3, output: 0.000_001_2 },
+  "acme/at-0.40": { input: 0.000_000_4, output: 0.000_001_6 },
 };
 
 export function setUpChecks({
