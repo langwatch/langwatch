@@ -4,6 +4,7 @@ import type { PlanInfo } from "@langwatch/enterprise-licensing-contract";
 import { moduleApi } from "@langwatch/module";
 
 import type {
+  ActiveSubscriptionFact,
   BillingStripePriceFact,
   BillingSubscriptionCount,
   OrganizationBillingFacts,
@@ -221,6 +222,14 @@ export interface BillingApi {
    * `licence` off LangWatch Cloud. Throws only when the organisation itself cannot be read.
    */
   getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead>;
+  /**
+   * Every subscription the organization holds active now, newest first. `getActiveSubscriptionPlan`
+   * answers the newest one only.
+   * @throws {BillingFactsUnavailableError} off LangWatch Cloud
+   */
+  findActiveSubscriptions(input: {
+    organizationId: string;
+  }): Promise<readonly ActiveSubscriptionFact[]>;
 }
 
 export type PiiChargeability = "chargeable" | "not_chargeable" | "unknown";

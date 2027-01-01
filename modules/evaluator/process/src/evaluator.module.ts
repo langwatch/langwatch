@@ -97,6 +97,7 @@ export const evaluatorProcessModule: PublishedProcessModule<
       enrolledAutomatically: true,
       // An evaluator waiting on a licence, model or release settles its organization (ADR-274).
       migratedIsSteady: true,
+      reopensForNewProject: true,
       migrateTenant: (args) => app.moveOrganizationToEngines(args),
     }),
   ]);

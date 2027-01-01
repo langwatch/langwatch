@@ -213,11 +213,664 @@ Feature: Team and private Langy conversations
 
     # ADR-232 decision 10: private until the product owner rules on tasks#1419 (decided 14 Dec 2026).
     @integration
+    Scenario: A question asked from the command bar while a team chat is open starts a private chat
+      Given a team member has a team chat open
+      When they ask Langy a question from the command bar
+      Then a new chat opens for the question, marked private
+      And the conversation is started as private
+
+    # ADR-232 decision 10: private until the product owner rules on tasks#1419 (decided 14 Dec 2026).
+    @integration
     Scenario: A conversation started from a page or a board is private, even where team is on offer
       Given team is on offer in the project
       When a team member sends a draft a page wrote for them, or starts a chat about a board
       Then it starts a private conversation, with no Team marker
       And the person can still start a team conversation from New chat
+
+    # ADR-232 decision 10: page content only ever goes into a private chat the page started.
+    @integration
+    Scenario: A page draft arriving while the first message sends starts its own private chat
+      Given team is on offer in the project
+      And a team member's first message in a new team conversation is still waiting for its id
+      When a page writes a draft for them, and they send it once the id has arrived
+      Then the draft and its page context go into a new private conversation
+      And the team conversation gets nothing from the page
+
+    @integration
+    Scenario: A page question asked while the first message sends starts its own private chat
+      Given team is on offer in the project
+      And a team member's first message in a new team conversation is still waiting for its id
+      When a team member asks Langy a question from a page
+      Then the question and its page context go into a new private conversation
+      And that private conversation is the one open in the panel and the one the page follows
+
+    @integration
+    Scenario: A follow-up from that page goes on in the page's own private chat
+      Given a page question asked while the first message was sending started its own private chat
+      When the person asks a follow-up question from the same page
+      Then the follow-up goes on in that private conversation, never in the team conversation
+
+    @integration
+    Scenario: A team conversation left by a page's new chat keeps its Team marker
+      Given a team member's first message in a new team conversation is still waiting for its id
+      When a page writes a draft for them
+      Then the page's new private chat shows neither the team message nor a Team marker
+      And once the id arrives, opening the team conversation shows the Team marker
+
+    @integration
+    Scenario: A retried first message leaves a page draft to its own private chat
+      Given a team member's first message in a new team conversation is being sent again by a retry
+      When a page writes a draft for them, and they send it once the id has arrived
+      Then the draft and its page context go into a new private conversation
+
+    @integration
+    Scenario: A Stop pressed during the first send still stops it when a page writes a draft
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have pressed Stop
+      When a page writes a draft for them
+      Then once the id arrives, that team conversation's turn is stopped
+      And the panel stays on the page's new private chat with the draft
+
+    @integration
+    Scenario: A Stop pressed during the first send still stops it when a page asks a question
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have pressed Stop
+      When a page asks a question before the id arrives
+      Then once the id arrives, that team conversation's turn is stopped, and only once
+
+    @integration
+    Scenario: Stop stays available for the waiting first send after a page writes a draft
+      Given a team member's first message in a new team conversation is still waiting for its id
+      When a page writes a draft for them
+      Then the page's new private chat still offers Stop
+      When they press Stop
+      Then once the id arrives, that team conversation's turn is stopped, and Stop goes
+      And the panel stays on the page's new private chat with the draft
+
+    @integration
+    Scenario: A Stop pressed on the page's chat survives a page question
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      When a page asks a question before the id arrives
+      Then once the id arrives, that team conversation's turn is stopped, and only once
+
+    @integration
+    Scenario: A Stop pressed on the page's chat survives opening another chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      When they open another conversation whose answer is still running, before the id arrives
+      Then once the id arrives, that team conversation's turn is stopped, and only once
+      And the open conversation's answer keeps running, with its Stop still offered
+
+    @integration
+    Scenario: A Stop pressed on the page's chat survives starting a new chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      When they start a new private chat before the id arrives
+      Then once the id arrives, that team conversation's turn is stopped, and only once
+      And the panel stays on the new chat
+
+    @integration
+    Scenario: A first send a page left stays left when they send in another chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      When they open another conversation and send a message there before the id arrives
+      Then once the id arrives, the panel stays on that conversation, its answer running with its Stop
+      And the team conversation is noted as theirs, not opened
+
+    @integration
+    Scenario: Opening another chat keeps the composer's words, which go only when they send
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      When they open another of their conversations
+      Then the draft stays in the composer, as it always has, and nothing of the page is sent
+      When they press Send
+      Then the draft goes once, into the conversation they opened
+
+    @integration
+    Scenario: Words sent in another chat come back when that send fails after the first send's id arrived
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have opened another conversation and sent a message there, still waiting for its id
+      When the first message's id arrives, and then the message in that conversation fails to send
+      Then its words come back in that conversation's composer
+
+    @integration
+    Scenario: A message sent in another chat is not taken for the first send when a page then asks
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have opened another conversation and sent a message there, still waiting for its id
+      When a page asks a question before either id arrives
+      Then once that conversation's id arrives, the first message still waits for its own
+      And the panel stays on the page's new private chat
+      And once the first message's id arrives, the team conversation is noted as theirs, not opened
+
+    @integration
+    Scenario: A conversation they moved away from is not opened when its reply starts
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have opened another conversation and sent a message there, still waiting for its id
+      When a page asks a question, and that conversation's id then arrives
+      Then that conversation is not opened, and its reply goes on there, still listed in Recent chats
+      And the panel stays on the page's new private chat, where the question is asked
+
+    @integration
+    Scenario: A first send left behind is not opened when a page's question went out first
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have opened another conversation and sent a message there, and a page then asked
+      And the page's question has gone out in its own private chat
+      When the first message's id arrives
+      Then the team conversation is noted as theirs, not opened
+      And the panel stays on the page's private chat, its question's answer running
+      And nothing from the page goes to the team conversation
+
+    @integration
+    Scenario: A Stop pressed while the page's question sends stops that question, its id first
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have opened another conversation and sent a message there, and a page then asked
+      And the page's question is sending in its own private chat, still waiting for its id
+      When they press Stop, and the question's id arrives before the first message's
+      Then the question's turn is stopped, and only that turn
+      And the team conversation's turn runs on, noted as theirs
+
+    @integration
+    Scenario: A Stop pressed while the page's question sends stops that question, the first message's id first
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have opened another conversation and sent a message there, and a page then asked
+      And the page's question is sending in its own private chat, still waiting for its id
+      When they press Stop, and the first message's id arrives before the question's
+      Then the question's turn is stopped once its id arrives, and only that turn
+      And the team conversation's turn runs on, noted as theirs
+
+    @integration
+    Scenario: A first message failing while the page's question sends leaves that question sending
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have opened another conversation and sent a message there, and a page then asked
+      And the page's question is sending in its own private chat, still waiting for its id
+      When the first message fails to send
+      Then the page's chat still shows its question sending, with its Stop
+      And once the question's id arrives, its answer runs in the page's private chat
+
+    @integration
+    Scenario: A second new chat's first message is not taken for the first one when a page asks
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new private chat and sent its first message, still waiting for its id
+      When a page asks a question, and the team message's id then arrives before the private one's
+      Then the private conversation is noted as theirs and private, not opened
+      And the team conversation is not noted as private
+      And the panel stays on the page's new private chat, where the question is asked
+
+    @integration
+    Scenario: A second new chat's first message is not handed back when the first one fails after a page asks
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new private chat and sent its first message, still waiting for its id
+      When a page asks a question, and the team message then fails to send
+      Then no failure shows, and none of the private chat's words is handed back
+      When the private message's id then arrives
+      Then the private conversation is noted as theirs and private, not opened
+      And the panel stays on the page's new private chat, where the question is asked
+
+    @integration
+    Scenario: A second new chat's first message landing first leaves the first one's late ids unopened
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new private chat and sent its first message, still waiting for its id
+      When a page asks a question, and the private message's id then arrives before the team one's
+      Then the private conversation is noted as theirs and private, not opened
+      And the team conversation is noted as theirs and team, never opened over the page's chat
+      And the page's question is asked only in the page's new private chat, never in the team conversation
+
+    @integration
+    Scenario: A second new chat's failed first message never joins the first one's queue
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new private chat, sent its first message and queued words behind it
+      When a page asks a question, the private message fails to send, and the team message's id then arrives
+      Then the private chat's message and its queued words show once as not sent
+      And none of them waits in the team conversation's queue or is sent anywhere
+      And the page's question is asked only in the page's new private chat, never in the team conversation
+
+    @integration
+    Scenario: A failed Stop for the left first send leaves the open chat's Stop alone
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      And they opened another conversation whose answer is running and pressed Stop there
+      When the id arrives and the Stop for that team conversation's turn fails
+      Then the open conversation stays Stopping
+      And their next Stop press sends the team conversation's Stop again
+
+    @integration
+    Scenario: A failed Stop for the left first send is not sent again once that turn has ended
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      And the Stop for that team conversation's turn failed once the id arrived
+      When that turn has ended and they open the team conversation
+      And they press Stop on another conversation's running answer
+      Then only that conversation's turn is stopped, and the team conversation's Stop is not sent again
+
+    @integration
+    Scenario: A failed Stop for the left first send is kept while that turn still runs
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      And the Stop for that team conversation's turn failed once the id arrived
+      When they open the team conversation while that turn is still running
+      And they press Stop on another conversation's running answer
+      Then the team conversation's Stop is sent again, along with that conversation's
+
+    @integration
+    Scenario: A failed Stop for the left first send is kept while the record has not named that turn
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      And the Stop for that team conversation's turn failed once the id arrived
+      When they open the team conversation and its record says a turn runs without naming it yet
+      And they press Stop on another conversation's running answer
+      Then the team conversation's Stop is sent again, along with that conversation's
+
+    @integration
+    Scenario: A failed Stop for the left first send is kept while the team conversation's record is still loading
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      And the Stop for that team conversation's turn failed once the id arrived
+      And they have opened another conversation where nothing is running
+      When they open the team conversation, its turn still running, while its record is still loading
+      And they press Stop on another conversation's running answer
+      Then the team conversation's Stop is sent again, along with that conversation's
+
+    @unit
+    Scenario: A new conversation reads in flight from its first event until its turn ends
+      Given a team member has sent the first message of a new conversation
+      When its record is read after it started, after the message, and after the turn was accepted
+      Then every one of those reads says a turn is in flight
+      And a read after the answer says none is
+
+    @integration
+    Scenario: A failed Stop for the left first send is dropped once another turn runs there
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      And the Stop for that team conversation's turn failed once the id arrived
+      When they open the team conversation while a later turn runs in it
+      And they press Stop on another conversation's running answer
+      Then only that conversation's turn is stopped, and the team conversation's Stop is not sent again
+
+    @integration
+    Scenario: A message queued behind the first send stays with it when a page writes a draft
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued a message behind it
+      When a page writes a draft for them and the id arrives
+      Then the queued message waits in that team conversation for Send now
+      And Send now sends it on in the team conversation
+
+    @integration
+    Scenario: A message queued behind the first send stays with it when a page asks
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued a message behind it
+      When a page asks a question and the id arrives
+      Then the question goes into a new private conversation without the queued message
+      And the queued message waits in the team conversation for Send now
+
+    @integration
+    Scenario: A page's new chat keeps its own queue apart from the first send's
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued a message behind it
+      When a page writes a draft for them, they send it, and the id arrives
+      Then the draft goes alone into a new private conversation
+      And the queued message waits in the team conversation for Send now
+
+    @integration
+    Scenario: A message queued behind a failed first send shows as not sent in the page's chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued a message behind it, and a page has written a draft for them
+      When that first message fails to send
+      Then the first message and the queued message show once in the page's chat, marked as not sent, with a way to copy them
+      And neither waits in the page's chat's queue, and there is no Send now
+      And nothing is sent by itself
+
+    @integration
+    Scenario: A failed first send a page left keeps its words and its failure off the page's chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they have sent it
+      When that first message fails to send
+      Then the page's chat shows no failure card for it
+      And its words are not put in the page's chat's composer
+      And they show once there, marked as not sent, with a way to copy them and no Send now
+      And they never wait in the page's chat's queue, or are sent there
+
+    @integration
+    Scenario: A failed first send a page left leaves another open chat's running answer alone
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they have sent it
+      And they have opened another conversation whose answer is still running
+      When that first message fails to send
+      Then that conversation's answer still shows as running, with its Stop
+      And the page's words and the first message show there once, marked as not sent, with a way to copy them
+      And they are not sent there, and cannot be edited into its composer
+      And neither the first message's words nor the page's wait in that conversation's queue
+      And none of them shows or waits in a new chat they start next
+
+    @integration
+    Scenario: Words sent in a page's chat before it sent anything show as not sent in the chat opened next
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they have sent it, so it waits behind that message
+      When they open another conversation
+      Then the page's words show there once, marked as not sent, with a way to copy them
+      And they are not sent there, and wait in no conversation's queue
+
+    @integration
+    Scenario: Words sent in a page's chat and then stopped show as not sent in the chat opened next
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they have sent it, so it waits behind that message
+      And they pressed Stop, which shows no notice while that message still waits
+      When they leave the page's chat from Recent chats, by New chat or by a link
+      Then the page's words show once in the chat they are in, marked as not sent, with a way to copy them
+      And they are never sent, even once the first message's id arrives
+
+    @integration
+    Scenario: A Stop pressed before a page's draft never drops the words sent in the page's chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they pressed Stop, and a page then wrote a draft that they sent, so it waits behind that message
+      When they open another conversation
+      Then the page's words show there once, marked as not sent, with a way to copy them
+      And they are never sent
+
+    @integration
+    Scenario: Words sent in a page's chat never go to the chat a question or a guided kickoff opens next
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they have sent it, so it waits behind that message
+      When the command bar asks a question, or a guided kickoff starts a new chat
+      And that new chat's answer ends
+      Then the page's words were never sent, in that chat or any other
+      And they show once in that chat, marked as not sent, with a way to copy them
+
+    @integration
+    Scenario: Words left after a failed first message never move into the chat a question or a kickoff opens
+      Given a new chat's first message failed, and the words queued behind it show there as not sent
+      When the command bar asks a question, or a guided kickoff starts a new chat
+      Then those words wait in no queue there, and no Send now offers them there
+      And they are never sent
+
+    @integration
+    Scenario: A Stop pressed for a second new chat's first message survives a page draft while an older one waits
+      Given a team member's first message is still waiting for its id, and a page has written a draft
+      And they started a new team conversation, sent its first message, and pressed Stop before its id arrived
+      When a page writes another draft
+      Then once that second message's id arrives, its turn is stopped, and only once
+      And the older first message's turn is not stopped
+
+    @integration
+    Scenario: A later send's words in a conversation are not lost when an earlier send's ids land late
+      Given they sent a message in a conversation, left it and came back before its ids arrived
+      And they sent a second message there, still waiting for its ids
+      When the first message's late ids arrive, a page question takes the panel away, and the second send fails
+      Then the second message's words wait in that conversation for Send now
+      And they are never sent anywhere by themselves
+
+    @integration
+    Scenario: Words queued in a conversation that is deleted show once as not sent
+      Given a message is queued while Langy works in a conversation
+      When they delete that conversation from Recent chats
+      Then the message shows once in the new chat, marked as not sent, with a way to copy it
+      And it is never sent
+
+    @integration
+    Scenario: Words queued in one project show once as not sent after the panel moves to another project
+      Given a message is queued while Langy works in a conversation of one project
+      When the panel moves to another project of the same organisation
+      Then the message shows once there, marked as not sent, with a way to copy it
+      And it is never sent, in either project
+
+    @integration
+    Scenario: Not-sent words survive a project move to a project with a team chat
+      Given a message is queued while Langy works in a conversation of one project
+      And another project of the same organisation has a latest team conversation
+      When the panel moves to that project
+      Then Langy stays on a new chat instead of opening that team conversation
+      And the message shows there once, marked as not sent, with a way to copy it
+
+    @integration
+    Scenario: Words that turn not sent while the panel is closed show once it opens
+      Given a message is queued while Langy works in a conversation
+      And they closed the panel
+      When the panel moves to another project, and the command bar then asks a question
+      Then the message shows once in the chat the question opens, marked as not sent
+      And it has a way to copy it, and is never sent
+
+    @integration
+    Scenario: A held queue never seen with the panel closed shows after a project move
+      Given a message is queued while Langy works in a conversation
+      And they closed the panel, and the turn ended holding the queue for Send now
+      When the panel moves to another project and they open it again
+      Then the message shows once, marked as not sent, with a way to copy it
+      And it is never sent
+
+    @integration
+    Scenario: A guided kickoff for the open conversation waits for its answer to end
+      Given Langy is answering in the conversation that is open
+      When a guided kickoff is queued for that same conversation
+      Then the answer keeps running and the kickoff is not sent yet
+      And once the answer ends, the kickoff is sent in that conversation
+
+    @integration
+    Scenario: A first message refused after a person or organisation switch shows nowhere
+      Given a new chat's first message is still waiting for its id
+      When the panel switches to another person or organisation, and then the server refuses it
+      Then its words never show as not sent there
+      But after a move to another project of the same organisation, they do show as not sent
+
+    @integration
+    Scenario: A follow-up refused after a person or organisation switch shows nowhere
+      Given a follow-up sent in a chat already open is still waiting for its ids
+      When the panel switches to another person or organisation, and then the server refuses it
+      And the panel then moves to another project there
+      Then its words never show as not sent there, and nothing of them stays queued
+
+    @integration
+    Scenario: Words waiting in a new chat stay there when another chat is opened
+      Given a team member's words wait in a new chat's queue behind its first message
+      When they open a team conversation whose answer is still running
+      And that answer ends
+      Then the words wait with the new chat they were written in, not in the team conversation
+      And nothing is sent into the team conversation
+
+    @integration
+    Scenario: Words waiting in a new chat go with its first message when a guided kickoff opens another chat
+      Given a team member's words wait in a new chat's queue behind its first message
+      When a guided kickoff opens another conversation, and the first message's id then arrives
+      Then the words wait, held, in the team conversation for Send now
+      And none of them is sent
+
+    @integration
+    Scenario: Words waiting in a new chat go with its first message when they open an older chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have typed more words, which wait under it
+      When they open an older private conversation of theirs from Recent chats
+      And the first message's id then arrives
+      Then the panel stays on the older conversation, its header and messages both that chat's
+      And the team conversation is noted as theirs, not opened
+      When they open the team conversation
+      Then it shows their first message, and the words wait, held, for Send now
+
+    @unit @integration
+    Scenario: A new chat's queued words never go into the next new chat
+      Given a team member's words wait in a private new chat's queue behind its first message
+      When they start a new team chat from the New chat menu
+      Then none of those words is sent in the team chat, or waits in its queue
+      And the words wait with the private chat they were written in
+
+    @unit @integration
+    Scenario: A new chat's queued words never go into a conversation picked from Recent chats
+      Given a team member's words wait in a private new chat's queue behind its first message
+      When they open a team conversation, then start a new team chat and send there
+      Then only the words typed in the team chat are sent
+      And the private chat's words wait with that chat
+
+    @integration
+    Scenario: A failed first send's words show as not sent once a new chat replaced the page's
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has started its own private chat
+      When they start a new team chat, and the first message then fails to send
+      Then its words show once in the new team chat, marked as not sent, with a way to copy them
+      And none of them waits in the new team chat's queue, or is sent there
+
+    @integration
+    Scenario: A failed first send left by New chat keeps its words out of a page's private chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued a message behind it
+      When they start a new chat, a page then writes a draft for them, and the first message fails
+      Then neither the first message nor the queued message waits in the page's private chat
+      And both show once there, marked as not sent, with a way to copy them
+      And neither is sent when they send the page's draft
+
+    @integration
+    Scenario: A failed first send's words show once as not sent in the chat the person opened
+      Given a team member's words wait in a new chat's queue behind its first message
+      When they open another conversation, and the first message then fails to send
+      Then the first message and the queued words show there once, marked as not sent
+      And there is a way to copy them, and no Send now
+      And none of them is sent, and none shows in a new chat they start next
+
+    @integration
+    Scenario: A private chat's words shown as not sent in a team chat stay out of that team chat
+      Given a team member's words wait in a new private chat's queue behind its first message
+      When they open a team conversation, and the first message then fails to send
+      Then the first message and the queued words show there once, marked as not sent, in their own tab alone
+      And none of them is sent, stored on the device, or kept with the team conversation
+      When they send a new message in the team conversation
+      Then it carries only the words they just typed
+
+    @integration
+    Scenario: Words shown as not sent stay in the writer's own tab
+      Given a team member's first message failed to send after they left its chat
+      And its words show in their panel, marked as not sent
+      Then the words are kept only in that tab, never stored on the device or sent anywhere
+      And a teammate viewing that chat never sees them
+
+    @integration
+    Scenario: Copy puts every message shown as not sent on the clipboard, in order
+      Given two messages show in their panel, marked as not sent
+      When they press Copy
+      Then both messages are on the clipboard, in the order they were written
+      And the panel says they were copied
+
+    @integration
+    Scenario: Words shown as not sent go when the person switches organisation
+      Given words of a chat they left show in their panel, marked as not sent
+      When they switch organisation
+      Then the words no longer show
+
+    @integration
+    Scenario: Words shown as not sent go when the person signs out
+      Given words of a chat they left show in their panel, marked as not sent
+      When they sign out
+      Then nothing of the words is left for a reload, or for whoever signs in next, to show
+
+    @integration
+    Scenario: A first message's late ids never open its chat over the one on screen
+      Given a team member's first message in a new private chat is still waiting for its id
+      When they start a new team chat and its first answer comes back first
+      And the private chat's id arrives after that
+      Then the panel stays on the team chat
+      And the private chat is noted as theirs and private, never opened
+
+    @integration
+    Scenario: Words sent in a private chat never come back in another chat's composer
+      Given a team member's first message in a new private chat is still waiting for its id
+      When they open a team conversation whose last answer failed, before or after that id arrives
+      Then the private chat's words are not put back in the team conversation's composer
+      And they do not wait in the team conversation's queue
+
+    @integration
+    Scenario: Words sent in a conversation come back there when its send fails after they left it and returned
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have sent a message with an image in another conversation, still waiting for its id
+      And a link took them to a third conversation and another brought them back
+      When that message fails to send
+      Then with an empty composer, its words and image come back in that conversation's composer
+      And with a draft typed there, they wait in that conversation's queue for Send now, the draft untouched
+
+    @unit @integration
+    Scenario: A new chat is recorded as the kind it was sent as
+      Given a team member's first message in a new private chat is still waiting for its id
+      When the kind on screen changes to team before the id arrives
+      Then the chat is recorded as private, the kind it was sent as
+
+    @integration
+    Scenario: Leaving a chat stops its send, so its late ids never open it
+      Given a team member's message in an older conversation is still waiting for its id
+      When a board starts a new chat
+      Then that send is stopped
+      And the panel stays on the board's new chat when the id arrives
+
+    @integration
+    Scenario: A guided kickoff during the first send goes on in its own conversation
+      Given a team member's first message in a new team conversation is still waiting for its id
+      When a guided kickoff opens another of their conversations, and the first message's id then arrives
+      Then the panel stays on the kickoff's conversation, and the kickoff's message is sent there
+      And the team conversation is noted as theirs, not opened
+      And the kickoff's conversation shows none of the team conversation's words, and no Stop for its turn
+
+    @integration
+    Scenario: A guided kickoff learns only the conversation its own message made
+      Given a guided kickoff's first message in a new chat is still waiting for its id
+      When they start a new private chat from New chat and send their own question there
+      And that question's id arrives before the kickoff's
+      Then the guided onboarding is never told the private chat is its conversation
+      And it is told the kickoff's own conversation once that id arrives
+
+    @integration
+    Scenario: Ids that land late never change the open chat, and a waiting question goes only to the chat it was asked in
+      Given a team member's first message in a new team chat is still waiting for its id
+      And a page's question in its own private chat is still waiting for its id, with words queued behind it
+      When they ask from the command bar, and the ids land in any order, or the page chat's send fails
+      Then only the command bar's new private chat ever opens
+      And each question is sent once, only to the chat it was asked in, and the queued words are not sent
+      And the queued words wait in the page chat, or show as not sent when its send failed
+
+    @integration
+    Scenario: A first message left by New chat is forgotten once its id arrives
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new team chat from New chat
+      When the first message's id arrives and a page then writes a draft
+      Then nothing waits for that first message any more
+      And the next new team chat's first message is the one waiting for its id
+
+    @integration
+    Scenario: A first message that ends after New chat leaves nothing waiting, so the next team chat's first message keeps its protection
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new team chat from New chat
+      When that first message's request ends without its ids, and a page then writes a draft
+      Then nothing waits for that first message any more
+      When they start another new team chat, send its first message and a page writes a draft while it waits
+      And they press Stop on the page's chat before the id arrives
+      Then the page's chat shows none of the team chat's words
+      And the team chat's turn is stopped once its id arrives, and only that turn
+      And the page's draft, once sent, goes into a new private chat with nothing of it in the team chat
+
+    @integration
+    Scenario: A page's context never joins a chat whose first message is still sending
+      Given a team member's first message in a new team conversation is still waiting for its id
+      When a page adds only its context, or writes a draft while they are typing their own words
+      Then none of the page is added to that chat
+      And what they then send goes on in the team conversation with nothing from the page
+
+    @integration
+    Scenario: A page's draft never joins a new team chat whose first message waits behind an older one
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft, so that message is left to its own chat
+      When they start another new team chat, send its first message, and a page writes a draft while it waits
+      Then the draft goes into a new private chat with the page's context
+      And neither team conversation gets anything from the page
+
+    # Late ids reopening the team chat here is as on main: langwatch/tasks#1438.
+    @integration
+    Scenario: After a blank New chat during the first send, a page's context-only ask attaches nothing
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new private chat from New chat
+      When a page adds only its context
+      Then none of the page is added to the new chat
+      And what they then send carries nothing from the page
 
     @integration
     Scenario: A page draft leaves a later new chat as the person started it
@@ -462,6 +1115,20 @@ Feature: Team and private Langy conversations
       When the conversation can no longer be read before or after the turn takes it
       Then the message is refused
       And nothing lands in the team conversation, not even as a private turn
+
+    @unit
+    Scenario: A send meant as private is refused when it names a team conversation
+      Given a team member's send asks for a private conversation
+      When the conversation it names is their existing team conversation
+      Then the send is refused as a visibility mismatch
+      And nothing they meant as private lands in the team conversation
+
+    @unit
+    Scenario: A retry never replays another conversation's turn
+      Given a send's retry key was stored for a turn in one conversation
+      When a send with that key names another existing conversation
+      Then it is refused as an idempotency mismatch
+      And the other conversation's ids are never handed back
 
     @unit
     Scenario: A resent message never lands in a conversation its turn did not decide for

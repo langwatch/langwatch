@@ -18,7 +18,7 @@ Data retention: the retention policy per scope, the pins that keep data past it,
 
 | Kind                           | Name                                                                                                       | Declared at                                                                        |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Postgres table                 | `RetentionPolicy`                                                                                          | `process/src/repositories/prisma/prisma.data-retention.repository.ts:32`           |
+| Postgres table                 | `RetentionPolicy`                                                                                          | `process/src/repositories/prisma/prisma.data-retention.repository.ts:36`           |
 | Postgres table                 | `PinnedTrace`                                                                                              | `process/src/repositories/prisma/prisma.pinned-trace.repository.ts:13`             |
 | Postgres table                 | `RetentionApplyStatus`                                                                                     | `process/src/repositories/prisma/prisma.retention-apply-status.repository.ts:65`   |
 | Postgres, accessed not claimed | `Organization`, `Project`, `Team`                                                                          | `process/src/repositories/prisma/prisma.data-retention-directory.repository.ts:17` |
@@ -31,6 +31,7 @@ Anything else data-retention needs belongs to another module and is reached thro
 
 | Name           | Token            | Module                                                |
 | -------------- | ---------------- | ----------------------------------------------------- |
+| `auditLog`     | `AuditLogApi`    | [audit-log](../audit-log/README.md)                   |
 | `billing`      | `BillingApi`     | [billing](../../enterprise/modules/billing/README.md) |
 | `entitlement`  | `EntitlementApi` | [entitlement](../entitlement/README.md)               |
 | `featureFlags` | `FeatureFlagApi` | [feature-flag](../feature-flag/README.md)             |

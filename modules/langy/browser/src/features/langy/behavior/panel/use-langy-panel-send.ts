@@ -14,6 +14,7 @@ import { useLangyStore } from "../../../../behavior/langy.store.ts";
 import {
   imageFileParts,
   imagesAllowSend,
+  type LangyDraftImage,
   useLangyComposerImages,
 } from "../../../composer/behavior/langy-composer-images.store.ts";
 import {
@@ -84,7 +85,7 @@ export function useLangyDraftRestore({
 }
 
 /** Clicks whose send was refused go back in their conversation's queue, held for Send now. */
-function holdClicks(clicks: readonly LangyQueuedMessage[]): void {
+export function holdClicks(clicks: readonly LangyQueuedMessage[]): void {
   const queue = useLangyMessageQueue.getState();
   for (const click of clicks) {
     queue.enqueue(click);
@@ -183,15 +184,26 @@ function splitQueued(queued: readonly LangyQueuedMessage[]): LangyUnsentMessage 
   };
 }
 
-/** A failed send whose words can't go back in the composer waits in the queue for Send now. */
-function holdUnsent({ text }: { text: string }): void {
-  const conversationId = useLangyStore.getState().activeConversationId;
+/**
+ * A failed send whose words can't go back in the composer waits in the queue for Send now, in
+ * `conversationId` (the open conversation unless named), with `images` (the last send's unless
+ * given).
+ */
+export function holdUnsent({
+  text,
+  conversationId = useLangyStore.getState().activeConversationId,
+  images,
+}: {
+  text: string;
+  conversationId?: string | null;
+  images?: readonly LangyDraftImage[];
+}): void {
   const queue = useLangyMessageQueue.getState();
   queue.enqueue({
     id: generate("langy").toString(),
     conversationId,
     text,
-    images: useLangyComposerImages.getState().takeLastSent(),
+    images: images ?? useLangyComposerImages.getState().takeLastSent(),
   });
   queue.hold(conversationId);
 }

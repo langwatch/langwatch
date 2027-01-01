@@ -103,6 +103,27 @@ export class LangyConversationIdUnadoptableError extends HandledError {
 }
 
 /**
+ * A send asked for a private conversation but named an existing team one (HTTP 409). What the
+ * person meant as private never lands where the team reads it, so the send is refused whole.
+ */
+export class LangyConversationVisibilityMismatchError extends HandledError {
+  declare readonly code: "langy_conversation_visibility_mismatch";
+
+  constructor(public readonly conversationId: string) {
+    super(
+      "langy_conversation_visibility_mismatch",
+      "This send asked for a private conversation, but the conversation it names is a team one.",
+      {
+        meta: { conversationId },
+        httpStatus: 409,
+        ...remediation("langy_conversation_visibility_mismatch"),
+      },
+    );
+    this.name = "LangyConversationVisibilityMismatchError";
+  }
+}
+
+/**
  * The turn asked for a skill that exists but is gated off for this caller
  * (HTTP 400) - same fate as an unknown skill id. `flag` is named in the
  * message so the caller can self-correct to an ungated alternative.
