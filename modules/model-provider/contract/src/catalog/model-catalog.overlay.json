@@ -1,5 +1,5 @@
 {
-  "_comment": "Hand-curated model entries for direct-API providers that the upstream model-catalog source does not carry (Voyage AI's direct API today, others later). Merged into llmModels at module load — see loadModelCatalog.ts. The base llmModels.json is regenerated periodically and overwriting hand-added entries would silently drop these providers; the overlay file is never touched by the regen task. Add entries here when integrating a provider whose models aren't reachable via the upstream catalog. Audio entries here are the ones litellm's price registry cannot serve correctly: models it lacks (ElevenLabs flash/turbo, gpt-transcribe), models it prices without audio units (gpt-4o-mini-tts, the gpt-4o transcribe pair), and models where its rate lags a provider price change (eleven_multilingual_v2 still carries the pre-cut rate upstream). `loadModelCatalog.ts` is the authority for merge precedence: it applies the regenerated base `llmModels.json` first and this hand-curated overlay second, so an overlay entry wins when both catalogs contain the same key. Overlay entries are corrections and overrides, not fallback-only entries, and must be retired when the upstream catalog is corrected. Entries litellm carries correctly (tts-1, tts-1-hd, whisper-1, scribe_v1) were retired from the overlay and flow in via the weekly sync. The Gemini 2.5 entries carry Google's Google Search grounding price for those models, 35 USD per 1,000 grounded prompts (ai.google.dev/gemini-api/docs/pricing, checked 2026-12-29); the upstream source prices them at the Gemini 3 rate of 14 USD per 1,000 search queries. Retire them once it agrees.",
+  "_comment": "Hand-curated model entries for direct-API providers that the upstream model-catalog source does not carry (Voyage AI's direct API today, others later). Merged into llmModels at module load — see loadModelCatalog.ts. The base llmModels.json is regenerated periodically and overwriting hand-added entries would silently drop these providers; the overlay file is never touched by the regen task. Add entries here when integrating a provider whose models aren't reachable via the upstream catalog. Audio entries here are the ones litellm's price registry cannot serve correctly: models it lacks (ElevenLabs flash/turbo, gpt-transcribe), models it prices without audio units (gpt-4o-mini-tts, the gpt-4o transcribe pair), and models where its rate lags a provider price change (eleven_multilingual_v2 still carries the pre-cut rate upstream). `loadModelCatalog.ts` is the authority for merge precedence: it applies the regenerated base `llmModels.json` first and this hand-curated overlay second, so an overlay entry wins when both catalogs contain the same key. Overlay entries are corrections and overrides, not fallback-only entries, and must be retired when the upstream catalog is corrected. Entries litellm carries correctly (tts-1, tts-1-hd, whisper-1, scribe_v1) were retired from the overlay and flow in via the weekly sync. The Gemini 2.5 entries carry Google's Google Search grounding price for those models, 35 USD per 1,000 grounded prompts (ai.google.dev/gemini-api/docs/pricing, checked 2026-12-29); the upstream source prices them at the Gemini 3 rate of 14 USD per 1,000 search queries. Retire them once it agrees. The Gemini 3.8, 3.7 and 3.6 Flash entries carry the prices Google lists from 1 January 2027 (ai.google.dev/gemini-api/docs/pricing and cloud.google.com/vertex-ai/generative-ai/pricing, checked 2026-12-31). Their cache write is Google's storage price, 1.00 USD per million tokens per hour, for five minutes, as on the other Gemini entries. Retire them once the upstream source sends the same prices.",
   "models": {
     "openai/gpt-5-nano": {
       "id": "openai/gpt-5-nano",
@@ -1049,6 +1049,148 @@
       "supportsAudioInput": false,
       "supportsImageOutput": false,
       "supportsAudioOutput": false
+    },
+    "gemini/gemini-3.8-flash": {
+      "id": "gemini/gemini-3.8-flash",
+      "name": "Google: Gemini 3.8 Flash",
+      "provider": "gemini",
+      "pricing": {
+        "inputCostPerToken": 0.0000015,
+        "outputCostPerToken": 0.0000075,
+        "inputCacheReadPerToken": 1.5e-7,
+        "inputCacheWritePerToken": 8.33333333333333e-8,
+        "imageCostPerToken": 0.0000015,
+        "audioCostPerToken": 0.0000015,
+        "internalReasoningCostPerToken": 0.0000075,
+        "webSearchCostPerQuery": 0.014
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 65536,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file+audio+video->text",
+      "mode": "chat",
+      "description": "Gemini 3.8 Flash is Google's most intelligent Flash model with significant gains from 3.7 Flash across software engineering, agentic tasks, and multi-step reasoning.",
+      "supportsImageInput": true,
+      "supportsAudioInput": true,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false,
+      "reasoningConfig": {
+        "supported": true,
+        "parameterName": "thinkingLevel",
+        "allowedValues": ["low", "high"],
+        "defaultValue": "low",
+        "canDisable": false
+      }
+    },
+    "gemini/gemini-3.7-flash": {
+      "id": "gemini/gemini-3.7-flash",
+      "name": "Google: Gemini 3.7 Flash",
+      "provider": "gemini",
+      "pricing": {
+        "inputCostPerToken": 0.0000015,
+        "outputCostPerToken": 0.0000075,
+        "inputCacheReadPerToken": 1.5e-7,
+        "inputCacheWritePerToken": 8.33333333333333e-8,
+        "imageCostPerToken": 0.0000015,
+        "audioCostPerToken": 0.0000015,
+        "internalReasoningCostPerToken": 0.0000075,
+        "webSearchCostPerQuery": 0.014
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 65536,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file+audio+video->text",
+      "mode": "chat",
+      "description": "Gemini 3.7 Flash is a multimodal model from Google for fast agentic workflows, coding, and complex multi-step reasoning. It is designed for tasks that require responsive performance and reliable multi-step...",
+      "supportsImageInput": true,
+      "supportsAudioInput": true,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false,
+      "reasoningConfig": {
+        "supported": true,
+        "parameterName": "thinkingLevel",
+        "allowedValues": ["low", "high"],
+        "defaultValue": "low",
+        "canDisable": false
+      }
+    },
+    "gemini/gemini-3.6-flash": {
+      "id": "gemini/gemini-3.6-flash",
+      "name": "Google: Gemini 3.6 Flash",
+      "provider": "gemini",
+      "pricing": {
+        "inputCostPerToken": 0.0000015,
+        "outputCostPerToken": 0.0000075,
+        "inputCacheReadPerToken": 1.5e-7,
+        "inputCacheWritePerToken": 8.33333333333333e-8,
+        "imageCostPerToken": 0.0000015,
+        "audioCostPerToken": 0.0000015,
+        "internalReasoningCostPerToken": 0.0000075,
+        "webSearchCostPerQuery": 0.014
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 65536,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": null,
+        "topP": null,
+        "frequencyPenalty": null
+      },
+      "modality": "text+image+file+audio+video->text",
+      "mode": "chat",
+      "description": "Gemini 3.6 Flash is a high-efficiency model from Google for coding, agentic workflows, and web and app development. It is designed to produce polished outputs with fewer unnecessary edits and...",
+      "supportsImageInput": true,
+      "supportsAudioInput": true,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false,
+      "reasoningConfig": {
+        "supported": true,
+        "parameterName": "thinkingLevel",
+        "allowedValues": ["low", "high"],
+        "defaultValue": "low",
+        "canDisable": false
+      }
     },
     "gemini/gemini-2.5-pro": {
       "id": "gemini/gemini-2.5-pro",

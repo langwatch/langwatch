@@ -1,6 +1,7 @@
+import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi, AuthzCanBatchByIdsInput } from "@langwatch/authz-contract";
 import type { ScopeAssignment } from "@langwatch/data-retention-contract";
-import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import type { ActiveSubscriptionFact, BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
 import { ResourceScope } from "@langwatch/process";
@@ -182,8 +183,11 @@ function testPlan(plan: Readonly<{ free: boolean; type: string }>): Plan {
 }
 
 /** Billing that holds no Growth subscription: every storage report is skipped. */
-export function createDataRetentionTestBilling(): BillingApi {
+export function createDataRetentionTestBilling(
+  input: Readonly<{ subscriptions?: readonly ActiveSubscriptionFact[] }> = {},
+): BillingApi {
   return createApiFixture<BillingApi>({
+    findActiveSubscriptions: async () => input.subscriptions ?? [],
     recordRetentionStorage: async () => ({ line: "skipped", reportedGbMonths: null }),
   });
 }
@@ -197,6 +201,14 @@ export function createDataRetentionTestFlags(
   });
 }
 
+/** An audit log that holds nothing. */
+export function createDataRetentionTestAuditLog(): AuditLogApi {
+  return createApiFixture<AuditLogApi>({
+    findForOrganization: async () => [],
+    listEntityHistory: async () => [],
+  });
+}
+
 export function createDataRetentionTestApp(
   input: Readonly<{
     repositories?: DataRetentionRepositories;
@@ -207,6 +219,7 @@ export function createDataRetentionTestApp(
       entitlement: EntitlementApi;
       billing: BillingApi;
       featureFlags: FeatureFlagApi;
+      auditLog: AuditLogApi;
     }>;
     platformDefaultRetentionDays?: number;
   }> = {},
@@ -223,6 +236,7 @@ export function createDataRetentionTestApp(
       entitlement: input.dependencies?.entitlement ?? createDataRetentionTestEntitlement(),
       billing: input.dependencies?.billing ?? createDataRetentionTestBilling(),
       featureFlags: input.dependencies?.featureFlags ?? createDataRetentionTestFlags(),
+      auditLog: input.dependencies?.auditLog ?? createDataRetentionTestAuditLog(),
     },
     config: {
       platformDefaultDays: input.platformDefaultRetentionDays?.toString(),

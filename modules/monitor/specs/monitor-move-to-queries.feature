@@ -106,6 +106,14 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And the step holds the organization for a person
 
   @unit
+  Scenario: An organization without a project says so in its report
+    Given LangWatch Cloud
+    And an organization with no project yet
+    When each monitor move step runs for it
+    Then the step finishes, and its report counts no project
+    And once it has a project with the editor flag off, the next run holds it for a person and counts that project
+
+  @unit
   Scenario: On Cloud an unreadable editor flag keeps the organization pending
     Given LangWatch Cloud
     And a project whose release_online_evaluations_editor cannot be read
@@ -228,6 +236,14 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And the organization is tried again on a later pass, which moves it once the statement is accepted
 
   @unit
+  Scenario: An archived project does not stop the move of its organization's evaluations
+    Given an organization with an online evaluation in a live project and one in an archived project
+    When either monitor step runs for the organization
+    Then the online evaluation of the live project is moved
+    And the one of the archived project stays as it was
+    And the organization is finalized
+
+  @unit
   Scenario: The report names ids, types and reasons only
     When the move runs for the organization
     Then each report item carries the project, monitor and evaluator ids, the level, the execution mode, enabled, the check type before and after, the evaluator move item, and the query outcome with its reason, statement and notes
@@ -247,3 +263,4 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     Then monitor:move-to-queries, monitor:move-retired-evaluators and monitor:move-dropped-evaluators are background tenant steps on the organization axis
     And each runs automatically for every organization, on self-hosted and on Cloud
     And each waits until no process of an older release is running
+    And each opens an organization again that finished before it had a project
