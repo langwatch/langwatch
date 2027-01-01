@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import type { ModelRole } from "./model-feature-registry.ts";
 
-/** The hosted default's current id, the decision model alone; writes store the written id. */
+/** The hosted default's current id, the decision model alone. */
 export const LANGWATCH_DECISION_MODEL_ID = "langwatch/instant-preview";
 
 /** The hosted judge router (ADR-190): an LLM judge picks it where the router flag is on. */
@@ -44,13 +44,12 @@ export function picksLangWatchJudgeModel({
 }
 
 /**
- * The id every LangWatch hosted pick is written as, in Default models and judge settings: the one
- * the previous release reads (expand then contract, ADR-182 amendment 2026-11-23). Where the
- * router flag is on, a judge on it is routed. Writing the -preview ids is a planned follow-up.
+ * LangWatch's earlier public id. The evaluator drawer and the upgrade still store it on a judge,
+ * which is routed where the router flag is on (ADR-182, amendments 2026-11-23 and 2026-12-31).
  */
 export const LANGWATCH_WRITTEN_MODEL_ID = "langwatch/instant-evals";
 
-/** The earlier public id, read wherever a stored or sent id is read. Pickers never list it. */
+/** That earlier id, read wherever a stored or sent id is read. Pickers never list it. */
 export const LEGACY_LANGWATCH_MODEL_IDS: Readonly<Record<string, string>> = {
   [LANGWATCH_WRITTEN_MODEL_ID]: LANGWATCH_DECISION_MODEL_ID,
 };
@@ -58,11 +57,6 @@ export const LEGACY_LANGWATCH_MODEL_IDS: Readonly<Record<string, string>> = {
 /** The current id of a model: a legacy LangWatch id reads as its new one, any other id as is. */
 export function canonicalModelId(id: string): string {
   return Object.hasOwn(LEGACY_LANGWATCH_MODEL_IDS, id) ? LEGACY_LANGWATCH_MODEL_IDS[id]! : id;
-}
-
-/** The id a write stores: any LangWatch hosted id as the written one, any other id as is. */
-export function writtenModelId(id: string): string {
-  return isLangWatchDecisionModelId(id) ? LANGWATCH_WRITTEN_MODEL_ID : id;
 }
 
 /**

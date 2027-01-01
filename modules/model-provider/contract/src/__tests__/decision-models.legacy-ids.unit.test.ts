@@ -19,9 +19,7 @@ import {
   LANGWATCH_DECISION_PREVIEWS,
   LANGWATCH_EVALS_MODEL_ID,
   LANGWATCH_MODEL_CLAIMS,
-  LANGWATCH_WRITTEN_MODEL_ID,
   LEGACY_LANGWATCH_MODEL_IDS,
-  writtenModelId,
 } from "../catalog/decision-models.ts";
 
 describe("LangWatch model ids", () => {
@@ -68,20 +66,6 @@ describe("LangWatch model ids", () => {
       expect(isDecisionModelId(id)).toBe(false);
     },
   );
-
-  /** @scenario "Saving a config stores LangWatch's model under the id the previous release reads" */
-  it("writes every LangWatch hosted id as langwatch/instant-evals, any other id as it is", () => {
-    expect(LANGWATCH_WRITTEN_MODEL_ID).toBe("langwatch/instant-evals");
-    for (const id of [
-      "langwatch/instant-preview",
-      "langwatch/evals-preview",
-      "langwatch/instant-evals",
-    ]) {
-      expect(writtenModelId(id)).toBe("langwatch/instant-evals");
-    }
-    expect(writtenModelId("openai/decisions:gpt-6-luna")).toBe("openai/decisions:gpt-6-luna");
-    expect(writtenModelId("openai/gpt-5.4-mini")).toBe("openai/gpt-5.4-mini");
-  });
 
   /** @scenario "A judge saved on the old id shows LangWatch Evals (preview) where routing is on" */
   it("shows a routed judge on either routed id as the written id the picker names LangWatch Evals (preview)", () => {

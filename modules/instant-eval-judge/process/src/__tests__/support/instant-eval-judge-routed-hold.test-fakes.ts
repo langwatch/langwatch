@@ -167,6 +167,7 @@ export function routedHoldHarness({
   const facts = InstantEvalJudgeFactsService.create({ repositories });
   const unprojected: InstantEvalJudgeSpendPricedEventData[] = [];
   const charged: number[] = [];
+  const priced: InstantEvalJudgeSpendPricedEventData[] = [];
   const landRows = async () => {
     for (const fact of unprojected.splice(0)) {
       await facts.recordSpend({
@@ -200,6 +201,7 @@ export function routedHoldHarness({
     recordSpendPriced: async (fact) => {
       unprojected.push(fact);
       charged.push(fact.priceNanoUsd);
+      priced.push(fact);
       if (!isSpendRowLate) await landRows();
     },
     spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
@@ -236,6 +238,7 @@ export function routedHoldHarness({
     clock,
     landRows,
     charged,
+    priced,
   };
 }
 

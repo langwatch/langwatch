@@ -1173,6 +1173,48 @@ describe("EvaluationExecutionService for an organization LangWatch switched its 
     });
   });
 
+  describe("given a judge on either of LangWatch Instant's ids", () => {
+    const runOn = (service: EvaluationExecutionService, model: string) =>
+      service.executeForTrace({
+        projectId: PROJECT_ID,
+        traceId: "trace-1",
+        evaluatorType: "langevals/llm_boolean",
+        settings: { ...BOOLEAN_SETTINGS, model },
+        mappings: null,
+      });
+
+    /** @scenario "Either id of LangWatch Instant is stopped and charged alike" */
+    it.each(["langwatch/instant-evals", "langwatch/instant-preview"])(
+      "never calls the judge for %s while hosted models are switched off",
+      async (model) => {
+        const { service, judge } = buildService({ isHostedOff: true, isRouted: true });
+
+        const result = await runOn(service, model);
+
+        expect(judge).not.toHaveBeenCalled();
+        expect(result).toMatchObject({
+          status: "error",
+          error: expect.stringContaining("instant_eval_hosted_disabled"),
+        });
+      },
+    );
+
+    /** @scenario "Either id of LangWatch Instant is stopped and charged alike" */
+    it.each(["langwatch/instant-evals", "langwatch/instant-preview"])(
+      "says the free budget is spent for %s",
+      async (model) => {
+        const code = "instant_eval_free_budget_exhausted";
+        const { service } = buildService({
+          judge: async () => ({ outcome: "refused", code, message: "refused for this test" }),
+        });
+
+        const result = await runOn(service, model);
+
+        expect(result).toMatchObject({ status: "error", error: expect.stringContaining(code) });
+      },
+    );
+  });
+
   describe("given a judge whose prompt holds a condition", () => {
     /** @scenario "Content that only the side left out names is not sent" */
     it("does not send content only the side left out names", async () => {

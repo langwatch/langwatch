@@ -667,9 +667,9 @@ Feature: Instant Evals decision model column in Default models
 
   # --- Model ids ---
   # LangWatch's models share a -preview suffix: langwatch/instant-preview (the decision model
-  # alone), langwatch/evals-preview (the judge router) and langwatch/judge-preview. Expand then
-  # contract (ADR-182, 2026-11-23): every id is read, and writes keep langwatch/instant-evals, the
-  # one id the previous release reads, so a rollback never strands a judge or a config.
+  # alone), langwatch/evals-preview (the judge router) and langwatch/judge-preview. Every id is
+  # read. Default models and the online evaluation editor store the id picked; the evaluator drawer
+  # still writes the earlier langwatch/instant-evals (ADR-182, 2026-11-23 and 2026-12-31).
 
   @unit
   Scenario: Picking LangWatch Instant (preview) by its id finds the hosted model
@@ -692,14 +692,23 @@ Feature: Instant Evals decision model column in Default models
     And the coming-soon ids "langwatch/search-preview" and "langwatch/scenario-judge-preview", never stored, are not decision models
 
   @unit
-  Scenario: Saving a config stores LangWatch's model under the id the previous release reads
+  Scenario: Saving a config stores the LangWatch model under the id it was sent with
     Given a Default models config that sends "langwatch/instant-preview" or "langwatch/instant-evals" for the Instant Evals column
     When it is saved, as a whole config or as one default
-    Then the config stores "langwatch/instant-evals"
+    Then the config stores that id
+    And a config stored as "langwatch/instant-evals" keeps it when another column changes
     And an own decision model is stored as it was sent
 
+  @unit
+  Scenario: Either id of LangWatch Instant is stopped and charged alike
+    Given a judge on "langwatch/instant-evals" and one on "langwatch/instant-preview"
+    When LangWatch's hosted models are switched off for the organization
+    Then neither calls the judge, and both say hosted models are off
+    And once the free budget is spent both say so and nothing is charged
+    And while there is budget each call records one priced spend of the same kind
+
   @integration
-  Scenario: Default models names the written id LangWatch Instant (preview)
+  Scenario: Default models names the earlier id LangWatch Instant (preview)
     Given a config row that stores "langwatch/instant-evals" for the Instant Evals column or its "instant_eval.judge" feature
     When I open Settings > Model Providers > Default models, or edit that config row
     Then the table cell and the drawer's role and feature pickers read "LangWatch Instant (preview)", checked in the picker
@@ -753,17 +762,16 @@ Feature: Instant Evals decision model column in Default models
     When its model picker is shown while the judge router flag is still loading
     Then a placeholder is shown, never "Update needed"
 
-  # --- Planned: contract, once no release older than this one runs ---
+  # --- Planned: the evaluator drawer ---
 
   @unimplemented
-  Scenario: Writes switch to the -preview ids
-    Given no release older than the one that reads the -preview ids is running
-    When Default models or an LLM judge saves a LangWatch model
+  Scenario: The evaluator drawer writes the -preview ids
+    When an LLM judge saved in the evaluator drawer picks a LangWatch model
     Then it stores "langwatch/instant-preview" or "langwatch/evals-preview"
 
   @unimplemented
   Scenario: An LLM judge may pick LangWatch Instant (preview) beside LangWatch Evals (preview) where routing is on
-    Given writes store the -preview ids
+    Given the evaluator drawer writes the -preview ids
     When I open an LLM judge's model picker with the judge router flag on
     Then "LangWatch Instant (preview)" and "LangWatch Evals (preview)" are both listed
     And a judge on LangWatch Instant (preview) is never sent the llm_judge route

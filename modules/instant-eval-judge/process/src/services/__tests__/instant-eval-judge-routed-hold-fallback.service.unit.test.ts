@@ -15,6 +15,7 @@ import {
   call,
   HELD_NANO,
   MARKUP,
+  ORGANIZATION_ID,
   overriding,
   PRIMARY_COST_NANO,
   routed,
@@ -77,6 +78,43 @@ describe("given a call the whole plan is not held for", () => {
     expect(heldBeforeTheSend[0]).toBeGreaterThan(0);
     expect(heldBeforeTheSend[0]).toBeLessThan(HELD_NANO);
   });
+});
+
+describe("given a judge on each of LangWatch Instant's ids, as the call it makes", () => {
+  const calls = [
+    ["langwatch/instant-preview", call],
+    ["langwatch/instant-preview, where every Instant call is routed", routed],
+    ["langwatch/instant-evals", { ...call, route: { job: "llm_judge" } } as const],
+  ] as const;
+
+  /** @scenario "Either id of LangWatch Instant is stopped and charged alike" */
+  it.each(calls)("records one priced spend of the same kind for %s", async (_, input) => {
+    const { service, priced, seed } = routedHoldHarness();
+    await seed();
+
+    await expect(service.judge(input)).resolves.toMatchObject({ outcome: "judged" });
+
+    expect(priced).toHaveLength(1);
+    expect(priced[0]).toMatchObject({
+      organizationId: ORGANIZATION_ID,
+      projectId: call.projectId,
+      priceNanoUsd: expect.any(Number),
+    });
+    expect(priced[0]!.priceNanoUsd).toBeGreaterThan(0);
+  });
+
+  /** @scenario "Either id of LangWatch Instant is stopped and charged alike" */
+  it.each(calls)(
+    "refuses %s once the free budget is spent, and charges nothing",
+    async (_, input) => {
+      const { service, priced, seed } = routedHoldHarness();
+      await seed({ spentNanoUsd: BigInt(DOLLAR_NANO) });
+
+      await expect(service.judge(input)).resolves.toMatchObject(REFUSED);
+
+      expect(priced).toEqual([]);
+    },
+  );
 });
 
 describe("given a routed call whose plan does not fit the dollar", () => {

@@ -13,7 +13,6 @@ import {
   isLatestAlias,
   isModelAllowedAsRoleDefault,
   isModelAllowedForFeature,
-  writtenModelId,
   isDecisionModelId,
   isLangWatchJudgeModelId,
   isModelRole,
@@ -175,7 +174,7 @@ export abstract class ModelProviderCatalog {
       }
       if (!allowed) refuseDefault({ key, value });
 
-      clean[key] = writtenModelId(value);
+      clean[key] = value;
     }
 
     return { config: clean, droppedRestricted };

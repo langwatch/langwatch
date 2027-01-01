@@ -762,7 +762,7 @@ export function OnlineEvaluationEditor({
       tested: test,
       listed: test.preview,
       hasMore: test.hasMore,
-      noun: test.noun,
+      noun: test.reads.controls.noun,
       estimate: testEstimate,
       blockedReason: test.runBlockedReason,
       runsWith: test.runsWith,

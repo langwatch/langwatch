@@ -16,7 +16,6 @@ import {
   LANGWATCH_JUDGE_MODEL_ID,
   LANGWATCH_MODEL_CLAIMS,
   picksLangWatchJudgeModel,
-  writtenModelId,
 } from "../decision-models.ts";
 import { allFeatures, MODEL_ROLES } from "../model-feature-registry.ts";
 
@@ -41,10 +40,6 @@ describe("LangWatch Judge (preview) in the catalogue", () => {
       .map(({ key }) => key);
 
     expect(holders).toEqual(["scenarios.judge"]);
-  });
-
-  it("is stored under its own id, never rewritten to the decision model's", () => {
-    expect(writtenModelId(LANGWATCH_JUDGE_MODEL_ID)).toBe("langwatch/judge-preview");
   });
 });
 
