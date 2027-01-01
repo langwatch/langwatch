@@ -149,11 +149,7 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 		// handshake cost on auth-miss bursts.
 		HTTPClient: &http.Client{
 			Timeout: 10 * time.Second,
-			Transport: gatewaymetrics.WrapTransport(otelhttp.NewTransport(&http.Transport{
-				MaxIdleConnsPerHost: 100,
-				IdleConnTimeout:     90 * time.Second,
-				ForceAttemptHTTP2:   true,
-			}, otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
+			Transport: gatewaymetrics.WrapTransport(otelhttp.NewTransport(controlplane.NewTransport(), otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 				return "controlplane " + r.Method + " " + r.URL.Path
 			})), metrics),
 		},
