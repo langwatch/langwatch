@@ -52,6 +52,11 @@ Feature: Model Selector UX Improvements
     Then the dropdown reads "No models match your search."
     And the text is gone once the search matches a model again
 
+  Scenario: The list opens with an empty search
+    Given I searched for a model and picked it
+    When I open the model selector dropdown again
+    Then the search box is empty and every model is listed
+
   @unimplemented
   Scenario: Search is case-insensitive
     When I open the model selector dropdown

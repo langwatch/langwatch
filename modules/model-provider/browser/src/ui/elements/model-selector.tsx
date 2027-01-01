@@ -538,7 +538,10 @@ export function ModelSelector({
         }
       }}
       {...(open !== undefined ? { open } : {})}
-      {...(onOpenChange ? { onOpenChange: (e) => onOpenChange(e.open) } : {})}
+      onOpenChange={({ open: isOpen }) => {
+        if (isOpen) setModelSearch("");
+        onOpenChange?.(isOpen);
+      }}
       loopFocus={true}
       scrollToIndexFn={scrollToListItem}
       highlightedValue={highlightedValue}

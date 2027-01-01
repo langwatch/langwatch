@@ -3,7 +3,7 @@
  * @see specs/model-config/model-selector-ux.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
@@ -49,6 +49,25 @@ describe("<ModelSelector/>", () => {
 
         fireEvent.change(search, { target: { value: "gpt-4.1" } });
         expect(screen.queryByText(NO_MATCH)).not.toBeInTheDocument();
+      });
+    });
+
+    describe("when the list is opened after a search", () => {
+      /** @scenario The list opens with an empty search */
+      it("starts with an empty search and every model", async () => {
+        renderWithDesignSystem(
+          <ModelSelector
+            model="openai/gpt-5-mini"
+            options={["openai/gpt-5-mini", "openai/gpt-4.1"]}
+            onChange={() => undefined}
+          />,
+        );
+        const search = screen.getByPlaceholderText("Search models");
+        fireEvent.change(search, { target: { value: "gpt-4.1" } });
+
+        fireEvent.click(screen.getByRole("combobox"));
+
+        await waitFor(() => expect(search).toHaveValue(""));
       });
     });
   });
