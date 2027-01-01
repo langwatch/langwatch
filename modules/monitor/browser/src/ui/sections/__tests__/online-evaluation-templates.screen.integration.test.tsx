@@ -177,14 +177,14 @@ function savedWithPrompt(prompt: string) {
   };
 }
 
-const SAVED_FORMAT_CHECK = {
-  id: "evaluator_format",
-  name: "Valid JSON",
+const SAVED_SAFETY_CHECK = {
+  id: "evaluator_safety",
+  name: "Unsafe content",
   type: "evaluator",
-  config: { evaluatorType: "langevals/valid_format", settings: { format: "json" } },
+  config: { evaluatorType: "azure/content_safety", settings: { severity_threshold: 2 } },
   workflowId: null,
   version: 1,
-  fields: [{ identifier: "output", type: "str" }],
+  fields: [{ identifier: "output", type: "str", optional: true }],
 };
 
 const SAVED_CODE_EVALUATOR = {
@@ -1258,11 +1258,11 @@ describe("given a project with a saved evaluator", () => {
 
   /** @scenario "A saved ready-made check starts a new online evaluation that runs it as it is" */
   it("shows a ready-made check as it is and saves the evaluation on it", async () => {
-    store.evaluators = [SAVED_FORMAT_CHECK];
+    store.evaluators = [SAVED_SAFETY_CHECK];
     store.monitors = [];
     const { unmount } = renderGallery();
     await user().click(screen.getByTestId("template-section-evaluators"));
-    const card = screen.getByTestId("saved-evaluator-card-evaluator_format");
+    const card = screen.getByTestId("saved-evaluator-card-evaluator_safety");
     expect(card).toHaveTextContent("Ready-made check");
     unmount();
 
@@ -1270,11 +1270,11 @@ describe("given a project with a saved evaluator", () => {
       <NewOnlineEvaluationScreen />,
       new FakeMonitorHost({
         editorEnabled: true,
-        query: { evaluator: "evaluator_format" },
+        query: { evaluator: "evaluator_safety" },
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),
     );
-    expect(await screen.findByTestId("evaluation-title")).toHaveTextContent("Valid JSON");
+    expect(await screen.findByTestId("evaluation-title")).toHaveTextContent("Unsafe content");
     const tile = screen.getByTestId("engine-specialised");
     expect(tile).toHaveAttribute("aria-pressed", "true");
     expect(tile).toHaveTextContent("Ready-made check");
@@ -1285,8 +1285,8 @@ describe("given a project with a saved evaluator", () => {
     expect(wrote("evaluators.create")).toEqual([]);
     expect(wrote("evaluators.update")).toEqual([]);
     expect(wrote("monitors.create")[0]).toMatchObject({
-      evaluatorId: "evaluator_format",
-      checkType: "langevals/valid_format",
+      evaluatorId: "evaluator_safety",
+      checkType: "azure/content_safety",
     });
   });
 

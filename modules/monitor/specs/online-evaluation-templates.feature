@@ -113,7 +113,7 @@ Feature: Start an online evaluation from templates
 
   @integration
   Scenario: A saved ready-made check starts a new online evaluation that runs it as it is
-    Given the project has a ready-made valid format check
+    Given the project has a ready-made content safety check
     When a member starts from it under Your evaluators
     Then How to judge shows it as a Ready-made check with nothing to edit there
     And saving creates the online evaluation on that evaluator, and no evaluator is created or changed
