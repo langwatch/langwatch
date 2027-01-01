@@ -45,6 +45,7 @@ import {
 } from "../rules/agent-first-script.rules.ts";
 import { buildCallerVoiceSimulatorConfig } from "../rules/caller-voice-simulator.rules.ts";
 import { connectorRunThreadId } from "../rules/connector-block.rules.ts";
+import { judgeTraceViewOf } from "../rules/judge-digest.rules.ts";
 import { JUDGE_TRACE_ORIGIN } from "../rules/judge-trace-fetch.rules.ts";
 import {
   addOpeningUserTurn,
@@ -205,10 +206,12 @@ function buildRunCast({
     nlpInternalSecret,
     privateEndpointsHeaders,
   });
+  const traceView = judgeTraceViewOf({ judgeParams: roleModelParams.judge });
   const baseJudge = ScenarioRunner.judgeAgent({
     criteria: scenario.criteria,
     model: judgeModel,
-    spanCollector: ChangeBlindSpanCollector.create(),
+    spanCollector: ChangeBlindSpanCollector.create({ fit: traceView.fit }),
+    ...traceView.digestLimit,
   });
   if (isRedTeamRun(scenario)) {
     const judge = readNote

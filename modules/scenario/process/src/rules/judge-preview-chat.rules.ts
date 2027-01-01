@@ -16,6 +16,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { LANGWATCH_JUDGE_MODEL_ID } from "@langwatch/model-provider-contract";
 import {
+  isJudgePreviewValueCut,
   JudgePreviewRequestInvalidError,
   type JudgePreviewChatCompletion,
   type JudgePreviewChatRequest,
@@ -278,8 +279,33 @@ function verdictArgumentsOf({
         },
       ]),
     ),
-    reasoning: answer.reasoning ?? summaryOf({ answer, call }),
+    reasoning: [
+      answer.reasoning ?? summaryOf({ answer, call }),
+      ...shortenedNotesOf({ answer, call }),
+    ].join("\n\n"),
   };
+}
+
+const VALUE_CUT_NOTE =
+  "The trace of this run is long: its longest values, such as large tool results, were judged without their middle.";
+
+/** Said in the run itself: a judge that read only part of a long run must not look like it read all. */
+function shortenedNotesOf({
+  answer: { textFitting },
+  call,
+}: {
+  answer: Extract<JudgedAnswer, { phase: "verdict" }>;
+  call: JudgePreviewLeafCall;
+}): readonly string[] {
+  const valueNotes = isJudgePreviewValueCut(call.llmCall.user) ? [VALUE_CUT_NOTE] : [];
+  if (!textFitting) return valueNotes;
+  const [read, whole] = [textFitting.fittedTokens, textFitting.originalTokens].map((tokens) =>
+    tokens.toLocaleString("en-US"),
+  );
+  return [
+    ...valueNotes,
+    `This run was too long to read in full: about ${read} of ${whole} tokens were judged, and the middle was left out.`,
+  ];
 }
 
 /** No criterion-level reasoning comes back from the routed legs, so each says only its result. */

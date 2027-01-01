@@ -94,7 +94,44 @@ Feature: LangWatch Judge (preview) as the scenario judge
     Given a judged verdict whose call was cut to fit the judge
     When the answer is formatted
     Then the completion carries input_fitted with the size before and after, in estimated tokens
-    And a verdict read from the whole call carries none
+    And the verdict's reasoning says how much of the run was read and that the middle was left out
+    And a verdict read from the whole call carries neither
+
+  @integration @regression
+  Scenario: LangWatch Judge (preview) is shown a long trace with its contents
+    Given a run judged by LangWatch Judge (preview) whose trace digest is past the scenario SDK's limit of 8192 tokens
+    When the scenario SDK's judge asks for its verdict
+    Then the request holds every span's contents, a tool call's arguments and result included
+    And it offers finish_test alone, no tool to read the trace with
+
+  @integration
+  Scenario: A huge tool result gives up its middle, and no other span
+    Given a run judged by LangWatch Judge (preview) whose tool results are 3 MB each
+    When the scenario SDK's judge asks for its verdict
+    Then the longest values are cut to what fits 200,000 characters of trace, both their ends kept
+    And each cut says in place how much is missing and not to read it as absent
+    And every other span keeps its contents
+    And a trace within 200,000 characters is not cut at all
+
+  @unit
+  Scenario: A verdict read from shortened trace values says so
+    Given a verdict call whose trace holds a value shown without its middle
+    When the answer is formatted
+    Then the verdict's reasoning says that the longest values were judged without their middle
+
+  @integration @regression
+  Scenario: A trace past what the endpoint takes is shown as its structure, and says so
+    Given a run judged by LangWatch Judge (preview) whose trace digest is past 4 MB
+    When the scenario SDK's judge asks for its verdict
+    Then the request stays within the endpoint's body limit
+    And it says that only the span structure is shown, so unread contents are never read as absent
+
+  @integration
+  Scenario: Every other judge model keeps the scenario SDK's own digest limit
+    Given a run judged by a provider's model whose trace digest is past the scenario SDK's limit
+    When the scenario SDK's judge asks for its verdict
+    Then the request lists the spans without their contents, as before
+    And it offers the tools that read them, which that model can use
 
   @unit
   Scenario: A verdict with no explanation lists its criteria, naming no backend
