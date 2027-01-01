@@ -5,16 +5,14 @@ Feature: Python SDK dependency ranges admit only versions it imports under
 
   Background: a fresh install is unlocked.
     pip ignores our uv.lock and takes the newest version each declared range
-    admits. python-liquid 3.0.0 removed `liquid.exceptions.UndefinedError`,
-    which the prompts module imports, so an uncapped range broke every fresh
-    install of 1.4.0. The python-liquid range is capped below that untested
-    major and floored at the first release without a known advisory.
+    admits. The prompts module supports python-liquid 2 and 3. Keep the
+    minimum at the first release without the known advisories and exclude
+    future majors until tested.
 
   @unit
-  Scenario: The python-liquid range stops below the untested major 3
+  Scenario: The Python SDK supports python-liquid 2 and 3
     Given the SDK's declared dependencies
     When the python-liquid requirement is read
-    Then it admits 2.2.1 and the newest 2.x
+    Then it admits 2.2.1, the newest 2.x and 3.0.0
     And it refuses 2.2.0, which carries the 2.2.1 advisories
-    And it refuses 3.0.0
-
+    And it refuses 4.0.0
