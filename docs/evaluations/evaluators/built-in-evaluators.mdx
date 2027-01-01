@@ -89,7 +89,7 @@ What changes in the results:
 - **Sentiment:** `label` is `positive`, `negative` or `neutral`, with no score and no pass or fail. A chart or an automation that reads the old score from -1 to 1 needs to read the label.
 - **Settings still read:** the categories, topics, competitors, company, reference texts and your own prompt go into the question. The `severity_threshold` of `azure/content_safety` becomes words: up to 2 counts mild cases too, 3 or 4 only moderate and severe ones, and 5 or more only severe ones.
 - **Settings with no effect:** the `model` of `openai/moderation`, `max_tokens`, `embeddings_model`, `normalization_factor`, `output_type` and the `threshold` of `langevals/similarity`.
-- **Azure and OpenAI keys:** the `azure/*` ids run only in a project with its Azure Safety keys, and `openai/moderation` only on a self-hosted install with an `OPENAI_API_KEY`. Without them the result is `skipped`, and a guardrail call returns `passed: true`, so the text goes through unchecked. The upgrade switches off online evaluations and guardrails that never had their keys.
+- **Azure and OpenAI keys:** the `azure/*` ids run only in a project with its Azure Safety keys, and `openai/moderation` only on a self-hosted install with an `OPENAI_API_KEY`. Without them the result is `skipped`, and a guardrail call returns `passed: true`, so the text goes through unchecked. The upgrade switches off online evaluations that never had their keys. Guardrails stay on and keep letting the text through.
 
 ### PII Detection
 
