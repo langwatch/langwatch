@@ -36,13 +36,10 @@ export class MemoryBillingChannels {
   static readonly requires = [] as const;
 
   static async create({ secrets }: { secrets: ScopedSecrets }): Promise<BillingChannels> {
-    const webhooks = await secrets.into(billingSecrets.stripeWebhookSecret, (signingSecret) =>
-      MemoryStripeWebhooksChannel.create({ signingSecret }),
-    );
     const stripe = await secrets.into(billingSecrets.stripeSecretKey, (secretKey) =>
       secretKey
-        ? {
-            webhooks,
+        ? secrets.into(billingSecrets.stripeWebhookSecret, (signingSecret) => ({
+            webhooks: MemoryStripeWebhooksChannel.create({ signingSecret, secretKey }),
             customers: MemoryStripeCustomersChannel.create(),
             subscriptions: MemoryStripeSubscriptionsChannel.create(),
             invoices: MemoryStripeInvoicesChannel.create(),
@@ -50,7 +47,7 @@ export class MemoryBillingChannels {
             meters: MemoryStripeMetersChannel.create(),
             payments: MemoryStripePaymentsChannel.create(),
             connectedInvoicing: MemoryConnectedInvoicingChannel.create(),
-          }
+          }))
         : void 0,
     );
     return {

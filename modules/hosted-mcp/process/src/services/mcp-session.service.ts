@@ -1,3 +1,4 @@
+import { getTokenType } from "@langwatch/api-key-contract";
 import type { GovernanceRestApi } from "@langwatch/enterprise-governance-contract";
 import { getConfig, runWithConfig } from "@langwatch/mcp-server/config";
 import { createMcpServer } from "@langwatch/mcp-server/create-mcp-server";
@@ -109,15 +110,32 @@ export class McpSessionService {
     userId: string | undefined;
   }): Promise<void> {
     const signedIn = input.apiKey.startsWith(ACCESS_TOKEN_PREFIX);
-    const server = createMcpServer({ caller: signedIn ? "person" : "projectKey" });
-    if (!signedIn || input.userId !== undefined) {
-      this.#collaborators.sessionTools?.registerMcpTools({
-        server,
-        projectId: input.projectId,
-        callerUserId: signedIn ? input.userId : undefined,
-      });
-    }
+    const isApiKey = !signedIn && getTokenType(input.apiKey) === "apiKey";
+    const server = createMcpServer({ caller: callerOf({ signedIn, isApiKey }) });
+    await this.#registerSessionTools({ server, ...input, signedIn, isApiKey });
     await this.runAs(input, () => server.connect(input.transport));
+  }
+
+  /**
+   * Governance's in-process tools: a person's own, or a key's template reads; an API key's are each
+   * held to what the key holds in the project, asked on every call.
+   */
+  async #registerSessionTools(input: {
+    server: ReturnType<typeof createMcpServer>;
+    apiKey: string;
+    projectId: string;
+    userId: string | undefined;
+    signedIn: boolean;
+    isApiKey: boolean;
+  }): Promise<void> {
+    const { server, apiKey, projectId, userId, signedIn, isApiKey } = input;
+    if (signedIn && userId === undefined) return;
+    await this.#collaborators.sessionTools?.registerMcpTools({
+      server,
+      projectId,
+      callerUserId: signedIn ? userId : undefined,
+      ...(isApiKey ? { callerApiKey: apiKey } : {}),
+    });
   }
 
   /**
@@ -300,4 +318,12 @@ function writeToOpenStreams(transport: StreamableHTTPServerTransport, text: stri
     }
   }
   return written;
+}
+
+type McpCaller = NonNullable<NonNullable<Parameters<typeof createMcpServer>[0]>["caller"]>;
+
+/** The tool set a bearer is offered: a person's, an API key's, else a project's own key's. */
+function callerOf(input: { signedIn: boolean; isApiKey: boolean }): McpCaller {
+  if (input.signedIn) return "person";
+  return input.isApiKey ? "apiKey" : "projectKey";
 }

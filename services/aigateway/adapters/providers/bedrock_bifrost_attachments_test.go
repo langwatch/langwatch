@@ -157,7 +157,7 @@ func routerWith(t *testing.T, standIn bfschemas.LLMPlugin) *BifrostRouter {
 	t.Helper()
 	router := newTestRouter(t)
 	bf, err := bifrost.Init(context.Background(), bfschemas.BifrostConfig{
-		Account:         &account{logger: zap.NewNop(), egressProxy: router.egressProxy, privateProxy: router.privateProxy},
+		Account:         &account{egressProxy: router.egressProxy, privateProxy: router.privateProxy},
 		LLMPlugins:      []bfschemas.LLMPlugin{standIn},
 		InitialPoolSize: 1,
 		Logger:          &bifrostLogger{logger: zap.NewNop()},

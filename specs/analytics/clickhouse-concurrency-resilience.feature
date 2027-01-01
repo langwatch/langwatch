@@ -36,7 +36,8 @@ Feature: ClickHouse analytics stays available under concurrent query load
   # Writes are not idempotent: there is no insert dedup token, so a batch that
   # failed after it was sent (a reset, a hang up, a cancelled query) may already
   # have landed, and retrying it in place writes it twice. The job that owns the
-  # write retries it instead. Only a refused connection provably sent nothing.
+  # write retries it instead. Two failures wrote nothing: a refused connection sent
+  # nothing, and a server at its statement limit (Code 202) refuses before it runs.
 
   @unit @regression
   Scenario: An insert that failed after it was sent is not retried in place
@@ -50,6 +51,13 @@ Feature: ClickHouse analytics stays available under concurrent query load
     Given ClickHouse refuses the connection for the first insert attempt
     When the insert runs
     Then the insert is retried and the batch is written once
+
+  @unit
+  Scenario: A statement ClickHouse has no room for is retried in place
+    Given ClickHouse refuses a statement with Code 202, whichever of its limits was reached
+    When a read, an insert or an insert that carries several runs
+    Then it is sent again after a wait, a bounded number of times
+    And an insert's rows are written once
 
   @unit @regression @unimplemented
   Scenario: The traces view updates on its server event and never on a timer

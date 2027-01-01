@@ -6,16 +6,17 @@ import {
   type LogPiiRedactionLevel,
   type LogPreparation,
 } from "@langwatch/log-contract";
+import { collectOtlpStringRefs, type OtlpStringRef } from "@langwatch/otlp";
 import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
 import { bodyText, bodyType } from "../rules/canonical-log-correlation.rules.ts";
+import { withReportedAgainMarked } from "../rules/canonical-log-evaluation-result.rules.ts";
 import {
   canonicalPayloadParts,
   logRedactionRecordKey,
   serializeCanonicalPayload,
 } from "../rules/canonical-log-payload.rules.ts";
-import { collectStringRefs, type StringRef } from "../rules/canonical-log-strings.rules.ts";
 import {
   isRecord,
   sha256,
@@ -24,6 +25,8 @@ import {
 } from "../rules/canonical-log-value.rules.ts";
 
 export interface LogRedaction {
+  /** Removes what the project's policy never stores, in place; throws when it cannot be read. */
+  dropLogContent(input: { resourceLogs: readonly unknown[]; projectId: string }): Promise<void>;
   redactLog(
     log: {
       body: string;
@@ -66,25 +69,6 @@ type PreparationContext = Readonly<{
 
 type PreparedCanonicalLogRecord = LogPreparation["accepted"][number];
 
-/**
- * The records of one request share one accepted time, so a record that repeats an event on its
- * trace says how many came before it: whoever hears them one by one can still tell their order.
- */
-function withRepeatsCounted(accepted: PreparedCanonicalLogRecord[]): PreparedCanonicalLogRecord[] {
-  const seen = new Map<string, number>();
-
-  return accepted.map((prepared) => {
-    const { eventName, wireTraceId } = prepared.record;
-    if (eventName === "" || wireTraceId === "") return prepared;
-    const key = `${wireTraceId}:${eventName}`;
-    const before = seen.get(key) ?? 0;
-    seen.set(key, before + 1);
-    if (before === 0) return prepared;
-
-    return { ...prepared, record: { ...prepared.record, repeatInRequest: before } };
-  });
-}
-
 export class CanonicalLogService {
   private constructor(private readonly redaction: LogRedaction) {}
 
@@ -108,6 +92,8 @@ export class CanonicalLogService {
       // isRecord, not a zod record: protobuf decodes to class instances, which zod refuses.
       if (!isRecord(resourceLogRaw)) continue;
       const resourceLog = structuredClone(resourceLogRaw);
+      // Outside the per-record catch: an unread policy refuses the request, not a record.
+      await redaction.dropLogContent({ resourceLogs: [resourceLog], projectId: args.tenantId });
       const scopeLogs = Array.isArray(resourceLog.scopeLogs) ? resourceLog.scopeLogs : [];
       for (const scopeLogRaw of scopeLogs) {
         if (!isRecord(scopeLogRaw)) continue;
@@ -119,7 +105,7 @@ export class CanonicalLogService {
       }
     }
     return {
-      accepted: withRepeatsCounted(tally.accepted),
+      accepted: withReportedAgainMarked(tally.accepted),
       rejectedLogRecords: tally.rejectedLogRecords,
       errors: tally.errors,
     };
@@ -227,15 +213,15 @@ export class CanonicalLogService {
     tenantId: string;
     recordKey: string;
   }) {
-    const refs: StringRef[] = [];
-    collectStringRefs({
+    const refs: OtlpStringRef[] = [];
+    collectOtlpStringRefs({
       value: args.resourceAttributes,
       prefix: "resource",
       refs,
     });
-    collectStringRefs({ value: args.scopeAttributes, prefix: "scope", refs });
-    collectStringRefs({ value: args.logAttributes, prefix: "log", refs });
-    collectStringRefs({ value: args.body, prefix: "body", refs });
+    collectOtlpStringRefs({ value: args.scopeAttributes, prefix: "scope", refs });
+    collectOtlpStringRefs({ value: args.logAttributes, prefix: "log", refs });
+    collectOtlpStringRefs({ value: args.body, prefix: "body", refs });
     const attributes = Object.fromEntries(
       refs.map((ref) => [ref.path, String(ref.owner[ref.key])]),
     );

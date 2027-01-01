@@ -1,4 +1,4 @@
-import type { ProtocolConnection } from "@langwatch/api";
+import type { ProtocolConnection } from "@langwatch/api/protocol-connection";
 import type {
   Actor,
   AuthzPermission,
@@ -147,10 +147,16 @@ export interface LangyTurnFacts {
 /** A public Langy REST surface, each behind its own per-project rollout. */
 export type LangyRestSurface = "turns" | "ui_actions";
 
-/** The key's owner behind a public surface, or the dark rollout that answers nothing. */
+/** The running turn of a team conversation, whose key no person owns. */
+export type LangyTeamTurn = Readonly<{ conversationId: string; turnId: string }>;
+
+/**
+ * The person behind a public surface, or the dark rollout that answers nothing. `teamTurn` is set
+ * when the key is a team conversation's: the person is then who sent the turn running now.
+ */
 export type LangyRestCaller =
   | Readonly<{ dark: true }>
-  | Readonly<{ dark: false; projectId: string; userId: string }>;
+  | Readonly<{ dark: false; projectId: string; userId: string; teamTurn?: LangyTeamTurn }>;
 
 /** The owner of a local worker's key, with the project facts its links name. */
 export type LangyLocalCaller = Readonly<{
@@ -198,9 +204,18 @@ export type LangyUiActionsListed =
   | Readonly<{ dark: true }>
   | Readonly<{ dark: false; actions: LangyUiActionListing[] }>;
 
+export type LangyUiActionsListInput = LangyKeyCaller &
+  Readonly<{ credential: RestResolvedProjectCredential }>;
+
+/** Told whom a team key's call acts for, before any check of them, so the audit row names them. */
+export type LangyActingFor = (person: Readonly<{ userId: string }>) => void;
+
 /** One dispatch as the CLI posts it: the key's caller, its resolved credential, and the body. */
-export type LangyUiActionDispatchInput = LangyKeyCaller &
-  Readonly<{ credential: RestResolvedProjectCredential; raw: string }>;
+export type LangyUiActionDispatchInput = LangyUiActionsListInput &
+  Readonly<{
+    raw: string;
+    onActingFor?: LangyActingFor;
+  }>;
 
 /** The action's own outcome, or the dark rollout that answers nothing. */
 export type LangyUiActionDispatched =
@@ -223,7 +238,13 @@ export type LangyControlPollInput = Readonly<{
   signal?: AbortSignal;
 }>;
 export type LangyControlFramesInput = Readonly<{ instanceToken: string; frames: CliFrame[] }>;
-export type LangyRestCallerInput = LangyKeyCaller & Readonly<{ surface: LangyRestSurface }>;
+export type LangyRestCallerInput = LangyKeyCaller &
+  Readonly<{
+    surface: LangyRestSurface;
+    /** Read for UI actions alone: a team conversation's key acts there for who sent its turn. */
+    credential?: RestResolvedProjectCredential;
+    onActingFor?: LangyActingFor | undefined;
+  }>;
 
 /** How one turn settled: its reply (text, message id and parts), or why it failed. */
 export type LangyTurnSettlement =
@@ -450,7 +471,7 @@ export interface LangyApi {
   /** Rollout gate, then the key's owner; an unowned or unentitled key throws. */
   getRestCaller(input: LangyRestCallerInput): Promise<LangyRestCaller>;
   /** Every UI action kind this process serves, behind the UI-action rollout. */
-  listUiActions(input: LangyKeyCaller): Promise<LangyUiActionsListed>;
+  listUiActions(input: LangyUiActionsListInput): Promise<LangyUiActionsListed>;
   /**
    * Dispatches one UI action to the page the conversation's turn is attached to (or its saved
    * document when the page is away), enforcing the action's own permission as the key's ceiling.

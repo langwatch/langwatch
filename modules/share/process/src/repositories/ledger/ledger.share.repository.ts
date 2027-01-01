@@ -10,6 +10,7 @@ import {
   authzShareAudience,
 } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
+import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
   SHARE_KSUID_RESOURCE,
@@ -17,6 +18,7 @@ import {
   type ShareResourceType,
   type ShareWithProject,
 } from "@langwatch/share-contract";
+import { nowInstant } from "@langwatch/time";
 
 import type { ShareGrantRepository } from "../share-grant.repository.ts";
 import type {
@@ -27,17 +29,23 @@ import type {
   ShareResourceScope,
 } from "../share.repository.ts";
 
+const logger = createLogger("langwatch:share-ledger");
+
 /** Revocations are system actions; link authorship remains on the mint fact. */
 const SYSTEM_ACTOR: LedgerActor = { type: "system", id: null };
 
 /** The project peer, narrowed to the tenancy answer the ledger fences grants by. */
 type LedgerProjectPeer = Pick<ProjectApi, "findOrganizationId">;
 
+/** How long a mint waits for the link row, which is written just after its grant. */
+const ROW_WAIT = { intervalMs: 50, timeoutMs: 10_000 };
+
 type LedgerShareDependencies = {
   head: ShareRepository;
   grants: ShareGrantRepository;
   authz: AuthzApi;
   projects: LedgerProjectPeer;
+  rowWait?: typeof ROW_WAIT;
 };
 
 export class LedgerShareRepository implements ShareRepository {
@@ -45,6 +53,7 @@ export class LedgerShareRepository implements ShareRepository {
   readonly #grants: ShareGrantRepository;
   readonly #authz: AuthzApi;
   readonly #projects: LedgerProjectPeer;
+  readonly #rowWait: typeof ROW_WAIT;
 
   static create(deps: LedgerShareDependencies): LedgerShareRepository {
     return new LedgerShareRepository(deps);
@@ -55,6 +64,7 @@ export class LedgerShareRepository implements ShareRepository {
     this.#grants = deps.grants;
     this.#authz = deps.authz;
     this.#projects = deps.projects;
+    this.#rowWait = deps.rowWait ?? ROW_WAIT;
   }
 
   async findByToken(token: string): Promise<ShareWithProject | null> {
@@ -117,16 +127,49 @@ export class LedgerShareRepository implements ShareRepository {
       actor: params.userId ? { type: "user", id: params.userId } : { type: "system", id: null },
     });
 
-    const row = await this.#head.findById({ id, projectId: params.projectId });
+    try {
+      // The read carries the project context a resolve needs; a mint answers the link alone.
+      const { project: _project, ...link } = await this.#readLandedRow({
+        id,
+        projectId: params.projectId,
+      });
+      return link;
+    } catch (error) {
+      await this.#takeBack({ organizationId, id });
+      throw error;
+    }
+  }
+
+  /**
+   * The caller of a mint that fails gets no token, so no link may appear later: the revoke is
+   * queued behind the attach, and takes away a row that lands after all.
+   */
+  async #takeBack({ organizationId, id }: { organizationId: string; id: string }): Promise<void> {
+    try {
+      await this.#authz.revokeResourceGrants({
+        organizationId,
+        grantIds: [id],
+        actor: SYSTEM_ACTOR,
+      });
+    } catch (error) {
+      logger.error({ organizationId, grantId: id, error }, "Failed to take back a share link");
+    }
+  }
+
+  /** The attach returns once the grant is there, which can be a moment before the link row is. */
+  async #readLandedRow(scope: ShareLinkScope): Promise<ShareWithProject> {
+    const deadline = nowInstant().epochMilliseconds + this.#rowWait.timeoutMs;
+    let row = await this.#head.findById(scope);
+    while (!row && nowInstant().epochMilliseconds < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, this.#rowWait.intervalMs));
+      row = await this.#head.findById(scope);
+    }
     if (!row) {
-      // The fact is durable but its compatible read row has not landed.
       throw new Error(
-        `share link ${id} was recorded on the grants ledger but its compat row has not landed; the projection queue is stalled`,
+        `share link ${scope.id} was recorded on the grants ledger but its compat row has not landed; the projection queue is stalled`,
       );
     }
-    // The read carries the project context a resolve needs; a mint answers the link alone.
-    const { project: _project, ...link } = row;
-    return link;
+    return row;
   }
 
   /**

@@ -206,7 +206,9 @@ func TestCatalogMetersEachUsagePriceOnItsOwnMeter(t *testing.T) {
 	raw := []byte(`{
 		"mapping": {
 			"GROWTH_INSTANT_EVAL_USD": {"test": "price_instant"},
-			"GROWTH_PII_REDACTION_USD": {"test": "price_pii"}
+			"GROWTH_PII_REDACTION_USD": {"test": "price_pii"},
+			"GROWTH_INSTANT_EVAL_USD_ANNUAL": {"test": "price_instant_annual"},
+			"GROWTH_PII_REDACTION_USD_ANNUAL": {"test": "price_pii_annual"}
 		},
 		"meters": {
 			"INSTANT_EVAL_USD": {"test": "mtr_instant"},
@@ -214,14 +216,19 @@ func TestCatalogMetersEachUsagePriceOnItsOwnMeter(t *testing.T) {
 		},
 		"prices": {
 			"price_instant": {"id": "price_instant", "unitAmount": 100, "currency": "usd", "recurring": {"interval": "month", "intervalCount": 1}},
-			"price_pii": {"id": "price_pii", "unitAmount": 100, "currency": "usd", "recurring": {"interval": "month", "intervalCount": 1}}
+			"price_pii": {"id": "price_pii", "unitAmount": 100, "currency": "usd", "recurring": {"interval": "month", "intervalCount": 1}},
+			"price_instant_annual": {"id": "price_instant_annual", "unitAmount": 100, "currency": "usd", "recurring": {"interval": "year", "intervalCount": 1}},
+			"price_pii_annual": {"id": "price_pii_annual", "unitAmount": 100, "currency": "usd", "recurring": {"interval": "year", "intervalCount": 1}}
 		}
 	}`)
 	st := newState()
 	if err := st.seedCatalog(raw, "test", epoch); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"price_instant": "mtr_instant", "price_pii": "mtr_pii"}
+	want := map[string]string{
+		"price_instant": "mtr_instant", "price_pii": "mtr_pii",
+		"price_instant_annual": "mtr_instant", "price_pii_annual": "mtr_pii",
+	}
 	for _, p := range st.prices {
 		meter, ok := want[p.ID]
 		if !ok {
@@ -243,7 +250,9 @@ func TestCatalogMetersEuroUsagePriceOnTheDollarMeter(t *testing.T) {
 	raw := []byte(`{
 		"mapping": {
 			"GROWTH_INSTANT_EVAL_EUR": {"test": "price_instant_eur"},
-			"GROWTH_PII_REDACTION_EUR": {"test": "price_pii_eur"}
+			"GROWTH_PII_REDACTION_EUR": {"test": "price_pii_eur"},
+			"GROWTH_INSTANT_EVAL_EUR_ANNUAL": {"test": "price_instant_eur_annual"},
+			"GROWTH_PII_REDACTION_EUR_ANNUAL": {"test": "price_pii_eur_annual"}
 		},
 		"meters": {
 			"INSTANT_EVAL_USD": {"test": "mtr_instant"},
@@ -251,14 +260,19 @@ func TestCatalogMetersEuroUsagePriceOnTheDollarMeter(t *testing.T) {
 		},
 		"prices": {
 			"price_instant_eur": {"id": "price_instant_eur", "unitAmount": 85, "currency": "eur", "recurring": {"interval": "month", "intervalCount": 1}},
-			"price_pii_eur": {"id": "price_pii_eur", "unitAmount": 85, "currency": "eur", "recurring": {"interval": "month", "intervalCount": 1}}
+			"price_pii_eur": {"id": "price_pii_eur", "unitAmount": 85, "currency": "eur", "recurring": {"interval": "month", "intervalCount": 1}},
+			"price_instant_eur_annual": {"id": "price_instant_eur_annual", "unitAmount": 85, "currency": "eur", "recurring": {"interval": "year", "intervalCount": 1}},
+			"price_pii_eur_annual": {"id": "price_pii_eur_annual", "unitAmount": 85, "currency": "eur", "recurring": {"interval": "year", "intervalCount": 1}}
 		}
 	}`)
 	st := newState()
 	if err := st.seedCatalog(raw, "test", epoch); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"price_instant_eur": "mtr_instant", "price_pii_eur": "mtr_pii"}
+	want := map[string]string{
+		"price_instant_eur": "mtr_instant", "price_pii_eur": "mtr_pii",
+		"price_instant_eur_annual": "mtr_instant", "price_pii_eur_annual": "mtr_pii",
+	}
 	for _, p := range st.prices {
 		meter, ok := want[p.ID]
 		if !ok {

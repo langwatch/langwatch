@@ -128,12 +128,12 @@ describe("OnlineEvaluationResultsBody pass rate bars", () => {
     const chart = screen.getByTestId("results-chart");
     const bars = within(chart).getAllByTestId("daily-bar");
     expect(bars.map((bar) => bar.getAttribute("data-share"))).toEqual(["1", "0.8", "0.95"]);
-    expect(bars[0]).toHaveAttribute("title", expect.stringMatching(/: 100%$/));
-    expect(bars[1]).toHaveAttribute("title", expect.stringMatching(/: 80%$/));
+    expect(bars[0]).toHaveAttribute("aria-label", expect.stringMatching(/: 100%$/));
+    expect(bars[1]).toHaveAttribute("aria-label", expect.stringMatching(/: 80%$/));
     expect(bars[0]).toHaveStyle({ background: "var(--chakra-colors-green-solid)" });
     expect(bars[1]).toHaveStyle({ background: "var(--chakra-colors-orange-solid)" });
     expect(bars[2]).toHaveStyle({ background: "var(--chakra-colors-green-solid)" });
-    expect(screen.getByText("per hour, click a bar to open those traces")).toBeInTheDocument();
+    expect(screen.getByText("per hour")).toBeInTheDocument();
   });
 
   /** @scenario "A window where everything failed still draws a bar" */
@@ -151,7 +151,7 @@ describe("OnlineEvaluationResultsBody pass rate bars", () => {
 
     const bars = within(screen.getByTestId("results-chart")).getAllByTestId("daily-bar");
     expect(bars[0]).not.toHaveAttribute("data-empty");
-    expect(bars[0]).toHaveAttribute("title", expect.stringMatching(/: 0%$/));
+    expect(bars[0]).toHaveAttribute("aria-label", expect.stringMatching(/: 0%$/));
     expect(bars[0]).toHaveStyle({ background: "var(--chakra-colors-orange-solid)" });
     expect(bars[1]).toHaveAttribute("data-empty", "true");
   });

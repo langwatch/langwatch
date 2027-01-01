@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   featureEnv,
   LANGY_ENV_KEY,
-  LINGUA_ENV_KEY,
   PRESIDIO_ENV_KEY,
   resolveFeatures,
 } from "../src/shared/features.ts";
@@ -14,7 +13,6 @@ describe("optional install pieces", () => {
       const f = resolveFeatures({});
       expect(f.isLangyEnabled).toBe(true);
       expect(f.isPresidioEnabled).toBe(false);
-      expect(f.isLinguaEnabled).toBe(false);
     });
   });
 
@@ -25,10 +23,6 @@ describe("optional install pieces", () => {
 
     it("honours an explicit opt-out of the assistant", () => {
       expect(resolveFeatures({ [LANGY_ENV_KEY]: "false" }).isLangyEnabled).toBe(false);
-    });
-
-    it("honours opting into language detection", () => {
-      expect(resolveFeatures({ [LINGUA_ENV_KEY]: "true" }).isLinguaEnabled).toBe(true);
     });
 
     it("accepts the spellings people actually type", () => {
@@ -60,7 +54,6 @@ describe("optional install pieces", () => {
       expect(env).toEqual({
         [LANGY_ENV_KEY]: "true",
         [PRESIDIO_ENV_KEY]: "true",
-        [LINGUA_ENV_KEY]: "false",
       });
     });
   });

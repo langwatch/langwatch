@@ -24,6 +24,7 @@ import {
   type PersonalFeatures,
   type PersonalWorkspace,
   type PricingModel,
+  type PiiPriceAcceptances,
 } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -128,6 +129,16 @@ class StubRepository extends OrganizationRepository {
   }
 
   async recordPiiRedactionModelAcceptance(): Promise<void> {}
+
+  async getPiiPriceAcceptances(): Promise<PiiPriceAcceptances> {
+    return { organizationAcceptedAt: null, checksAcceptedAt: null, checksSetByStaff: false };
+  }
+
+  async recordPiiChecksPriceAcceptance(): Promise<void> {}
+
+  async recordPiiChecksStaffCharge(): Promise<void> {}
+
+  async withdrawPiiChecksStaffCharge(): Promise<void> {}
 
   async getGuidedOnboarding(): Promise<GuidedOnboardingRecord> {
     return this.guidedOnboarding;

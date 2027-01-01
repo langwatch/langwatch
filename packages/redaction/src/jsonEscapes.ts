@@ -328,6 +328,7 @@ export function beyondDecoded<T extends { start: number; end: number }>({
   matches: readonly T[];
   found: readonly { start: number; end: number }[];
 }): T[] {
+  if (matches.length === 0) return [];
   const covered = mergeRanges(found);
   const ends = Int32Array.from(covered, ({ end }) => end);
   const isCovered = (start: number, end: number): boolean => {

@@ -8,6 +8,7 @@ import {
   batchWindowEndingAt,
   batchWindowStatusOf,
   dueBatchWindows,
+  isLastBatchSlotOfDay,
 } from "../evaluation-batch.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -89,14 +90,35 @@ describe("batch windows", () => {
   });
 });
 
+describe("the last slot of a day", () => {
+  const isLastAt = (cron: string, now: string, timezone = "UTC") =>
+    isLastBatchSlotOfDay({ schedule: { cron, timezone }, nowMs: Date.parse(now) });
+
+  /** @scenario "Refused late traces are sent in the last run of the day" */
+  it.each([
+    ["an hourly schedule's first slot", "0 * * * *", "2026-12-19T00:00:20Z", false],
+    ["an hourly schedule's slot before the last", "0 * * * *", "2026-12-19T22:00:20Z", false],
+    ["an hourly schedule's last slot", "0 * * * *", "2026-12-19T23:00:20Z", true],
+    ["a last slot that runs after midnight", "30 11,23 * * *", "2026-12-20T00:10:00Z", true],
+    ["a daily schedule's slot", "0 0 * * *", "2026-12-19T00:00:20Z", true],
+    ["a daily slot that runs after midnight", "59 23 * * *", "2026-12-20T00:00:10Z", true],
+    ["a weekly schedule's slot", "0 9 * * 1", "2026-12-21T09:00:20Z", true],
+  ])("tells %s", (_name, cron, now, expected) => {
+    expect(isLastAt(cron, now)).toBe(expected);
+  });
+
+  /** @scenario "Refused late traces are sent in the last run of the day" */
+  it("goes by the UTC day, whatever the schedule's time zone", () => {
+    const tokyo = "Asia/Tokyo";
+
+    expect(isLastAt("0 * * * *", "2026-12-19T23:00:20Z", tokyo)).toBe(true);
+    expect(isLastAt("0 * * * *", "2026-12-19T14:00:20Z", tokyo)).toBe(false);
+  });
+});
+
 describe("a batch window's counts", () => {
-  const run = (
-    traceId: string,
-    status: string,
-    updatedAt: number,
-    reason: string | null = null,
-  ) => ({
-    traceId,
+  const run = (item: string, status: string, updatedAt: number, reason: string | null = null) => ({
+    item,
     status,
     reason,
     updatedAt,

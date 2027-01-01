@@ -283,3 +283,16 @@ describe("the scope reset's coverage", () => {
     });
   });
 });
+
+describe("a kept Stop for a left first send across a project switch", () => {
+  // review r5043602822
+  it("is not kept in the new project when its failure lands after the switch", () => {
+    langy().resetForScope(scopeA);
+    langy().resetForScope({ ...scopeA, projectId: "project-b" });
+    const failedStop = { projectId: "project-a", conversationId: "conv-1", turnId: "turn-1" };
+
+    langy().leftTurnStopFailed(failedStop);
+
+    expect(langy().leftTurnToStop).toBeNull();
+  });
+});

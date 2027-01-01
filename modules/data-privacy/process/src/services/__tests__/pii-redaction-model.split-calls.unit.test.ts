@@ -88,7 +88,7 @@ describe("given a split span whose piece fails", () => {
   });
 
   describe("when its third try fails too", () => {
-    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to the fallback and nothing is stored unmasked" */
     it("answers from Presidio at once while another call is still running", async () => {
       const { clear, presidio, splitModel, usage, priced } = setup({
         turns: ["hold", "refuse", "fail", "refuse"],
@@ -217,7 +217,7 @@ describe("given a split span whose piece a full model throttles", () => {
   });
 
   describe("when the model is still full at its 15 minutes", () => {
-    /** @scenario "A long batch still throttled at its 15 minutes goes to Presidio as throttled" */
+    /** @scenario "A long batch still throttled at its 15 minutes goes to the fallback as throttled" */
     it("falls back as throttled while the split breaker holds the piece", async () => {
       const span = spanMeeting([], "throttle");
 
@@ -232,7 +232,7 @@ describe("given a split span whose piece a full model throttles", () => {
       expect(span.priced).toEqual([]);
     });
 
-    /** @scenario "A long batch still throttled at its 15 minutes goes to Presidio as throttled" */
+    /** @scenario "A long batch still throttled at its 15 minutes goes to the fallback as throttled" */
     it("falls back as throttled while the piece waits with the split breaker closed", async () => {
       vi.spyOn(Math, "random").mockReturnValue(0);
       const { slots, free } = takenSlots();
@@ -250,7 +250,7 @@ describe("given a split span whose piece a full model throttles", () => {
       expect(process.fallbacks).toEqual(["throttled"]);
     });
 
-    /** @scenario "A long batch still throttled at its 15 minutes goes to Presidio as throttled" */
+    /** @scenario "A long batch still throttled at its 15 minutes goes to the fallback as throttled" */
     it("falls back as throttled while the piece queues for a slot after its wait", async () => {
       const slots = new ConcurrencyLimiter({ maxConcurrent: 1, maxQueued: 100 });
       const process = setup({ slots, turns: ["throttle"] });
@@ -355,7 +355,7 @@ describe("given split slots shared by long spans", () => {
 
 describe("given a split span that takes nearly all of the slots' next 15 minutes", () => {
   describe("when a long span that cannot finish behind it arrives, and then one that can", () => {
-    /** @scenario "A long span that cannot finish behind the spans before it goes to Presidio before any call" */
+    /** @scenario "A long span that cannot finish behind the spans before it goes to the fallback before any call" */
     it("clears the first by Presidio at once, logged as busy with backlog, and prices only the others", async () => {
       const process = setup({
         slots: new ConcurrencyLimiter({ maxConcurrent: MODEL_CALL_RULES.split.slots ?? 0 }),
@@ -394,7 +394,7 @@ describe("given a split span that takes nearly all of the slots' next 15 minutes
 });
 
 describe("given a split span that reaches its 15 minutes", () => {
-  /** @scenario "A long batch that gets no split slot within 15 minutes goes to Presidio as busy" */
+  /** @scenario "A long batch that gets no split slot within 15 minutes goes to the fallback as busy" */
   it("falls back as busy, calling nothing, when no slot was freed", async () => {
     const { slots } = takenSlots();
     const { clear, presidio, usage, splitModel } = setup({ slots });
@@ -411,7 +411,7 @@ describe("given a split span that reaches its 15 minutes", () => {
     expect(slots.stats()).toEqual({ inFlight: 2, queued: 0 });
   });
 
-  /** @scenario "A split span gets 15 minutes for its waits and calls, then goes to Presidio" */
+  /** @scenario "A split span gets 15 minutes for its waits and calls, then goes to the fallback" */
   it("aborts the calls in flight and falls back as timeout", async () => {
     // 64 calls of 30 s on two slots need 16 minutes.
     const { clear, presidio, usage, splitModel } = setup({

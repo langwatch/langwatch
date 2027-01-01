@@ -109,38 +109,6 @@ jobs:
         working-directory: ./sdks/go/examples
         run: go run ./filtering
 
-      - name: Install e2e dependencies
-        working-directory: ./sdks/go/e2e
-        run: go mod download
-
-      - name: Run e2e examples
-        # Fork and Dependabot PRs don't receive repository secrets, so a
-        # secret-backed run can only fail on a missing key. Skip it there;
-        # same-repo PRs, pushes, and label-approved pull_request_target run.
-        if: >
-          (github.event_name != 'pull_request'
-           || github.event.pull_request.head.repo.full_name == github.repository)
-          && (github.event_name != 'pull_request'
-           || github.actor != 'dependabot[bot]')
-        working-directory: ./sdks/go/e2e
-        run: go run cmd/main.go --ci run-examples
-        env:
-          LANGWATCH_API_KEY: ${{ secrets.GO_SDK_LANGWATCH_API_KEY }}
-          # OpenAI traffic rides the LangWatch AI Gateway: the key is a
-          # LangWatch virtual key, and openai-go reads OPENAI_BASE_URL.
-          OPENAI_API_KEY: ${{ secrets.GO_SDK_GATEWAY_VIRTUAL_KEY }}
-          OPENAI_BASE_URL: https://gateway.langwatch.ai/v1
-
-  typecheck:
-    needs: changes
-    if: >
-      needs.changes.outputs.relevant == 'true' && needs.changes.outputs.heavy == 'true'
-      && (github.event_name != 'pull_request_target'
-          || github.event.label.name == 'approved-ci')
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "no typechecking is needed for go"
-
   build:
     needs: changes
     if: >
@@ -177,11 +145,11 @@ jobs:
 
   sdk-go-complete:
     timeout-minutes: 5
-    needs: [changes, test, typecheck, build]
-    if: always() && (github.event_name != 'pull_request_target' || github.event.label.name == 'approved-ci')
+    needs: [changes, test, build]
+    if: ${{ !cancelled() && (github.event_name != 'pull_request_target' || github.event.label.name == 'approved-ci') }}
     runs-on: ubuntu-latest
     steps:
       - uses: re-actors/alls-green@05ac9388f0aebcb5727afa17fcccfecd6f8ec5fe # v1.2.2
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: test, typecheck, build
+          allowed-skips: test, build

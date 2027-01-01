@@ -46,7 +46,7 @@ describe("given the Data Privacy page", () => {
 
       const dialog = await screen.findByRole("dialog", { name: "Turn on Strict?" });
       expect(dialog.textContent).toContain(
-        "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters excl. VAT, pay as you go. Turn it on?",
+        "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters, pay as you go. Turn it on?",
       );
       expect(api.setForScope).not.toHaveBeenCalled();
 
@@ -203,7 +203,7 @@ describe("given the Data Privacy page", () => {
       noPickerOrPrice();
       expect(
         await screen.findByText(
-          "Strict here uses the rule-based detector. Your Enterprise license includes the LangWatch PII Redaction Model: ask whoever runs your deployment to turn it on.",
+          "Strict here uses the rule-based detector. The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. A name inside a file name, a path, a handle or an ID can stay. The LangWatch PII Redaction Model finds more. Your Enterprise license includes the LangWatch PII Redaction Model: ask whoever runs your deployment to turn it on.",
         ),
       ).toBeInTheDocument();
       expect(screen.queryByTestId("pii-redaction-model-licence-advert")).toBeNull();

@@ -16,11 +16,11 @@ Feature: Learning Resources
     When I view the resources footer
     Then I see these links, in this order, with these addresses
       | label          | href                                                  |
-      | Python SDK     | https://docs.langwatch.ai/integration/python/guide     |
-      | TypeScript SDK | https://docs.langwatch.ai/integration/typescript/guide |
-      | Go SDK         | https://docs.langwatch.ai/integration/go/guide         |
+      | Python SDK     | https://langwatch.ai/docs/integration/python/guide     |
+      | TypeScript SDK | https://langwatch.ai/docs/integration/typescript/guide |
+      | Go SDK         | https://langwatch.ai/docs/integration/go/guide         |
       | Scenario       | https://scenario.langwatch.ai                          |
-      | REST API       | https://docs.langwatch.ai/integration/rest-api         |
+      | REST API       | https://langwatch.ai/docs/integration/rest-api         |
       | GitHub         | https://github.com/langwatch/langwatch                 |
       | Status         | https://status.langwatch.ai                            |
       | Terms          | https://langwatch.ai/legal/terms-conditions            |

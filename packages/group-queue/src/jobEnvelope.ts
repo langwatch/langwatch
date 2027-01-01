@@ -153,6 +153,9 @@ export interface EnvelopeHeader {
   m?: Record<string, unknown>;
 }
 
+/** Machinery the header carries in `p`, `t` and `n`, so never in `m`. */
+const ROUTING_FIELDS = ["__pipelineName", "__jobType", "__jobName"] as const;
+
 /**
  * GQ2: split jobData into (machinery, payload). Every `__*` key is queue
  * machinery that would perturb the body bytes if left in, defeating
@@ -354,9 +357,7 @@ export async function encodeJobEnvelope<Destination>({
   const header = routingHeader(jobData, 2);
   if (stagedAtMs !== undefined && Number.isSafeInteger(stagedAtMs)) header.a = stagedAtMs;
   const { machinery, payload } = splitMachineryFromBody(jobData);
-  delete machinery.__pipelineName;
-  delete machinery.__jobType;
-  delete machinery.__jobName;
+  for (const routingField of ROUTING_FIELDS) delete machinery[routingField];
   if (Object.keys(machinery).length > 0) header.m = machinery;
 
   const encoded = encodePayload(payload, {
@@ -556,14 +557,26 @@ export function readJobStagedAt(value: string): number | null {
  * copy and churn the lease identity. Unsupported values return unchanged.
  */
 export function withJobAttempt({ value, attempt }: { value: string; attempt: number }): string {
+  return withJobMachinery({ value, jobData: { __attempt: attempt } });
+}
+
+/**
+ * The same value with the machinery fields of `jobData` in its header: a header-only rewrite like
+ * {@link withJobAttempt}, so it writes no blob. The routing fields and the payload are left alone.
+ */
+export function withJobMachinery({
+  value,
+  jobData,
+}: {
+  value: string;
+  jobData: Record<string, unknown>;
+}): string {
   if (!value.startsWith(ENVELOPE_PREFIX_V2)) return value;
   try {
     const { header, body } = splitEnvelope(value);
-    return finalize(
-      ENVELOPE_PREFIX_V2,
-      { ...header, m: { ...header.m, __attempt: attempt } },
-      body,
-    );
+    const { machinery } = splitMachineryFromBody(jobData);
+    for (const routingField of ROUTING_FIELDS) delete machinery[routingField];
+    return finalize(ENVELOPE_PREFIX_V2, { ...header, m: { ...header.m, ...machinery } }, body);
   } catch {
     return value;
   }

@@ -112,7 +112,10 @@ afterEach(() => cleanup());
 
 const RETIRED_CHECK_TYPE = "legacy/ragas_faithfulness";
 
-function renderForm(checkType: string) {
+function renderForm(
+  checkType: string,
+  settings: Record<string, unknown> = { model: "openai/gpt-5-mini", max_tokens: 2048 },
+) {
   return renderWithDesignSystem(
     <CheckConfigForm
       checkId="monitor-1"
@@ -121,7 +124,7 @@ function renderForm(checkType: string) {
         checkType: checkType as never,
         sample: 1,
         preconditions: [],
-        settings: { model: "openai/gpt-5-mini", max_tokens: 2048 } as never,
+        settings,
         mappings: void 0 as never,
       }}
       onSubmit={async () => void 0}
@@ -149,8 +152,45 @@ describe("<CheckConfigForm/>", () => {
         renderForm(RETIRED_CHECK_TYPE);
 
         expect(screen.getAllByRole("button").length).toBeGreaterThan(0);
-        expect(screen.getByText("Prompt Injection Detection")).toBeTruthy();
+        expect(screen.getByText("PII Detection")).toBeTruthy();
       });
+    });
+  });
+
+  describe("given a monitor saved with a retired evaluator the upgrade has not moved", () => {
+    /** @scenario "The old edit page still shows a check the upgrade has not moved" */
+    it("shows its configuration form and asks for no replacement", () => {
+      renderForm("lingua/language_detection");
+
+      expect(screen.getByText("Language Detection")).toBeTruthy();
+      expect(document.querySelector('[name="settings.expected_language"]')).not.toBeNull();
+      expect(screen.queryByText("This evaluator is no longer available")).toBeNull();
+    });
+
+    it("shows a similarity check's rule and text as they were saved", () => {
+      renderForm("langevals/similarity", {
+        field: "input",
+        rule: "is_similar_to",
+        value: "How do I get a refund?",
+        threshold: 0.3,
+        embeddings_model: "openai/text-embedding-3-small",
+      });
+
+      const savedValueOf = (name: string) =>
+        document.querySelector<HTMLSelectElement>(`[name="settings.${name}"]`)?.value;
+      expect(savedValueOf("field")).toBe("input");
+      expect(savedValueOf("rule")).toBe("is_similar_to");
+      expect(savedValueOf("value")).toBe("How do I get a refund?");
+    });
+
+    it("shows an off topic check's allowed topics", () => {
+      renderForm("langevals/off_topic", {
+        model: "openai/gpt-5-mini",
+        allowed_topics: [{ topic: "orders", description: "Where an order is" }],
+      });
+
+      expect(screen.getByDisplayValue("orders")).toBeTruthy();
+      expect(screen.getByDisplayValue("Where an order is")).toBeTruthy();
     });
   });
 

@@ -22,6 +22,7 @@ import { PipelineEventStore } from "../pipelineEventStore.ts";
 
 const TENANT = "organization-1";
 const AGGREGATE_ID = "connection-1";
+const ERASURE_ID = "erasure-1";
 let clock = 1_759_651_200_000;
 
 const openedEventSchema = testEventSchema("own.connection.opened", z.object({ note: z.string() }));
@@ -588,10 +589,14 @@ describe("PipelineEventStore", () => {
         eventIds: [erased, unnamed],
       });
 
-      await store.rebuild({ tenantId: TENANT, aggregateIds: [] });
+      await store.rebuild({ tenantId: TENANT, aggregateIds: [], erasureId: ERASURE_ID });
       expect(notesOf(AGGREGATE_ID).at(-1)).toEqual(["erased", "left"]);
 
-      await store.rebuild({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID] });
+      await store.rebuild({
+        tenantId: TENANT,
+        aggregateIds: [AGGREGATE_ID],
+        erasureId: ERASURE_ID,
+      });
       expect(notesOf(AGGREGATE_ID)).toEqual([["left"]]);
       expect(notesOf(OTHER_ID)).toEqual([["not rebuilt"]]);
       await runtime.close();
@@ -602,7 +607,7 @@ describe("PipelineEventStore", () => {
       const { store } = boundStore();
 
       await expect(
-        store.rebuild({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID] }),
+        store.rebuild({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID], erasureId: ERASURE_ID }),
       ).rejects.toMatchObject({
         name: "ConfigurationError",
         context: { pipeline: "own_connections", operation: "rebuild" },

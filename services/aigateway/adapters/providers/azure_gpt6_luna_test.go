@@ -99,12 +99,12 @@ func TestDispatch_Azure_Gpt6Luna_Chat(t *testing.T) {
 
 	resp, err := router.Dispatch(context.Background(),
 		azureLunaRequest(domain.RequestTypeChat, body),
-		azureLunaCred(res.srv.URL+"/", map[string]string{"gpt-6-luna": "luna-eu-datazone"}))
+		azureLunaCred(res.srv.URL+"/openai/v1/", map[string]string{"gpt-6-luna": "luna-eu-datazone"}))
 
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	call := res.only(t)
-	assert.Equal(t, "/openai/v1/chat/completions", call.path, "a trailing slash on the endpoint must not double it")
+	assert.Equal(t, "/openai/v1/chat/completions", call.path, "an endpoint that names the v1 route must not double it")
 	assert.Equal(t, "az-eu-key", call.apiKey)
 	assert.Empty(t, call.auth)
 	assert.Equal(t, "luna-eu-datazone", gjson.GetBytes(call.body, "model").String())
@@ -147,5 +147,9 @@ func TestAzureResourceEndpoint(t *testing.T) {
 	assert.Equal(t, "https://apim.example.net/team-a", azureResourceEndpoint("https://apim.example.net/team-a/"),
 		"a gateway endpoint keeps its own path")
 	assert.Equal(t, "https://apim.example.net/openai", azureResourceEndpoint("https://apim.example.net/openai/"),
-		"a proxy whose own prefix is /openai keeps it: only Azure resource hosts are trimmed")
+		"a proxy whose own prefix is /openai keeps it")
+	assert.Equal(t, "https://apim.example.net/team-a", azureResourceEndpoint("https://apim.example.net/team-a/openai/v1/"))
+	for _, base := range []string{root, "https://apim.example.net/team-a"} {
+		assert.Equal(t, base, azureResourceEndpoint(base+"/openai/deployments/luna/"), "a full deployment address is cut back to its root")
+	}
 }

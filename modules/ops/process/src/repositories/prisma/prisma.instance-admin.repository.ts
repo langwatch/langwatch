@@ -1,3 +1,4 @@
+import type { PlanSlotRow } from "@langwatch/enterprise-billing-contract";
 import {
   adminUserSortFieldSchema,
   type AdminDataResult,
@@ -98,6 +99,19 @@ export class PrismaInstanceAdminRepository extends InstanceAdminRepository {
   async findUserById(id: string): Promise<AdminDataResult> {
     const data = await this.database.user.findUnique({ where: { id } });
     return { data };
+  }
+
+  findSubscriptionPlans({ ids }: { ids: readonly string[] }): Promise<PlanSlotRow[]> {
+    return this.database.subscription.findMany({
+      where: { id: { in: [...ids] } },
+      select: {
+        id: true,
+        organizationId: true,
+        status: true,
+        plan: true,
+        stripeSubscriptionId: true,
+      },
+    });
   }
 
   private async getList(

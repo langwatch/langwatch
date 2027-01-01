@@ -132,6 +132,7 @@ export class EvaluationAnalyticsRollupMapProjection
     groupKeyFn: (event: { occurredAt: number }): string =>
       `evalRollup:${minuteBucketOf(event.occurredAt)}`,
     coalesceMaxBatch: EVALUATION_ROLLUP_COALESCE_MAX_BATCH,
+    limitedSlots: "first" as const,
     // Eval terminal events are re-reported by design (deterministic ids,
     // SDK retries); without this, every duplicate append double-counts the
     // bucket. See the class doc.

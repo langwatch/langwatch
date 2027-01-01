@@ -110,25 +110,19 @@ describe("monitorEvaluatorReadsOf() on an evaluator that requires no input", () 
       }));
       return monitorEvaluatorReadsOf(evaluatorOf({ config: { evaluatorType }, fields }));
     });
-    const moderation = reads.find(({ checkType }) => checkType === "openai/moderation");
+    const personalData = reads.find(({ checkType }) => checkType === "presidio/pii_detection");
 
-    expect(moderation).toEqual({
-      checkType: "openai/moderation",
+    expect(personalData).toEqual({
+      checkType: "presidio/pii_detection",
       variables: ["input", "output"],
       needsAll: false,
-      engine: { kind: "specialised" },
+      engine: { kind: "pii" },
     });
-    expect(missingMonitorVariablesOf({ reads: moderation!, selected: ["conversation"] })).toEqual([
-      "input",
-      "output",
-    ]);
+    expect(missingMonitorVariablesOf({ reads: personalData!, selected: ["conversation"] })).toEqual(
+      ["input", "output"],
+    );
     expect(reads.map(({ checkType }) => checkType)).toEqual(
-      expect.arrayContaining([
-        "azure/content_safety",
-        "langevals/basic",
-        "langevals/similarity",
-        "langevals/valid_format",
-      ]),
+      expect.arrayContaining(["langevals/basic", "langevals/valid_format"]),
     );
     for (const { checkType, variables } of reads) expect(variables, checkType).not.toEqual([]);
   });
@@ -167,6 +161,33 @@ describe("monitorEvaluatorReadsOf() on a judge", () => {
     });
   });
 
+  /** @scenario "A judge written as messages reads the names its messages hold" */
+  it("reads the names in the messages, not only in the system prompt", () => {
+    const messages = [
+      { role: "system", content: "Compare the answers." },
+      { role: "user", content: "{{output}} or {{expected}}?" },
+    ];
+
+    expect(judge({ settings: { prompt: "Compare the answers.", messages } })).toMatchObject({
+      variables: ["output", "expected"],
+      needsAll: true,
+    });
+  });
+
+  /** @scenario "A variable a condition can do without is not missing" */
+  it("does not need the names a condition can do without", () => {
+    const optional = "{% if expected %}{{expected}}{% endif %}";
+
+    expect(judge({ settings: { prompt: `{{output}} ${optional}` } })).toMatchObject({
+      variables: ["output"],
+      needsAll: true,
+    });
+    expect(judge({ settings: { prompt: optional } })).toMatchObject({
+      variables: ["input", "output", "contexts", "expected"],
+      needsAll: false,
+    });
+  });
+
   /** @scenario "A judge's nested settings replace its older top-level ones" */
   it("reads the nested settings alone, and the top-level ones without any", () => {
     const older = { model: "openai/older", prompt: "{{older}}" };
@@ -198,7 +219,29 @@ describe("monitorEvaluatorReadsOf() on a judge", () => {
       },
     );
 
-    expect(engine).toMatchObject({ kind: "decision", questions: 6 });
+    expect(engine).toMatchObject({
+      kind: "decision",
+      questions: 6,
+      resultType: "pass_fail",
+      extraQuestions: questions,
+      reasons: [{ name: "rude", description: "" }],
+    });
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
+  });
+
+  /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+  it("answers a stored 0 to 100 question on the ten levels a run asks, which an estimate takes", () => {
+    const effort = { id: "effort", kind: "score", instructions: "How much effort?" };
+    const { engine } = judge(
+      { settings: { prompt: "{{input}}", model: "langwatch/instant-evals" } },
+      {
+        kind: "decision",
+        resultType: "pass_fail",
+        questions: [{ ...effort, range: { min: 0, max: 100 } }],
+      },
+    );
+
+    expect(engine).toMatchObject({ extraQuestions: [{ ...effort, range: { min: 1, max: 10 } }] });
     expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
   });
 });

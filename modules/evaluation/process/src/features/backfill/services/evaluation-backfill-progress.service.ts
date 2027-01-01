@@ -1,4 +1,5 @@
 import {
+  EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
   isEvaluationAttemptFailedEvent,
   isEvaluationReportedEvent,
   type EvaluationCost,
@@ -26,6 +27,9 @@ import { costUsdColumn } from "../../../rules/evaluation-result-columns.rules.ts
 import { failureReasonTextOf } from "../../../rules/online-evaluation-results.rules.ts";
 
 const logger = createLogger("langwatch:evaluation:backfill-progress");
+
+/** How a backfill names the monthly maximum that stopped it, as it names a budget. */
+const PII_MAXIMUM_NAME = "Monthly maximum for PII checks";
 
 const OUTCOMES = {
   processed: "judged",
@@ -115,7 +119,7 @@ export class EvaluationBackfillProgressService {
       });
     } catch (error) {
       logger.warn(
-        { projectId: row.projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId: row.projectId, error },
         "A backfill's budgets could not be read; the trace is judged",
       );
       return { decision: "unreadable" };
@@ -140,7 +144,7 @@ export class EvaluationBackfillProgressService {
       await this.deps.backfills.addSpend({ ...key, costUsd, nowMs: nowEpochMs() });
     } catch (error) {
       logger.error(
-        { ...key, costUsd, error: error instanceof Error ? error.message : String(error) },
+        { ...key, costUsd, error },
         "A judge call's cost could not be added to its backfill",
       );
     }
@@ -171,6 +175,8 @@ export class EvaluationBackfillProgressService {
     if (row.errorStreak >= BACKFILL_MAX_ERROR_STREAK) {
       const detail = failureReasonTextOf(reported?.data.error ?? "");
       await this.stop({ key, reason: "errors", ...(detail ? { detail } : {}) });
+    } else if (reported?.data.reason === EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON) {
+      await this.stop({ key, reason: "budget", detail: PII_MAXIMUM_NAME });
     } else if (row.limitUsd !== null && row.spentUsd >= row.limitUsd) {
       await this.stop({ key, reason: "amount" });
     }

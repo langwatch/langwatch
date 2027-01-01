@@ -6,6 +6,7 @@
 
 import { INSTANT_EVAL_LIMIT_REACHED_CODE } from "@langwatch/evaluation-contract";
 import type {
+  EvaluationResult,
   EvaluationResultError,
   EvaluationResultSkipped,
   Money,
@@ -16,6 +17,7 @@ import {
   type InstantEvalJudgeRefusalCode,
   type InstantEvalJudgeRouting,
   type InstantEvalJudgement,
+  type InstantEvalTextFitting,
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
@@ -52,34 +54,103 @@ export function instantEvalJudgeResult({
   judge,
   judgement,
   priceUsd,
+  fitting,
 }: {
   judge: InstantEvalJudge;
   judgement: InstantEvalJudgement;
   priceUsd: number;
+  /** The cut the request builder made before the judge saw the text, if any. */
+  fitting?: InstantEvalTextFitting | undefined;
 }): SingleEvaluationResult {
   const result = verdictResultOf({ judge, judgement, priceUsd });
   if (result.status !== "processed") return billedSkipOf({ result, priceUsd });
-  const { routing } = judgement;
-  if (!routing) return result;
-  return { ...result, details: `${result.details ?? ""}. ${routedLine(routing)}` };
+  const { textFitting } = chainedFittingFieldOf({
+    input: fitting,
+    judge: judgement.textFitting,
+  });
+  return withNoticesOf({ result, routing: judgement.routing, textFitting });
+}
+
+/**
+ * The one place a processed result is told how it was judged: routed, and from a cut input. The
+ * cut is said in words and as numbers; the verdict stands as it was.
+ */
+function withNoticesOf({
+  result,
+  routing,
+  textFitting,
+}: {
+  result: EvaluationResult;
+  routing?: InstantEvalJudgeRouting | undefined;
+  textFitting?: InstantEvalTextFitting | undefined;
+}): EvaluationResult {
+  const routed = routing ? `. ${routedLine(routing)}` : "";
+  if (!textFitting)
+    return routing ? { ...result, details: `${result.details ?? ""}${routed}` } : result;
+  return {
+    ...result,
+    details: `${result.details ?? ""}${routed}. ${fittedLine(textFitting)}`,
+    raw_response: {
+      input_fitted: {
+        original_tokens: textFitting.originalTokens,
+        fitted_tokens: textFitting.fittedTokens,
+      },
+    },
+  };
+}
+
+/**
+ * The caller's loss over both cuts: the request builder's, then the judge's own on the text the
+ * builder left. Chained, the text went from the builder's original to the judge's fitted size; a
+ * single cut is reported as it is.
+ */
+function chainedFittingFieldOf({
+  input,
+  judge,
+}: {
+  input: InstantEvalTextFitting | undefined;
+  judge: InstantEvalTextFitting | undefined;
+}): { textFitting?: InstantEvalTextFitting } {
+  if (input && judge) {
+    const originalTokens = Math.max(input.originalTokens, judge.originalTokens);
+    return {
+      textFitting: {
+        originalTokens,
+        fittedTokens: Math.min(input.fittedTokens, judge.fittedTokens),
+      },
+    };
+  }
+  const single = input ?? judge;
+  return single ? { textFitting: single } : {};
+}
+
+/** The words that tell a caller the judge read a shortened input. */
+function fittedLine({ originalTokens, fittedTokens }: InstantEvalTextFitting): string {
+  return `The input was too long and was shortened from about ${originalTokens} to about ${fittedTokens} tokens before judging, so facts in the cut part were not seen`;
 }
 
 /**
  * A monitor's kept verdict served again (ADR-189 section 5): today's shape, without a cost, since
- * nothing was judged and nothing is billed.
+ * nothing was judged and nothing is billed. The request's own cut is told as on the first result;
+ * a cut the judge made itself is not kept (instant-eval-results.feature).
  */
 export function instantEvalRecalledResultOf({
   judge,
   verdict,
+  fitting,
 }: {
   judge: InstantEvalJudge;
   verdict: InstantEvalVerdict;
+  /** The cut the request builder made to the same text, if any. */
+  fitting?: InstantEvalTextFitting | undefined;
 }): SingleEvaluationResult {
   const recalled = { ...verdict, questionId: INSTANT_EVAL_JUDGE_QUESTION_ID };
-  return verdictResultOf({
+  const result = verdictResultOf({
     judge,
     judgement: { verdicts: [recalled], inputTokens: 0, isTextTruncated: false },
   });
+  if (result.status !== "processed") return result;
+  return withNoticesOf({ result, textFitting: fitting });
 }
 
 /**
@@ -174,6 +245,9 @@ function verdictResultOf({
 export function instantEvalSkipResultOf(
   reason: InstantEvalJudgeSkipReason,
 ): CausedEvaluationResult {
+  if (reason === "nothing_to_judge") {
+    return { status: "skipped", details: "No content to evaluate", reason };
+  }
   if (SKIPPED_REASONS.has(reason)) {
     return {
       status: "skipped",
@@ -192,7 +266,10 @@ const NEXT_STEPS: Partial<Record<InstantEvalJudgeSkipReason, string>> = {
   classifier_not_configured:
     "No decision model is set up to judge this, or its model or Azure deployment name was not found. Check it in Settings > Model Providers.",
   classifier_rate_limited: "The decision model is rate limited. Wait a moment and retry.",
+  classifier_hosted_limit_reached:
+    "LangWatch reached its own spending limit for this model. This is on LangWatch's side: nothing in this project needs to change. Retry later.",
   classifier_provider_unavailable: "The decision model's provider is unavailable. Retry later.",
+  classifier_timed_out: "No model answered this guardrail check in time. Retry.",
   classifier_failed:
     "The classifier refused or could not read this text. Retry; if it keeps failing, pick another decision model in Settings > Model Providers.",
 };

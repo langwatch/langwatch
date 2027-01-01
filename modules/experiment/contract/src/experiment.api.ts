@@ -3,6 +3,10 @@ import type {
   BatchEvaluationSummary,
   Dataset,
 } from "@langwatch/dataset-contract";
+import type {
+  StoredErrorLeftoversPage,
+  StoredErrorLeftoversQuery,
+} from "@langwatch/evaluation-contract/stored-error-leftovers";
 import type { ModelCostRate } from "@langwatch/model-provider-contract";
 import { moduleApi } from "@langwatch/module";
 import type {
@@ -287,6 +291,8 @@ export interface ExperimentApi {
     projectId: string;
     slug: string;
     includeResults?: boolean;
+    /** Only for a caller that may read datasets: their row counts and first rows. */
+    includeDatasetRows?: boolean;
   }): Promise<SavedWorkbenchRead>;
 
   // ── Workbench writes, attributed to the caller who asked for them ──
@@ -337,6 +343,9 @@ export interface ExperimentApi {
     input: ExperimentCopyInput,
     by: Readonly<{ id: string }>,
   ): Promise<ExperimentCopied>;
+
+  /** Projects whose stored error texts still hold a key, with counts and why each row is kept. */
+  listStoredErrorLeftovers(input: StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage>;
 
   // ── The other verticals an experiment reaches through this api ─────
 

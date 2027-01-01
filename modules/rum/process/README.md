@@ -14,11 +14,11 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The platform's own browser telemetry, proxied to its collector (ADR-058).
 
-Peers call these through the token, declared at `../contract/src/rum.api.ts:23`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/rum.api.ts:26`; nothing else in this package is public.
 
 #### `ingestBrowserTraces`
 
-Validates and forwards one export; a refusal is a `rum_*` handled error.
+Validates and forwards one export; a refusal is a handled error.
 
 ```typescript
 ingestBrowserTraces(report: BrowserTraceReport): Promise<void>;
@@ -30,7 +30,7 @@ ingestBrowserTraces(report: BrowserTraceReport): Promise<void>;
 
 |             |                                        |
 | ----------- | -------------------------------------- |
-| Declared at | `src/transport/rum.rest.ts:23`         |
+| Declared at | `src/transport/rum.rest.ts:19`         |
 | Base URL    | none: each route's path is its address |
 | Addressing  | literal                                |
 | Credential  | project                                |
@@ -39,14 +39,14 @@ ingestBrowserTraces(report: BrowserTraceReport): Promise<void>;
 
 Report the platform's own browser traces
 
-Public: browser telemetry ingest; the browser has no credential to present and the payload is treated as untrusted. Declared at `src/transport/rum.rest.ts:28`.
+Public: browser telemetry ingest; the browser has no credential to present and the payload is treated as untrusted. Declared at `src/transport/rum.rest.ts:24`.
 
 Answers at `/api/rum/v1/traces`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/rum.rest.ts:31)
-type Headers = z.infer<typeof rumReportHeadersSchema>; // ../contract/src/rum.api.ts:10
-// Response: inline, src/transport/rum.rest.ts:45
+// Rawbody: "text" (inline, src/transport/rum.rest.ts:27)
+type Headers = z.infer<typeof rumReportHeadersSchema>; // ../contract/src/rum.api.ts:11
+// Response: inline, src/transport/rum.rest.ts:41
 type Response = unknown;
 ```
 
@@ -67,9 +67,10 @@ None: rum declares no pipeline, process manager, subscriber or task.
 | Kind   | Leaf                | Environment variable          | Declared at                        |
 | ------ | ------------------- | ----------------------------- | ---------------------------------- |
 | secret | `–`                 | `RUM_COLLECTOR_HEADERS`       | `src/app/rum.app.ts:29`            |
-| config | `enabled`           | `RUM_ENABLED`                 | `../contract/src/rum.config.ts:19` |
-| config | `sampleRatio`       | `RUM_SAMPLE_RATIO`            | `../contract/src/rum.config.ts:26` |
-| config | `collectorEndpoint` | `RUM_COLLECTOR_ENDPOINT`      | `../contract/src/rum.config.ts:30` |
-| config | `telemetryEndpoint` | `OTEL_EXPORTER_OTLP_ENDPOINT` | `../contract/src/rum.config.ts:34` |
+| config | `enabled`           | `RUM_ENABLED`                 | `../contract/src/rum.config.ts:24` |
+| config | `sampleRatio`       | `RUM_SAMPLE_RATIO`            | `../contract/src/rum.config.ts:31` |
+| config | `collectorEndpoint` | `RUM_COLLECTOR_ENDPOINT`      | `../contract/src/rum.config.ts:35` |
+| config | `telemetryEndpoint` | `OTEL_EXPORTER_OTLP_ENDPOINT` | `../contract/src/rum.config.ts:39` |
+| config | `appBaseUrl`        | `NEXTAUTH_URL`                | `../contract/src/rum.config.ts:41` |
 
 <!-- readme:generated:end -->

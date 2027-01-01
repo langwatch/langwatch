@@ -421,6 +421,27 @@ func TestPlaygroundProxy_DispatcherRefusalKeepsItsStatus(t *testing.T) {
 	}
 }
 
+// As a 502 the caller would retry it and never read which setting is missing.
+//
+// @scenario "a provider saved without its API key is refused with the reason"
+func TestPlaygroundProxy_MissingAPIKeyKeepsItsReason(t *testing.T) {
+	const reason = "This model provider has no API key saved."
+	refusal := herr.New(context.Background(), domain.ErrProviderConfigInvalid, herr.M{"message": reason})
+	srv := newProxyTestServer(t, &fakeProxy{syncErr: refusal})
+
+	body := `{"model":"azure/gpt-5-mini","messages":[]}`
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/go/proxy/v1/chat/completions", strings.NewReader(body))
+	req.Header.Set("x-litellm-model", "azure/gpt-5-mini")
+	req.Header.Set("x-litellm-api_base", "https://acme.openai.azure.com")
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.Contains(t, string(raw), reason)
+}
+
 // TestPlaygroundProxy_PassthroughStreamPathDetectsActionSuffix pins
 // CodeRabbit feedback on PR #3607: Gemini-native streaming endpoints
 // (`:streamGenerateContent`, `:streamRawPredict`) signal streaming via

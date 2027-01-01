@@ -1,6 +1,6 @@
 image:
   repository: langwatch/clickhouse-serverless
-  tag: "0.6.0" # x-release-please-version
+  tag: "0.7.0" # x-release-please-version
   pullPolicy: IfNotPresent
 
 # Primary inputs — the image auto-tunes all ClickHouse parameters from these
@@ -218,6 +218,11 @@ preflight:
   image: alpine/k8s:1.34.9
   imagePullPolicy: IfNotPresent
   activeDeadlineSeconds: 60
+
+# Longest time, in milliseconds, ClickHouse holds a small write to store it
+# together with others. A LangWatch job waits for it. Higher means fewer, larger
+# parts and longer jobs.
+asyncInsertBusyTimeoutMs: 200
 
 # Advanced: override any computed value (applied last)
 env: {}

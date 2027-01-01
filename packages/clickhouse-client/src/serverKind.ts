@@ -33,6 +33,8 @@ export const MANAGED_SERVER_QUERY_SETTINGS = {
   deduplicate_insert: "backward_compatible_choice",
   defer_partition_pruning_after_final: 0,
   output_format_json_quote_64bit_integers: 0,
+  // 26.3 fails some queries once it has compiled their filter: code 49, from about the third run.
+  compile_expressions: 0,
 } as const;
 
 /** An organization's kind variable is not exactly `managed` or `self-run`, or is set twice. */

@@ -6,7 +6,7 @@ import { ExternalLink } from "lucide-react";
 
 import { CheckupSectionRow } from "../elements/checkup-section.tsx";
 
-const DOCS_BASE = "https://docs.langwatch.ai";
+const DOCS_BASE = "https://langwatch.ai/docs";
 
 /**
  * One row of the checkup with its verdict. A check that could not run is

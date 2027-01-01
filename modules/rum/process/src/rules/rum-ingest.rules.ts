@@ -1,21 +1,18 @@
+import { callerAddressBucket } from "@langwatch/api/rest";
+
 /**
- * The door's fixed budgets and how it names a caller. The per-caller bucket is
- * fairness only (the session and address are self-asserted); the global bucket
- * is the bound. See modules/rum/specs/browser-telemetry-ingest.feature.
+ * The door's fixed budgets and how it names a caller. One address may hold a whole office, so
+ * its budget is generous; the global bucket is the bound.
+ * See modules/rum/adrs/001-rum-package-boundary.md.
  */
-export const RUM_PER_CALLER_PER_MINUTE = 120;
+export const RUM_PER_CALLER_PER_MINUTE = 300;
 export const RUM_GLOBAL_PER_MINUTE = 6_000;
 export const RUM_RATE_LIMIT_WINDOW_SECONDS = 60;
 export const RUM_GLOBAL_RATE_LIMIT_KEY = "rum:global";
 
-/** The session the browser sent, else the address the door resolved; no header is read here. */
-export function rumCallerKey({
-  session,
-  callerAddress,
-}: Readonly<{ session: string | undefined; callerAddress: string | null }>): string {
-  if (session) return `session:${session.slice(0, 64)}`;
-
-  return `ip:${callerAddress ?? "unknown"}`;
+/** The address the door resolved, IPv6 by its /64; no header names a caller. */
+export function rumCallerKey(callerAddress: string | null): string {
+  return `ip:${callerAddressBucket(callerAddress)}`;
 }
 
 export function rumCallerRateLimitKey(callerKey: string): string {

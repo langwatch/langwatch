@@ -26,12 +26,14 @@ const tiers: readonly {
 }[] = [
   {
     tier: "the provider",
-    channel: (signingSecret) => HttpStripeWebhooksChannel.create({ signingSecret }),
+    channel: (signingSecret) =>
+      HttpStripeWebhooksChannel.create({ signingSecret, secretKey: "sk_test_channel" }),
     sign: (secret) => Stripe.webhooks.generateTestHeaderString({ payload, secret }),
   },
   {
     tier: "the memory twin",
-    channel: (signingSecret) => MemoryStripeWebhooksChannel.create({ signingSecret }),
+    channel: (signingSecret) =>
+      MemoryStripeWebhooksChannel.create({ signingSecret, secretKey: "sk_test_channel" }),
     sign: (secret) => MemoryStripeWebhooksChannel.sign({ payload, secret }),
   },
 ];

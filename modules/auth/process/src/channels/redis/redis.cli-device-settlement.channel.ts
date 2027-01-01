@@ -79,7 +79,7 @@ export class RedisCliDeviceSettlementChannel extends CliDeviceSettlementChannel 
     });
     subscriber.on("error", (error: Error) => {
       logger.debug(
-        { error: error.message },
+        { error },
         "[auth-cli] device-approval subscriber error; the CLI's own poll still settles the login",
       );
     });
