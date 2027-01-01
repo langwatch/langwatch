@@ -326,6 +326,14 @@ Whether the project's REST and SDK guardrails pass only what their evaluator jud
 guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
 ```
 
+#### `getGuardrailEvaluatorType`
+
+The type that says whether a guardrail without a verdict passes while the editor is off: the old id of a check the upgrade moved, until a member changes its question; else its own.
+
+```typescript
+getGuardrailEvaluatorType(input: Pick< RunEvaluatorInput, "projectId" | "evaluatorType" | "evaluatorId" | "evaluatorVersion" | "settings" >): Promise<string>;
+```
+
 #### `readGuardrailConversation`
 
 The stored conversation a guardrail call names by `thread_id`, as its key may read it.

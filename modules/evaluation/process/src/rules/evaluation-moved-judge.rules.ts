@@ -23,7 +23,7 @@ import {
 } from "./judge-prompt-conditions.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
-export const NO_LANGUAGE_TO_COMPARE_WITH =
+const NO_LANGUAGE_TO_COMPARE_WITH =
   "Skipped: there is no input to compare the output with, and no expected language is set.";
 const NO_INPUT_TO_COMPARE_WITH = "Skipped: there is no input to compare the output with.";
 const NO_CONVERSATION = "Skipped: the conversation is empty.";

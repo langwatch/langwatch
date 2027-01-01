@@ -4,7 +4,11 @@
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import { type EvaluatorApi, readRetiredEvaluator } from "@langwatch/evaluator-contract";
+import {
+  type EvaluatorApi,
+  type EvaluatorEngine,
+  readRetiredEvaluator,
+} from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -80,12 +84,14 @@ export function setup({
   isSaas = true,
   isEditorOn = true,
   trace = TRACE,
+  isJudgeDown = false,
 }: {
   /** The retired type whose question the saved evaluator still asks. */
   writtenFor: string[];
   isSaas?: boolean;
   isEditorOn?: boolean;
   trace?: Trace;
+  isJudgeDown?: boolean;
 }) {
   const sent: string[] = [];
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
@@ -100,6 +106,7 @@ export function setup({
     getExecutionProviders: async () => ({}),
     judgeStructured: async ({ schema, model = MODEL, messages, system }) => {
       sent.push(JSON.stringify({ model, system, messages }));
+      if (isJudgeDown) throw new Error("the judge is down");
       const object = schema.parse(verdictFor(schema, ["other", "neutral"]));
       const usage = {
         inputTokens: 80,
@@ -155,7 +162,12 @@ export function setup({
   return { service, sent };
 }
 
-export type Saved = { evaluatorType: string; settings: Record<string, unknown> };
+export type Saved = {
+  evaluatorType: string;
+  settings: Record<string, unknown>;
+  /** Whose failing answers the caller applies to the result; an old id applies its own. */
+  engine?: EvaluatorEngine | null;
+};
 
 /** The check by its old id, and the judge the upgrade writes for it. */
 export function savedOf(retiredType: string, settings: Record<string, unknown>) {
@@ -164,6 +176,10 @@ export function savedOf(retiredType: string, settings: Record<string, unknown>) 
   const judge = read.judgeOn({ model: MODEL, kind: "llm_judge" });
   return {
     before: { evaluatorType: retiredType, settings: { ...settings, model: MODEL } },
-    after: { evaluatorType: judge.evaluatorType, settings: judge.settings },
+    after: {
+      evaluatorType: judge.evaluatorType,
+      settings: judge.settings,
+      engine: judge.engine,
+    },
   };
 }

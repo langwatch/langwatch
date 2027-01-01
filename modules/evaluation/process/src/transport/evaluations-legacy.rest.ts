@@ -1484,7 +1484,32 @@ async function runAndReport({
     ? recordedBehindVerdict({ report, projectId })
     : published({ report, callerWaiting }));
 
-  return verdictAnswer({ result, isGuardrail, failsClosed, checkType });
+  const isUnjudged = isGuardrail && !failsClosed && result.status !== "processed";
+  const passesAs = isUnjudged
+    ? await unjudgedTypeOf({ app, projectId, checkType, settings, saved })
+    : checkType;
+
+  return verdictAnswer({ result, isGuardrail, failsClosed, checkType: passesAs });
+}
+
+/** Whose rule a guardrail without a verdict follows: its old id's for a check the upgrade moved. */
+async function unjudgedTypeOf({
+  app,
+  projectId,
+  checkType: evaluatorType,
+  settings,
+  saved,
+}: {
+  app: EvaluationApi;
+  projectId: string;
+  checkType: string;
+  settings: Record<string, unknown>;
+  saved: ResolvedEvaluator;
+}): Promise<string> {
+  const { evaluatorId, evaluatorVersion } = savedRunOf(saved);
+  if (!evaluatorId || !isLlmJudgeEvaluator(evaluatorType)) return evaluatorType;
+  const asked = { projectId, evaluatorType, settings, evaluatorId, evaluatorVersion };
+  return app.getGuardrailEvaluatorType(asked);
 }
 
 /** The run's result for the caller; a guardrail without a verdict does not pass (ADR-282). */

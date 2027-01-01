@@ -17,8 +17,6 @@ import {
 } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 
-import { NO_LANGUAGE_TO_COMPARE_WITH } from "./evaluation-moved-judge.rules.ts";
-
 const NEVER_PASSES: ReadonlySet<EvaluatorFailureCause> = new Set([
   "evaluator_busy",
   "evaluator_cannot_run",
@@ -53,8 +51,8 @@ const NEVER_SET_UP: ReadonlySet<string> = new Set([
 
 /**
  * Whether a guardrail whose evaluator skipped passes. PII detection skips only when unpaid or
- * without a model, and a check never blocked where its service was not set up (ADR-288). Any other
- * skip passes unless the call fails closed; a language check's never does (ADR-286), moved or not.
+ * without a model, and a check never blocked where its service was not set up (ADR-288). Any
+ * other skip passes unless the call fails closed; language detection never does (ADR-286).
  */
 export function guardrailPassesWhenSkipped({
   evaluatorType,
@@ -68,8 +66,7 @@ export function guardrailPassesWhenSkipped({
   failsClosed: boolean;
 }): boolean {
   if (evaluatorType === PII_DETECTION_EVALUATOR || NEVER_SET_UP.has(details ?? "")) return true;
-  if (evaluatorType === LANGUAGE_DETECTION || details === NO_LANGUAGE_TO_COMPARE_WITH) return false;
-  return !failsClosed;
+  return !failsClosed && evaluatorType !== LANGUAGE_DETECTION;
 }
 
 /** Whether an exact check was stopped at its time limit: the same texts take as long again. */

@@ -80,6 +80,14 @@ Feature: A retired evaluator is a judge with a prompt you can read
     But "lingua/language_detection" answers not passed, and so does any of them that ran out of time
     And with the editor on each of them answers not passed
 
+  @integration
+  Scenario: With the new editor off a guardrail on a moved check whose judge fails answers as before
+    Given a project with release_online_evaluations_editor off and a guardrail on a check the upgrade moved
+    When its judge fails, or it is sent only blank texts
+    Then over the API and at the gateway it answers as it did by the old id
+    And a moved language check does not pass over the API, and every other moved check does
+    But one whose question a member changed answers as any LLM judge
+
   @unit
   Scenario: A moved check needs only the texts it needed before
     Given a content safety, moderation or competitor check the upgrade moved

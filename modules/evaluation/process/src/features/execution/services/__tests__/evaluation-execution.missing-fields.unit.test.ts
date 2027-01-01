@@ -197,6 +197,31 @@ describe("a moved check on an Azure model, with the new editor off", () => {
   });
 });
 
+describe("a query resolution on an Azure model whose turns hold no text, the new editor off", () => {
+  const retiredType = "langevals/query_resolution";
+  const read = readRetiredEvaluator({ evaluatorType: retiredType, settings: {} });
+  if (read.kind !== "retired") throw new Error("expected a retired check");
+  const moved = read.judgeOn({ model: AZURE, kind: "llm_judge" });
+
+  /** @scenario "A moved check still skips a run it has nothing to read for" */
+  it("is skipped after the move, and langevals is not asked", async () => {
+    const { service, langevals } = setup({ retiredTypes: [retiredType] });
+    const conversation = JSON.stringify([{ input: "  ", output: null }]);
+
+    const ended = await service.executeForData({
+      projectId: "project-1",
+      evaluatorId: "evaluator-1",
+      evaluatorVersion: 2,
+      evaluatorType: moved.evaluatorType,
+      settings: moved.settings,
+      data: { type: "default", data: { conversation } },
+    });
+
+    expect(ended).toEqual({ status: "skipped", details: "Skipped: the conversation is empty." });
+    expect(langevals).toEqual([]);
+  });
+});
+
 describe("an LLM judge online evaluation that maps an input, an output and contexts", () => {
   const runOf = (model: string) => ({
     projectId: "project-1",

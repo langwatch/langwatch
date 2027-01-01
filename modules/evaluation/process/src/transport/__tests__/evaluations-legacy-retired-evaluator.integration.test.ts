@@ -13,7 +13,11 @@ import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
-import { EvaluatorApi, LANGUAGE_DETECTION } from "@langwatch/evaluator-contract";
+import {
+  EvaluatorApi,
+  LANGUAGE_DETECTION,
+  retiredEvaluatorTypes,
+} from "@langwatch/evaluator-contract";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalJudgeApi, instantEvalSkipped } from "@langwatch/instant-eval-judge-contract";
@@ -69,6 +73,7 @@ async function doorOver({
   isEditorOn = !isSaas,
   hasAzureKeys = false,
   hasLangevals = false,
+  isJudgeDown = false,
 }: {
   config?: Record<string, unknown>;
   parameters?: Record<string, string>;
@@ -81,6 +86,8 @@ async function doorOver({
   hasAzureKeys?: boolean;
   /** The deployment names a langevals service, which passes whatever it is asked. */
   hasLangevals?: boolean;
+  /** Every model call fails. */
+  isJudgeDown?: boolean;
 } = {}) {
   const asked: string[] = [];
   /** What the project has now; a test takes its default model away after the move. */
@@ -93,6 +100,7 @@ async function doorOver({
     const { schema, ...sent } = call;
     const text = JSON.stringify(sent);
     asked.push(`${call.model}: ${text}`);
+    if (isJudgeDown) throw new Error("the judge is down");
     const result = text.includes("is not in French") && text.includes(DUTCH_REPLY.output);
     const object = schema.parse({ reasoning: "Read.", result, label: "negative" });
     const cache = { cacheReadInputTokens: 0, cacheWriteInputTokens: 0 };
@@ -688,6 +696,51 @@ describe("a saved check the upgrade moved to a judge, called without a text", ()
     expect(await answers()).toEqual(withoutJudge);
     expect(asked).toEqual(askedBefore);
     expect(asked).toHaveLength(2 * judged);
+  });
+
+  // Moderation never ran here without a service of its own, so it does not move.
+  const setUpTypes = retiredEvaluatorTypes().filter((type) => type !== "openai/moderation");
+  const EVERY_TEXT = {
+    input: "Hi",
+    output: "Yes.",
+    expected_output: "Yes.",
+    contexts: ["A page."],
+    conversation: [{ input: "Hi", output: "Yes." }],
+  };
+  /** @scenario "With the new editor off a guardrail on a moved check whose judge fails answers as before" */
+  it.each([
+    ...setUpTypes.map((type) => [type, {}] as const),
+    [LANGUAGE_DETECTION, FRENCH] as const,
+  ])("%s with %j guards as before when it is not judged", async (type, settings) => {
+    const config = { evaluatorType: type, settings };
+    const setUp = { config, isEditorOn: false, hasAzureKeys: true, isJudgeDown: true };
+    const { call, move, asked } = await doorOver(setUp);
+    const blankTexts = { input: " ", output: " ", expected_output: " " };
+    const blank = { ...blankTexts, contexts: [], conversation: [] };
+    const answers = async () => [
+      await call("guardrails/evaluators/french", { data: EVERY_TEXT }),
+      await call("guardrails/evaluators/french", { data: blank }),
+      await call(door, { data: EVERY_TEXT }),
+    ];
+    const before = await answers();
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+
+    const passed = type !== LANGUAGE_DETECTION;
+    expect(before.slice(0, 2)).toMatchObject([{ status: "error", passed }, { passed }]);
+    expect(await answers()).toEqual(before);
+    expect(asked.length).toBeGreaterThan(0);
+  });
+
+  /** @scenario "With the new editor off a guardrail on a moved check whose judge fails answers as before" */
+  it("passes an edited language check whose judge fails, as any judge", async () => {
+    const setUp = { isEditorOn: false, isJudgeDown: true };
+    const { call, move } = await doorOver(setUp);
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+    const settings = { prompt: "Is {{output}} polite?" };
+
+    expect(
+      await call("guardrails/evaluators/french", { data: EVERY_TEXT, settings }),
+    ).toMatchObject({ status: "error", passed: true });
   });
 
   /** @scenario "A moved check still requires the fields it required before" */

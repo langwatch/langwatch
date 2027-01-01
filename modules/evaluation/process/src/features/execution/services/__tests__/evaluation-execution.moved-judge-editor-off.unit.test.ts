@@ -9,6 +9,7 @@ import {
   LANGUAGE_DETECTION,
   retiredEvaluatorDefinitions,
   retiredEvaluatorTypes,
+  type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -22,6 +23,7 @@ import {
   TEXTS,
   TRACE,
 } from "../../../../__tests__/support/moved-judge-runs.fixtures.ts";
+import { failOnApplied } from "../../../../rules/evaluation-llm-judge.rules.ts";
 import { INTERNAL_PROTECTIONS } from "../../../../rules/evaluation-read-protections.rules.ts";
 import { guardrailDataOf } from "../../../../rules/guardrail-call.rules.ts";
 import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
@@ -139,6 +141,7 @@ async function endOf({
   lack,
   sent = sentWithout(lack),
   isEditorOn = false,
+  isJudgeDown = false,
 }: {
   run: Run;
   writtenFor: string[];
@@ -146,15 +149,20 @@ async function endOf({
   lack: Lack;
   sent?: Fields;
   isEditorOn?: boolean;
+  isJudgeDown?: boolean;
 }) {
   // The hosted product never judged moderation, before or after.
   const isSaas = ![saved.evaluatorType, ...writtenFor].includes("openai/moderation");
   const trace = traceOf(sent);
-  const { service, sent: asked } = setup({ writtenFor, isSaas, isEditorOn, trace });
+  const { service, sent: asked } = setup({ writtenFor, isSaas, isEditorOn, trace, isJudgeDown });
   const ended = await run({ service, saved, sent }).then(
     (result) => {
-      const { status, details } = result as { status: string; details?: string };
-      return { status, details: status === "processed" ? undefined : details };
+      const applied = failOnApplied({
+        engine: saved.engine,
+        result: result as SingleEvaluationResult,
+      });
+      const { status, details, passed }: Fields = applied;
+      return { status, passed, details: status === "processed" ? undefined : details };
     },
     (error: { code: string; field?: string; message?: string; meta?: { field?: string } }) => ({
       refused: error.code,
@@ -181,6 +189,17 @@ describe("a run that lacks a field, with the new editor off", () => {
     expect(await endsOf(after, [type])).toEqual(old);
     // Every path has a run its judge was asked about, or none where nothing maps what it reads.
     expect(old).toHaveLength(LACKS.length);
+  });
+
+  /** @scenario "With the new editor off a guardrail on a moved check whose judge fails answers as before" */
+  it.each(cases)("%s, %s: fails the same after the move", async (_name, _path, check) => {
+    const { type, settings, run } = check;
+    const { before, after } = savedOf(type, settings);
+    const shared = { run, lack: { fields: [], how: "missing" } as Lack, isJudgeDown: true };
+
+    const old = await endOf({ ...shared, saved: before, writtenFor: [] });
+
+    expect(await endOf({ ...shared, saved: after, writtenFor: [type] })).toEqual(old);
   });
 
   const skipped = (details: string) => ({ status: "skipped", details });
@@ -216,7 +235,7 @@ describe("a run that lacks a field, with the new editor off", () => {
     }
   });
 
-  const judged = { status: "processed", details: undefined };
+  const judged = expect.objectContaining({ status: "processed" });
   const noTurns = skipped("Skipped: the conversation is empty.");
   const [asGuardrail, mapped] = [{ off: overApi(true), on: failsClosed }, online(ALL_MAPPED)];
   const fromList = online(EXPECTED_FROM_LIST);

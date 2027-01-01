@@ -42,10 +42,24 @@ export type EvaluationMovedJudgeDeps = Readonly<{
 }>;
 
 /** What tells whether a run asks a question the upgrade wrote. */
-type AskedQuestion = Pick<
+export type AskedQuestion = Pick<
   RunEvaluationParams,
   "projectId" | "evaluatorId" | "evaluatorVersion" | "evaluatorType" | "settings"
 >;
+
+/** The retired type whose question the run asks, as the upgrade wrote it; none for any other. */
+export async function findTypesWrittenFor({
+  evaluators,
+  asked: { projectId, evaluatorId, evaluatorVersion: version, evaluatorType, settings },
+}: {
+  evaluators: EvaluationMovedJudgeDeps["evaluators"];
+  asked: AskedQuestion;
+}): Promise<string[]> {
+  const question = judgeTextOf(settings);
+  if (!evaluatorId || !isLlmJudgeEvaluator(evaluatorType)) return [];
+  if (!mayBeRetiredQuestion(question)) return [];
+  return evaluators.findRetiredTypes({ projectId, evaluatorId, version, question });
+}
 
 /** The run with what its check was sent before the upgrade moved it, and nothing beside it. */
 function runAsBeforeMove(run: RunEvaluationParams): RunEvaluationParams {
@@ -186,7 +200,7 @@ export class EvaluationMovedJudgeService {
     return (await this.#findWrittenFor(asked)).length > 0 ? { readsWholeTrace: false } : {};
   }
 
-  /** With the editor off a run that lacks a field ends as by the old id, on every path. */
+  /** With the editor off a run that lacks a field ends as by the old id: online, API, gateway. */
   async #answersAsOldType({
     run,
     isAsWritten,
@@ -198,18 +212,8 @@ export class EvaluationMovedJudgeService {
     return !(await this.deps.editorFlag?.isOn(run.projectId));
   }
 
-  /** The retired type whose question the run asks, as the upgrade wrote it; none for any other. */
-  async #findWrittenFor({
-    projectId,
-    evaluatorId,
-    evaluatorVersion: version,
-    evaluatorType,
-    settings,
-  }: AskedQuestion): Promise<string[]> {
-    const question = judgeTextOf(settings);
-    if (!evaluatorId || !isLlmJudgeEvaluator(evaluatorType)) return [];
-    if (!mayBeRetiredQuestion(question)) return [];
-    return this.deps.evaluators.findRetiredTypes({ projectId, evaluatorId, version, question });
+  #findWrittenFor(asked: AskedQuestion): Promise<string[]> {
+    return findTypesWrittenFor({ evaluators: this.deps.evaluators, asked });
   }
 
   /** The skipped result of a run its judge has nothing to read for; none for one to be judged. */
