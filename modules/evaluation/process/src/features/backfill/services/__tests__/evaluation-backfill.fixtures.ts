@@ -5,11 +5,17 @@ import {
   type LangWatchQLPassInput,
   type LangWatchQLRateBudget,
 } from "@langwatch/analytics-contract";
+import type { DataPrivacyApi, PiiCheckTerms } from "@langwatch/data-privacy-contract";
 import type {
   ExecuteEvaluationCommandData,
   OnlineEvaluationEstimate,
 } from "@langwatch/evaluation-contract";
-import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
+import {
+  type MonitorApi,
+  type MonitorWithEvaluator,
+  withoutQueryOnlyPrecondition,
+} from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi, TraceCandidate } from "@langwatch/trace-contract";
 
@@ -24,6 +30,9 @@ import type {
   OnlineEvaluationResultBucket,
 } from "../../../../repositories/online-evaluation-results.repository.ts";
 import { backfillRevisionOf } from "../../../../rules/evaluation-backfill.rules.ts";
+import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
+import { EvaluationQueryMatchService } from "../../../execution/services/evaluation-query-match.service.ts";
+import { EvaluationTracePreconditionCheckService } from "../../../execution/services/evaluation-trace-precondition-check.service.ts";
 import { EvaluationBackfillPageService } from "../evaluation-backfill-page.service.ts";
 import { EvaluationBackfillRunService } from "../evaluation-backfill-run.service.ts";
 import { EvaluationBackfillService } from "../evaluation-backfill.service.ts";
@@ -95,6 +104,17 @@ export function queryEngineMonitor(): MonitorWithEvaluator {
   });
 }
 
+/** PII detection on every new trace, as the upgrade's move leaves one that was on. */
+export function piiMonitor(): MonitorWithEvaluator {
+  return traceMonitor({
+    checkType: PII_DETECTION_EVALUATOR,
+    evaluator: {
+      version: EVALUATOR_VERSION,
+      config: { evaluatorType: PII_DETECTION_EVALUATOR, settings: {} },
+    },
+  });
+}
+
 /** `count` traces, `everyMs` apart, the newest at `newestMs`; `trace-0` is the newest. */
 export function storedTraces({
   count,
@@ -126,11 +146,19 @@ type HarnessInput = Readonly<{
   traces?: TraceCandidate[];
   /** Whether the query's conditions hold on the trace; every trace unless a test says. */
   matches?: (traceId: string) => boolean;
+  /** The input of a stored trace, which a kept condition reads. */
+  inputOf?: (traceId: string) => string;
+  /** The attributes of a stored trace's summary, such as its origin and labels. */
+  attributesOf?: (traceId: string) => Record<string, string>;
   judged?: readonly JudgedTrace[];
   retentionDays?: number;
   buckets?: OnlineEvaluationResultBucket[];
   estimate?: OnlineEvaluationEstimate;
   canSeeCosts?: boolean;
+  /** The terms PII checks run under; the price is accepted unless a test says. */
+  piiTerms?: PiiCheckTerms["terms"];
+  /** The data-privacy module that answers them instead. */
+  privacy?: Pick<DataPrivacyApi, "getPiiCheckTerms">;
   /** The most traces one row read holds before it reads incomplete. */
   maxRowRead?: number;
 }>;
@@ -152,6 +180,8 @@ export function backfillHarness(input: HarnessInput = {}) {
   const listed: { from: number; to: number; limit: number }[] = [];
   const sent: ExecuteEvaluationCommandData[] = [];
   const waits: number[] = [];
+  const conditionReads: string[] = [];
+  const conditionReadTimes: (number | undefined)[] = [];
 
   const analytics = createApiFixture<AnalyticsApi>({
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
@@ -199,6 +229,18 @@ export function backfillHarness(input: HarnessInput = {}) {
     }),
   });
   const traces = createApiFixture<TraceApi>({
+    findSummary: async ({ traceId, occurredAtMs }) => {
+      conditionReads.push(traceId);
+      conditionReadTimes.push(occurredAtMs);
+      return {
+        attributes: input.attributesOf?.(traceId) ?? {},
+        models: [],
+        occurredAt: NOW,
+        totalDurationMs: 0,
+        containsErrorStatus: false,
+        computedInput: input.inputOf?.(traceId),
+      } as never;
+    },
     listTraceCandidates: async ({ from, to, limit, before }) => {
       listed.push({ from, to, limit });
       return stored
@@ -240,6 +282,14 @@ export function backfillHarness(input: HarnessInput = {}) {
     waits.push(ms);
   };
   const pages = EvaluationBackfillPageService.create({ analytics, results, wait });
+  const checks = EvaluationTracePreconditionCheckService.create({
+    traces,
+    queryMatch: EvaluationQueryMatchService.create({
+      flags: { isEnabled: async () => state.flag },
+      projects: { findOrganizationId: async () => "organization-test" },
+      traces,
+    }),
+  });
   const service = EvaluationBackfillService.create({
     backfills,
     flag,
@@ -252,6 +302,17 @@ export function backfillHarness(input: HarnessInput = {}) {
     },
     settingsRecovery: { isDisabled: async () => false },
     pages,
+    preconditions: EvaluationDraftPreconditionService.create({ traces }),
+    privacy:
+      input.privacy ??
+      createApiFixture<DataPrivacyApi>({
+        getPiiCheckTerms: async () => ({
+          terms: input.piiTerms ?? { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: null,
+          pausedUntil: null,
+        }),
+      }),
     now: () => state.now,
   });
   const worker = () =>
@@ -284,6 +345,24 @@ export function backfillHarness(input: HarnessInput = {}) {
     listed,
     sent,
     waits,
+    /** The traces whose own content a kept condition was checked on, in order. */
+    conditionReads,
+    /** The time each of those reads was given, so it does not look the trace up first. */
+    conditionReadTimes,
+    /** The sent traces whose run meets the evaluation's own conditions, as the run decides it. */
+    judged: async () => {
+      const { preconditions, ...monitor } = state.monitor ?? traceMonitor();
+      const met = await Promise.all(
+        sent.map((data) =>
+          checks.decide({
+            data,
+            monitor: { ...monitor, preconditions: withoutQueryOnlyPrecondition(preconditions) },
+            spans: [],
+          }),
+        ),
+      );
+      return sent.filter((_, index) => met[index]?.kind === "met").map(({ traceId }) => traceId);
+    },
     read,
     preview: (from: number) => service.preview({ ...key, from }, MEMBER),
     start: (from: number, limitUsd: number | null = 5) =>

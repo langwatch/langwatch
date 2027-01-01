@@ -7,12 +7,14 @@
 
 import {
   estimateJudgedTextTokens,
+  GUARDRAIL_JUDGE_LIMITS,
   instantEvalQuestionTokens,
   INSTANT_EVAL_JUDGE_ARITHMETIC_SLOT,
   INSTANT_EVAL_JUDGE_MODES,
   instantEvalJudgeEnabledFallbacksOf,
   isInstantEvalJudgeLlmBackend,
   instantEvalJudgeEntryBackends,
+  instantEvalJudgeStepsOf,
   isInstantEvalJudgeEntryEnabled,
   type InstantEvalJudgeInputView,
   type InstantEvalJudgeJob,
@@ -21,14 +23,17 @@ import {
   type InstantEvalJudgeRouteEntry,
   type InstantEvalJudgeRouteGate,
   type InstantEvalJudgeRouteSlot,
+  type InstantEvalJudgeRouteStep,
   type InstantEvalJudgeRouteTable,
   type InstantEvalQuestion,
   type InstantEvalQuestionKind,
   type InstantEvalSkipReason,
+  type InstantEvalTextFitting,
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
 import type { InstantEvalPermit } from "../channels/instant-eval-classifier.channel.ts";
+import { instantEvalTextFittingFieldOf } from "./instant-eval-classifier-text.rules.ts";
 import { instantEvalVerdictSurenessOf } from "./instant-eval-judge-sureness.rules.ts";
 
 export interface InstantEvalJudgeRoutePlan {
@@ -57,10 +62,24 @@ export interface InstantEvalJudgeRoutePlan {
   readonly pairWith?: string;
   readonly escalateTo?: string;
   readonly threshold?: number;
+  /** Present when the entry lists its steps: the primary, the escalation and a step after it. */
+  readonly steps?: readonly InstantEvalJudgeRouteStep[];
   /** Present when a gate picks between the primary and the escalation before either is asked. */
   readonly gate?: InstantEvalJudgeRouteGate;
+  /** The most a send may take while another model can be asked after it; a guardrail check's. */
+  readonly firstSendLimitMs?: number;
   /** Each planned backend's enabled fallbacks, in order. */
   readonly fallbacks: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
+ * Whether a plan's first send is asked how sure it is: only a threshold compares an LLM's answer.
+ * The table refuses a threshold on a gated entry and an LLM in a pair, so neither has one to ask.
+ */
+export function isInstantEvalJudgeFirstSendCompared(
+  plan: Pick<InstantEvalJudgeRoutePlan, "escalateTo" | "threshold">,
+): boolean {
+  return plan.escalateTo !== undefined && plan.threshold !== undefined;
 }
 
 /**
@@ -129,6 +148,27 @@ function isViewAllowed({
     .every((name) => kinds.includes(table.backends[name]?.kind ?? ""));
 }
 
+/**
+ * What a first step's decision backend is sent: the planned view when the table allows its kind on
+ * it, else the full trace. The plan checks only the primary and pair, so a fallback is checked
+ * here.
+ */
+export function instantEvalJudgeDecisionTextOf({
+  plan,
+  table,
+  kind,
+}: {
+  plan: Pick<InstantEvalJudgeRoutePlan, "inputView" | "text" | "fullText">;
+  table: Pick<InstantEvalJudgeRouteTable, "inputViews">;
+  kind: string | undefined;
+}): Readonly<{ text: string; isViewRefused: boolean }> {
+  const { inputView, text, fullText } = plan;
+  if (inputView === "full" || text === fullText) return { text, isViewRefused: false };
+  const allowed: readonly string[] = table.inputViews.allowedKinds[inputView];
+  const isViewRefused = !allowed.includes(kind ?? "");
+  return { text: isViewRefused ? fullText : text, isViewRefused };
+}
+
 function planForView({
   route,
   text,
@@ -164,8 +204,7 @@ function planForView({
     bucket,
   });
   const usable = usableEntryOf({ slot: routeSlot, requested: modeRequested, table });
-  const { mode } = usable;
-  const entry = route.isGuardrail ? guardrailEntryOf({ entry: usable.entry, table }) : usable.entry;
+  const { mode, entry } = usable;
   return {
     job: route.job,
     kind,
@@ -183,7 +222,9 @@ function planForView({
     ...(entry.pairWith ? { pairWith: entry.pairWith } : {}),
     ...(entry.escalateTo ? { escalateTo: entry.escalateTo } : {}),
     ...(entry.threshold === undefined ? {} : { threshold: entry.threshold }),
+    ...(entry.steps ? { steps: entry.steps } : {}),
     ...(entry.gate ? { gate: entry.gate } : {}),
+    ...(route.isGuardrail ? { firstSendLimitMs: GUARDRAIL_JUDGE_LIMITS.firstSendMs } : {}),
     fallbacks: fallbacksOf({ entry, table }),
   };
 }
@@ -278,22 +319,6 @@ export function usableEntryOf({
   return { mode: "instant", entry: slot.instant };
 }
 
-/** A guardrail check's entry: the table's guardrail backend, else the slot's primary, alone. */
-function guardrailEntryOf({
-  entry,
-  table,
-}: {
-  entry: InstantEvalJudgeRouteEntry;
-  table: InstantEvalJudgeRouteTable;
-}): InstantEvalJudgeRouteEntry {
-  return { primary: table.guardrail?.backend ?? entry.primary };
-}
-
-/** The table's guardrail backend when it is switched on, then its enabled fallbacks. */
-export function instantEvalJudgeGuardrailBackendsOf(table: InstantEvalJudgeRouteTable): string[] {
-  return enabledWithFallbacksOf({ backend: table.guardrail?.backend, table });
-}
-
 function enabledWithFallbacksOf({
   backend,
   table,
@@ -347,23 +372,36 @@ export interface InstantEvalJudgeRoutedAnswer {
   readonly backend?: string;
 }
 
-/** The answer per question one backend gave, or why it could not. */
+/** The answer per question one backend gave, or why it could not, and whether its time ran out. */
 export type InstantEvalJudgeLeg =
   | Readonly<{
       outcome: "answered";
       backend: string;
       answers: ReadonlyMap<string, InstantEvalJudgeRoutedAnswer>;
       isTextTruncated: boolean;
+      /** What cutting the text cost; present only when `isTextTruncated`. */
+      textFitting?: InstantEvalTextFitting;
       limiterWaitMs: number;
+      /** It answered some questions and ran out of time on the rest. */
+      isTimedOut?: true;
     }>
-  | Readonly<{ outcome: "failed"; reason: InstantEvalSkipReason; error?: unknown }>;
+  | Readonly<{
+      outcome: "failed";
+      reason: InstantEvalSkipReason;
+      error?: unknown;
+      isTimedOut?: true;
+    }>;
 
 export type InstantEvalJudgeAnsweredLeg = Extract<InstantEvalJudgeLeg, { outcome: "answered" }>;
 
-/** A plan's first send: the primary's leg, and the partner's when the plan pairs. */
+/** How many models a run has asked in turn so far; two asked side by side count as one. */
+export type InstantEvalJudgeTriesState = number;
+
+/** A plan's first send: the primary's leg, the partner's when the plan pairs, and what it asked. */
 export type InstantEvalJudgeFirstLeg = Readonly<{
   primary: InstantEvalJudgeLeg;
   pairWith?: InstantEvalJudgeLeg;
+  tried: InstantEvalJudgeTriesState;
 }>;
 
 /**
@@ -428,6 +466,7 @@ export function instantEvalJudgeLegsJoined({
     ...first,
     answers,
     isTextTruncated: first.isTextTruncated || next.isTextTruncated,
+    ...instantEvalTextFittingFieldOf([first.textFitting, next.textFitting]),
     limiterWaitMs: first.limiterWaitMs + next.limiterWaitMs,
   };
 }
@@ -444,19 +483,24 @@ export function instantEvalRoutedVerdictsOf({
 }): {
   verdicts: InstantEvalVerdict[];
   answeredBy: Record<string, number>;
+  /** The legs that supplied a returned verdict; a leg whose answers all lost supplied none. */
+  supplyingLegs: InstantEvalJudgeAnsweredLeg[];
 } {
   const answeredBy: Record<string, number> = {};
   const verdicts: InstantEvalVerdict[] = [];
+  const supplyingLegs = new Set<InstantEvalJudgeAnsweredLeg>();
   for (const question of questions) {
     const leg = pick?.(question.id) ?? legs.find((l) => l.answers.has(question.id));
     const answer = leg?.answers.get(question.id);
     if (!leg || !answer) continue;
     verdicts.push(answer.verdict);
+    supplyingLegs.add(leg);
     const backend = answer.backend ?? leg.backend;
     answeredBy[backend] = (answeredBy[backend] ?? 0) + 1;
   }
-  return { verdicts, answeredBy };
+  return { verdicts, answeredBy, supplyingLegs: [...supplyingLegs] };
 }
+
 /** One send's ask of the limiter: a tenant share per leg kind, under the shared global cap. */
 export function instantEvalJudgeLegPermitOf({
   projectId,
@@ -522,7 +566,7 @@ export function isInstantEvalJudgeLegStop(error: unknown): boolean {
 
 /**
  * The LLM backends that write a caller's schema: those the `llm_judge` route plan for this text
- * reaches (escalation first, then primary and pair), then their enabled fallbacks (ADR-004 d3).
+ * reaches (its last step first), then their enabled fallbacks (ADR-004 d3).
  */
 export function instantEvalJudgeCompletionWritersOf({
   table,
@@ -540,7 +584,8 @@ export function instantEvalJudgeCompletionWritersOf({
   const isUsable = (name: string) =>
     table.backends[name]?.enabled === true &&
     isInstantEvalJudgeLlmBackend({ backend: name, table });
-  const planned = [plan.escalateTo, plan.primary, plan.pairWith].filter(
+  const later = instantEvalJudgeStepsOf(plan).slice(1).toReversed();
+  const planned = [...later.map((step) => step.backend), plan.primary, plan.pairWith].filter(
     (name): name is string => name !== undefined,
   );
   const fallbacks = planned.flatMap((name) =>

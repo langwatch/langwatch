@@ -87,7 +87,7 @@ func TestExtractResponsesUsage_SplitsAudioOutOfTheTotals(t *testing.T) {
 				TextTokens: 50, AudioTokens: 250, ReasoningTokens: 12,
 			},
 		},
-	})
+	}, webSearchSteps{})
 
 	assert.Equal(t, 200, u.PromptTokens)
 	assert.Equal(t, 800, u.InputAudioTokens)
@@ -161,7 +161,7 @@ func TestStreamIterator_KeepsAudioTokensAcrossChunks(t *testing.T) {
 	for range usages {
 		ch <- &bfschemas.BifrostStreamChunk{
 			BifrostPassthroughResponse: &bfschemas.BifrostPassthroughResponse{
-				Body: []byte("{}"),
+				Body: []byte("data: {}\n\n"),
 			},
 		}
 	}

@@ -33,6 +33,8 @@ const REQUESTS = erasureRequestListSchema.parse({
       subject: { kind: "user_id", userId: "cust_3391", source: "settings" },
       reference: "DSR-2177",
       traceCount: 212,
+      filedTraceCount: 212,
+      erasedTraceCount: 212,
       status: "done",
       progressPercent: 100,
       finishedAt: Date.UTC(2026, 10, 14, 12, 51),
@@ -66,11 +68,17 @@ const forbidden = () =>
   );
 
 /** The server as the page reaches it, and the procedure and input of each call it received. */
-function server({ list }: { list: () => Response | Promise<Response> }) {
+function server({
+  list,
+  detail = { ...REQUESTS.requests[0], timeline: [] },
+}: {
+  list: () => Response | Promise<Response>;
+  detail?: unknown;
+}) {
   const calls: { path: string; input: unknown }[] = [];
   const answers: Record<string, () => Response | Promise<Response>> = {
     [LIST]: list,
-    [DETAIL]: () => answered({ ...REQUESTS.requests[0], timeline: [] }),
+    [DETAIL]: () => answered(detail),
     [SCOPE_GRAPH]: () => answered(ORGANIZATIONS),
   };
   const fetch: typeof globalThis.fetch = async (request) => {
@@ -111,11 +119,13 @@ function hostFor({ canRemove, organizationRole = "MEMBER", openRequestId }: Read
 
 function renderPage({
   list = () => answered(REQUESTS),
+  detail,
   ...reader
 }: Reader & {
   list?: () => Response | Promise<Response>;
+  detail?: unknown;
 }) {
-  const { calls, links } = server({ list });
+  const { calls, links } = server({ list, ...(detail !== undefined && { detail }) });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   renderWithDesignSystem(
     <traceApi.Provider client={traceApi.createClient({ links })} queryClient={queryClient}>
@@ -159,6 +169,59 @@ describe("given Ana, an admin, opens Settings, Data deletion", () => {
     renderPage({ canRemove: true });
 
     expect(await screen.findByText(BILLING_LINE_PAGE)).toBeInTheDocument();
+  });
+});
+
+describe("given a request filed with 5 traces of which 3 are erased so far", () => {
+  const erasing = {
+    ...REQUESTS.requests[0],
+    id: "erasure_000000abcd0043",
+    traceCount: 5,
+    filedTraceCount: 5,
+    erasedTraceCount: 3,
+    status: "erasing",
+    progressPercent: 60,
+    finishedAt: null,
+  };
+
+  /** @scenario "The record of a request names how many traces were filed and how many were erased" */
+  it("reads 3 of 5 erased in the history, and 5 filed and 3 erased on the record", async () => {
+    renderPage({
+      canRemove: true,
+      openRequestId: erasing.id,
+      list: () => answered({ requests: [erasing] }),
+      detail: { ...erasing, timeline: [] },
+    });
+
+    const row = within(await screen.findByTestId("erasure-request-row"));
+    expect(row.getByText("3 of 5 erased")).toBeInTheDocument();
+    const record = within(await screen.findByRole("dialog"));
+    expect(record.getByText("Traces filed").nextElementSibling).toHaveTextContent(/^5$/);
+    expect(record.getByText("Traces erased").nextElementSibling).toHaveTextContent(/^3$/);
+  });
+
+  /** @scenario "A request filed before the filed count was recorded shows only what is known" */
+  it("reads 3 erased in the history, and Not recorded for traces filed on the record and in the CSV", async () => {
+    const saved: Blob[] = [];
+    Object.assign(URL, {
+      createObjectURL: (blob: Blob) => `blob:${saved.push(blob)}`,
+      revokeObjectURL: () => void 0,
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => void 0);
+    const older = { ...erasing, filedTraceCount: null };
+    renderPage({
+      canRemove: true,
+      openRequestId: older.id,
+      list: () => answered({ requests: [older] }),
+      detail: { ...older, timeline: [] },
+    });
+
+    const row = within(await screen.findByTestId("erasure-request-row"));
+    expect(row.getByText("3 erased")).toBeInTheDocument();
+    const record = within(await screen.findByRole("dialog"));
+    expect(record.getByText("Traces filed").nextElementSibling).toHaveTextContent(/^Not recorded$/);
+    await userEvent.click(record.getByRole("button", { name: "CSV" }));
+    expect(await saved[0]?.text()).toMatch(/Traces filed,Not recorded/);
   });
 });
 

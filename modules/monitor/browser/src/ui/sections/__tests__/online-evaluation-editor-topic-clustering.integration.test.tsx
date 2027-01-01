@@ -69,6 +69,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         monitors: createApiFixture(
           {
             getAllForProject: { useQuery: () => answered([]) },
+            getPiiCheckTerms: { useQuery: () => ({ data: undefined, isError: false }) },
+            rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
             describeQuery: {
               useQuery: (input: DescribeInput, options: { enabled: boolean }) =>
                 answered(options.enabled ? describeStatement(input) : undefined),
@@ -82,6 +84,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
+            checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
             update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
             getCreationAllowance: { useQuery: () => answered(undefined) },
@@ -90,6 +93,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
           } as never,
           "monitorApi.evaluators",
+        ),
+        evaluationReviews: createApiFixture(
+          { getCorrections: { useQuery: () => answered(undefined) } } as never,
+          "monitorApi.evaluationReviews",
         ),
         evaluations: createApiFixture(
           {
@@ -187,7 +194,7 @@ function wrote(procedure: string) {
 describe("given a new online evaluation", () => {
   describe("when it runs at batch level", () => {
     /** @scenario "Topic clustering is offered at batch level" */
-    it("offers Topic clustering, says what it does, and asks for no model", async () => {
+    it("offers Topic clustering and asks for no model", async () => {
       renderNew();
       await pickLevel("Batch");
 
@@ -196,9 +203,7 @@ describe("given a new online evaluation", () => {
       expect(tile).toHaveTextContent("Topic clustering");
       await user().click(tile);
 
-      expect(screen.getByTestId("topics-body")).toHaveTextContent(
-        "Each window, the conversations it matched are grouped into topics, and each one is labelled with its topic.",
-      );
+      expect(tile).toHaveAttribute("aria-pressed", "true");
       expect(screen.queryByTestId("judge-body")).toBeNull();
       expect(screen.queryByText("Model", { selector: "label" })).toBeNull();
       expect(screen.queryByText("Topic clustering runs only at batch level.")).toBeNull();
@@ -278,7 +283,6 @@ describe("given a saved topic clustering evaluation", () => {
     await pause();
 
     expect(screen.getByTestId("engine-topics")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTestId("topics-body")).toBeInTheDocument();
     expect(screen.queryByTestId("saved-evaluator-body")).toBeNull();
   });
 
@@ -299,7 +303,6 @@ describe("given a saved topic clustering evaluation", () => {
 
     const daily = within(screen.getByTestId("batch-period")).getByText("Daily").closest("label");
     expect(daily).toHaveAttribute("data-state", "checked");
-    expect(screen.getByTestId("batch-hint")).toHaveTextContent(/^Every day at 14:37/);
     expect(screen.getByTestId("batch-hour")).toHaveDisplayValue("14:37");
 
     await user().click(screen.getByTestId("save-evaluation"));

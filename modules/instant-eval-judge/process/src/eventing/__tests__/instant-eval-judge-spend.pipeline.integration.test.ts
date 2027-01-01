@@ -32,6 +32,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { publicInstantEvalJudgeRouter } from "../../__tests__/support/instant-eval-judge-router.test-fakes.ts";
 import { MemoryInstantEvalRateLimiter } from "../../__tests__/support/instant-eval-rate-limiter.test-fakes.ts";
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import type { InstantEvalJudgeRepositories } from "../../repositories/instant-eval-judge.repositories.ts";
 import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
@@ -154,6 +155,7 @@ function spendCases(backend: Backend): void {
     const registered = eventing.register(live.pipeline);
     const limiter = MemoryInstantEvalRateLimiter.create();
     const judge = InstantEvalJudgeService.create({
+      flags: MemoryInstantEvalHostedSwitchesChannel.create(),
       decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
       repositories: { ...repositories, holds: MemoryInstantEvalJudgeHoldRepository.create() },
       limiter,

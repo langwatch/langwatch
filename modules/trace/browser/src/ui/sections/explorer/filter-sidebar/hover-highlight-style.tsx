@@ -16,7 +16,9 @@ export function escapeCssAttributeValue(s: string): string {
 }
 
 /**
- * Cross-component hover highlighter.
+ * Cross-component hover highlighter. Its selector quotes a member's data, so it is marked to stay
+ * out of session recordings.
+ * @see packages/browser-host/specs/product-analytics-masking.feature
  */
 export const HoverHighlightStyle: React.FC = () => {
   const facet = useFacetHoverStore((s) => s.hoveredFacet);
@@ -36,7 +38,7 @@ export const HoverHighlightStyle: React.FC = () => {
     ? `var(--chakra-colors-${palette}-muted)`
     : "var(--chakra-colors-border-emphasized)";
   return (
-    <style>{`
+    <style data-quotes-content>{`
       ${selectors.join(",\n      ")} {
         background-color: ${bg} !important;
         border-color: ${border} !important;

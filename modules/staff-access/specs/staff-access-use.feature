@@ -147,6 +147,13 @@ Feature: Using ops agent access
     Then each refusal wrote a trail row with its status and error code
 
   @integration
+  Scenario: A permission refused inside a handler shows as refused in the trail
+    Given a route that leaves a field's permission to its handler
+    When a staff key's call is refused that permission and the handler still answers 200
+    Then the call's one trail row holds the refusal's status and error code
+    And it does so when the answer had already started to stream
+
+  @integration
   Scenario: Every refused ops token call leaves exactly one trail row
     Given a redeemed ops token on ACME approved for "org.snapshot" only
     When it calls a function its approval did not name, an unknown or over-long name, or bad input
@@ -162,6 +169,13 @@ Feature: Using ops agent access
     When the call fails after its own trail row was written
     Then the caller is answered with the failure's status, and its error code unless the answer masks a server error as "internal_error"
     And each session it names holds exactly that one row, with that status and the failure's own error code
+
+  @unit
+  Scenario: A store that is not set up or does not answer is named to the caller
+    Given a function whose log, counter or trace store is not configured, or did not answer
+    When the refusal is rendered for the caller
+    Then it answers 503 with the error's own code and tips, and names the store or the reason
+    And it never answers a bare "internal_error"
 
   @integration
   Scenario: A refused call whose trail row cannot be written is answered as before

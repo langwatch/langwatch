@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,
+  resolveOrganizationMoveEndpoints,
 } from "../organization-copy.config.ts";
 import {
   assertDistinctCopyServers,
@@ -16,7 +17,7 @@ import {
 } from "../organization-copy.servers.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 
-const shared = { CLICKHOUSE_URL: "https://writer:s%40cret@shared.internal:8443/langwatch" };
+const shared = { CLICKHOUSE_URL: "https://writer:s%40cret@shared.invalid:8443/langwatch" };
 
 describe("given a staged route for the organization", () => {
   describe("when the copy resolves its endpoints", () => {
@@ -35,13 +36,80 @@ describe("given a staged route for the organization", () => {
         targetStaged: true,
         targetKind: "self-run",
         access: {
-          address: "shared.internal:9440",
+          address: "shared.invalid:9440",
           secure: true,
           user: "writer",
           password: "s@cret",
         },
       });
     });
+  });
+});
+
+describe("given a move while other organizations have routes of their own", () => {
+  const staged = "CLICKHOUSE_STAGED_URL__acme__org_1";
+  const resolve =
+    (
+      others: Record<string, string>,
+      move: { direction: "out" | "back"; isUndo?: boolean } = { direction: "out" },
+    ) =>
+    () =>
+      resolveOrganizationMoveEndpoints({
+        source: { ...shared, [staged]: "https://u:p%40ss@own.invalid:8443/lw", ...others },
+        organizationId: "org_1",
+        label: "acme",
+        ...move,
+      });
+
+  /** @scenario "A route to another organization's server starts no move" */
+  it.each([
+    ["CLICKHOUSE_URL__globex__org_2", "https://other:pw@OWN.invalid:8443/lw"],
+    ["CLICKHOUSE_STAGED_URL__globex__org_2", "https://own.invalid:8443/lw?compress=1"],
+    ["CLICKHOUSE_URL__globex__org_2", "http://own.invalid:8123/lw"],
+  ])("refuses the server and database that %s names, as %s", (variable, url) => {
+    expect(resolve({ [variable]: url })).toThrow(
+      `${staged} names the same server and database as ${variable}: each organization needs its own`,
+    );
+  });
+
+  /** @scenario "A route to another organization's server starts no move" */
+  it.each([
+    ["https://own.invalid:8443/default", "https://own.invalid:8443"],
+    ["https://own.invalid:8443/default", "http://own.invalid:8123/"],
+  ])("takes %s and %s for one database", (own, other) => {
+    expect(resolve({ [staged]: own, CLICKHOUSE_URL__globex__org_2: other })).toThrow(
+      `${staged} names the same server and database as CLICKHOUSE_URL__globex__org_2`,
+    );
+  });
+
+  /** @scenario "The routes of other organizations keep none from leaving or from an undo" */
+  it.each([
+    ["an undo", { direction: "out", isUndo: true }],
+    ["a move back", { direction: "back" }],
+  ] as const)("finds the servers of %s whatever the other routes are", (_what, move) => {
+    const others = {
+      CLICKHOUSE_URL__globex__org_2: "s3cret",
+      CLICKHOUSE_URL__initech__org_3: "https://own.invalid:8443/lw",
+    };
+
+    expect(resolve(others, move)()).toMatchObject({ staged: { database: "lw" } });
+  });
+
+  /** @scenario "A route to another organization's server starts no move" */
+  it("refuses to compare with a route it cannot read, and does not repeat its value", () => {
+    expect(resolve({ CLICKHOUSE_URL__globex__org_2: "s3cret" })).toThrow(
+      `CLICKHOUSE_URL__globex__org_2 is not a URL, so ${staged} cannot be compared with it`,
+    );
+  });
+
+  /** @scenario "A route to another organization's server starts no move" */
+  it("accepts another database or another host", () => {
+    const others = {
+      CLICKHOUSE_URL__globex__org_2: "https://own.invalid:8443/globex",
+      CLICKHOUSE_STAGED_URL__initech__org_3: "https://third.invalid:8443/lw",
+    };
+
+    expect(resolve(others)()).toMatchObject({ staged: { database: "lw" } });
   });
 });
 
@@ -53,7 +121,7 @@ describe("given the live route after cut-over", () => {
         source: {
           ...shared,
           CLICKHOUSE_URL__acme__org_1: "https://u:p@managed:8443/lw",
-          CLICKHOUSE_COPY_SOURCE_ADDRESS: "nlb.internal:9440",
+          CLICKHOUSE_COPY_SOURCE_ADDRESS: "nlb.invalid:9440",
         },
         organizationId: "org_1",
         label: "acme",
@@ -61,7 +129,7 @@ describe("given the live route after cut-over", () => {
 
       expect(endpoints).toMatchObject({
         targetStaged: false,
-        access: { address: "nlb.internal:9440" },
+        access: { address: "nlb.invalid:9440" },
       });
     });
   });
@@ -92,7 +160,7 @@ describe("given a route the copy cannot use", () => {
       ).toThrow(/under the label "acme", not "other"/);
       expect(
         resolve({
-          CLICKHOUSE_STAGED_URL__acme__org_1: "https://other:pw@shared.internal:8443/langwatch",
+          CLICKHOUSE_STAGED_URL__acme__org_1: "https://other:pw@shared.invalid:8443/langwatch",
         }),
       ).toThrow(/names the shared server$/);
       expect(resolve({})).not.toThrow(/cret/);
@@ -158,7 +226,7 @@ describe("given an organization whose live route was renamed to the retired one"
         source: {
           ...shared,
           CLICKHOUSE_RETIRED_URL__acme__org_1: "http://own:pw@managed:8123/lw",
-          CLICKHOUSE_COPY_SOURCE_ADDRESS: "managed-nlb.internal:9000",
+          CLICKHOUSE_COPY_SOURCE_ADDRESS: "managed-nlb.invalid:9000",
         },
         organizationId: "org_1",
         label: "acme",
@@ -167,7 +235,7 @@ describe("given an organization whose live route was renamed to the retired one"
       expect(endpoints).toMatchObject({
         sourceVariable: "CLICKHOUSE_RETIRED_URL__acme__org_1",
         sourceRetired: true,
-        access: { address: "managed-nlb.internal:9000", secure: false },
+        access: { address: "managed-nlb.invalid:9000", secure: false },
       });
     });
   });
@@ -199,7 +267,7 @@ describe("given a copy back the routes cannot place", () => {
         /under the label "acme", not "other"/,
       );
       expect(
-        resolve({ CLICKHOUSE_RETIRED_URL__acme__org_1: "https://shared.internal:8443/langwatch" }),
+        resolve({ CLICKHOUSE_RETIRED_URL__acme__org_1: "https://shared.invalid:8443/langwatch" }),
       ).toThrow(/names the shared server$/);
       // The stores still route by the live route under another label, so the retired one is stale.
       expect(
@@ -280,6 +348,33 @@ describe("given an organization whose server is declared managed", () => {
           CLICKHOUSE_STAGED_URL__acme__org_1: "http://own:pw@m:12/lw",
         }),
       ).toThrow(/not https/);
+    });
+  });
+
+  describe("when the server has an administrator", () => {
+    const admin = { CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:root@m:12/lw" };
+
+    /** @scenario "Tasks sign in to a managed server as its administrator" */
+    it("copies both ways as the administrator, and names the app's URL for the target", () => {
+      expect(
+        resolveOrganizationCopyEndpoints({
+          source: { ...staged, ...admin, CLICKHOUSE_COPY_TARGET_ADDRESS: "native.m:9440" },
+          ...organization,
+        }),
+      ).toMatchObject({
+        targetUrl: admin.CLICKHOUSE_ADMIN_URL__acme__org_1,
+        targetAppUrl: staged.CLICKHOUSE_STAGED_URL__acme__org_1,
+        access: { user: "admin", password: "root" },
+      });
+      expect(
+        resolveOrganizationCopyBackEndpoints({
+          source: { ...live, ...admin, CLICKHOUSE_COPY_SOURCE_ADDRESS: "native.m:9440" },
+          ...organization,
+        }),
+      ).toMatchObject({
+        sourceUrl: admin.CLICKHOUSE_ADMIN_URL__acme__org_1,
+        access: { user: "admin", password: "root" },
+      });
     });
   });
 

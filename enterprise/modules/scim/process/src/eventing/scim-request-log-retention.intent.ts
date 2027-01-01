@@ -29,10 +29,7 @@ export function runScimRequestLogRetention(deps: ScimRequestLogRetentionDeps): (
         before: startedAt - RETENTION_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "SCIM request log retention outbox retention failed",
-      );
+      logger.warn({ error }, "SCIM request log retention outbox retention failed");
     }
   };
 }

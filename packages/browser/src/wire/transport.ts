@@ -83,13 +83,25 @@ function uiFeatureApiLinks({
     fetch: send,
     headers: { [UI_BACKGROUND_READ_HEADER]: "1" },
   });
+  // A read whose input can outgrow a URL opts in with `context: { longInput: true }`: its input
+  // goes in the body of a POST, still limited in time as any read.
+  const longInputRouting = httpLink({
+    url,
+    fetch: readTimeoutFetch({ fetch: resend, isReadByPost: true }),
+    methodOverride: "POST",
+  });
   const httpRouting = splitLink({
     condition: (operation) => operation.context.keepalive === true,
     true: keepaliveRouting,
     false: splitLink({
       condition: (operation) => operation.context.background === true,
       true: backgroundRouting,
-      false: plainRouting,
+      false: splitLink({
+        condition: (operation) =>
+          operation.type === "query" && operation.context.longInput === true,
+        true: longInputRouting,
+        false: plainRouting,
+      }),
     }),
   });
 

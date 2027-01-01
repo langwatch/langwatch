@@ -1,3 +1,4 @@
+import { ClickHouseWritesHeldError } from "@langwatch/clickhouse-client";
 import { HandledError } from "@langwatch/handled-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -209,6 +210,58 @@ describe("OutboxDispatcherService capacity waits", () => {
 
       expect(report.dead).toEqual([]);
       expect((await messageOf(store)).nextAttemptAt - (T0 + 1)).toBeGreaterThanOrEqual(30_000);
+    });
+  });
+
+  describe("given an organization whose writes are held while it moves between servers", () => {
+    describe("when its message is delivered more often than it has attempts", () => {
+      /** @scenario "An outbox message for a held organization is released with no attempt used" */
+      it("offers it again within seconds, never retiring it or logging an attempt", async () => {
+        const held = new Error("the store refused", {
+          cause: new ClickHouseWritesHeldError("org_1"),
+        });
+        const dispatcher = new OutboxDispatcherService({
+          store,
+          handlers: { "worker-dispatch": vi.fn().mockRejectedValue(held) },
+          maxAttempts: 1,
+          random: () => 0.9,
+        });
+
+        const { dead, message } = await driveUntilSettled({ dispatcher, store, rounds: 5 });
+        const tenMinutes = T0 + 10 * 60_000;
+        await dispatcher.runOnce({ now: tenMinutes });
+
+        expect(dead).toEqual([]);
+        expect(message).toMatchObject({ status: "pending", attempts: 0 });
+        expect((await messageOf(store)).nextAttemptAt - tenMinutes).toBeLessThanOrEqual(2_000);
+        expect(
+          store.findFailedAttempts({
+            processName: message.processName,
+            projectId: message.projectId,
+            messageKey: MESSAGE_KEY,
+          }),
+        ).toEqual([]);
+      });
+    });
+  });
+
+  describe("given a message that failed six times before its organization's writes are held", () => {
+    /** @scenario "An outbox message for a held organization is released with no attempt used" */
+    it("offers it again within seconds, and not after the backoff of its failures", async () => {
+      const handler = vi.fn().mockRejectedValue(new ClickHouseWritesHeldError("org_1"));
+      for (let i = 0; i < 6; i++) handler.mockRejectedValueOnce(new Error("broken"));
+      const dispatcher = new OutboxDispatcherService({
+        store,
+        handlers: { "worker-dispatch": handler },
+        maxAttempts: 20,
+        random: () => 0.9,
+      });
+      await driveUntilSettled({ dispatcher, store, rounds: 6 });
+      const heldAt = (await messageOf(store)).nextAttemptAt + 1;
+
+      await dispatcher.runOnce({ now: heldAt });
+
+      expect((await messageOf(store)).nextAttemptAt - heldAt).toBeLessThanOrEqual(2_000);
     });
   });
 

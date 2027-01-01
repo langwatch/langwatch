@@ -66,7 +66,7 @@ describe("CheckupRows", () => {
       expect(email).toHaveTextContent("Fail");
       expect(email).toHaveTextContent("Set EMAIL_PROVIDER to smtp");
       expect(email.querySelector("a")?.getAttribute("href")).toBe(
-        "https://docs.langwatch.ai/self-hosting/configuration/email",
+        "https://langwatch.ai/docs/self-hosting/configuration/email",
       );
 
       const reach = screen.getByTestId("checkup-row-reach_connect_host");

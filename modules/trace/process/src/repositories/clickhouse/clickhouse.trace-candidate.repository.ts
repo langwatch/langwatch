@@ -1,6 +1,7 @@
 import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import {
   RESERVED_CAUSALITY_DEPTH,
+  type ThumbsDownTracesInput,
   type TraceCandidate,
   type TraceCandidatePageInput,
   type TraceCandidateRange,
@@ -15,7 +16,7 @@ import { chNumber, chString } from "./stored-span-row.mapper.ts";
 const candidateRowsSchema = z.array(
   z.object({ TraceId: chString, OccurredAtMs: chNumber, Conversation: z.string().nullable() }),
 );
-const blockedRowsSchema = z.array(z.object({ TraceId: chString }));
+const traceIdRowsSchema = z.array(z.object({ TraceId: chString }));
 const totalRowsSchema = z.array(z.object({ Total: chNumber }));
 
 /** A background read: it gives way to a member's page and never holds ClickHouse for long. */
@@ -119,6 +120,38 @@ export class ClickHouseTraceCandidateRepository extends TraceCandidateRepository
     return this.candidatesOf({ projectId, rows: await result.json() });
   }
 
+  async findThumbsDown({ projectId, from, to, limit }: ThumbsDownTracesInput): Promise<string[]> {
+    const client = await this.resolveClient(projectId);
+    const result = await client.query({
+      query: `
+        SELECT TraceId
+        FROM (
+          SELECT
+            TraceId,
+            StartTime AS VotedAt,
+            toFloat64OrNull(EventAttributes['event.metrics.vote']) AS Vote
+          FROM stored_spans
+          ARRAY JOIN "Events.Name" AS EventName, "Events.Attributes" AS EventAttributes
+          WHERE TenantId = {tenantId:String}
+            AND StartTime >= fromUnixTimestamp64Milli({from:Int64})
+            AND StartTime < fromUnixTimestamp64Milli({to:Int64})
+            AND SpanName = 'langwatch.track_event'
+            AND EventName = 'thumbs_up_down'
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+        )
+        WHERE Vote IS NOT NULL
+        GROUP BY TraceId
+        HAVING argMax(Vote, VotedAt) = -1
+        ORDER BY max(VotedAt) DESC, TraceId
+        LIMIT {limit:UInt32}
+      `,
+      query_params: { tenantId: projectId, from, to, limit },
+      format: "JSONEachRow",
+      clickhouse_settings: CANDIDATE_SETTINGS,
+    });
+    return traceIdRowsSchema.parse(await result.json()).map((row) => row.TraceId);
+  }
+
   private async candidatesOf({
     projectId,
     rows,
@@ -171,6 +204,6 @@ export class ClickHouseTraceCandidateRepository extends TraceCandidateRepository
       // A trace the ready index has never seen has no summary, so it is not read as blocked.
       idBound: { onMiss: "none" },
     });
-    return new Set(blockedRowsSchema.parse(await result.json()).map((row) => row.TraceId));
+    return new Set(traceIdRowsSchema.parse(await result.json()).map((row) => row.TraceId));
   }
 }

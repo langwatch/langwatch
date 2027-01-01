@@ -94,6 +94,33 @@ func TestLiveMeterNeverSumsSnapshots(t *testing.T) {
 	assert.False(t, ok, "a lower snapshot is ignored and nothing is owed")
 }
 
+// @scenario "An Azure Live session's stated seconds replace the gateway's clock"
+func TestLiveMeterTakesTheVendorsSecondsOverAnEstimate(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+
+	var unreported LiveMeter
+	unreported.Estimate(95)
+	unreported.Observe(92)
+	assert.InDelta(t, 92, unreported.Seconds(), 0)
+
+	var reported LiveMeter
+	reported.Estimate(95)
+	_, _ = reported.Pending(now, 0, true)
+	reported.Observe(92)
+	again, ok := reported.Pending(now, 0, true)
+	require.True(t, ok, "a report that was offered is sent as it was")
+	assert.InDelta(t, 95, again.Usage.AudioSeconds, 0)
+	reported.Ack()
+	_, ok = reported.Pending(now, 0, true)
+	assert.False(t, ok, "what was reported stays billed")
+
+	reported.Observe(97)
+	rest, ok := reported.Pending(now, 0, true)
+	require.True(t, ok)
+	assert.InDelta(t, 2, rest.Usage.AudioSeconds, 0)
+}
+
 func TestLiveMeterKeysTwoReportsInsideOneSecondApart(t *testing.T) {
 	t.Parallel()
 	var meter LiveMeter

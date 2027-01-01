@@ -145,6 +145,14 @@ export const usageCategoryCountSchema: UsageCategoryCountSchema =
   usageCategoryCountSchemaDefinition;
 export type UsageCategoryCount = z.infer<typeof usageCategoryCountSchema>;
 
+/** One project's distinct billable events of one kind on one UTC day (`YYYY-MM-DD`) of arrival. */
+export type BillableDayCount = Readonly<{
+  projectId: string;
+  category: UsageCategory;
+  day: string;
+  count: number;
+}>;
+
 /**
  * The usage page's month: each UTC day, each kind (`USAGE_CATEGORIES` order, zeros included) and
  * each project, busiest first. `days` and `byCategory` are null for a traces meter or a failed

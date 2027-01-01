@@ -12,7 +12,6 @@ import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type {
   EventingCommands,
   EventingParticipation,
-  PriorEventsRead,
   StaticPipelineDefinition,
 } from "@langwatch/eventing";
 import { ExperimentApi } from "@langwatch/experiment-contract";
@@ -137,7 +136,6 @@ import {
   type LangyGuidedOnboardingPipeline,
 } from "../eventing/langy-guided-onboarding.pipeline.ts";
 import { buildLangyMaintenancePipeline } from "../eventing/langy-maintenance.pipeline.ts";
-import { LangyConversationEventLogService } from "../features/conversation/services/langy-conversation-event-log.service.ts";
 import { LangyConversationUpdateService } from "../features/conversation/services/langy-conversation-update.service.ts";
 import { LangyConfirmationAnswersService } from "../features/delete-confirmation/services/langy-confirmation-answers.service.ts";
 import { LangyDeleteConfirmationService } from "../features/delete-confirmation/services/langy-delete-confirmation.service.ts";
@@ -170,11 +168,13 @@ import { LangyTurnSettlementWaiterService } from "../features/turn/services/lang
 import type { LangyTurnLocalWork } from "../features/turn/services/langy-turn-shared.service.ts";
 import { LangyTurnsBoundsService } from "../features/turn/services/langy-turns-bounds.service.ts";
 import { LangyUnattendedTurnService } from "../features/turn/services/langy-unattended-turn.service.ts";
+import { LangyTeamTurnMemberService } from "../features/ui-action/services/langy-team-turn-member.service.ts";
 import { LangyUiActionBackendService } from "../features/ui-action/services/langy-ui-action-backend.service.ts";
 import { LangyUiActionCatalogService } from "../features/ui-action/services/langy-ui-action-catalog.service.ts";
 import { LangyUiActionDoorService } from "../features/ui-action/services/langy-ui-action-door.service.ts";
 import { LangyUiActionExperimentBackendService } from "../features/ui-action/services/langy-ui-action-experiment-backend.service.ts";
 import { LangyUiActionPageService } from "../features/ui-action/services/langy-ui-action-page.service.ts";
+import { LangyUiActionReleaseService } from "../features/ui-action/services/langy-ui-action-release.service.ts";
 import { LangyUiActionSurfaceService } from "../features/ui-action/services/langy-ui-action-surface.service.ts";
 import { LangyUiActionService } from "../features/ui-action/services/langy-ui-action.service.ts";
 import type { LangyRepositories } from "../repositories/langy-repositories.registry.ts";
@@ -246,8 +246,6 @@ type LangyAppDependencies = {
   panelEgress: LangyPanelEgressService;
   /** The pipeline's senders, bound once the process registers it (§9). */
   conversationCommands: LangyConversationCommandSenders;
-  /** The conversation's own event log; bound only where the role holds a readable one. */
-  conversationEvents: LangyConversationEventLogService;
   /** The consume half of the pipeline: its folds, process manager and reactions. */
   conversationProcessing: EventingLangyConversationAdapter;
   /** langy_guided_onboarding, built once; its senders are bound when the process registers it. */
@@ -346,17 +344,11 @@ export class LangyModule implements LangyApiContract {
       bindings: setup.repositories.deleteConfirmations,
     });
     const commands = LangyConversationCommandSenders.create();
-    const conversationEvents = LangyConversationEventLogService.create();
     const workspace = LangyLocalWorkspaceService.create({
       users: setup.dependencies.users,
       github: setup.dependencies.github,
       projects: setup.dependencies.projects,
       modelProviders: setup.dependencies.modelProviders,
-    });
-    const callers = LangyRestCallerService.create({
-      featureFlags: setup.dependencies.featureFlags,
-      actors: setup.dependencies.users,
-      projects: setup.dependencies.projects,
     });
     const buffer = setup.repositories.tokenBuffer.open();
     const confirmationAnswers = LangyConfirmationAnswersService.create({
@@ -388,7 +380,17 @@ export class LangyModule implements LangyApiContract {
     const langy = adapter.build({
       ...composition,
       commands,
-      events: conversationEvents,
+      events: setup.repositories.conversationEvents,
+    });
+    const callers = LangyRestCallerService.create({
+      featureFlags: setup.dependencies.featureFlags,
+      actors: setup.dependencies.users,
+      projects: setup.dependencies.projects,
+      teamTurns: LangyTeamTurnMemberService.create({
+        bindings: setup.repositories.deleteConfirmations,
+        handoffs: setup.repositories.turnHandoff,
+        conversations: langy,
+      }),
     });
     const deleteConfirmations = LangyDeleteConfirmationService.create({
       confirmations: setup.repositories.deleteConfirmations,
@@ -492,7 +494,12 @@ export class LangyModule implements LangyApiContract {
     const uiActionDoor = LangyUiActionDoorService.create({
       callers,
       catalog,
+      releases: LangyUiActionReleaseService.create({
+        featureFlags: setup.dependencies.featureFlags,
+        projects: setup.dependencies.projects,
+      }),
       authz: setup.dependencies.authz,
+      confirmations: deleteConfirmations,
       actions: LangyUiActionService.create({
         uiActions: setup.repositories.uiActions,
         conversations: { getById: (args) => langy.getById(args) },
@@ -526,7 +533,7 @@ export class LangyModule implements LangyApiContract {
       ciFollowUps: LangyCiFollowUpService.create({
         pullRequests: setup.repositories.pullRequests,
         conversations: persistence.langyConversationState,
-        events: conversationEvents,
+        events: setup.repositories.conversationEvents,
         projects: setup.dependencies.projects,
         users: setup.dependencies.users,
         featureFlags: setup.dependencies.featureFlags,
@@ -583,7 +590,6 @@ export class LangyModule implements LangyApiContract {
       }),
       panelEgress: LangyPanelEgressService.create({ access, langy }),
       conversationCommands: commands,
-      conversationEvents,
       conversationProcessing,
       guidedOnboarding: {
         pipeline: buildLangyGuidedOnboardingPipeline(),
@@ -664,6 +670,7 @@ export class LangyModule implements LangyApiContract {
       credentials: {
         sessionKeys,
         teamKeys: dependencies.apiKeys,
+        teamKeyBindings: repositories.deleteConfirmations,
         virtualKeys: LangyVirtualKeyGatewayService.create({
           secrets: dependencies.secrets,
           gateway: dependencies.gateway,
@@ -737,14 +744,6 @@ export class LangyModule implements LangyApiContract {
     });
   }
 
-  /**
-   * Hands the conversation reads the pipeline's own event log. Only a draining role calls
-   * it: a turn's settlement is read from that log, and a sending role's log refuses reads.
-   */
-  connectConversationEventLog(read: PriorEventsRead): void {
-    this.dependencies.conversationEvents.connect(read);
-  }
-
   /** The pipeline `langy_guided_onboarding` registers, built once by {@link create}. */
   guidedOnboardingPipeline(): LangyGuidedOnboardingPipeline {
     return this.dependencies.guidedOnboarding.pipeline;
@@ -792,7 +791,7 @@ export class LangyModule implements LangyApiContract {
   }
 
   listUiActions(
-    input: langyContractModule.LangyKeyCaller,
+    input: langyContractModule.LangyUiActionsListInput,
   ): Promise<langyContractModule.LangyUiActionsListed> {
     return this.dependencies.uiActionDoor.list(input);
   }

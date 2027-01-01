@@ -139,7 +139,7 @@ beforeAll(async () => {
   });
   ch = createClient({
     url: endpoint.url,
-    clickhouse_settings: { date_time_input_format: "best_effort" },
+    clickhouse_settings: { ...endpoint.settings, date_time_input_format: "best_effort" },
   });
   clickhouse = await readyIdIndexedClientDouble({
     indexes: GATEWAY_ID_INDEXES,

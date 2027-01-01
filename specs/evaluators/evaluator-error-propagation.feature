@@ -18,8 +18,8 @@ Feature: Evaluator error details reach the UI
 
   @integration @unimplemented
   Scenario: langevals returns status=error with a detail message
-    Given a monitor configured for azure/content_safety
-    And the Azure Safety provider is configured with an endpoint that rejects the request
+    Given a monitor configured for ragas/faithfulness
+    And its model provider is configured with an endpoint that rejects the request
     When the pipeline executes the monitor for a trace
     Then the emitted EvaluationReportedEvent has status "error"
     And the emitted event carries the real failure message in the error field

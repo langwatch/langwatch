@@ -121,6 +121,7 @@ function workerOver(
   const check = runLwqlReconvergence({
     probe: () => Promise.resolve("config_store"),
     refreshAnswer: () => Promise.resolve(),
+    keepReaderProfile: () => Promise.resolve(),
     converge,
     findDrift: () => world.findDrift(),
     convergeAppOwned: () => world.convergeAppOwned(),
@@ -168,6 +169,7 @@ function fleet({
     runLwqlReconvergence({
       probe: () => Promise.resolve("config_store"),
       refreshAnswer: () => Promise.resolve(),
+      keepReaderProfile: () => Promise.resolve(),
       converge: () => Promise.resolve(),
       findDrift: async () => (world.converged ? healthy : { ...staleEngineTable, postgres }),
       convergeAppOwned: (half) =>
@@ -203,6 +205,7 @@ async function checkWithSilentRedis(drift: LwqlAppOwnedDrift, convergeFails: boo
     const done = runLwqlReconvergence({
       probe: () => Promise.resolve("config_store"),
       refreshAnswer: () => Promise.resolve(),
+      keepReaderProfile: () => Promise.resolve(),
       converge: () => Promise.resolve(),
       findDrift: () => Promise.resolve(drift),
       convergeAppOwned: () => (convergeFails ? Promise.reject(unconfirmed()) : Promise.resolve()),
@@ -305,6 +308,7 @@ describe("given a check over the app-owned objects", () => {
       await runLwqlReconvergence({
         probe: () => Promise.resolve("config_store"),
         refreshAnswer: () => Promise.resolve(),
+        keepReaderProfile: () => Promise.resolve(),
         converge,
         findDrift: () => Promise.resolve(drift),
         convergeAppOwned,
@@ -322,6 +326,7 @@ describe("given a check over the app-owned objects", () => {
       await runLwqlReconvergence({
         probe: () => Promise.resolve("config_store"),
         refreshAnswer: () => Promise.resolve(),
+        keepReaderProfile: () => Promise.resolve(),
         converge: () => Promise.resolve(),
         findDrift: () => Promise.reject(new Error("ECONNREFUSED")),
         convergeAppOwned,
@@ -516,6 +521,7 @@ describe("given a check over the app-owned objects", () => {
       await runLwqlReconvergence({
         probe: () => Promise.resolve("config_store"),
         refreshAnswer: () => Promise.resolve(),
+        keepReaderProfile: () => Promise.resolve(),
         converge: () => Promise.resolve(),
         findDrift: () => Promise.resolve(drift),
         convergeAppOwned: async (half) => {
@@ -548,6 +554,7 @@ describe("given a check over the app-owned objects", () => {
       const check = runLwqlReconvergence({
         probe: () => Promise.resolve("config_store"),
         refreshAnswer: () => Promise.resolve(),
+        keepReaderProfile: () => Promise.resolve(),
         converge: () => Promise.resolve(),
         findDrift: () =>
           Promise.resolve({
@@ -585,6 +592,7 @@ describe("given a check over the app-owned objects", () => {
         convergeAppOwned: () => Promise.resolve(),
         fillKeyMap: () => Promise.resolve(),
         refreshAnswer: () => Promise.resolve(),
+        keepReaderProfile: () => Promise.resolve(),
         unconfirmedSince: MemoryLwqlUnconfirmedSinceRepository.create(),
       })(wakeOnce);
 
@@ -646,6 +654,7 @@ describe("given a check over the app-owned objects", () => {
       const check = runLwqlReconvergence({
         probe,
         refreshAnswer: () => Promise.resolve(),
+        keepReaderProfile: () => Promise.resolve(),
         converge: () => Promise.resolve(),
         findDrift: () => Promise.resolve(healthy),
         convergeAppOwned: () => Promise.resolve(),
@@ -663,6 +672,7 @@ describe("given a check over the app-owned objects", () => {
       const deps = {
         probe: vi.fn(() => Promise.resolve<LwqlAccessModelOwner>("none")),
         refreshAnswer: vi.fn(() => Promise.resolve()),
+        keepReaderProfile: () => Promise.resolve(),
         converge: vi.fn(() => Promise.resolve()),
         findDrift: vi.fn(() =>
           Promise.resolve<LwqlAppOwnedDrift>({
@@ -717,6 +727,7 @@ describe("given the pipeline's check, delivered by its outbox", () => {
       app: {
         probeLwqlAccessModelOwner: () => Promise.resolve("config_store"),
         refreshLwqlAccessModelAnswer: () => Promise.resolve(),
+        keepLwqlReaderProfile: () => Promise.resolve(),
         convergeLwqlAccessModel: () => Promise.resolve(),
         findLwqlAppOwnedDrift: () => Promise.resolve(drifts.shift() ?? healthy),
         convergeLwqlAppOwnedObjects: () => Promise.resolve(),
@@ -828,6 +839,7 @@ describe("given the SQL-mode owner probe", () => {
       done: runLwqlReconvergence({
         probe,
         refreshAnswer: () => Promise.resolve(),
+        keepReaderProfile: () => Promise.resolve(),
         converge,
         findDrift: () => Promise.resolve(healthy),
         convergeAppOwned: () => Promise.resolve(),
@@ -862,6 +874,7 @@ describe("given the SQL-mode owner probe", () => {
     await runLwqlReconvergence({
       probe: () => Promise.resolve("none"),
       refreshAnswer: () => Promise.resolve(),
+      keepReaderProfile: () => Promise.resolve(),
       converge,
       findDrift: () => Promise.resolve(healthy),
       convergeAppOwned: () => Promise.resolve(),
@@ -895,14 +908,17 @@ describe("given the check stores the access model's answer", () => {
     refreshAnswer,
     probe = () => Promise.resolve("config_store"),
     converge = () => Promise.resolve(),
+    keepReaderProfile = () => Promise.resolve(),
   }: {
     refreshAnswer: () => Promise<void>;
+    keepReaderProfile?: () => Promise<void>;
     probe?: () => Promise<LwqlAccessModelOwner>;
     converge?: () => Promise<void>;
   }) {
     return runLwqlReconvergence({
       probe,
       refreshAnswer,
+      keepReaderProfile,
       converge,
       findDrift: () => Promise.resolve(healthy),
       convergeAppOwned: () => Promise.resolve(),
@@ -910,6 +926,23 @@ describe("given the check stores the access model's answer", () => {
       unconfirmedSince: MemoryLwqlUnconfirmedSinceRepository.create(),
     })(wakeOnce);
   }
+
+  describe("when an older release wrote the reader's profile again", () => {
+    /** @scenario "The reader's profile gets the setting back after another version wrote it" */
+    it("looks at the profile at every check of a model written through SQL, and at no other", async () => {
+      const owners: LwqlAccessModelOwner[] = ["sql_store", "sql_store", "config_store", "none"];
+      const keepReaderProfile = vi.fn(() => Promise.resolve());
+      for (const owner of owners) {
+        await checkOver({
+          refreshAnswer: () => Promise.resolve(),
+          probe: () => Promise.resolve(owner),
+          keepReaderProfile,
+        });
+      }
+
+      expect(keepReaderProfile).toHaveBeenCalledTimes(2);
+    });
+  });
 
   describe("when the server holds a provisioned access model", () => {
     /** @scenario "Each reconvergence check stores the access model's answer for its server" */

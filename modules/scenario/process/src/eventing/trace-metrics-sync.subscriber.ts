@@ -8,9 +8,11 @@ import {
 } from "@langwatch/scenario-contract";
 import {
   BLANK_TRACE_ID_SKIPPED,
+  spanReceivedEventDataSchema,
   traceAddressingOf,
   type TraceSummaryData,
 } from "@langwatch/trace-contract";
+import { z } from "zod";
 
 const logger = createLogger("langwatch:simulation-processing:trace-metrics-sync");
 
@@ -71,6 +73,51 @@ export function createTraceMetricsSyncSubscriber(
 /** Main's 60s settle window on trace's span events, keyed per trace. */
 export const TRACE_SPAN_METRICS_SETTLE_MS = 60_000;
 
+/** The later pass, for a remote agent's spans that carry no run id and miss the first settle. */
+export const TRACE_SPAN_METRICS_LATE_MS = 600_000;
+
+/** The attribute that names a simulation run, on a span or on its resource. */
+const SCENARIO_RUN_ATTRIBUTE = "scenario.run_id";
+
+const { span, resource } = spanReceivedEventDataSchema.shape;
+
+/**
+ * The attributes of span_received the marker is looked for in. What does not parse reads as
+ * undefined, so a job queued with another shape of data is still handled.
+ */
+export const scenarioTraceSpanSchema = z.object({
+  span: span.pick({ attributes: true }).optional().catch(undefined),
+  resource: resource.unwrap().pick({ attributes: true }).nullish().catch(undefined),
+});
+
+type SpanAttributes = NonNullable<z.output<typeof scenarioTraceSpanSchema>["span"]>["attributes"];
+
+/** Whether the attributes set `name`, written flat or as nested key values. */
+function setsAttribute({
+  attributes,
+  name,
+}: {
+  attributes: SpanAttributes;
+  name: string;
+}): boolean {
+  return attributes.some(({ key, value }) => {
+    if (key === name) return Object.values(value).some((set) => (set ?? "") !== "");
+    if (!value.kvlistValue || !name.startsWith(`${key}.`)) return false;
+    return setsAttribute({
+      attributes: value.kvlistValue.values,
+      name: name.slice(key.length + 1),
+    });
+  });
+}
+
+/** Admits a span that names a simulation run, or one whose attributes cannot be read. */
+export function carriesScenarioRunMarker(data: z.output<typeof scenarioTraceSpanSchema>): boolean {
+  if (!data.span || data.resource === undefined) return true;
+  return [data.span.attributes, data.resource?.attributes ?? []].some((attributes) =>
+    setsAttribute({ attributes, name: SCENARIO_RUN_ATTRIBUTE }),
+  );
+}
+
 export interface TraceSpanMetricsSyncDeps {
   findSummary: (input: {
     projectId: string;
@@ -82,7 +129,7 @@ export interface TraceSpanMetricsSyncDeps {
 
 /** Only simulation traces with something to aggregate; role metrics are derived on compute. */
 export function hasSimulationMetrics(summary: TraceSummaryData): boolean {
-  if (!summary.attributes["scenario.run_id"]) return false;
+  if (!summary.attributes[SCENARIO_RUN_ATTRIBUTE]) return false;
   return !(summary.spanCount === 0 && summary.totalCost === null);
 }
 
@@ -106,7 +153,7 @@ export function createTraceSpanMetricsSyncHandler(
       occurredAtMs: occurredAt,
     });
     if (!summary || !hasSimulationMetrics(summary)) return;
-    const scenarioRunId = summary.attributes["scenario.run_id"];
+    const scenarioRunId = summary.attributes[SCENARIO_RUN_ATTRIBUTE];
     if (!scenarioRunId) return;
     logger.debug({ traceId, tenantId, scenarioRunId }, "Trace settled; computing run metrics");
     await deps.computeRunMetrics({ tenantId, scenarioRunId, traceId, retryCount: 0, occurredAt });

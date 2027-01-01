@@ -17,38 +17,52 @@ import {
 } from "@langwatch/monitor-contract";
 import { OpsApi } from "@langwatch/ops-contract";
 import { isHeldTenantFailed } from "@langwatch/system-migrations";
+import { giveClockBack, moveClockOn } from "@langwatch/test-harness/test-clock";
 import { nowInstant } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   bootIsolatedLiveWorker,
   liveStoresConfigured,
-  type LiveWorker,
+  type IsolatedLiveWorker,
 } from "./worker-live.fixture.ts";
 import {
   EVALUATOR_STEP,
   MONITOR_STEP,
   REDIS_DB_INDEX,
-  LANGUAGE_DETECTION_TYPE,
   PII_TYPE,
+  RETIRED_STEP,
   LICENCE_ANSWER_KEPT_MS,
   LICENCE_KEYS,
+  NORMAL_MODEL,
   enterpriseLicence,
+  runStep,
+  seedLanguageCheck,
   seedPreviousRelease,
+  storedLanguageCheck,
   tenantRecord,
   runBothSteps,
   ledgerStatuses,
 } from "./worker-online-evaluations-move.fixture.ts";
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const ENGINE_LEFT_REASONS: readonly string[] = EVALUATOR_ENGINE_MOVE_LEFT_REASONS;
+
+/** A RAGAS check keeps its id, which LangWatch answers itself: there is no move to report. */
+function isEngineExplained({
+  engine,
+  checkTypeBefore,
+}: MonitorMoveReport["items"][number]): boolean {
+  if (engine === null) return checkTypeBefore.startsWith("ragas/");
+  if (engine.outcome === "left") return ENGINE_LEFT_REASONS.includes(engine.reason ?? "");
+  return Boolean(engine.after?.engineKind);
+}
 
 describe.skipIf(!liveStoresConfigured)(
   "given a self-hosted install upgrading from the previous release",
   () => {
-    let worker: LiveWorker | undefined;
+    let worker: IsolatedLiveWorker | undefined;
     let seeded: Awaited<ReturnType<typeof seedPreviousRelease>>;
     let first: Awaited<ReturnType<typeof runBothSteps>>;
-    let lastPassAt = 0;
 
     beforeAll(async () => {
       worker = await bootIsolatedLiveWorker({
@@ -59,21 +73,21 @@ describe.skipIf(!liveStoresConfigured)(
           PII_REDACTION_MODEL_ENDPOINT: "http://127.0.0.1:9/pii",
         },
       });
-      seeded = await seedPreviousRelease(worker.application);
+      seeded = await seedPreviousRelease(worker);
       first = await runBothSteps({
         application: worker.application,
         organizationId: seeded.organizationId,
       });
-      lastPassAt = Date.now();
     }, 600_000);
 
     afterAll(async () => {
       await worker?.close();
+      giveClockBack();
     });
 
     describe("when an operator runs both online evaluation move steps", () => {
       /** @scenario "Every langevals online evaluation is moved or left with a reason on upgrade" */
-      it("moves every evaluator or leaves it with a reason, and every query maps or is left", () => {
+      it("moves every evaluator or leaves it with a reason, and every query maps or is left", async () => {
         const waits = first.report.items.some(
           ({ engine }) =>
             engine?.reason != null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(engine.reason),
@@ -82,36 +96,31 @@ describe.skipIf(!liveStoresConfigured)(
         expect(first.status).toBe("migrated");
         expect(first.record.heldReason).toBeUndefined();
         expect(first.report.held).toEqual([]);
-        expect(first.report.items).toHaveLength(seeded.types.length + 4);
-        expect(new Set(first.report.items.map((item) => item.checkTypeBefore))).toEqual(
-          new Set(seeded.types),
-        );
-        const engineLeftReasons: readonly string[] = EVALUATOR_ENGINE_MOVE_LEFT_REASONS;
+        const checks = Object.values(seeded.languageChecks).map(({ monitorId }) => monitorId);
+        expect(first.report.items).toHaveLength(seeded.types.length + 4 + checks.length);
+        const others = first.report.items.filter(({ monitorId }) => !checks.includes(monitorId));
+        expect(new Set(others.map((item) => item.checkTypeBefore))).toEqual(new Set(seeded.types));
         const queryLeftReasons: readonly string[] = MONITOR_QUERY_MOVE_LEFT_REASONS;
         const unexplained = first.report.items.filter((item) => {
-          const engine = item.engine;
-          const engineExplained =
-            item.checkTypeBefore === LANGUAGE_DETECTION_TYPE
-              ? engine === null
-              : engine !== null &&
-                (engine.outcome === "left"
-                  ? engineLeftReasons.includes(engine.reason ?? "")
-                  : Boolean(engine.after?.engineKind));
           const queryExplained =
             item.query.outcome === "left"
               ? queryLeftReasons.includes(item.query.reason ?? "")
               : ["mapped", "already_has_query"].includes(item.query.outcome);
-          return !engineExplained || !queryExplained || !item.enabled;
+          return !isEngineExplained(item) || !queryExplained || !item.enabled;
         });
         expect(unexplained.map((item) => item.checkTypeBefore)).toEqual([]);
-        expect(
-          first.report.items.filter((item) => item.checkTypeBefore === LANGUAGE_DETECTION_TYPE),
-        ).toMatchObject([
-          { checkTypeAfter: LANGUAGE_DETECTION_TYPE, enabled: true, query: { outcome: "mapped" } },
-        ]);
-        const judges = first.report.items.filter(
-          (item) => item.checkTypeBefore === "langevals/llm_boolean",
+        const ragas = others.filter((item) => item.checkTypeBefore.startsWith("ragas/"));
+        expect(ragas.map((item) => item.engine)).toEqual(ragas.map(() => null));
+        expect(ragas.map((item) => item.checkTypeAfter)).toEqual(
+          ragas.map((item) => item.checkTypeBefore),
         );
+        expect(ragas).toHaveLength(11);
+        const stored = await worker?.application
+          .service(MonitorApi)
+          .list({ projectId: seeded.projectId });
+        expect(stored?.map(({ checkType }) => checkType)).toContain(PII_TYPE);
+        expect(stored?.filter(({ enabled }) => !enabled)).toEqual([]);
+        const judges = others.filter((item) => item.checkTypeBefore === "langevals/llm_boolean");
         expect(
           judges.filter((item) => item.query.outcome === "left").map((item) => item.query.reason),
         ).toEqual(expect.arrayContaining(["conversation_idle_timeout_missing", "not_online"]));
@@ -120,6 +129,36 @@ describe.skipIf(!liveStoresConfigured)(
           judges.filter((item) => item.query.statement === MONITOR_MOVED_CONVERSATION_QUERY),
         ).toHaveLength(1);
       });
+
+      /** @scenario "Every langevals online evaluation is moved or left with a reason on upgrade" */
+      it.each(["Dutch", "French"] as const)(
+        "makes the %s language check a question that names it",
+        async (language) => {
+          const application = worker?.application;
+          if (!application) throw new Error("the worker did not boot");
+          const { projectId } = seeded;
+          const check = seeded.languageChecks[language];
+
+          expect(
+            first.report.items.find(({ monitorId }) => monitorId === check.monitorId),
+          ).toMatchObject({
+            checkTypeAfter: "langevals/llm_boolean",
+            enabled: true,
+            // The evaluator step, or the worker's own pass, may have moved it before this one.
+            engine: {
+              outcome: expect.stringMatching(/^(moved|already_moved)$/),
+              after: { engineKind: "llm_judge" },
+            },
+            query: { outcome: "mapped" },
+          });
+          expect(await storedLanguageCheck({ application, projectId, check })).toEqual({
+            checkType: "langevals/llm_boolean",
+            evaluatorType: "langevals/llm_boolean",
+            model: NORMAL_MODEL,
+            prompt: expect.stringContaining(`The right language is ${language}.`),
+          });
+        },
+      );
 
       /** @scenario "A second pass of both online evaluation move steps changes nothing" */
       it("changes nothing on a second pass", async () => {
@@ -130,7 +169,6 @@ describe.skipIf(!liveStoresConfigured)(
         const before = await monitors();
 
         const second = await runBothSteps({ application, organizationId: seeded.organizationId });
-        lastPassAt = Date.now();
         const recomputed = await application
           .service(MonitorApi)
           .moveToQueries({ organizationId: seeded.organizationId, dryRun: false });
@@ -150,6 +188,36 @@ describe.skipIf(!liveStoresConfigured)(
           );
         expect(versionsAfter(recomputed)).toEqual(versionsAfter(first.report));
       });
+    });
+
+    describe("when a language check is still unmoved after both steps finished", () => {
+      /** @scenario "Language checks move in an organization that finished both steps before" */
+      it("is moved, with its language, by the step for retired evaluators", async () => {
+        const application = worker?.application;
+        if (!application) throw new Error("the worker did not boot");
+        const { organizationId, projectId } = seeded;
+        const parameters = { check_for: "output_matches_language", expected_language: "FR" };
+        const check = await seedLanguageCheck({
+          application,
+          projectId,
+          name: "Left by the earlier release",
+          parameters,
+        });
+
+        await runStep({
+          ops: application.service(OpsApi),
+          organizationId,
+          step: RETIRED_STEP,
+        });
+
+        expect(await storedLanguageCheck({ application, projectId, check })).toMatchObject({
+          checkType: "langevals/llm_boolean",
+          evaluatorType: "langevals/llm_boolean",
+          prompt: expect.stringContaining("The right language is French."),
+        });
+        const record = await tenantRecord({ application, step: RETIRED_STEP, organizationId });
+        expect(record.heldReason ?? null).toBeNull();
+      }, 240_000);
     });
 
     describe("when the only evaluations left wait on the install", () => {
@@ -186,7 +254,7 @@ describe.skipIf(!liveStoresConfigured)(
         await application
           .service(LicensingApi)
           .validateAndStoreLicense({ organizationId, licenseKey: enterpriseLicence() });
-        await sleep(Math.max(0, lastPassAt + LICENCE_ANSWER_KEPT_MS - Date.now()));
+        moveClockOn({ ms: LICENCE_ANSWER_KEPT_MS });
         const after = await runBothSteps({ application, organizationId });
         const evaluatorRecord = await tenantRecord({
           application,

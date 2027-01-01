@@ -10,14 +10,16 @@ import {
   redactSecretFragments,
   getEvaluatorDataForParams,
   getEvaluatorIncludingCustom,
+  paidBeforeFailureOf,
   type EvaluationApi,
   type EvaluationDispatchData,
   type EvaluatorIncludingCustom,
 } from "@langwatch/evaluation-contract";
-import type {
-  EvaluationResult,
-  EvaluatorTypes,
-  SingleEvaluationResult,
+import {
+  type EvaluationResult,
+  type EvaluatorTypes,
+  isLlmJudgeEvaluator,
+  type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type {
   DatasetEvaluationInput,
@@ -98,6 +100,9 @@ export class ExperimentDatasetEvaluationService {
         data,
         evaluatorType: checkType,
         settings: (monitor?.parameters as Record<string, unknown> | undefined) ?? {},
+        ...(monitor?.evaluatorId && isLlmJudgeEvaluator(checkType)
+          ? { evaluatorId: monitor.evaluatorId, evaluatorVersion: monitor.evaluatorVersion }
+          : {}),
         verdictEngine: monitor?.verdictEngine ?? null,
       }),
     );
@@ -178,6 +183,7 @@ async function runOrReportInternalError(
       error_type: "INTERNAL_ERROR",
       details: error instanceof Error ? error.message : "Internal error",
       traceback: [],
+      ...paidBeforeFailureOf(error),
     };
   }
   // A provider error can quote the key it refused; the row and the answer keep none of it.

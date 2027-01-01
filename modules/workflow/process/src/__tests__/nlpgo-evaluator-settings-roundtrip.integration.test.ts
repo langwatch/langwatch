@@ -10,6 +10,7 @@ import { hasGo, type NlpgoSubprocess, startNlpgoSubprocess } from "@langwatch/te
 import {
   mergeLocalConfigsIntoDsl,
   type Component,
+  type Evaluator,
   type Field,
   type StudioNode,
 } from "@langwatch/workflow-contract";
@@ -120,8 +121,8 @@ const inlineEvaluatorNode = (): Component => ({
   parameters: settingsAsParameters(CANVAS_SETTINGS),
 });
 
-/** The company a competitor evaluator defends, as the panel wrote it. */
-const COMPETITOR_SLUG = "langevals/competitor_llm";
+/** The company a competitor evaluator defends, as the panel wrote it; the id is a retired one. */
+const COMPETITOR_SLUG: string = "langevals/competitor_llm";
 const COMPETITOR_SETTINGS = {
   model: "openai/gpt-5-mini",
   name: "ACME Corp",
@@ -136,7 +137,7 @@ const COMPETITOR_SETTINGS = {
 const competitorEvaluatorNode = (): Component => ({
   cls: "LangWatchEvaluator",
   name: "Competitor judge",
-  evaluator: COMPETITOR_SLUG,
+  evaluator: COMPETITOR_SLUG as Evaluator["evaluator"],
   inputs: [{ identifier: "output", type: "str" }],
   outputs: [{ identifier: "passed", type: "bool" }],
   parameters: settingsAsParameters(COMPETITOR_SETTINGS),

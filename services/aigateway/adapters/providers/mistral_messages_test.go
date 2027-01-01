@@ -72,6 +72,7 @@ func TestMistral_MessagesRefuseUnreadableAttachments(t *testing.T) {
 		require.ErrorAs(t, err, &refusal)
 		assert.Equal(t, http.StatusBadRequest, refusal.StatusCode)
 		assert.Equal(t, "invalid_request_error", gjson.GetBytes(refusal.Body, "error.type").String())
+		assert.True(t, domain.IsNotDialed(err), "a refusal before dialing never counts for the slot")
 	})
 }
 

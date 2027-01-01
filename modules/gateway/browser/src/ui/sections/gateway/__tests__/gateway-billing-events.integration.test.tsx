@@ -53,6 +53,7 @@ const SPEND_ROW = {
   tokensCacheWrite: 0,
   tokensReasoning: 0,
   costUsd: "0.004200",
+  rateVersion: "catalog:gpt-5",
   status: "confirmed" as const,
   errorClass: "",
   httpStatus: 200,
@@ -98,6 +99,46 @@ describe("BillingEventsPage", () => {
     expect(table).toHaveTextContent("$0.0042");
     const link = screen.getByRole("link", { name: /req_/ });
     expect(link).toHaveAttribute("href", "/acme-project/traces/trace_1");
+  });
+
+  /** @scenario A ledger row with no known cost says so */
+  it("shows a cost that is not known in words, never as zero dollars", () => {
+    listQuery.mockReturnValue({
+      data: {
+        rows: [
+          {
+            ...SPEND_ROW,
+            gatewayRequestId: "req_unreported",
+            status: "settled",
+            costUsd: "0",
+            rateVersion: "",
+            tokensInput: 0,
+            tokensOutput: 0,
+            tokensCacheRead: 0,
+          },
+          {
+            ...SPEND_ROW,
+            gatewayRequestId: "req_unpriced",
+            costUsd: "0",
+            rateVersion: "unpriced:catalog",
+          },
+        ],
+        nextCursor: null,
+        virtualKeyNames: {},
+        clickHouseDisabled: false,
+      },
+      isLoading: false,
+      isFetching: false,
+    });
+    renderPage();
+
+    const [, unreported, unpriced] = screen.getAllByRole("row");
+    expect(unreported).toHaveTextContent("Not known");
+    expect(unreported).toHaveTextContent("Not reported");
+    expect(unreported).toHaveTextContent("cost not known");
+    expect(unpriced).toHaveTextContent("Not known");
+    expect(unpriced).toHaveTextContent("120 in / 40 out");
+    expect(screen.getByTestId("billing-events-table")).not.toHaveTextContent("$0");
   });
 
   /** @scenario Changing a ledger filter resets pagination */

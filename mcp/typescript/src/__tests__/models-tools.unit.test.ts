@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { initConfig } from "../config.ts";
+import { initConfig, runWithConfig } from "../config.ts";
 import { handleGetCredits } from "../tools/get-credits.ts";
 import { handleListLangWatchModels } from "../tools/list-langwatch-models.ts";
 
@@ -198,6 +198,31 @@ describe("LangWatch models MCP tools", () => {
         status: 400,
         code: "project_required",
       });
+    });
+  });
+
+  describe("when a hosted API key session lists LangWatch models", () => {
+    /** @scenario "platform_list_models asks the platform in a hosted session's project" */
+    it("asks the platform's models route with the key and the session's project", async () => {
+      mockFetch.mockResolvedValueOnce(json({ object: "list", data: MODELS }));
+      const hosted = {
+        apiKey: "sk-lw-several",
+        endpoint: "https://app.langwatch.ai",
+        projectId: "project_support",
+        hosted: true,
+      };
+
+      const result = await runWithConfig(hosted, () => handleListLangWatchModels());
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(String(mockFetch.mock.calls[0]![0])).toBe(
+        "https://app.langwatch.ai/api/gateway/v1/langwatch-models",
+      );
+      expect(headersOf(mockFetch.mock.calls[0]!).get("x-auth-token")).toBe("sk-lw-several");
+      expect(headersOf(mockFetch.mock.calls[0]!).get("x-project-id")).toBe("project_support");
+      expect(result).toContain("## langwatch/instant-preview");
+      expect(result).toContain("with an API key bound to one project that holds models:call");
+      expect(result).not.toContain("same API key");
     });
   });
 

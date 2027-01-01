@@ -202,7 +202,9 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
 
       expect(fixture.mintTeamTurnKey).toHaveBeenCalledWith({
         projectId: "project-1",
+        organizationId: "organization-1",
         userId: "user-1",
+        conversation: { id: expect.any(String), turnId: expect.any(String) },
         team: "member",
       });
       expect(fixture.mint).not.toHaveBeenCalled();

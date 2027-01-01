@@ -95,8 +95,8 @@ Feature: The live gateway matrix seeds its own control plane
     And a refused exchange exports no token and warns, so the cell skips
 
   @unimplemented
-  Scenario: A run on main drives every cell with credentials against the seeded stack
+  Scenario: A nightly run drives every cell with credentials against the seeded stack
     Given the matrix secrets hold provider credentials
-    When gateway-matrix runs on main
+    When the nightly runs gateway-matrix
     Then every cell whose provider has credentials sends a real request through the gateway
     And its trace lands in the seeded project with a cost

@@ -7,8 +7,9 @@ Feature: Observability ops functions
   writes the PromQL; no caller text reaches Prometheus. Grafana's alert rules are not read here:
   the grafana-sync workflow publishes their metadata as a CI artifact.
   Counters of the hand-offs a queue refused, and of the projections rebuilt from their event
-  history, say which lane caused heavy history reads, and why.
-  ADR-202, amendments 2026-12-04, 2026-12-09 and 2026-12-24.
+  history, say which lane caused heavy history reads, and why. Counters of the requests sent to
+  langevals, and of the batches Presidio analysed, say whether anything still needs langevals.
+  ADR-202, amendments 2026-12-04, 2026-12-09, 2026-12-24 and 2026-12-27.
 
   Background:
     Given cloud ops is on and the system flag "ops_agent_access_enabled" is on
@@ -32,6 +33,8 @@ Feature: Observability ops functions
       | pii_redaction_model_fallbacks_total | reason                                    |
       | pii_redaction_model_pressure_total  | kind                                      |
       | pii_evaluation_model_failures_total | reason                                    |
+      | pii_presidio_calls_total            | level                                     |
+      | langevals_requests_total            | kind, evaluator                           |
       | es_handoff_total                    | pipeline_name, lane_name, reason, outcome |
       | es_projection_rebuild_total         | projection_name, reason                   |
       | es_fold_refold_on_miss_total        | projection_name, outcome                  |
@@ -42,6 +45,13 @@ Feature: Observability ops functions
     And Prometheus holds "es_projection_rebuild_total" for projection "traceSummary" and reason "missed_handoff"
     When the agent calls "platform.metric_rate" for "es_projection_rebuild_total"
     Then it answers one "traceSummary/missed_handoff" series with its times and per-second rates
+
+  @integration
+  Scenario: platform.metric_rate answers that nothing calls langevals
+    Given a redeemed "ops:read" session naming "platform.metric_rate"
+    And Prometheus holds "langevals_requests_total" at a rate of 0 for each kind of request
+    When the agent calls "platform.metric_rate" for "langevals_requests_total"
+    Then it answers one series per kind, each at 0 for the whole window
 
   @unit
   Scenario: A label that holds code names keeps them, and nothing shaped like an id

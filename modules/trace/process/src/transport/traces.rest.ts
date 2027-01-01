@@ -259,6 +259,7 @@ async function searchTraces({
     originNamed: namesOriginFilter(searchFields.filters),
     dateField,
     protections,
+    ...(searchFields.traceIds ? { traceIds: searchFields.traceIds } : {}),
   });
 
   const results = await app.listTraces({
