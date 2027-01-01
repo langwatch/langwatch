@@ -212,7 +212,7 @@ export class ExperimentService {
 
   /** One page of the evaluations list, narrowed in storage before the page is cut. */
   listEvaluationsPage(input: EvaluationsListPageQuery): Promise<ExperimentPage> {
-    return this.options.repository.findEvaluationsListPage(input);
+    return this.options.repository.listEvaluationsListPage(input);
   }
 
   /**

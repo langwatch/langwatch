@@ -170,7 +170,7 @@ describe("the experiment's peer-written memory twins", () => {
   });
 });
 
-describe("MemoryExperimentRepository.findEvaluationsListPage", () => {
+describe("MemoryExperimentRepository.listEvaluationsListPage", () => {
   const seed = async (
     repository: MemoryExperimentRepository,
     input: {
@@ -209,12 +209,12 @@ describe("MemoryExperimentRepository.findEvaluationsListPage", () => {
     });
     await seed(repository, { id: "d", name: "Batch scoring" });
 
-    const first = await repository.findEvaluationsListPage({
+    const first = await repository.listEvaluationsListPage({
       projectId,
       skip: 0,
       take: 2,
     });
-    const empty = await repository.findEvaluationsListPage({ projectId, skip: 3, take: 2 });
+    const empty = await repository.listEvaluationsListPage({ projectId, skip: 3, take: 2 });
 
     expect(first.totalHits).toBe(3);
     expect(first.experiments).toHaveLength(2);
@@ -234,19 +234,19 @@ describe("MemoryExperimentRepository.findEvaluationsListPage", () => {
     });
     await seed(repository, { id: "eval-4", type: "EVALUATIONS_V3" });
 
-    const byName = await repository.findEvaluationsListPage({
+    const byName = await repository.listEvaluationsListPage({
       projectId,
       search: "support",
       skip: 0,
       take: 25,
     });
-    const byKind = await repository.findEvaluationsListPage({
+    const byKind = await repository.listEvaluationsListPage({
       projectId,
       kinds: ["SDK"],
       skip: 0,
       take: 25,
     });
-    const byWorkbenchKind = await repository.findEvaluationsListPage({
+    const byWorkbenchKind = await repository.listEvaluationsListPage({
       projectId,
       search: "workbench",
       skip: 0,
@@ -263,13 +263,13 @@ describe("MemoryExperimentRepository.findEvaluationsListPage", () => {
     await seed(repository, { id: "a" });
     await seed(repository, { id: "b" });
 
-    const named = await repository.findEvaluationsListPage({
+    const named = await repository.listEvaluationsListPage({
       projectId,
       experimentIds: ["b"],
       skip: 0,
       take: 25,
     });
-    const none = await repository.findEvaluationsListPage({
+    const none = await repository.listEvaluationsListPage({
       projectId,
       experimentIds: [],
       skip: 0,
@@ -296,7 +296,7 @@ describe("MemoryExperimentRepository.findEvaluationsListPage", () => {
       workbenchState: { task: "real_time" },
     });
 
-    const page = await repository.findEvaluationsListPage({
+    const page = await repository.listEvaluationsListPage({
       projectId,
       kinds: [],
       skip: 0,

@@ -60,7 +60,7 @@ export abstract class ExperimentRepository {
   }): Promise<Experiment[]>;
   abstract count(input: { projectId: string }): Promise<number>;
   /** One page of the evaluations list: legacy online evaluations excluded, narrowed first. */
-  abstract findEvaluationsListPage(input: EvaluationsListPageQuery): Promise<ExperimentPage>;
+  abstract listEvaluationsListPage(input: EvaluationsListPageQuery): Promise<ExperimentPage>;
   /**
    * The list's project/search/kind filter set as ids, before status filtering or paging. The
    * status path reads run summaries for these ids only, so the run-history scan follows the

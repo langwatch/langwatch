@@ -80,12 +80,12 @@ const taskOnlyWorkbenchStateSql = Prisma.sql`
     ELSE '{}'::jsonb
   END`;
 
-const evaluationsListFilters = Pick<
+type EvaluationsListFilters = Pick<
   EvaluationsListPageQuery,
   "projectId" | "search" | "kinds" | "experimentIds"
 >;
 
-const evaluationsListWhere = (input: evaluationsListFilters): Prisma.Sql => {
+const evaluationsListWhere = (input: EvaluationsListFilters): Prisma.Sql => {
   const conditions: Prisma.Sql[] = [
     Prisma.sql`"projectId" = ${input.projectId}`,
     Prisma.sql`"archivedAt" IS NULL`,
@@ -163,14 +163,14 @@ export class PrismaExperimentRepository extends ExperimentRepository {
     return rows.map(mapExperiment);
   }
 
-  async findEvaluationsListPage(input: EvaluationsListPageQuery): Promise<ExperimentPage> {
+  async listEvaluationsListPage(input: EvaluationsListPageQuery): Promise<ExperimentPage> {
     if (input.experimentIds?.length === 0) return { experiments: [], totalHits: 0 };
     const where = evaluationsListWhere(input);
     const skip = Math.max(0, Math.trunc(input.skip));
     const take = Math.max(0, Math.trunc(input.take));
     const [countRows, rows] = await this.database.$transaction(async (transaction) => {
       const [countRows, rows] = await Promise.all([
-        transaction.$queryRaw<Array<{ totalHits: number }>>(Prisma.sql`
+        transaction.$queryRaw<{ totalHits: number }[]>(Prisma.sql`
           SELECT COUNT(*)::int AS "totalHits"
             FROM "Experiment"
            WHERE ${where}
@@ -204,7 +204,7 @@ export class PrismaExperimentRepository extends ExperimentRepository {
     kinds?: readonly ExperimentListKind[] | undefined;
   }): Promise<string[]> {
     const where = evaluationsListWhere(input);
-    const rows = await this.database.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    const rows = await this.database.$queryRaw<{ id: string }[]>(Prisma.sql`
       SELECT "id"
         FROM "Experiment"
        WHERE ${where}

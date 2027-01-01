@@ -110,7 +110,7 @@ describe.skipIf(!databaseUrl)("the evaluations list page against Postgres", () =
     await createExperiment({ name: "100% coverage", type: "BATCH_EVALUATION_V2" });
     await createExperiment({ name: "plain coverage", type: "BATCH_EVALUATION_V2" });
 
-    const page = await repository().findEvaluationsListPage({
+    const page = await repository().listEvaluationsListPage({
       projectId,
       skip: 0,
       take: 10,
@@ -125,7 +125,7 @@ describe.skipIf(!databaseUrl)("the evaluations list page against Postgres", () =
     await createExperiment({ name: "A_B report", type: "BATCH_EVALUATION_V2" });
     await createExperiment({ name: "AXB report", type: "BATCH_EVALUATION_V2" });
 
-    const page = await repository().findEvaluationsListPage({
+    const page = await repository().listEvaluationsListPage({
       projectId,
       skip: 0,
       take: 10,
@@ -146,7 +146,7 @@ describe.skipIf(!databaseUrl)("the evaluations list page against Postgres", () =
       workbenchState: { task: "scan" },
     });
 
-    const sdk = await repository().findEvaluationsListPage({
+    const sdk = await repository().listEvaluationsListPage({
       projectId,
       skip: 0,
       take: 10,
@@ -154,7 +154,7 @@ describe.skipIf(!databaseUrl)("the evaluations list page against Postgres", () =
     });
     expect(sdk.experiments.map((experiment) => experiment.name)).toEqual(["sdk one"]);
 
-    const workbench = await repository().findEvaluationsListPage({
+    const workbench = await repository().listEvaluationsListPage({
       projectId,
       skip: 0,
       take: 10,
@@ -162,7 +162,7 @@ describe.skipIf(!databaseUrl)("the evaluations list page against Postgres", () =
     });
     expect(workbench.experiments.map((experiment) => experiment.name)).toEqual(["workbench one"]);
 
-    const scan = await repository().findEvaluationsListPage({
+    const scan = await repository().listEvaluationsListPage({
       projectId,
       skip: 0,
       take: 10,
@@ -179,7 +179,7 @@ describe.skipIf(!databaseUrl)("the evaluations list page against Postgres", () =
       workbenchState: { task: "real_time" },
     });
 
-    const page = await repository().findEvaluationsListPage({ projectId, skip: 0, take: 10 });
+    const page = await repository().listEvaluationsListPage({ projectId, skip: 0, take: 10 });
 
     expect(page.experiments.map((experiment) => experiment.name)).toEqual(["sdk one"]);
   });
@@ -189,8 +189,8 @@ describe.skipIf(!databaseUrl)("the evaluations list page against Postgres", () =
       await createExperiment({ name: `experiment ${index}`, type: "BATCH_EVALUATION_V2" });
     }
 
-    const first = await repository().findEvaluationsListPage({ projectId, skip: 0, take: 2 });
-    const second = await repository().findEvaluationsListPage({ projectId, skip: 2, take: 2 });
+    const first = await repository().listEvaluationsListPage({ projectId, skip: 0, take: 2 });
+    const second = await repository().listEvaluationsListPage({ projectId, skip: 2, take: 2 });
 
     expect(first.totalHits).toBe(5);
     expect(second.totalHits).toBe(5);

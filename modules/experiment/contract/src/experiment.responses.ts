@@ -139,7 +139,10 @@ const experimentEvaluationsListPageSchemaDefinition = z.object({
          * lower bound the detail endpoint must satisfy, since that read caps its rows.
          */
         count: z.number(),
-        /** The same total history, stated explicitly so it is never read as detail-read evidence. */
+        /**
+         * The same total history, stated explicitly so it is never read as detail-read
+         * evidence.
+         */
         totalRuns: z.number().optional(),
         primaryMetric: z.unknown().optional(),
         /** The evidence that verifies the newest run: what a detail read is compared against. */

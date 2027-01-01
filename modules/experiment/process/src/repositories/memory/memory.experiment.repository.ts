@@ -97,7 +97,7 @@ export class MemoryExperimentRepository extends ExperimentRepository {
     return (await this.findAll(input)).slice(input.skip, input.skip + input.take);
   }
 
-  async findEvaluationsListPage(input: EvaluationsListPageQuery): Promise<ExperimentPage> {
+  async listEvaluationsListPage(input: EvaluationsListPageQuery): Promise<ExperimentPage> {
     if (input.experimentIds?.length === 0) return { experiments: [], totalHits: 0 };
     const experiments = this.active(input.projectId)
       .filter(

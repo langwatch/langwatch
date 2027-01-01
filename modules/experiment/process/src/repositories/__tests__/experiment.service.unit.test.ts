@@ -99,7 +99,7 @@ class MemoryExperimentRepository implements ExperimentRepository {
   async findPage(input: { projectId: string; skip: number; take: number }) {
     return (await this.findAll(input)).slice(input.skip, input.skip + input.take);
   }
-  async findEvaluationsListPage() {
+  async listEvaluationsListPage() {
     return { experiments: [], totalHits: 0 };
   }
   async count(input: { projectId: string }) {
