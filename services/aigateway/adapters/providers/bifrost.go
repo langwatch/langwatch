@@ -279,6 +279,7 @@ func newVoyageClient(policy customerEndpointPolicy) *http.Client {
 			TLSHandshakeTimeout: 10 * time.Second,
 			IdleConnTimeout:     90 * time.Second,
 			ForceAttemptHTTP2:   true,
+			HTTP2:               providerHTTP2Health(),
 		},
 	}
 }

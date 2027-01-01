@@ -32,3 +32,16 @@ Feature: Provider request timeout fits slow LLM completions
     Given an embeddings request served by the direct (non-routed) client
     When the request is dispatched
     Then its client timeout is the same 14 minute ceiling
+
+  @unit
+  Scenario: Direct provider HTTP/2 connections all have bounded health checks
+    Given the gateway's direct HTTP/2 provider clients
+    When their connection pools are created
+    Then they probe a silent connection and discard it within 30 seconds without a ping response
+
+  @unit
+  Scenario: A dead HTTP/2 provider connection is discarded without losing healthy connection reuse
+    Given consecutive calls to a healthy HTTP/2 provider reuse the same connection
+    When packets on that connection stop reaching the provider without a reset
+    Then the unanswered health check closes the connection
+    And the next call dials a new connection and receives an answer

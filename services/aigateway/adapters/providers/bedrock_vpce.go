@@ -77,6 +77,7 @@ func newBedrockHTTPClient(policy customerEndpointPolicy) *http.Client {
 			MaxIdleConnsPerHost: 20,
 			IdleConnTimeout:     90 * time.Second,
 			ForceAttemptHTTP2:   true,
+			HTTP2:               providerHTTP2Health(),
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
