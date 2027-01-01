@@ -13,6 +13,9 @@ import {
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 import {
   MAX_PROCESSED_SPANS,
+  TRACE_NAME_CHANGED_EVENT_TYPE,
+  TRACE_NAME_CHANGED_EVENT_VERSION_LATEST,
+  TRACE_NAME_FALLBACK_ATTRIBUTE,
   TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
   TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR,
 } from "@langwatch/trace-contract";
@@ -539,5 +542,100 @@ describe("given when a trace's first span arrived", () => {
 
     expect(state.spanCount).toBe(2);
     expect((await written(state)).FirstSpanArrivedAtMs).toBeNull();
+  });
+});
+
+describe("given a trace whose summary is read back from storage", () => {
+  const projection = TraceSummaryFoldProjection.create({
+    store: { get: async () => ({ kind: "empty" }), store: async () => {} },
+    traceCanonicalisation: TraceCanonicalisationService.create(),
+    runtime: createTestRuntime(),
+  });
+  const root = createSpanReceivedEvent({
+    spanId: "aaaa000000000001",
+    name: "support agent",
+    attributes: { "langwatch.span.type": "agent" },
+  });
+  const child = createSpanReceivedEvent({
+    spanId: "bbbb000000000002",
+    parentSpanId: "aaaa000000000001",
+    name: "look up the order",
+    attributes: { "langwatch.span.type": "tool" },
+    startTimeUnixNano: "1700000001000000000",
+  });
+  const rename = (state: TraceSummaryData) =>
+    projection.handleTraceTraceNameChanged(
+      {
+        ...root,
+        type: TRACE_NAME_CHANGED_EVENT_TYPE,
+        version: TRACE_NAME_CHANGED_EVENT_VERSION_LATEST,
+        data: { traceId: "t1", newName: "refund gone wrong", changedByUserId: null },
+        metadata: {},
+      },
+      state,
+    );
+
+  /** Writes the state as a row and reads that row back, as after the fold cache let it go. */
+  async function throughStorage(state: TraceSummaryData): Promise<TraceSummaryData> {
+    const insert = vi.fn().mockResolvedValue(undefined);
+    await TraceSummaryClickHouseRepository.create({
+      resolveClient: async () => clickHouseClientDouble({ insert }),
+      clickhouse: new AuthorizedClickHouse({
+        resolveClient: async () => clickHouseQueryClientDouble(),
+      }),
+    }).upsert(state, "tenant-1", 30);
+    const written = insert.mock.calls[0]?.[0]?.values[0];
+    const { TraceName, RootSpanType, Attributes, SpanCount } = written;
+    const row = { ...heavyRow, TraceName, RootSpanType, Attributes, SpanCount };
+    const { repo } = makeRepo((sql) => (isResolve(sql) ? [] : [row]));
+    const stored = await repo.findByTraceId({
+      authorization,
+      traceId: "t1",
+      window: { fromMs: 0, toMs: 2_000_000_000_000 },
+    });
+    const { tenantId: _tenantId, ...read } = stored!;
+    return read;
+  }
+
+  describe("when a child span arrives late", () => {
+    /** @scenario "A late child span leaves the trace's name alone" */
+    it("keeps the name and the type its root span gave", async () => {
+      const stored = await throughStorage(projection.apply(projection.init(), root));
+
+      const state = projection.apply(stored, child);
+
+      expect(state).toMatchObject({
+        spanCount: 2,
+        traceName: "support agent",
+        rootSpanType: "agent",
+      });
+    });
+
+    /** @scenario "A late child span leaves a user's name alone" */
+    it("keeps the name a user gave", async () => {
+      const stored = await throughStorage(rename(projection.apply(projection.init(), root)));
+
+      expect(projection.apply(stored, child).traceName).toBe("refund gone wrong");
+    });
+  });
+
+  describe("when the root span arrives late", () => {
+    /** @scenario "A late real root still replaces a fallback name read back from storage" */
+    it("takes over from the name a child span gave", async () => {
+      const stored = await throughStorage(projection.apply(projection.init(), child));
+      expect(stored.traceName).toBe("look up the order");
+
+      const state = projection.apply(stored, root);
+
+      expect(state).toMatchObject({ traceName: "support agent", rootSpanType: "agent" });
+      expect(state.attributes).not.toHaveProperty([TRACE_NAME_FALLBACK_ATTRIBUTE]);
+    });
+
+    /** @scenario "A late real root leaves a user's name alone" */
+    it("keeps the name a user gave in place of a child span's", async () => {
+      const stored = await throughStorage(rename(projection.apply(projection.init(), child)));
+
+      expect(projection.apply(stored, root).traceName).toBe("refund gone wrong");
+    });
   });
 });

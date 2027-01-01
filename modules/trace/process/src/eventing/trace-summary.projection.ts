@@ -35,6 +35,7 @@ import {
   TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
   anchorStorageTime,
   MAX_PROCESSED_SPANS,
+  TRACE_NAME_FALLBACK_ATTRIBUTE,
   foldSpanUsageIntoTrace,
   spanStorabilityOf,
   UNSTORABLE_SPAN_SKIPPED,
@@ -446,8 +447,10 @@ export class TraceSummaryFoldProjection
     event: TraceNameChangedEvent,
     state: TraceSummaryData,
   ): TraceSummaryData {
+    const { [TRACE_NAME_FALLBACK_ATTRIBUTE]: _fallback, ...attributes } = state.attributes;
     return {
       ...state,
+      attributes,
       traceId: state.traceId || event.data.traceId,
       traceName: event.data.newName,
       // Latch the override so any later root-span arrival doesn't
@@ -775,6 +778,8 @@ export class TraceSummaryFoldProjection
       traceNameFromFallback,
       rootMetadataFromFallback,
     } = runtime.traceName.resolveFromSpan({ state, span });
+    if (traceNameFromFallback) attributes[TRACE_NAME_FALLBACK_ATTRIBUTE] = "true";
+    else delete attributes[TRACE_NAME_FALLBACK_ATTRIBUTE];
 
     const rawSpanType = span.spanAttributes[ATTR_KEYS.SPAN_TYPE];
     const spanType = typeof rawSpanType === "string" ? rawSpanType : "";

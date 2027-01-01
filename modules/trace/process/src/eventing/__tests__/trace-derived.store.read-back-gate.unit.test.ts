@@ -125,13 +125,11 @@ describe("TraceAnalyticsStore read-back version gate", () => {
           traceNameUserOverridden: false,
         };
 
-        // Read back, that row's own decoding lets the late span take the name.
+        // Read back, that row no longer says a person chose the name.
         expect(
-          projection.apply(
-            TraceAnalyticsFoldProjection.traceAnalyticsStateFromRow(olderShape),
-            lateNamingSpan() as never,
-          ).traceName,
-        ).toBe("llm-call");
+          TraceAnalyticsFoldProjection.traceAnalyticsStateFromRow(olderShape)
+            .traceNameUserOverridden,
+        ).toBe(false);
 
         // Which is why the store never hands it to the fold at all.
         expect(await storeOver(olderShape).get(TRACE_ID, context)).toEqual({ kind: "empty" });
