@@ -17,6 +17,7 @@ import {
 } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi, Plan, PlanSource } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
@@ -83,7 +84,7 @@ function setup({
   };
   const { policies } = repositories;
   const flag = { state: hold };
-  const logger = { info: vi.fn() };
+  const { logger, lines } = createTestLogger();
   const service = GrowthIncludedRetentionService.create({
     billing: createApiFixture<BillingApi>({ findActiveSubscriptions: async () => subscriptions }),
     entitlement: createApiFixture<EntitlementApi>({
@@ -116,11 +117,23 @@ function setup({
         .map((row) => [row.category, row.retentionDays]),
     );
   const visit = () => service.migrateTenant({ tenantId: organizationId });
-  return { repositories, policies, retroactive, flag, logger, save, saveAll, daysOf, visit };
+  return { repositories, policies, retroactive, flag, lines, save, saveAll, daysOf, visit };
 }
 
 const INCLUDED = { traces: 91, scenarios: 91, experiments: 91 };
 const STARTED_ON = { traces: 49, scenarios: 49, experiments: 49 };
+
+/** One info line with these fields and no other, beside what the logger itself stamps. */
+function infoLine(fields: Record<string, unknown>) {
+  return {
+    level: 30,
+    time: expect.any(Number),
+    pid: expect.any(Number),
+    hostname: expect.any(String),
+    msg: expect.any(String),
+    ...fields,
+  };
+}
 
 /** Left alone for good: settled, nothing written, one line with the id and the reason only. */
 async function expectLeftAlone(
@@ -132,10 +145,7 @@ async function expectLeftAlone(
     report: { skipped: reason },
   });
   await expect(world.daysOf()).resolves.toEqual(days);
-  expect(world.logger.info).toHaveBeenCalledExactlyOnceWith(
-    { organizationId, reason },
-    expect.any(String),
-  );
+  expect([...world.lines]).toEqual([infoLine({ organizationId, reason })]);
 }
 
 describe("given an organization on a live Growth subscription", () => {
@@ -150,13 +160,12 @@ describe("given an organization on a live Growth subscription", () => {
 
       await expect(world.daysOf()).resolves.toEqual(INCLUDED);
       await expect(world.repositories.cache.get(projectId)).resolves.toEqual({ kind: "miss" });
-      expect(world.logger.info).toHaveBeenCalledExactlyOnceWith(
-        {
+      expect([...world.lines]).toEqual([
+        infoLine({
           organizationId,
           saved: retentionCategories.map((category) => ({ category, oldDays: null, newDays: 91 })),
-        },
-        expect.any(String),
-      );
+        }),
+      ]);
     });
   });
 
@@ -454,10 +463,9 @@ describe("given the switch does not hold rewrites of stored data", () => {
         heldReason: "pending",
       });
       await expect(world.daysOf()).resolves.toEqual(STARTED_ON);
-      expect(world.logger.info).toHaveBeenCalledExactlyOnceWith(
-        { organizationId, reason: "stored_rewrites_not_held" },
-        expect.any(String),
-      );
+      expect([...world.lines]).toEqual([
+        infoLine({ organizationId, reason: "stored_rewrites_not_held" }),
+      ]);
 
       world.flag.state = "on";
       await expect(world.visit()).resolves.toMatchObject({ status: "finalized" });
