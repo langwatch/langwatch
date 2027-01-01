@@ -89,6 +89,8 @@ type SystemMigrationPassOptions = Readonly<{
   dataplane?: OrganizationDataplaneResolver;
   /** The worker's listed queue runs, which pace a paced pass by its own jobs (Alex, 2026-10-12). */
   runListedWork?: SystemMigrationRunnerDeps["runListedWork"];
+  /** Tenants this worker moves at once: zero pauses its passes, omitted is the runner's default. */
+  tenantConcurrency?: number;
   declared: DeclaredTenantSteps;
 }>;
 
@@ -121,18 +123,38 @@ export class SystemMigrationPassService {
     });
   }
 
-  async runPass({ signal }: { signal?: AbortSignal }): Promise<MigrationPassSummary> {
-    const summary = await this.runDeclaredLeg({ signal, isSaaS: this.options.isSaaS() });
+  /** `full` also asks the tenants already settled again; otherwise only those still waiting. */
+  async runPass({
+    signal,
+    full = true,
+  }: {
+    signal?: AbortSignal;
+    full?: boolean;
+  }): Promise<MigrationPassSummary> {
+    const summary = this.isPaused()
+      ? NO_PASS_SUMMARY
+      : await this.runDeclaredLeg({ signal, full, isSaaS: this.options.isSaaS() });
     await this.sweepAbandonedNewborns();
     return summary;
+  }
+
+  /** Zero tenants at once: steps stay pending until it is raised. A targeted run still runs. */
+  private isPaused(): boolean {
+    if (this.options.tenantConcurrency !== 0) return false;
+    logger.warn(
+      "system migrations are paused by SYSTEM_MIGRATIONS_TENANT_CONCURRENCY=0; the rest wait",
+    );
+    return true;
   }
 
   /** Declared tenant steps: per axis, one runner per tenant source, on the framework's state. */
   private async runDeclaredLeg({
     signal,
+    full,
     isSaaS,
   }: {
     signal?: AbortSignal;
+    full: boolean;
     isSaaS: boolean;
   }): Promise<MigrationPassSummary> {
     const { declared } = this.options;
@@ -149,9 +171,12 @@ export class SystemMigrationPassService {
       // Narrowed AFTER grouping, never before: buckets are formed by comparing sources by
       // identity, so a fresh narrowed source per step would split one bucket into several.
       for (const bucket of groupByTenantSource({ migrations, everyTenant })) {
+        const { tenantConcurrency } = this.options;
         const runner = new SystemMigrationRunnerService({
           now: nowInstant,
           ...this.#pacing,
+          ...(tenantConcurrency === undefined ? {} : { tenantConcurrency }),
+          onlyUnsettled: !full,
           state: declared.state,
           lease: migrationLease,
           tenants:
@@ -239,7 +264,16 @@ export class SystemMigrationPassService {
     const step = (await this.runnableDeclaredSteps()).find(({ id }) => id === migrationName);
     const migrations = step ? this.released({ migrations: [migrationOf(step)], isSaaS }) : [];
     if (!step || migrations.length === 0 || step.tenants === "project") return NO_PASS_SUMMARY;
-    const run = { now: nowInstant, ...this.#pacing, state: declared.state, lease, migrations };
+    const { tenantConcurrency } = this.options;
+    const run = {
+      now: nowInstant,
+      ...this.#pacing,
+      // The runner reads a paused zero as one: an operator asked for this run.
+      ...(tenantConcurrency === undefined ? {} : { tenantConcurrency }),
+      state: declared.state,
+      lease,
+      migrations,
+    };
     if (step.tenants === "user") {
       return new SystemMigrationRunnerService({
         ...run,
@@ -335,8 +369,12 @@ export class SystemMigrationPassService {
     rollbackFacts,
     declared,
     runListedWork,
+    tenantConcurrency,
     legacyMirror,
-  }: Pick<SystemMigrationPassOptions, "repositories" | "isSaaS" | "declared" | "runListedWork"> & {
+  }: Pick<
+    SystemMigrationPassOptions,
+    "repositories" | "isSaaS" | "declared" | "runListedWork" | "tenantConcurrency"
+  > & {
     /** Writes the moved steps' state and enrolments to ops' older tables too (Alex, 2026-10-12). */
     legacyMirror?: SystemMigrationLegacyMirrorService;
     /** Tells a step's owner its tenant was rolled back (Alex, 2026-10-12). */
@@ -356,6 +394,7 @@ export class SystemMigrationPassService {
       isSaaS,
       declared: { ...declared, state },
       ...(runListedWork ? { runListedWork } : {}),
+      ...(tenantConcurrency === undefined ? {} : { tenantConcurrency }),
       newbornSweep: () => identity.newbornSweep().runPass(),
       dataplane: {
         dataplaneFor: (organizationId) =>

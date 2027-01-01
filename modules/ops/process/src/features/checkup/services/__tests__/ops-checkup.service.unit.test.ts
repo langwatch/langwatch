@@ -33,6 +33,7 @@ const CONFIG: OpsServerConfig = {
   clickhouseOpsUrl: undefined,
   clickhouseCluster: undefined,
   clickhouseOpsPasswordFile: undefined,
+  systemMigrationsTenantConcurrency: void 0,
   usageStats: { disabled: false, installMethod: undefined, chartVersion: undefined },
   collectClickHouseBackupMetrics: true,
   noticesDisabled: false,

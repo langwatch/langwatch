@@ -206,11 +206,19 @@ export class SystemMigrationsService {
   private passCompletedInProcess = false;
 
   /**
-   * Passes while each advances something; kicks and a process's first pass always run. A run
-   * leaving work pending tells the process, whose next wake runs another; tenants waiting on an
-   * operator are not pending, so the short cadence ends (Alex, 2026-10-09, 2026-10-13).
+   * Passes while each advances something; kicks and a process's first pass always run. Pending work
+   * gets another pass on the next wake; tenants waiting on an operator are not pending (Alex,
+   * 2026-10-09, 2026-10-13). Only the first pass of a `full` run asks settled tenants again.
    */
-  async executePass({ redrive, due = true }: { redrive: boolean; due?: boolean }): Promise<void> {
+  async executePass({
+    redrive,
+    due = true,
+    full = true,
+  }: {
+    redrive: boolean;
+    due?: boolean;
+    full?: boolean;
+  }): Promise<void> {
     if (redrive && this.passCompletedInProcess) {
       if (!due && !(await this.deps.hasSkippedStepReady())) return;
       if (!(await this.deps.hasTenantAwaitingRedrive())) {
@@ -220,16 +228,16 @@ export class SystemMigrationsService {
         return;
       }
     }
-    let summary = await this.deps.runPass({});
+    let summary = await this.deps.runPass({ full });
     this.passCompletedInProcess = true;
     let advancedInRun = summary.advanced > 0;
     for (let pass = 1; summary.advanced > 0 && pass < PASSES_PER_RUN; pass++) {
       await pauseBetweenPasses();
-      summary = await this.deps.runPass({});
+      summary = await this.deps.runPass({ full: false });
       advancedInRun ||= summary.advanced > 0;
     }
     const pending = (advancedInRun && summary.held > 0) || (await this.hasHeldForPendingWork());
-    logger.info({ summary, redrive, due, pending }, "system migration pass complete");
+    logger.info({ summary, redrive, due, full, pending }, "system migration pass complete");
     if (!pending) return;
     await this.deps.requestPass({ actorUserId: SYSTEM_MIGRATION_FOLLOW_UP_REQUESTER });
   }

@@ -103,7 +103,11 @@ function passes(deps: Partial<SystemMigrationsServiceDependencies>) {
 }
 
 function built(
-  executeSystemMigrationPass: (input: { redrive: boolean; due: boolean }) => Promise<void>,
+  executeSystemMigrationPass: (input: {
+    redrive: boolean;
+    due: boolean;
+    full: boolean;
+  }) => Promise<void>,
 ) {
   const definition = buildSystemMigrations({
     participation: "consume",
@@ -118,7 +122,7 @@ function built(
 
 async function deliver(process: ReturnType<typeof built>["process"], redrive: boolean, due = true) {
   await process.config.intents!.runPass!.run(
-    { redrive, due, requestedAt: NOW },
+    { redrive, due, full: true, requestedAt: NOW },
     {
       processName: SYSTEM_MIGRATION_PASS_PROCESS_NAME,
       projectId: "__global__",
@@ -188,7 +192,7 @@ describe("given ops's system-migrations declaration", () => {
       {
         messageKey: `redrive:${NOW}`,
         intentType: "runPass",
-        payload: { redrive: true, due: true, requestedAt: NOW },
+        payload: { redrive: true, due: true, full: true, requestedAt: NOW },
       },
     ]);
     expect(later.intents?.[0]?.messageKey).not.toBe(first.intents?.[0]?.messageKey);
@@ -208,7 +212,20 @@ describe("given ops's system-migrations declaration", () => {
       const woken = wake({ state: { lastRequestedAt: NOW, pending: true }, at: NOW + MINUTE });
 
       expect(dueOf(woken)).toBe(true);
-      expect(woken.state).toEqual({ lastRequestedAt: NOW + MINUTE, pending: false });
+      expect(woken.state).toEqual({ lastRequestedAt: NOW, pending: false });
+    });
+
+    /** @scenario "Only an hourly wake or an operator's kick asks settled tenants again" */
+    it("asks for a full pass an hour after the last full one, whatever ran between", () => {
+      const between = wake({
+        state: { lastRequestedAt: NOW, pending: true },
+        at: NOW + 59 * MINUTE,
+      });
+      const hourOn = wake({ state: between.state, at: NOW + HOUR });
+
+      expect(between.intents?.[0]?.payload).toMatchObject({ due: true, full: false });
+      expect(hourOn.intents?.[0]?.payload).toMatchObject({ due: true, full: true });
+      expect(hourOn.state).toEqual({ lastRequestedAt: NOW + HOUR, pending: false });
     });
 
     /** @scenario "A fleet with nothing pending re-drives hourly" */

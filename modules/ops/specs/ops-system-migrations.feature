@@ -200,3 +200,29 @@ Feature: Ops runs the system migration passes and names their cohorts
     Given an operator on Ops > Upgrades, Organizations
     When they choose "Run a pass now" and the client sends an empty object
     Then the door accepts it and answers that the pass started
+
+  @unit
+  Scenario: A worker moves no more tenants at once than its setting allows
+    Given SYSTEM_MIGRATIONS_TENANT_CONCURRENCY is 1 and two organizations have a step to run
+    When the pass runs
+    Then the second organization starts only when the first is done
+
+  @unit
+  Scenario: Zero tenants at once pauses the passes and leaves the steps pending
+    Given SYSTEM_MIGRATIONS_TENANT_CONCURRENCY is 0 and an organization has a step to run
+    When the pass runs
+    Then no organization is moved and the step stays pending
+    And the sweep of abandoned newborns still runs
+
+  @unit
+  Scenario: An operator's run for one organization still runs while passes are paused
+    Given SYSTEM_MIGRATIONS_TENANT_CONCURRENCY is 0
+    When an operator runs a step for one organization
+    Then the step runs for that organization
+
+  @unit
+  Scenario: The migration pace is a whole number from zero to a hundred, or left out
+    Given a deployment sets SYSTEM_MIGRATIONS_TENANT_CONCURRENCY
+    When the ops configuration is read
+    Then a blank value counts as not set, and zero counts as zero
+    And a negative, fractional, larger or non-numeric value is refused by name
