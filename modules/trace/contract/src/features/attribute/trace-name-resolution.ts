@@ -3,7 +3,7 @@ import { ATTR_KEYS } from "@langwatch/span-normalisation";
 import type { NormalizedSpan } from "../../trace.spans.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
 
-/** Kept with the stored summary: its name came from the fallback path, so a real root replaces it. */
+/** Kept with the stored summary: its name came from the fallback path, so a real root wins. */
 export const TRACE_NAME_FALLBACK_ATTRIBUTE = "langwatch.reserved.trace_name_is_fallback";
 
 export interface ResolvedTraceName {

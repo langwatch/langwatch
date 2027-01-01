@@ -584,7 +584,8 @@ describe("given a trace whose summary is read back from storage", () => {
         resolveClient: async () => clickHouseQueryClientDouble(),
       }),
     }).upsert(state, "tenant-1", 30);
-    const { TraceName, RootSpanType, Attributes, SpanCount } = insert.mock.calls[0]?.[0]?.values[0];
+    const written = insert.mock.calls[0]?.[0]?.values[0];
+    const { TraceName, RootSpanType, Attributes, SpanCount } = written;
     const row = { ...heavyRow, TraceName, RootSpanType, Attributes, SpanCount };
     const { repo } = makeRepo((sql) => (isResolve(sql) ? [] : [row]));
     const stored = await repo.findByTraceId({
