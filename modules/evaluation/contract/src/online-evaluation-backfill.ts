@@ -40,6 +40,7 @@ export const onlineEvaluationBackfillRefusalSchema = z.enum([
   "outdated_query",
   "batch_level",
   "runs_after_another",
+  "pii_price_not_accepted",
 ]);
 export type OnlineEvaluationBackfillRefusal = z.infer<typeof onlineEvaluationBackfillRefusalSchema>;
 

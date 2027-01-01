@@ -22,6 +22,9 @@ export type DraftMappings = Readonly<{
   evaluatorType: string;
   mappings: NonNullable<Draft["mappings"]> | null;
   settings?: Draft["settings"];
+  /** The saved judge the draft edits: one the upgrade wrote reads the plain input. */
+  evaluatorId?: Draft["evaluatorId"];
+  evaluatorVersion?: Draft["evaluatorVersion"];
 }>;
 
 /** Whether mappings may feed the judge; a batch's judge reads its query alone (ADR-261). */
@@ -76,6 +79,8 @@ export async function withMappedInputs({
         traceId,
         evaluatorType: mapped.evaluatorType,
         settings: mapped.settings ?? null,
+        evaluatorId: mapped.evaluatorId ?? null,
+        evaluatorVersion: mapped.evaluatorVersion ?? null,
         mappings: mapped.mappings === null ? null : mappingStateSchema.parse(mapped.mappings),
         level: level === "trace" ? "trace" : "thread",
         protections,

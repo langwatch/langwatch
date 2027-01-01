@@ -891,7 +891,7 @@ function RuleComposer({
             </Text>
             <Spacer />
             <Link
-              href={docsUrl("/ai-governance/anomaly-rules#threshold-config")}
+              href={docsUrl("/ai-governance/anomaly-rules#threshold-config-spend_spike")}
               isExternal
               color="blue.fg"
               fontSize="xs"

@@ -66,10 +66,14 @@ function pushedServer({
 }) {
   const statements: string[] = [];
   const getThreadCap = vi.fn(async () => 2);
+  const addFinalPruning = vi.fn(async () => undefined);
   const repository = createApiFixture<LangWatchQLProvisioningRepository>(
     {
       inventoryConfigStore: async () => [],
       getThreadCap,
+      holdsFinalPruning: async () => false,
+      opensEveryPartition: async () => true,
+      addFinalPruning,
       queryRows: async (sql) => {
         // The managed guard looking for the user or function it has just created.
         if (sql.includes("hostName()")) return [{ hosts: String(hosts) }];
@@ -93,7 +97,7 @@ function pushedServer({
     },
     "PushedServer",
   );
-  return { repository, statements, getThreadCap };
+  return { repository, statements, getThreadCap, addFinalPruning };
 }
 
 async function convergedStatements({
@@ -242,8 +246,11 @@ describe("given a pushed organisation's two-replica server on a Replicated datab
 });
 
 describe("given a pushed organisation's server that is managed, and the same one self-run", () => {
-  const converged = async (serverKind: "managed" | "self-run") => {
-    const { repository, statements, getThreadCap } = pushedServer({
+  const converged = async (
+    serverKind: "managed" | "self-run",
+    accessModel: "rendered" | "sql" = "sql",
+  ) => {
+    const { repository, statements, getThreadCap, addFinalPruning } = pushedServer({
       databaseEngine: "Replicated",
     });
     await convergeLwqlPrivateRepository({
@@ -252,13 +259,25 @@ describe("given a pushed organisation's server that is managed, and the same one
         ...PLAN,
         keyMapMode: "pushed",
         serverKind,
-        settings: { LWQL_ACCESS_MODEL_MODE: "sql" },
+        settings: { LWQL_ACCESS_MODEL_MODE: accessModel },
       },
     });
-    return { statements, getThreadCap };
+    return { statements, getThreadCap, addFinalPruning };
   };
   const profileOf = (statements: readonly string[]) =>
     statements.find((statement) => statement.startsWith("CREATE SETTINGS PROFILE"));
+
+  /** @scenario "The reader's profile keeps FINAL reads inside their time bound" */
+  it("adds the FINAL setting to the self-run reader's profile alone, and only in sql mode", async () => {
+    const selfRun = await converged("self-run");
+    const managed = await converged("managed");
+    const rendered = await converged("self-run", "rendered");
+
+    expect(selfRun.addFinalPruning.mock.calls).toEqual([[{ profile: PLAN.names.settingsProfile }]]);
+    expect(managed.addFinalPruning).not.toHaveBeenCalled();
+    expect(managed.statements.join("\n")).not.toContain("ADD SETTINGS");
+    expect(rendered.addFinalPruning).not.toHaveBeenCalled();
+  });
 
   /** @scenario "The reader's profile stays within a managed server's thread cap" */
   it("caps the managed reader's threads alone and reads no cap on the self-run server", async () => {
@@ -268,6 +287,31 @@ describe("given a pushed organisation's server that is managed, and the same one
     expect(profileOf(managed.statements)).toContain("max_threads = 2 CONST");
     expect(profileOf(selfRun.statements)).toContain("max_threads = 4 CONST");
     expect(selfRun.getThreadCap).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A row policy on a managed server carries the name of its reader" */
+  it("names the managed reader's policies after it and the self-run ones after their table", async () => {
+    const policiesOf = async (serverKind: "managed" | "self-run") =>
+      (await converged(serverKind)).statements.flatMap(
+        (statement) =>
+          /^CREATE ROW POLICY OR REPLACE (\w+) ON acme_db\./.exec(statement)?.slice(1) ?? [],
+      );
+    const selfRun = await policiesOf("self-run");
+
+    expect(selfRun).toContain("trace_summaries_tenant");
+    expect(selfRun).toContain("lwql_project_keys_self");
+    expect(await policiesOf("managed")).toEqual(
+      selfRun.map((name) => `${PLAN.names.restrictedUser}_${name}`),
+    );
+  });
+
+  /** @scenario "A row policy on a managed server carries the name of its reader" */
+  it("keeps the name of a policy that has the reader in it on every server", async () => {
+    const reader = PLAN.names.restrictedUser;
+    const policy = `CREATE ROW POLICY OR REPLACE user_query_log_hidden_${reader} ON system.`;
+
+    expect((await converged("managed")).statements.join("\n")).toContain(policy);
+    expect((await converged("self-run")).statements.join("\n")).toContain(policy);
   });
 
   /** @scenario "The reader on a managed server is given no row of other users' statements" */

@@ -323,6 +323,43 @@ describe("EvaluationsFacade", () => {
       });
     });
 
+    /** @scenario "A guardrail whose request timed out is not recorded as passed by the TypeScript SDK" */
+    it("throws and records passed=false when the API times out on a guardrail", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 504,
+        text: () => Promise.resolve("Gateway timeout"),
+      });
+
+      await expect(
+        facade.evaluate("test-guardrail", { data: { input: "test" }, asGuardrail: true }),
+      ).rejects.toBeInstanceOf(EvaluationsApiError);
+
+      expect(setOutput).toHaveBeenCalledExactlyOnceWith({
+        type: "guardrail_result",
+        value: expect.objectContaining({ status: "error", passed: false }),
+      });
+    });
+
+    /** @scenario "A guardrail whose request timed out is not recorded as passed by the TypeScript SDK" */
+    it.each([
+      ["headers", "UND_ERR_HEADERS_TIMEOUT"],
+      ["body", "UND_ERR_BODY_TIMEOUT"],
+      ["connection", "UND_ERR_CONNECT_TIMEOUT"],
+    ])("records passed=false when fetch runs out of time on the %s", async (_name, code) => {
+      const cause = Object.assign(new Error("timed out"), { code });
+      mockFetch.mockRejectedValueOnce(new TypeError("fetch failed", { cause }));
+
+      await expect(
+        facade.evaluate("test-guardrail", { data: { input: "test" }, asGuardrail: true }),
+      ).rejects.toThrow("fetch failed");
+
+      expect(setOutput).toHaveBeenCalledExactlyOnceWith({
+        type: "guardrail_result",
+        value: expect.objectContaining({ status: "error", passed: false }),
+      });
+    });
+
     it("uses slug as default span name when name not provided", async () => {
       const mockResponse: EvaluateResponse = {
         status: "processed",

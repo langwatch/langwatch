@@ -1,73 +1,22 @@
-Feature: Azure api-version override — dedup the drop warning, tell the customer
-  Bifrost v1.5 pins Azure's api-version itself, so a caller-supplied
-  AZURE_OPENAI_API_VERSION / AZURE_API_GATEWAY_VERSION override is silently
-  dropped on the AI Gateway dispatch path (see #7877). Two follow-up gaps
-  from #7892:
-
-  1. The drop warning (`warnIgnoredAzureAPIVersion`, bifrost.go) fires on
-     every single dispatch for a credential instead of once — a busy Azure
-     provider floods the gateway logs with a static configuration fact.
-  2. The settings form offers the api-version fields with no indication
-     that they do nothing on Gateway-routed traffic, while the same fields
-     are still honored on the direct/Studio dispatch path
-     (prepareLitellmParams). A customer cannot tell which mode is in
-     force for their own provider.
-
-  Background:
-    Given an Azure OpenAI provider whose credential carries a caller-supplied
-      api-version override
-
-  @unit
-  Scenario: Repeated dispatches for one Azure credential warn only once
-    When the gateway resolves the Azure credential's bifrost key 3 times for
-      the same credential id
-    Then exactly one "azure api_version override is ignored" warning is logged
-    And that warning still carries the api_version value in its structured
-      fields
-
-  @unit
-  Scenario: A credential sourced from the /go/proxy header path still warns on first sight
-    Given the Azure credential's id was produced by the /go/proxy header
-      parsing path rather than the control-plane virtual-key path
-    When the gateway resolves that credential's bifrost key for the first time
-    Then the "azure api_version override is ignored" warning is logged
-
-  @unit
-  Scenario: Two Azure credentials each warn once
-    Given a second, distinct Azure credential that also carries an
-      api-version override
-    When the gateway resolves each credential's bifrost key at least twice
-    Then exactly two "azure api_version override is ignored" warnings are
-      logged in total, one per credential id
-
-  @unit
-  Scenario: A credential with no api-version override never warns
-    Given an Azure credential whose api-version field is empty
-    When the gateway resolves that credential's bifrost key 3 times
-    Then no "azure api_version override is ignored" warning is logged
-
-  @unit
-  Scenario: Concurrent dispatches for one credential warn exactly once
-    Given 50 or more concurrent goroutines resolving the same Azure
-      credential's bifrost key against one shared, long-lived account
-    When all of them complete
-    Then exactly one "azure api_version override is ignored" warning is
-      logged
-    And the race detector reports no data race
+Feature: The api-version saved on an Azure OpenAI provider
+  An Azure provider saves an api-version for the resource and one for an API
+  Management gateway. The /openai/v1 route of a plain Azure resource takes no
+  dated version, so the saved one has no effect there. It is sent on the
+  deployment route of every other address (azure-own-addresses.feature) and on
+  audio transcription. The settings form says where each value is used.
 
   @integration
-  Scenario: The Azure provider drawer tells the customer the api-version is ignored on AI Gateway routing
+  Scenario: The Azure provider drawer says where the api-version is used
     When a customer opens the Azure OpenAI provider settings drawer
-    Then the direct-mode api-version field explains, without naming any
-      internal service, that the value is ignored when traffic routes
-      through the AI Gateway
-    And the API Management gateway-mode api-version field explains the same
-      thing
+    Then the api-version field explains that it is used when the endpoint is a
+      gateway or a full deployment address, and not by a plain Azure resource
+    And the API Management gateway api-version field explains that it is sent
+      with every call to the gateway
 
   @integration
   Scenario: A non-Azure provider drawer shows no api-version note
     When a customer opens a non-Azure provider's settings drawer
-    Then no "ignored" api-version note appears
+    Then no api-version note appears
 
   @unit
   Scenario: Direct-mode Azure dispatch uses the customer's configured api-version

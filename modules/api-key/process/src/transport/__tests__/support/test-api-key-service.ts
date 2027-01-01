@@ -61,6 +61,7 @@ export class TestApiKeyService implements ApiKeyApi {
   listOrganizationProjects = unsupported<ApiKeyApi["listOrganizationProjects"]>();
   listOrganizationTeams = unsupported<ApiKeyApi["listOrganizationTeams"]>();
   markUsed = unsupported<ApiKeyApi["markUsed"]>();
+  recordLegacyKeyRefusal = unsupported<ApiKeyApi["recordLegacyKeyRefusal"]>();
   mintCliLoginKey = unsupported<ApiKeyApi["mintCliLoginKey"]>();
   resolveOrganizationToken = unsupported<ApiKeyApi["resolveOrganizationToken"]>();
   resolveVisibleProjects = unsupported<ApiKeyApi["resolveVisibleProjects"]>();

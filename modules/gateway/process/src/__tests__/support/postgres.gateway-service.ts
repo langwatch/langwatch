@@ -18,7 +18,9 @@ import {
   PrismaGatewayGuardrailRepository,
   type GatewayGuardrailDatabase,
 } from "../../repositories/prisma/prisma.gateway-guardrail.repository.ts";
+import { PrismaGatewayTransactionRepository } from "../../repositories/prisma/prisma.gateway.repositories.ts";
 import { GatewayCacheRuleService } from "../../services/gateway-cache-rule.service.ts";
+import { GatewayGuardrailEvaluatorService } from "../../services/gateway-guardrail-evaluator.service.ts";
 import { GatewayGuardrailService } from "../../services/gateway-guardrail.service.ts";
 import { GatewayService, type GatewayBudgetOrganizations } from "../../services/gateway.service.ts";
 
@@ -58,10 +60,29 @@ export class PrismaGatewayAdapter {
     );
     const guardrails = GatewayGuardrailService.create({
       repository: PrismaGatewayGuardrailRepository.create(options.database),
+      transactions: PrismaGatewayTransactionRepository.create({ database: options.database }),
       evaluators: options.evaluators,
+      guardrailEvaluators: GatewayGuardrailEvaluatorService.create({
+        evaluators: options.evaluators,
+        projects: options.projects,
+        flags: { isEnabled: async () => false },
+      }),
       monitors: options.monitors,
+      // No suite over this adapter runs a guardrail that names PII detection itself.
+      privacy: {
+        getPiiEvaluationAccess: async () => ({ kind: "available" }),
+        getPiiCheckTerms: async () => ({
+          terms: { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
+      },
       projects: options.projects,
       audit: options.audit,
+      // No suite over this adapter attaches a guardrail to a key.
+      virtualKeys: { findUnrevokedInOrganization: async () => [] },
+      changes: options.changes,
     });
     return new PrismaGatewayAdapter(
       GatewayService.create({

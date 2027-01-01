@@ -51,6 +51,8 @@ function repository(overrides: Partial<EvaluatorRepository> = {}): EvaluatorRepo
     updateNameAndConfig: vi.fn().mockResolvedValue(undefined),
     latestVersionNumbers: vi.fn().mockResolvedValue(new Map()),
     findVersion: vi.fn().mockResolvedValue(undefined),
+    findVersions: vi.fn().mockResolvedValue([]),
+    findIdsHoldingTypes: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as EvaluatorRepository;
 }
@@ -101,6 +103,7 @@ function service(
         return { status: "success", result: {} };
       },
     },
+    guardrails: { assertKeepsRunning: async () => undefined },
     generateId: () => "test",
   });
 }

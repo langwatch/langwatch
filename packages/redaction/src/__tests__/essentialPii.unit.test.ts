@@ -132,10 +132,13 @@ describe("given the custom level naming a subset of identifiers", () => {
   });
 });
 
-describe("given text past the scan budget", () => {
-  it("returns it untouched rather than spending the pass", () => {
-    const huge = `${"a".repeat(250_001)} ana@example.com`;
-    expect(redact(huge).redactedCount).toBe(0);
+describe("given text too long for one slice", () => {
+  it("redacts what follows an unbroken run of characters", () => {
+    const run = "a".repeat(250_001);
+    expect(redact(`${run} ana@example.com`)).toEqual({
+      text: `${run} [EMAIL_ADDRESS]`,
+      redactedCount: 1,
+    });
   });
 });
 

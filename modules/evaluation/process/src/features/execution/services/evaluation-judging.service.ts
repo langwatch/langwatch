@@ -5,10 +5,17 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
-import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  isJudgeEngine,
+  judgeExamplesOf,
+  type EvaluatorApi,
+  type EvaluatorJudgeEngine,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { instantEvalJudgeModelOf } from "@langwatch/instant-eval-contract";
 import {
+  INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
   instantEvalOwnDecisionModelOf,
   instantEvalUnavailableDecisionModelSkipOf,
   type InstantEvalJudgeApi,
@@ -22,6 +29,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
 import {
+  DECISION_REASON_QUESTION_ID,
   decisionExtraQuestionsOf,
   withDecisionAnswers,
 } from "../../../rules/evaluation-decision-questions.rules.ts";
@@ -29,6 +37,7 @@ import type { JudgeTraceMedia } from "../../../rules/evaluation-judge-media-scan
 import type { JudgeMediaView } from "../../../rules/evaluation-judge-media.rules.ts";
 import { decisionJudgeResultOf } from "../../../rules/evaluation-judge-provider.rules.ts";
 import { withJudgedOn } from "../../../rules/evaluation-judged-on.rules.ts";
+import { settledContentOf } from "../../../rules/evaluation-settled-judge.rules.ts";
 import { instantEvalGuardrailSkipOf } from "../../../rules/instant-eval-guardrail-skip.rules.ts";
 import { instantEvalJudgeInputsOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import {
@@ -38,18 +47,20 @@ import {
 import {
   instantEvalJudgeResult,
   instantEvalRecalledResultOf,
+  instantEvalRefusalResultOf,
   instantEvalSkipResultOf,
 } from "../../../rules/instant-eval-judge-result.rules.ts";
+import { settledJudgePromptOf } from "../../../rules/judge-prompt-conditions.rules.ts";
+import {
+  EvaluationJudgeRouteService,
+  type EvaluationJudgeRouting,
+} from "../../../services/evaluation-judge-route.service.ts";
 import { EvaluationDecisionMediaService } from "./evaluation-decision-media.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import {
   EvaluationJudgeRefusalService,
   type EvaluationPlanReader,
 } from "./evaluation-judge-refusal.service.ts";
-import {
-  EvaluationJudgeRouteService,
-  type EvaluationJudgeRouting,
-} from "./evaluation-judge-route.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
@@ -134,7 +145,7 @@ export class EvaluationJudgingService {
   }
 
   async answer({
-    judge,
+    judge: saved,
     data,
     settings,
     droppedCategories,
@@ -142,7 +153,7 @@ export class EvaluationJudgingService {
   }: {
     projectId: string;
     judge: InstantEvalJudge;
-    data: Readonly<{ data: Record<string, unknown> }>;
+    data: Readonly<{ data: Record<string, unknown>; isNullText?: true }>;
     settings?: Record<string, unknown> | undefined;
     droppedCategories: string[];
     /** The decision model this judge picked; the resolver weighs it, the guards are unchanged. */
@@ -162,11 +173,24 @@ export class EvaluationJudgingService {
     /** The files of the trace's input and output, which its captured text leaves out. */
     traceMedia?: JudgeTraceMedia | undefined;
   }): Promise<SingleEvaluationResult> {
+    const prompt = settledJudgePromptOf({
+      prompt: saved.settings.prompt,
+      data: data.data,
+      traceMedia: call.traceMedia,
+      isNullText: data.isNullText,
+    });
+    const judge = { ...saved, settings: { ...saved.settings, prompt } } as InstantEvalJudge;
     // One lookup per call, made only when a flag read needs it, never cached across calls.
     let organization: Promise<string | undefined> | undefined;
     const organizationOf = () =>
       (organization ??= this.deps.projects.findOrganizationId(call.projectId));
     const extraQuestions = await this.extraQuestionsOf({ ...call, judge, organizationOf });
+    const examplesOf = await this.examplesOf({ ...call, organizationOf });
+    // A question of the member's own reads the whole content, whatever the verdict's text names.
+    const isAskedMore = extraQuestions.some(({ id }) => id !== DECISION_REASON_QUESTION_ID);
+    const mappedData = isAskedMore
+      ? data.data
+      : settledContentOf({ saved: saved.settings.prompt, settled: prompt, data: data.data });
     const {
       result,
       judgement,
@@ -175,8 +199,9 @@ export class EvaluationJudgingService {
       ...call,
       judge,
       extraQuestions,
+      examplesOf,
       organizationOf,
-      mappedData: data.data,
+      mappedData,
     });
     const augmented = this.deps.evaluators.augmentResult({
       evaluatorType: judge.evaluatorType,
@@ -187,6 +212,7 @@ export class EvaluationJudgingService {
     });
     if (!judgement) return augmented;
     const answered = withDecisionAnswers({
+      engine: call.monitor?.engine,
       result: augmented,
       verdictQuestion: judge.settings.prompt,
       extraQuestions,
@@ -219,6 +245,22 @@ export class EvaluationJudgingService {
     return (await this.deps.llmJudge.isOn({ projectId, organizationOf })) ? extra : [];
   }
 
+  /** The monitor's judge when it holds corrected results to read, under the same flag. */
+  private async examplesOf({
+    projectId,
+    monitor,
+    organizationOf,
+  }: {
+    projectId: string;
+    monitor?: EvaluationMonitorRun | undefined;
+    organizationOf: () => Promise<string | undefined>;
+  }): Promise<EvaluatorJudgeEngine | undefined> {
+    const engine = monitor?.engine;
+    if (!engine || !isJudgeEngine(engine) || judgeExamplesOf(engine).length === 0) return undefined;
+    if (!this.deps.llmJudge) return undefined;
+    return (await this.deps.llmJudge.isOn({ projectId, organizationOf })) ? engine : undefined;
+  }
+
   /** Whether the resolved model may judge, or the skip that says why it may not. */
   private async offerOf({
     resolved,
@@ -238,15 +280,19 @@ export class EvaluationJudgingService {
     // An organization LangWatch keeps on its own models never reaches the hosted judge.
     const organizationId = await organizationOf();
     const isOff = await this.deps.judgeRouting.isHostedOff({ projectId, organizationId });
-    return isOff
-      ? { kind: "none", result: instantEvalSkipResultOf("classifier_not_configured") }
-      : { kind: "offered" };
+    if (!isOff) return { kind: "offered" };
+    const result = instantEvalRefusalResultOf({
+      code: "instant_eval_hosted_disabled",
+      message: INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
+    });
+    return { kind: "none", result };
   }
 
   private async judged({
     projectId,
     judge,
     extraQuestions,
+    examplesOf,
     organizationOf,
     mappedData,
     idempotencyKey,
@@ -263,6 +309,7 @@ export class EvaluationJudgingService {
     projectId: string;
     judge: InstantEvalJudge;
     extraQuestions: readonly InstantEvalQuestion[];
+    examplesOf: EvaluatorJudgeEngine | undefined;
     organizationOf: () => Promise<string | undefined>;
     mappedData: Record<string, unknown>;
     idempotencyKey?: string | undefined;
@@ -300,7 +347,7 @@ export class EvaluationJudgingService {
     const { view } = media;
 
     const inputs = instantEvalJudgeInputsOf({ data: { ...mappedData, ...view.values }, prompt });
-    const request = buildInstantEvalJudgeRequest({ judge, inputs, extraQuestions });
+    const request = buildInstantEvalJudgeRequest({ judge, inputs, extraQuestions, examplesOf });
     if (request.kind === "nothing_to_judge") {
       return { result: instantEvalSkipResultOf("nothing_to_judge") };
     }
@@ -328,7 +375,8 @@ export class EvaluationJudgingService {
     });
     // A kept verdict holds the verdict question's answer only, so extra questions judge afresh.
     if (recall.kind === "recalled" && extraQuestions.length === 0) {
-      const recalled = instantEvalRecalledResultOf({ judge, verdict: recall.verdict });
+      const { verdict } = recall;
+      const recalled = instantEvalRecalledResultOf({ judge, verdict, fitting: request.fitting });
       return { result: withUnreadNote({ result: recalled, note: view.note }) };
     }
     const answer = await this.deps.judges.judge({
@@ -345,7 +393,7 @@ export class EvaluationJudgingService {
     }
     await this.keepMissed({ recall, answer });
     const { judgement, priceUsd } = answer;
-    const result = instantEvalJudgeResult({ judge, judgement, priceUsd });
+    const result = instantEvalJudgeResult({ judge, judgement, priceUsd, fitting: request.fitting });
     const noted = withUnreadNote({ result, note: view.note });
     return {
       result: decisionJudgeResultOf({ resolved, result: noted }),

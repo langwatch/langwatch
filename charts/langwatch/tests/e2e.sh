@@ -1625,6 +1625,13 @@ RUSTFS_EOF
   cold_count=$(ch_query "$pod" "SELECT count() FROM default.cold_test")
   assert_eq "Cold data readable" "$cold_count" "3"
 
+  # Recent data must land on the hot disk
+  ch_query "$pod" "CREATE TABLE default.hot_test (ts DateTime, msg String) ENGINE=MergeTree() ORDER BY ts TTL ts + INTERVAL 49 DAY TO VOLUME 'cold' SETTINGS storage_policy='local_primary'"
+  ch_query "$pod" "INSERT INTO default.hot_test VALUES (now(),'new')"
+  local hot_disk
+  hot_disk=$(ch_query "$pod" "SELECT disk_name FROM system.parts WHERE table='hot_test' AND active LIMIT 1")
+  assert_eq "New parts on hot disk" "$hot_disk" "local"
+
   # --- Backup + restore test ---
   info "Testing native BACKUP/RESTORE..."
   ch_query "$pod" "CREATE TABLE default.backup_test (ts DateTime, value Int32) ENGINE=MergeTree() ORDER BY ts"

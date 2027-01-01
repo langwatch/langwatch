@@ -40,13 +40,14 @@ function gradeDisplayOf(score: number): EvalScoreDisplay {
 }
 
 /** The big score in the header and how full its bar is, for a run that produced a verdict. */
-function scoreDisplayOf({ score, scoreType, passed, evaluatorType }: EvalEntry): EvalScoreDisplay {
+function scoreDisplayOf(eval_: EvalEntry): EvalScoreDisplay {
+  const { score, scoreType, passed, evaluatorType, label } = eval_;
   if (scoreType === "boolean") {
     const barFill = score === true ? 100 : 0;
     return { label: score === true ? "PASS" : "FAIL", subLabel: "", barFill, hasBar: false };
   }
   if (scoreType === "numeric" && typeof score === "number") {
-    const scale = evaluationScoreScaleOf(evaluatorType);
+    const scale = evaluationScoreScaleOf({ evaluatorType, label });
     return scale ? scaledScoreDisplayOf({ score, passed, scale }) : gradeDisplayOf(score);
   }
   if (scoreType === "categorical") {

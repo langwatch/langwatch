@@ -265,7 +265,7 @@ func TestDispatchStream_MistralBaseURLKeepsExtraParameters(t *testing.T) {
 		raw, _ := io.ReadAll(r.Body)
 		body = string(raw)
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte(mistralChunk(`{"role":"assistant","content":"ok"}`) + "data: [DONE]\n\n"))
+		_, _ = w.Write([]byte(mistralLastChunk(`{"role":"assistant","content":"ok"}`) + "data: [DONE]\n\n"))
 	}))
 	t.Cleanup(own.Close)
 	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "k", Extra: map[string]string{"base_url": own.URL + "/v1/"}}

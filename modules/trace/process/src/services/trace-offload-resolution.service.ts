@@ -42,6 +42,8 @@ export interface ResolvedTraceSpans {
    * stored in trace_summaries should remain in effect.
    */
   anyResolved: boolean;
+  /** True when a value stored apart could not be read, so its span still holds the preview. */
+  keptPreview?: boolean;
 }
 
 export class TraceOffloadResolutionService {

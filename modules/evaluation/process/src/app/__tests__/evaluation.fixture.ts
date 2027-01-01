@@ -1,4 +1,5 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -27,6 +28,7 @@ import { ScopedSecrets } from "@langwatch/secrets";
 import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import {
@@ -173,6 +175,7 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
     slugs: {
       findMonitorBySlug: unreachable("monitor directory"),
       findDatasetBySlug: unreachable("dataset directory"),
+      isPiiGuardrailSwitchedOff: unreachable("monitor directory"),
     },
     savedEvaluators: { resolveForExecution: unreachable("saved evaluator directory") },
     models: { findModelForFeature: async () => null },
@@ -183,6 +186,7 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
     runner: { runEvaluation: unreachable("evaluator runtime") },
     draftTests: {
       test: unreachable("online evaluation test runtime"),
+      testRows: unreachable("online evaluation test runtime"),
       preview: unreachable("online evaluation test runtime"),
       backtest: unreachable("online evaluation test runtime"),
       backtestOnTraces: unreachable("online evaluation test runtime"),
@@ -229,6 +233,8 @@ export function createEvaluationTestApp(
       notifications: NotificationService;
       privacy: DataPrivacyApi;
       plans: EntitlementApi;
+      annotations: AnnotationApi;
+      users: UserApi;
     }>;
     clustering?: LangevalsClusteringService;
   }> = {},
@@ -261,6 +267,8 @@ export function createEvaluationTestApp(
       organizations: input.dependencies?.organizations ?? createApiFixture<OrganizationApi>(),
       notifications: input.dependencies?.notifications ?? createApiFixture<NotificationService>(),
       plans: input.dependencies?.plans ?? createApiFixture<EntitlementApi>(),
+      annotations: input.dependencies?.annotations ?? createApiFixture<AnnotationApi>(),
+      users: input.dependencies?.users ?? createApiFixture<UserApi>(),
       privacy:
         input.dependencies?.privacy ??
         createApiFixture<DataPrivacyApi>({
@@ -307,7 +315,6 @@ export const installableEvaluation: typeof evaluationProcessModule = {
 export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   foldCacheTtlSeconds: 300,
   langevalsEndpoint: undefined,
-  nlpServiceUrl: undefined,
   stagingThresholdBytes: undefined,
   stagingTtlSeconds: 600,
   evaluationMaxPayloadBytes: 16_000_000,
@@ -316,9 +323,8 @@ export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   inputsHardCeilingBytes: EVAL_INPUTS_HARD_CEILING_BYTES,
   azureContentSafetyEndpoint: undefined,
   enablePresidio: undefined,
-  enableLingua: undefined,
   evaluatorRetryWindowMinutes: 120,
   blockLocalHttpCalls: true,
   allowedProxyHosts: [],
-  isSaas: false,
+  isSaas: true,
 };

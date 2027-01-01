@@ -21,6 +21,7 @@ import type {
   CloudLatestReleaseRepository,
 } from "../repositories/cloud-latest-release.repository.ts";
 import type { CloudNoticeRepository } from "../repositories/cloud-notice.repository.ts";
+import { missingCountsOutcome } from "../rules/usage-report-outcome.rules.ts";
 import { nextNoonUtc } from "../rules/usage-report-schedule.rules.ts";
 import type { UsageReportCollectionService } from "./usage-report-collection.service.ts";
 
@@ -100,7 +101,7 @@ export class UsageReportService {
     const instanceId = await install.getInstanceId();
     const [identity] = await install.findInstanceIdentity();
     try {
-      const payload = await this.deps.collection.collect({
+      const { payload, missingCounts } = await this.deps.collection.collect({
         organizationIds,
         instanceId,
         firstSeenAt: identity ? Temporal.Instant.from(identity.createdAt) : undefined,
@@ -120,6 +121,10 @@ export class UsageReportService {
         return "refused";
       }
       await install.recordUsageReportOutcome({});
+      // Written second: the first write dates the report, and this one keeps that date.
+      if (missingCounts.length > 0) {
+        await install.recordUsageReportOutcome({ error: missingCountsOutcome(missingCounts) });
+      }
       await this.deps.latestReleases.save(answer.latestRelease).catch((error: unknown) => {
         logger.warn({ instanceId, error }, "could not keep the latest release cloud named");
       });
@@ -168,9 +173,9 @@ export class UsageReportService {
       this.deps.install.getConnectDeployment(),
     ]);
     const switches = switchesOf(identity);
-    const payload =
+    const { payload } =
       organizationIds.length === 0
-        ? {}
+        ? { payload: {} }
         : await this.deps.collection.collect({
             organizationIds,
             instanceId: identity?.instanceId ?? INSTANCE_ID_NOT_MINTED,

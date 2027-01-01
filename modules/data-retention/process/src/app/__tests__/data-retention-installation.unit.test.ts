@@ -1,25 +1,30 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import {
   DataRetentionApi,
+  MIGRATION_DEFAULT_RETENTION_DAYS,
   PLATFORM_DEFAULT_RETENTION_DAYS,
 } from "@langwatch/data-retention-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
-import { isMigrationStep } from "@langwatch/upgrade/step";
+import { isDeclaredMigrationStep } from "@langwatch/upgrade/step";
 import { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 import { dataRetentionProcessModule } from "../../data-retention.module.ts";
 import {
+  createDataRetentionTestAuditLog,
   createDataRetentionTestAuthz,
   createDataRetentionTestBilling,
   createDataRetentionTestEntitlement,
+  createDataRetentionTestFlags,
   createDataRetentionTestUsers,
   retentionTestGraph,
 } from "./data-retention.fixture.ts";
@@ -44,6 +49,8 @@ function process(
       testPeer({ token: UserApi, instance: createDataRetentionTestUsers() }),
       testPeer({ token: EntitlementApi, instance: createDataRetentionTestEntitlement() }),
       testPeer({ token: BillingApi, instance: createDataRetentionTestBilling() }),
+      testPeer({ token: FeatureFlagApi, instance: createDataRetentionTestFlags() }),
+      testPeer({ token: AuditLogApi, instance: createDataRetentionTestAuditLog() }),
     ],
   });
 }
@@ -57,13 +64,13 @@ describe("data retention app installation", () => {
 
       expect(runtime.module(dataRetentionProcessModule).provided).toBe(app);
 
-      // The memory placement reader starts empty: a project with no row gets the default.
+      // The memory placement reader starts empty: with no row, the project's data is kept long.
       await expect(
         app.getResolvedForProject({ projectId: retentionTestGraph.projectId }),
       ).resolves.toEqual({
-        traces: PLATFORM_DEFAULT_RETENTION_DAYS,
-        scenarios: PLATFORM_DEFAULT_RETENTION_DAYS,
-        experiments: PLATFORM_DEFAULT_RETENTION_DAYS,
+        traces: MIGRATION_DEFAULT_RETENTION_DAYS,
+        scenarios: MIGRATION_DEFAULT_RETENTION_DAYS,
+        experiments: MIGRATION_DEFAULT_RETENTION_DAYS,
       });
       expect(app.getPlatformDefaultRetentionDays()).toBe(PLATFORM_DEFAULT_RETENTION_DAYS);
 
@@ -71,16 +78,16 @@ describe("data retention app installation", () => {
         [],
       );
 
-      // The settings page's read resolves through the same reader: the default, nothing to edit.
+      // The settings page's read resolves through the same reader, with nothing to edit.
       await expect(
         app.getPolicySnapshot({ projectId: retentionTestGraph.projectId, userId: "user-1" }),
       ).resolves.toMatchObject({
         canConfigureRetention: false,
         rules: [],
         effective: {
-          traces: PLATFORM_DEFAULT_RETENTION_DAYS,
-          scenarios: PLATFORM_DEFAULT_RETENTION_DAYS,
-          experiments: PLATFORM_DEFAULT_RETENTION_DAYS,
+          traces: MIGRATION_DEFAULT_RETENTION_DAYS,
+          scenarios: MIGRATION_DEFAULT_RETENTION_DAYS,
+          experiments: MIGRATION_DEFAULT_RETENTION_DAYS,
         },
       });
     } finally {
@@ -94,7 +101,7 @@ describe("data retention app installation", () => {
       const runtime = await process("worker");
 
       try {
-        const steps = runtime.migrationSteps(isMigrationStep).map(({ id }) => id);
+        const steps = runtime.migrationSteps(isDeclaredMigrationStep).map(({ id }) => id);
 
         expect(steps).not.toContain("data-retention:replay-project-scope");
         expect(dataRetentionProcessModule.eventing?.pipeline).toContain(
@@ -103,6 +110,30 @@ describe("data retention app installation", () => {
         expect(dataRetentionProcessModule.eventing?.pipeline).not.toContain(
           "data_retention_project_scope",
         );
+      } finally {
+        await runtime.stop();
+      }
+    });
+  });
+
+  describe("when the upgrade steps are listed", () => {
+    /** @scenario "The step does not run on self-hosted" */
+    it("declares the Growth storage step for Cloud only, after older releases are gone", async () => {
+      const runtime = await process("worker");
+
+      try {
+        const step = runtime
+          .migrationSteps(isDeclaredMigrationStep)
+          .find(({ id }) => id === "data-retention:growth-included-storage-for-existing-plans");
+
+        expect(step).toMatchObject({
+          kind: "tenant",
+          tenants: "organization",
+          enrolledAutomatically: true,
+          runsAutomaticallyOnSelfHosted: false,
+          needsOldWritersGone: true,
+        });
+        expect(step).not.toHaveProperty("migratedIsSteady");
       } finally {
         await runtime.stop();
       }

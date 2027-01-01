@@ -12,10 +12,12 @@ import {
   GuidedOnboardingPathUnknownError,
   type OnboardingApi,
 } from "@langwatch/onboarding-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it, vi } from "vitest";
 
+import { GuidedOnboardingService } from "../../services/guided-onboarding.service.ts";
 import { onboardingRest, onboardingRestCredential } from "../onboarding.rest.ts";
 
 const PROJECT = "project-1";
@@ -137,6 +139,28 @@ describe("given a project whose organization recorded llmops and gateway", () =>
       const { send } = mount({ onboarding: { completePath: completePath as never } });
 
       const response = await send("POST", "/api/onboarding/guided/paths/billing/complete");
+
+      expect(response.status).toBe(422);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "guided_onboarding_path_unknown",
+      });
+    });
+
+    /** @scenario "the models path is unknown while it is not offered" */
+    it("refuses the models path the same way while it is not offered", async () => {
+      const guided = GuidedOnboardingService.create({
+        organizations: createApiFixture<OrganizationApi>({}),
+        announce: async () => {},
+        isModelsPathOffered: async () => false,
+      });
+      const { send } = mount({
+        onboarding: {
+          completePath: ({ organizationId, userId, path }) =>
+            guided.completePath({ organizationId, userId: userId ?? undefined }, { path }),
+        },
+      });
+
+      const response = await send("POST", "/api/onboarding/guided/paths/models/complete");
 
       expect(response.status).toBe(422);
       await expect(response.json()).resolves.toMatchObject({

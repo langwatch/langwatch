@@ -25,6 +25,11 @@ func mistralChunk(delta string) string {
 	return `data: {"id":"cmpl-m5","object":"chat.completion.chunk","created":1797948010,"model":"mistral-5-flash","choices":[{"index":0,"delta":` + delta + `,"finish_reason":null}]}` + "\n\n"
 }
 
+// mistralLastChunk is the chunk that ends a reply, with its finish reason.
+func mistralLastChunk(delta string) string {
+	return strings.Replace(mistralChunk(delta), `"finish_reason":null`, `"finish_reason":"stop"`, 1)
+}
+
 // mistralReasoningScript is the documented Mistral reasoning stream: content
 // is a list holding a thinking part, then one list closing the thinking and
 // opening the text, then plain strings.
@@ -127,7 +132,7 @@ func TestDispatchStream_MistralSendsBifrostsRequestBody(t *testing.T) {
 		raw, _ := io.ReadAll(r.Body)
 		path, auth, body = r.URL.Path, r.Header.Get("Authorization"), string(raw)
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte(mistralChunk(`{"role":"assistant","content":"ok"}`) + "data: [DONE]\n\n"))
+		_, _ = w.Write([]byte(mistralLastChunk(`{"role":"assistant","content":"ok"}`) + "data: [DONE]\n\n"))
 	}))
 	t.Cleanup(srv.Close)
 	req := mistralStreamRequest()
@@ -262,9 +267,10 @@ func TestDispatchStream_MistralSlowCallerKeepsTheWholeReply(t *testing.T) {
 	const words = 400 // more than the lane's 256-chunk buffer, so the pump blocks on the caller
 	var script strings.Builder
 	script.WriteString(mistralChunk(`{"role":"assistant","content":"w"}`))
-	for i := 1; i < words; i++ {
+	for i := 1; i < words-1; i++ {
 		script.WriteString(mistralChunk(`{"content":"w"}`))
 	}
+	script.WriteString(mistralLastChunk(`{"content":"w"}`))
 	script.WriteString("data: [DONE]\n\n")
 	backend := openAISSEBackend(t, script.String())
 	router := mistralStreamRouter(t, backend.URL)

@@ -42,7 +42,7 @@ func TestVoyageClientSharesTimeoutCeiling(t *testing.T) {
 	// The contract here is the relationship: the direct Voyage client uses
 	// the same ceiling as the routed providers. The absolute 14m value is
 	// pinned by the request-timeout tests above with independent literals.
-	assert.Equal(t, ProviderRequestTimeoutSeconds*time.Second, newVoyageClient().Timeout)
+	assert.Equal(t, ProviderRequestTimeoutSeconds*time.Second, newVoyageClient(customerEndpointPolicy{}).Timeout)
 }
 
 // @scenario "A provider on a private address is dispatched to only when the egress policy admits its host"

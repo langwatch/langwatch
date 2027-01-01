@@ -97,8 +97,14 @@ function buildService({
   const readTracesWithSpans = vi.fn<TraceApi["readTracesWithSpans"]>(async ({ protections }) => [
     traceFor({ protections, output, stepOutput }),
   ]);
-  const evaluate = vi.fn(async () => ({ status: "processed" as const, passed: true }));
+  const evaluate = vi.fn(async () => ({
+    kind: "answered" as const,
+    findings: [],
+    anonymized: undefined,
+  }));
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
+    isSaas: true,
     traces: createApiFixture<TraceApi>({
       readTracesWithSpans,
       readThreadsTraces: async ({ protections }) => [
@@ -110,7 +116,11 @@ function buildService({
     authz: { authorizeInternal: async ({ projectId }) => ownProof({ projectId }) },
     spanDigest: { format: async () => "", formatThread: async () => "" },
     modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
-    langevalsClient: { evaluate },
+    langevalsClient: {
+      evaluate: async () => {
+        throw new Error("no such call in these cases");
+      },
+    },
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
     workflowExecutor: {
       run: () => {
@@ -123,7 +133,11 @@ function buildService({
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -131,14 +145,13 @@ function buildService({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
-    privacy: createApiFixture<DataPrivacyApi>(),
+    privacy: createApiFixture<DataPrivacyApi>({ evaluatePiiOnModel: evaluate }),
     media: judgeFiles(),
   });
   return { service, evaluate, readTracesWithSpans };
 }
 
-const run = { projectId: "proj-1", traceId: "trace-1", evaluatorType: "openai/moderation" };
+const run = { projectId: "proj-1", traceId: "trace-1", evaluatorType: "presidio/pii_detection" };
 /** A code evaluator takes the mapped data as built. */
 const codeRun = { ...run, evaluatorType: "code/evaluator-1", settings: null };
 const SKIPPED = { kind: "skipped", details: HIDDEN_CONTENT_SKIP_DETAILS };

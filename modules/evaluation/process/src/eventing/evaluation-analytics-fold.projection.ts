@@ -93,6 +93,7 @@ export class EvaluationAnalyticsFoldProjection
     readWindow: { widthMs: EVALUATION_ANALYTICS_READ_WINDOW_MS },
     coalesceMaxBatch: EVALUATION_ANALYTICS_COALESCE_MAX_BATCH,
     enqueue: { filter: (event) => !isAuditEvaluationReport(event) },
+    limitedSlots: "first",
   };
 
   constructor(deps: { store: FoldProjectionStore<EvaluationAnalyticsData> }) {

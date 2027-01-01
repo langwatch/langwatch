@@ -1,7 +1,11 @@
 import type { FeatureFlagRegistry, FeatureFlagWrite } from "@langwatch/feature-flag-contract";
 
 import type { FeatureFlagRepository } from "../repositories/feature-flag.repository.ts";
-import type { FeatureFlagRowRead, FeatureFlagRowStore } from "./cached-feature-flag-row.service.ts";
+import type {
+  FeatureFlagRowQuery,
+  FeatureFlagRowRead,
+  FeatureFlagRowStore,
+} from "./cached-feature-flag-row.service.ts";
 
 type Stores = {
   rows: FeatureFlagRowStore;
@@ -18,11 +22,11 @@ export class RenamedFeatureFlagRowService {
   }
 
   /** The row under the flag's key, or else the one under its old key. */
-  async findRow(key: string): Promise<FeatureFlagRowRead> {
-    const row = await this.stores.rows.findRow(key);
+  async findRow({ key, isKeptRowAccepted }: FeatureFlagRowQuery): Promise<FeatureFlagRowRead> {
+    const row = await this.stores.rows.findRow({ key, isKeptRowAccepted });
     if (row !== null) return row;
     const oldKey = this.oldKeyOf(key);
-    return oldKey ? this.stores.rows.findRow(oldKey) : null;
+    return oldKey ? this.stores.rows.findRow({ key: oldKey, isKeptRowAccepted }) : null;
   }
 
   /** Copies the old row to the flag's key, so a first write there keeps the rest of it. */

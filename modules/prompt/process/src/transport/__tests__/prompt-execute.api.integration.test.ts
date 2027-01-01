@@ -199,6 +199,15 @@ describe(`POST ${PROMPT_EXECUTE_ENDPOINT}`, () => {
       expect(body).toContain('"type":"done"');
     });
 
+    /** @scenario "A prompt run in the playground does not wait for an engine that is away" */
+    it("asks for one attempt, since the page shows nothing while the engine is away", async () => {
+      const { execute, postEvent } = buildApi();
+
+      await (await execute()).text();
+
+      expect(postEvent).toHaveBeenCalledWith(expect.objectContaining({ waitForEngine: false }));
+    });
+
     it("checks the permission against the project the body names", async () => {
       const { execute, probeProjectPermission } = buildApi();
 

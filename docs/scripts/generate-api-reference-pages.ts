@@ -211,7 +211,7 @@ const SKIP_PATHS: Record<string, string> = {
   "/api/internal/langy/turn/{turnId}/result": UNDOCUMENTED_APP_INTERNAL,
   "/api/rum/v1/traces": UNDOCUMENTED_APP_INTERNAL,
   "/api/v1/user-avatar/{projectId}/{userAvatarId}": UNDOCUMENTED_APP_INTERNAL,
-  "/api/v1/webhooks/stripe": UNDOCUMENTED_APP_INTERNAL,
+  "/api/webhooks/stripe": UNDOCUMENTED_APP_INTERNAL,
   "/api/webhooks/auth0-scim": UNDOCUMENTED_APP_INTERNAL,
 };
 
@@ -1194,15 +1194,7 @@ function main() {
 }
 
 const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
-  "Expected Answer": [
-    "exact-match-evaluator",
-    "llm-answer-match",
-    "llm-factual-match",
-    "bleu-score",
-    "rouge-score",
-    "sql-query-equivalence",
-    "semantic-similarity-evaluator",
-  ],
+  "Expected Answer": ["exact-match-evaluator", "llm-factual-match", "sql-query-equivalence"],
   "LLM as Judge": [
     "llm-as-a-judge-boolean-evaluator",
     "llm-as-a-judge-category-evaluator",
@@ -1220,22 +1212,8 @@ const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
     "context-precision",
     "context-recall",
   ],
-  "Quality Aspects": [
-    "lingua-language-detection",
-    "valid-format-evaluator",
-    "off-topic-evaluator",
-    "query-resolution",
-  ],
-  Safety: [
-    "azure-content-safety",
-    "azure-jailbreak-detection",
-    "azure-prompt-shield",
-    "openai-moderation",
-    "presidio-pii-detection",
-    "competitor-blocklist",
-    "competitor-allowlist-check",
-    "competitor-llm-check",
-  ],
+  "Quality Aspects": ["valid-format-evaluator"],
+  Safety: ["presidio-pii-detection", "competitor-blocklist"],
 };
 
 function buildBuiltInEvaluatorNav(): (string | { group: string; pages: string[] })[] {
