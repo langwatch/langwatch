@@ -1,4 +1,8 @@
-import { HandleGenerationError, NotFoundError } from "@langwatch/prompt-contract";
+import {
+  HandleGenerationError,
+  NotFoundError,
+  PromptHandleTakenError,
+} from "@langwatch/prompt-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createPromptServiceForTest } from "../repositories/prisma/__tests__/prompt-service.test-fixture.ts";
@@ -143,6 +147,22 @@ describe("PromptService", () => {
       });
     });
 
+    describe("given another request claims the free handle before the insert", () => {
+      /** @scenario "A duplicate that loses the race for its handle takes the next number" */
+      it("moves on to the next number", async () => {
+        const { service, createPrompt } = buildService();
+        createPrompt.mockRejectedValueOnce(new PromptHandleTakenError());
+
+        const duplicate = await service.duplicatePrompt({
+          idOrHandle: "support-bot",
+          projectId: "project-1",
+        });
+
+        expect(createPrompt).toHaveBeenNthCalledWith(1, createdWithHandle("support-bot-1"));
+        expect(createPrompt).toHaveBeenNthCalledWith(2, createdWithHandle("support-bot-2"));
+        expect(duplicate.handle).toBe("support-bot-2");
+      });
+    });
     describe("given earlier duplicates already hold the low numbers", () => {
       it("skips past them to the first free number", async () => {
         const { service, createPrompt } = buildService({

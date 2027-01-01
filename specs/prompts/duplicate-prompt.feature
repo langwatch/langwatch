@@ -39,3 +39,9 @@ Feature: Duplicate a prompt
     Given the prompt "support-bot" has been deleted
     When I try to duplicate "support-bot"
     Then I am told the prompt could not be found
+
+  @unit @regression
+  Scenario: A duplicate that loses the race for its handle takes the next number
+    Given another request claims "support-bot-1" between the check and the insert
+    When I duplicate "support-bot"
+    Then a prompt named "support-bot-2" exists in the project
