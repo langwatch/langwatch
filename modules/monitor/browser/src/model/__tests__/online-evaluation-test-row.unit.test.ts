@@ -202,6 +202,7 @@ describe("langyFeedbackQuestionOf", () => {
     expect(question).toContain("Is {{output}} polite?");
     expect(question).toContain("- trace trace_2: the judge said fail");
     expect(question).toContain("Why I disagree: It was polite.");
+    expect(question).toContain("change the prompt in this editor ");
   });
 
   /** @scenario "Langy is asked about what the judge runs on" */
@@ -218,7 +219,7 @@ describe("langyFeedbackQuestionOf", () => {
       note: "",
     });
     expect(question).toContain(text);
-    expect(question).toContain(`suggest how to change ${change} `);
+    expect(question).toContain(`change ${change} in this editor `);
     expect(question).not.toContain(DEFAULT_JUDGE.prompt);
   });
 });

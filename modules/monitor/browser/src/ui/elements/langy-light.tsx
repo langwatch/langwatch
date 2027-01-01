@@ -47,15 +47,14 @@ export function LangyLight({
     </HStack>
   );
   // The same box lit or not, so a field being typed in keeps its focus when the light goes.
+  // The row is added inside the fieldset's only child: Chromium stops drawing a size container
+  // in a fieldset that gets a child of its own.
   return (
-    <Flex
+    <Box
       ref={part}
       tabIndex={-1}
       as="fieldset"
       aria-label={label}
-      direction={words ? "column" : "row"}
-      align={words ? "stretch" : "center"}
-      gap={words ? 0 : 2}
       minWidth={0}
       borderRadius="md"
       outline="1px solid transparent"
@@ -71,19 +70,26 @@ export function LangyLight({
       data-lit={isLit ? "" : undefined}
       data-testid={testId}
     >
-      {children}
-      {isLit && !words && buttons}
-      {isLit && words && (
-        <HStack gap={2} paddingX={3} paddingBottom={2}>
-          <Box color="purple.fg" display="inline-flex" flexShrink={0}>
-            <Sparkles size={14} aria-hidden />
-          </Box>
-          <Text as="output" aria-live="polite" textStyle="sm" color="fg.muted" flex={1}>
-            {words}
-          </Text>
-          {buttons}
-        </HStack>
-      )}
-    </Flex>
+      <Flex
+        direction={words ? "column" : "row"}
+        align={words ? "stretch" : "center"}
+        gap={words ? 0 : 2}
+        minWidth={0}
+      >
+        {children}
+        {isLit && !words && buttons}
+        {isLit && words && (
+          <HStack gap={2} paddingX={3} paddingBottom={2}>
+            <Box color="purple.fg" display="inline-flex" flexShrink={0}>
+              <Sparkles size={14} aria-hidden />
+            </Box>
+            <Text as="output" aria-live="polite" textStyle="sm" color="fg.muted" flex={1}>
+              {words}
+            </Text>
+            {buttons}
+          </HStack>
+        )}
+      </Flex>
+    </Box>
   );
 }

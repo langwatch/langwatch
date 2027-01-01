@@ -977,6 +977,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And presses "Ask Langy to improve it"
     Then Langy is asked with the prompt, the disagreed verdict and the note
     And the message calls the note "Why I disagree"
+    And it asks Langy to make the change in the editor, where the member keeps or undoes it
 
   @integration
   Scenario: Pressing Disagree asks why, in view and ready to type

@@ -232,7 +232,7 @@ export function langyFeedbackQuestionOf({
     ...lines,
     ...(note.trim() ? ["", `Why I disagree: ${note.trim()}`] : []),
     "",
-    `Read those traces and suggest how to change ${judgedOn.change} so it judges them the way I expect.`,
+    `Read those traces, then change ${judgedOn.change} in this editor so it judges them the way I expect.`,
   ].join("\n");
 }
 
