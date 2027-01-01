@@ -5,6 +5,7 @@
  * cost a day, cap and status, and the way to its Results tab.
  * @see modules/monitor/specs/online-evaluation-results-screens.feature
  * @see modules/monitor/specs/monitor-model-shutdown-notice.feature
+ * @see modules/monitor/specs/monitor-missing-key-notice.feature
  */
 
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -28,6 +29,8 @@ const { state, calls } = vi.hoisted(() => ({
     summariesLoading: false,
     summariesHeld: false,
     toggleError: null as unknown,
+    /** The project's providers by name; undefined while they are read. */
+    providers: {} as Record<string, unknown> | undefined,
   },
   calls: {
     summariesQuery: vi.fn(),
@@ -155,6 +158,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       },
       experiments: { getAllByProjectId: { useQuery: () => ({ data: [] }) } },
       modelProvider: {
+        getAllForProjectForFrontend: { useQuery: () => ({ data: state.providers }) },
         listAllForProjectForFrontend: {
           useQuery: () => ({ data: [{ provider: "openai", enabled: true, customModels: null }] }),
         },
@@ -220,6 +224,7 @@ beforeEach(() => {
   state.summariesLoading = false;
   state.summariesHeld = false;
   state.toggleError = null;
+  state.providers = {};
   for (const call of Object.values(calls)) call.mockReset();
 });
 
@@ -1005,6 +1010,61 @@ describe("given an evaluation that was paused automatically", () => {
         autoPausedCause: null,
       },
     );
+  });
+});
+
+describe("given a check on Azure Prompt Shield that is off", () => {
+  const shield = (overrides: Record<string, unknown> = {}) =>
+    monitor({
+      checkType: "azure/prompt_injection",
+      enabled: false,
+      evaluator: {
+        id: "evaluator_shield",
+        type: "evaluator",
+        config: { evaluatorType: "azure/prompt_injection" },
+      },
+      ...overrides,
+    });
+
+  /** @scenario "A check that is off without its Azure Safety key says so in its row" */
+  it("says in its row that it needs a key the project does not have", () => {
+    state.monitors = [shield(), shield({ id: "mon_plain", evaluator: null })];
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    for (const id of ["mon_judge", "mon_plain"]) {
+      expect(within(rowOf(id)).getByTestId("monitor-missing-key").textContent).toBe(
+        "This check needs an Azure Safety key to check anything, and this project has none.",
+      );
+    }
+  });
+
+  /** @scenario "A check somebody turned off while its Azure Safety key is set says nothing" */
+  it("says nothing once the key is set, or while the keys are read", () => {
+    state.monitors = [shield()];
+    const customKeys = {
+      AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme.example",
+      AZURE_CONTENT_SAFETY_KEY: "HAS_KEY",
+    };
+    for (const providers of [{ azure_safety: { enabled: true, customKeys } }, undefined]) {
+      state.providers = providers;
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      expect(rowOf("mon_judge")).toBeInTheDocument();
+      expect(screen.queryByTestId("monitor-missing-key")).toBeNull();
+      cleanup();
+    }
+  });
+
+  /** @scenario "A check that is on, that paused itself or that needs no key says nothing" */
+  it("says nothing for one that is on, paused itself or judges with a model", () => {
+    state.monitors = [
+      shield({ enabled: true }),
+      shield({ id: "mon_paused", autoPausedReason: "The key was refused." }),
+      monitor({ id: "mon_model", enabled: false }),
+    ];
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    expect(rowOf("mon_paused")).toBeInTheDocument();
+    expect(screen.queryByTestId("monitor-missing-key")).toBeNull();
   });
 });
 

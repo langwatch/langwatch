@@ -2,6 +2,7 @@ import { isLegacyOnlineEvaluationWorkbenchState } from "@langwatch/experiment-co
 
 import { piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { useMissingKeyWords } from "./use-missing-key-words.ts";
 import { useModelNotices } from "./use-model-notices.ts";
 import { usePiiStatusTerms } from "./use-pii-check-terms.ts";
 
@@ -41,6 +42,7 @@ export function useOnlineEvaluations({
   );
 
   const modelNotices = useModelNotices({ projectId, monitors: monitors.data });
+  const missingKeys = useMissingKeyWords({ projectId, monitors: monitors.data });
 
   const performanceByMonitor = new Map(
     performance.data?.map((item) => [item.monitorId, item] as const) ?? [],
@@ -68,6 +70,7 @@ export function useOnlineEvaluations({
       piiStatus: piiStatusOf({ ...monitor, terms }),
       createdByName: monitor.createdBy?.name ?? null,
       modelNotice: modelNotices.get(monitor.id),
+      missingKey: missingKeys.get(monitor.id),
       performance: performanceByMonitor.get(monitor.id),
       hasPerformanceError: performance.isError,
     })) ?? [];

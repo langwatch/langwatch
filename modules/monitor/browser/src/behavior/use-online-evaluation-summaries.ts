@@ -6,6 +6,7 @@ import { toEpochMs } from "@langwatch/time";
 import type { OnlineEvaluationSummaryRow } from "../model/online-evaluation-results-words.ts";
 import { piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { useMissingKeyWords } from "./use-missing-key-words.ts";
 import { useModelNotices } from "./use-model-notices.ts";
 import { usePiiStatusTerms } from "./use-pii-check-terms.ts";
 
@@ -47,6 +48,7 @@ export function useOnlineEvaluationSummaries({
     { enabled: !!projectId && enabled },
   );
   const modelNotices = useModelNotices({ projectId, monitors: enabled ? monitors : [] });
+  const missingKeys = useMissingKeyWords({ projectId, monitors: enabled ? monitors : [] });
   const byMonitor = new Map(
     (summaries.data?.evaluations ?? []).map((summary) => [summary.monitorId, summary] as const),
   );
@@ -65,6 +67,7 @@ export function useOnlineEvaluationSummaries({
     createdAt: monitor.createdAt ? toEpochMs(monitor.createdAt) : null,
     evaluator: monitor.evaluator,
     modelNotice: modelNotices.get(monitor.id),
+    missingKey: missingKeys.get(monitor.id),
     summary: byMonitor.get(monitor.id),
   }));
   return { summaries, rows };

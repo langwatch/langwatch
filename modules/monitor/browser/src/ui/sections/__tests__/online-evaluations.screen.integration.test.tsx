@@ -156,6 +156,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       },
       modelProvider: {
         listAllForProjectForFrontend: { useQuery: () => ({ data: state.providers }) },
+        getAllForProjectForFrontend: { useQuery: () => ({ data: {} }) },
       },
     },
   };
@@ -392,6 +393,21 @@ describe("given a project with online evaluations and a guardrail", () => {
         expect(host.successes.at(-1)).toEqual({ title: "Online evaluation deleted" }),
       );
     });
+  });
+});
+
+describe("given a check on Azure Prompt Shield that is off and no Azure Safety key", () => {
+  /** @scenario "A check that is off without its Azure Safety key says so in its row" */
+  it("says what it needs and what to do under its name", () => {
+    const shield = { checkType: "azure/prompt_injection", enabled: false };
+    state.monitors = [monitor(shield), monitor({ id: "mon_2", name: "Tone" })];
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    const notice = screen.getByTestId("monitor-missing-key");
+    expect(screen.getByTestId("monitor-row-mon_1")).toContainElement(notice);
+    expect(notice).toHaveTextContent(
+      "This check needs an Azure Safety key to check anything, and this project has none. Add the key in Settings > Model Providers and turn the check on, or edit it to judge with a model instead.",
+    );
   });
 });
 

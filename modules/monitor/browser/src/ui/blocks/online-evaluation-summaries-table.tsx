@@ -48,6 +48,7 @@ import {
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
 import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
+import { MissingKeyNotice } from "../elements/missing-key-notice.tsx";
 import { ModelNotice } from "../elements/model-notice.tsx";
 import {
   LabelDistribution,
@@ -418,6 +419,7 @@ function SummaryRow({
             testId={`monitor-model-${row.id}`}
           />
           <ModelNotice notice={row.modelNotice} />
+          <MissingKeyNotice words={row.missingKey} brief />
           <PiiRowStatus row={row} canManage={canManage} onConfirmPrice={onConfirmPrice} />
         </VStack>
       </ListTable.Cell>
