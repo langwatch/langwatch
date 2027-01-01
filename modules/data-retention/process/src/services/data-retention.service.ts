@@ -58,6 +58,14 @@ type DataRetentionServiceOptions = Readonly<{
   logger?: Pick<Logger, "warn">;
 }>;
 
+/** One category's retention as set at one scope of the organization. */
+type ScopeRule = Readonly<{
+  organizationId: string;
+  scope: ScopeAssignment;
+  category: RetentionCategory;
+  retentionDays: number;
+}>;
+
 /** Projects whose placements one retention lookup reads at once. */
 const RETENTION_LOOKUP_CHUNK = 1_000;
 
@@ -168,12 +176,7 @@ export class DataRetentionService {
     return this.options.policies.findAllInOrganization(input);
   }
 
-  async setForScope(input: {
-    organizationId: string;
-    scope: ScopeAssignment;
-    category: RetentionCategory;
-    retentionDays: number;
-  }): Promise<RetentionPolicy> {
+  async setForScope(input: ScopeRule): Promise<RetentionPolicy> {
     return (await this.saveForScope(input)).policy;
   }
 
@@ -182,12 +185,9 @@ export class DataRetentionService {
    * before, or one keeping fewer days. A raise where it did not is a no-op, so this errs to true.
    * `shortens` compares with what the scope resolved to before, its own rule or inherited.
    */
-  async saveForScope(input: {
-    organizationId: string;
-    scope: ScopeAssignment;
-    category: RetentionCategory;
-    retentionDays: number;
-  }): Promise<{ policy: RetentionPolicy; lengthens: boolean; shortens: boolean }> {
+  async saveForScope(
+    input: ScopeRule,
+  ): Promise<{ policy: RetentionPolicy; lengthens: boolean; shortens: boolean }> {
     const retentionDays = retentionDaysInputSchema.parse(input.retentionDays);
     await this.assertScopeInOrganization(input);
     const previous = (
@@ -201,12 +201,7 @@ export class DataRetentionService {
     const before =
       previous?.retentionDays ?? (await this.previewScopeRemoval(input))[input.category];
 
-    const policy = await this.options.policies.upsertForScope({
-      organizationId: input.organizationId,
-      scope: input.scope,
-      category: input.category,
-      retentionDays,
-    });
+    const policy = await this.options.policies.upsertForScope({ ...input, retentionDays });
     await this.invalidateForScope(input);
 
     return {
@@ -214,6 +209,15 @@ export class DataRetentionService {
       lengthens: lengthensRetention({ from: previous?.retentionDays, to: retentionDays }),
       shortens: shortensRetention({ from: before, to: retentionDays }),
     };
+  }
+
+  /** Saves the rule only where the scope has none, so one saved at the same moment stays. */
+  async fillForScope(input: ScopeRule): Promise<RetentionPolicy> {
+    const retentionDays = retentionDaysInputSchema.parse(input.retentionDays);
+    await this.assertScopeInOrganization(input);
+    const policy = await this.options.policies.createIfAbsentForScope({ ...input, retentionDays });
+    await this.invalidateForScope(input);
+    return policy;
   }
 
   async removeForScope(input: {

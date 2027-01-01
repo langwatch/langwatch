@@ -119,6 +119,28 @@ export class PrismaDataRetentionRepository
     return retentionPolicySchema.parse(row);
   }
 
+  async createIfAbsentForScope(input: {
+    organizationId: string;
+    scope: ScopeAssignment;
+    category: RetentionCategory;
+    retentionDays: number;
+  }): Promise<RetentionPolicy> {
+    const rule = {
+      organizationId: input.organizationId,
+      scopeType: input.scope.scopeType,
+      scopeId: input.scope.scopeId,
+      category: input.category,
+    };
+    await this.prisma.retentionPolicy.createMany({
+      data: [{ ...rule, retentionDays: input.retentionDays }],
+      skipDuplicates: true,
+    });
+
+    return retentionPolicySchema.parse(
+      await this.prisma.retentionPolicy.findFirstOrThrow({ where: rule }),
+    );
+  }
+
   async deleteForScope(input: {
     scope: ScopeAssignment;
     category: RetentionCategory;

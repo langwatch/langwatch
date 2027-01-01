@@ -30,7 +30,7 @@ For the exact arithmetic per family, what is never billed, and how retries are d
 
 ### What's included
 
-Each plan includes a base volume of events stored for a default window. For example, the **Growth** plan includes **200,000 events stored for 49 days.** Any paid plan can set a shorter or longer window, see [extending retention](#extending-retention).
+Each plan includes a base volume of events stored for a default window. For example, the **Growth** plan includes **200,000 events stored for 90 days.** Any paid plan can set a shorter or longer window, see [extending retention](#extending-retention).
 
 ## Instant Evals
 
@@ -58,13 +58,13 @@ You can pay for Strict with prepaid credits, from $10 to $5,000 a time, valid fo
 
 ## Custom data retention
 
-Retention controls how long your events are kept before they're automatically removed. Every plan keeps events for 49 days by default. Paid plans change the window in **Settings → Data Retention**, per organization, team or project:
+Retention controls how long your events are kept before they're automatically removed. Plans keep events for 49 days by default. A new Growth subscription starts at 90 days, or at the period you pick at checkout. Periods your organization already set are kept, unless you pick a longer one at checkout. Subscriptions that started earlier keep their period. Paid plans change the window in **Settings → Data Retention**, per organization, team or project:
 
 | Plan | Default retention | Windows you can set |
 | --- | --- | --- |
 | Free | 49 days | None. Trace content older than 14 days is redacted until you upgrade |
 | Accelerate (legacy) | 49 days | Any whole number of weeks from 7 days up to 1 year |
-| Growth | 49 days | Any whole number of weeks from 7 days up to 1 year. Longer than the included 91 days, the extra storage is billed |
+| Growth | 90 days for new subscriptions (stored as 91) | Any whole number of weeks from 7 days up to 1 year. Longer than the included 91 days, the extra storage is billed |
 | Enterprise | 49 days | Any whole number of weeks from 7 days up to 65,534 days |
 
 Retention is set in whole weeks. 1 year is stored as 371 days.
@@ -113,7 +113,7 @@ Self-hosted deployments keep the same 49-day default. A license opens the same w
 </Accordion>
 
   <Accordion title="Can I customize how long my data is retained?">
-    On LangWatch Cloud every plan keeps events for 49 days by default. Every paid plan sets any whole number of weeks from 7 days up in **Settings → Data Retention**, per organization, team or project. Reach out to [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai) for a higher volume of stored events.
+    On LangWatch Cloud plans keep events for 49 days by default. A new Growth subscription starts at 90 days, unless you pick another period at checkout or your organization already has its own. Every paid plan sets any whole number of weeks from 7 days up in **Settings → Data Retention**, per organization, team or project. Reach out to [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai) for a higher volume of stored events.
 
     Self-hosted, the data is in your own database and keeps the same 49-day default. A license adds per-scope retention policies, covering traces, logs, metrics, scenarios and experiments. Logs and metrics follow the traces window.
   </Accordion>
