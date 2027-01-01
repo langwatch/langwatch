@@ -57,6 +57,7 @@ func newHostedProviderClient(policy customerEndpointPolicy) *http.Client {
 		Transport: &http.Transport{
 			DialContext:         dialer.DialContext,
 			ForceAttemptHTTP2:   true,
+			HTTP2:               providerHTTP2Health(),
 			MaxIdleConnsPerHost: 64,
 			IdleConnTimeout:     90 * time.Second,
 			DisableCompression:  true,

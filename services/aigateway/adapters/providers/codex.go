@@ -54,6 +54,7 @@ func newCodexClient(policy customerEndpointPolicy) *http.Client {
 			MaxIdleConnsPerHost: 20,
 			IdleConnTimeout:     90 * time.Second,
 			ForceAttemptHTTP2:   true,
+			HTTP2:               providerHTTP2Health(),
 		},
 	}
 }
