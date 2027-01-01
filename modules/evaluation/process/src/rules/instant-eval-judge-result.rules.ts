@@ -87,12 +87,11 @@ function withNoticesOf({
   routing?: InstantEvalJudgeRouting | undefined;
   textFitting?: InstantEvalTextFitting | undefined;
 }): EvaluationResult {
-  const routed = routing ? `. ${routedLine(routing)}` : "";
-  if (!textFitting)
-    return routing ? { ...result, details: `${result.details ?? ""}${routed}` } : result;
+  const details = routing ? `${answerOf(result)}. ${routedLine(routing)}` : (result.details ?? "");
+  if (!textFitting) return routing ? { ...result, details } : result;
   return {
     ...result,
-    details: `${result.details ?? ""}${routed}. ${fittedLine(textFitting)}`,
+    details: `${details}. ${fittedLine(textFitting)}`,
     raw_response: {
       input_fitted: {
         original_tokens: textFitting.originalTokens,
@@ -222,7 +221,7 @@ function verdictResultOf({
       return {
         status: "processed",
         score,
-        details: `Instant Evals: ${roundForDetails(score)}`,
+        details: `${INSTANT_EVALS_PREFIX}${roundForDetails(score)}`,
         ...cost,
       };
     }
@@ -260,6 +259,16 @@ export function instantEvalSkipResultOf(
   }
   const message = NEXT_STEPS[reason];
   return errorResultOf({ code: reason, ...(message ? { message } : {}) });
+}
+
+/** What a result without its model's name starts with; stored results keep it. */
+export const INSTANT_EVALS_PREFIX = "Instant Evals: ";
+
+/** The answer where the model is named after it: a category stays as the member wrote it. */
+function answerOf({ details, passed }: EvaluationResult): string {
+  const answer = (details ?? "").replace(INSTANT_EVALS_PREFIX, "");
+  const isTrueOrFalse = typeof passed === "boolean";
+  return isTrueOrFalse ? `${answer.charAt(0).toUpperCase()}${answer.slice(1)}` : answer;
 }
 
 /** What to do about a decision model that did not answer; never the provider's words (ADR-182). */
@@ -326,7 +335,7 @@ function errorResultOf({
 }
 
 function confidenceLine({ answer, confidence }: { answer: string; confidence: number }): string {
-  return `Instant Evals: ${answer}, ${Math.round(confidence * 100)}% confident`;
+  return `${INSTANT_EVALS_PREFIX}${answer}, ${Math.round(confidence * 100)}% confident`;
 }
 
 function roundForDetails(score: number): number {

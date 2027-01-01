@@ -124,6 +124,25 @@ describe("Feature: A decision model judge asks several questions in one request"
       expect(decisionReasonFieldOf(result)).toEqual({ reason: "wrong_order" });
     });
 
+    /** @scenario Each answer in the details sits under its question's text */
+    it.each([
+      ["Instant Evals: true, 92% confident", "true, 92% confident"],
+      ["True, 92% confident. LangWatch Judge", "true, 92% confident. LangWatch Judge"],
+    ])("words the verdict of '%s' like the answers under it", (details, answer) => {
+      const result = withDecisionAnswers({
+        engine: ENGINE,
+        result: { status: "processed", passed: true, score: 1, details },
+        verdictQuestion: "Did the agent answer the question?",
+        extraQuestions,
+        judgement: { verdicts: [{ questionId: "tone", probability: 0.9 }] },
+      });
+
+      expect(result.details?.split("\n\n").slice(0, 2)).toEqual([
+        `Did the agent answer the question?\nAnswer: ${answer}`,
+        "Is the reply polite?\nAnswer: true, 90% confident",
+      ]);
+    });
+
     /** @scenario A run the judge did not answer records its cause, no judge reason code and no extra lines */
     it("leaves a skipped result as it was", () => {
       const skipped = { status: "skipped" as const, details: "Instant Evals skipped this" };

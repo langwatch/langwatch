@@ -1215,3 +1215,16 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And they say how many questions were escalated
     And they name no backend that answered
     And an unrouted result's details read exactly as before
+
+  @unit
+  Scenario Outline: A result that names its model does not also say Instant Evals
+    Given a routed judgement of a <kind> judge
+    When the evaluation result is built
+    Then its details read "<details>"
+
+    Examples:
+      | kind                                     | details                                           |
+      | true or false                            | False, 92% confident. LangWatch Judge             |
+      | true or false, with one answer escalated | True, 92% confident. LangWatch Judge, 1 escalated |
+      | score                                    | 8. LangWatch Judge                                |
+      | category, as the member wrote it         | true, 64% confident. LangWatch Judge              |
