@@ -276,6 +276,24 @@ func (r *BifrostRouter) Close() {
 	r.privateProxy.close()
 }
 
+// endpointRefusedMessage is what a caller reads: neither the host nor the
+// setting, which only the server's log names.
+const endpointRefusedMessage = "This server does not allow the model provider's address. Ask the server's administrator to allow it."
+
+// logEndpointRefused names what an administrator needs to lift the refusal.
+func (r *BifrostRouter) logEndpointRefused(cred domain.Credential, reason string) {
+	if r.logger == nil {
+		return
+	}
+	var hosts []string
+	for _, endpoint := range credentialEndpointURLs(cred) {
+		hosts = append(hosts, urlHost(endpoint))
+	}
+	r.logger.Warn("customer_endpoint_refused",
+		zap.String("provider", string(cred.ProviderID)), zap.String("reason", reason),
+		zap.Strings("hosts", hosts), zap.String("allow_with", "ALLOWED_PROXY_HOSTS"))
+}
+
 func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred domain.Credential) error {
 	err := validateCredentialEndpoints(ctx, cred, r.endpointPolicy)
 	if err == nil && cred.ProviderID == domain.ProviderVertex {
@@ -286,11 +304,12 @@ func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred do
 		if isRetryableEndpointResolutionError(err) {
 			code = domain.ErrProviderError
 		}
-		if refused := egress.RefusalReason(err); refused != "" && r.logger != nil {
-			r.logger.Warn("customer_endpoint_refused",
-				zap.String("provider", string(cred.ProviderID)), zap.String("reason", refused))
+		meta := herr.M{"reason": err.Error()}
+		if refused := egress.RefusalReason(err); refused != "" {
+			meta["message"] = endpointRefusedMessage
+			r.logEndpointRefused(cred, refused)
 		}
-		return herr.NewLight(ctx, code, herr.M{"reason": err.Error()})
+		return herr.NewLight(ctx, code, meta)
 	}
 	return nil
 }

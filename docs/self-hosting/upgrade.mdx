@@ -50,6 +50,8 @@ After this upgrade, every project gets the online evaluations editor. Your saved
 - **Topics move to an online evaluation.** Each project with topics gets a daily **Topics** online evaluation in place of the daily clustering, with its topic names and the last 30 days of history. See [Topic clustering](/features/topic-clustering).
 - **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
 - **A guardrail that could not judge blocks.** A guardrail call over the API or an SDK whose evaluator fails, times out or misses a variable now answers `passed: false`, within 30 seconds. Most evaluators answered `passed: true` before. If your application blocks on `passed: false`, it refuses every message while the model provider is down. Read `status` to tell a failure from a verdict. See [Guardrails on Your Own Evaluators](/evaluations/guardrails/code-integration#guardrails-on-your-own-evaluators).
+
+  A guardrail whose judge runs on a model address that LangWatch refuses blocks too, with the editor on or off. Its `hint` says that the address is not allowed. Correct the address, or [allow it](/self-hosting/configuration/environment-variables) in `ALLOWED_PROXY_HOSTS` if it is a private one. Link-local and cloud metadata addresses, such as `169.254.169.254`, cannot be allowed.
 - **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running. While the editor's flag is off, budgets and daily caps do not stop online evaluations.
 - **Older checks become a judge and cost one question.** Saved BLEU and ROUGE checks become a judge you can edit. So do Azure and OpenAI Moderation checks whose keys are set up. Each run costs what [one question](/features/instant-evals/limits-and-cost) costs, and its score is 1 or 0. Check the charts and automations that read the old scores. [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) lists every check that moves and its result.
 
@@ -609,9 +611,11 @@ langwatch_nlp:
 - Without `blockLocalHTTPCalls: true` there, evaluators can reach private addresses that LangEvals refused. The same goes for an app that sets `BLOCK_LOCAL_HTTP_CALLS` in `app.extraEnvs`: evaluators no longer follow it.
 - While the NLP service blocks, a judge on a host that only `langevals.security.allowedProxyHosts` names is refused. So is a judge on any private address if only `langevals.security.blockLocalHTTPCalls: false` allowed it.
 
-Both values also apply to workflows and HTTP agents. `helm install` and `helm upgrade` print a warning when evaluators lose the block or a host this way. If you run your own NLP service, set `BLOCK_LOCAL_HTTP_CALLS` and `ALLOWED_PROXY_HOSTS` on it.
+Both values also apply to workflows and HTTP agents. `helm install` and `helm upgrade` print a warning when your values still set the block or a host for LangEvals only. If you run your own NLP service, set `BLOCK_LOCAL_HTTP_CALLS` and `ALLOWED_PROXY_HOSTS` on it.
 
-Charts 3.35.0 to 3.37.0 turned the block on for evaluators by default. This chart does not. If you upgrade with `--reuse-values`, the old value stays under `langevals`, where evaluators do not read it, and the warning is printed.
+Charts 3.35.0 to 3.37.0 turned the block on for evaluators by default. This chart does not, and it prints no warning if your values never set the block. To keep it, set `langwatch_nlp.security.blockLocalHTTPCalls: true` yourself.
+
+To keep your earlier values, upgrade with your values file or with `--reset-then-reuse-values`. Do not use `--reuse-values`: it leaves out the new chart's defaults, and the upgrade from 3.37.0 stops with a template error before it changes anything.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
