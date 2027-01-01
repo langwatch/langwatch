@@ -227,22 +227,27 @@ export class GatewayGuardrailService {
 
   async create(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
     const { projectId, evaluatorId } = input;
-    const row = await this.repository.holdEvaluator({
+    const organizationId = await this.organizationIdFor(projectId);
+    return this.repository.holdEvaluator({
       projectId,
       evaluatorId,
-      save: async () => this.repository.create(await this.writeOf(input)),
+      save: async (transaction) => {
+        const row = await this.repository.create(await this.writeOf(input), transaction);
+        await this.audit.append(
+          {
+            organizationId,
+            projectId,
+            actorUserId: input.actorUserId,
+            action: "gateway.guardrail.created",
+            targetKind: "guardrail",
+            targetId: row.id,
+            after: serializeRowForAudit(row),
+          },
+          transaction,
+        );
+        return row;
+      },
     });
-    await this.audit.append({
-      organizationId: await this.organizationIdFor(input.projectId),
-      projectId: input.projectId,
-      actorUserId: input.actorUserId,
-      action: "gateway.guardrail.created",
-      targetKind: "guardrail",
-      targetId: row.id,
-      after: serializeRowForAudit(row),
-    });
-
-    return row;
   }
 
   async update(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
@@ -258,9 +263,11 @@ export class GatewayGuardrailService {
     }
 
     const { projectId, evaluatorId, evaluatorLabel, variables, direction } = input;
-    const save = () => this.saveEdit({ input, existing });
+    const organizationId = await this.organizationIdFor(projectId);
+    const save = (transaction: GatewayPersistenceTransaction) =>
+      this.saveEdit({ input, existing, organizationId, transaction });
     const choice = [evaluatorId, evaluatorLabel, variables, direction];
-    if (choice.every((part) => part === undefined)) return save();
+    if (choice.every((part) => part === undefined)) return this.transactions.run(save);
     return this.repository.holdEvaluator({
       projectId,
       evaluatorId: evaluatorId ?? existing.evaluatorId,
@@ -271,32 +278,33 @@ export class GatewayGuardrailService {
   private async saveEdit({
     input,
     existing,
+    organizationId,
+    transaction,
   }: {
     input: UpdateGatewayGuardrailInput;
     existing: GatewayGuardrailResource;
+    organizationId: string;
+    transaction: GatewayPersistenceTransaction;
   }): Promise<GatewayGuardrailResource> {
     const change = await this.changeOf({ input, existing });
-    const organizationId = await this.organizationIdFor(input.projectId);
     const { id, projectId, actorUserId } = input;
-    return this.transactions.run(async (transaction) => {
-      const readAt = fromDate(existing.updatedAt);
-      const row = await this.repository.update({ ...change, readAt }, transaction);
-      await this.announceTo({ organizationId, projectId, id, transaction });
-      await this.audit.append(
-        {
-          organizationId,
-          projectId,
-          actorUserId,
-          action: "gateway.guardrail.updated",
-          targetKind: "guardrail",
-          targetId: id,
-          before: serializeRowForAudit(existing),
-          after: serializeRowForAudit(row),
-        },
-        transaction,
-      );
-      return row;
-    });
+    const readAt = fromDate(existing.updatedAt);
+    const row = await this.repository.update({ ...change, readAt }, transaction);
+    await this.announceTo({ organizationId, projectId, id, transaction });
+    await this.audit.append(
+      {
+        organizationId,
+        projectId,
+        actorUserId,
+        action: "gateway.guardrail.updated",
+        targetKind: "guardrail",
+        targetId: id,
+        before: serializeRowForAudit(existing),
+        after: serializeRowForAudit(row),
+      },
+      transaction,
+    );
+    return row;
   }
 
   async archive(input: ArchiveGatewayGuardrailInput): Promise<void> {

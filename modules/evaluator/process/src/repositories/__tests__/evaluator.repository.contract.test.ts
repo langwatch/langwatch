@@ -985,4 +985,77 @@ describe.skipIf(!databaseUrl)("given the Postgres evaluator repository", () => {
       return row;
     },
   });
+
+  describe("when a write holds the guardrails of an evaluator", () => {
+    const create = () =>
+      repository.create({
+        id: `evaluator_${namespace}_held`,
+        projectId,
+        name: "Exact match",
+        type: "evaluator",
+        config: { evaluatorType: "langevals/exact_match" },
+      });
+    const names = async (id: string) =>
+      (await repository.findVersions({ projectId, evaluatorId: id })).map(({ name }) => name);
+
+    /** @scenario "A write that fails while it holds the guardrails changes nothing" */
+    it("undoes what it wrote when it fails afterwards", async () => {
+      const saved = await create();
+
+      await expect(
+        repository.holdGuardrails({
+          evaluators: [saved],
+          write: async (held) => {
+            await held.update({ id: saved.id, projectId, data: { name: "Renamed" } });
+            throw new Error("the hold is lost");
+          },
+        }),
+      ).rejects.toThrow("the hold is lost");
+
+      expect(await names(saved.id)).toEqual(["Exact match"]);
+      expect(await repository.findById({ id: saved.id, projectId })).toMatchObject({
+        name: "Exact match",
+      });
+    });
+
+    it("goes on with its other writes after the database refuses one", async () => {
+      const saved = await create();
+      const rename = (held: Pick<EvaluatorRepository, "update">, name: string) =>
+        held.update({ id: saved.id, projectId, data: { name } });
+
+      await repository.holdGuardrails({
+        evaluators: [saved],
+        write: async (held) => {
+          // Postgres keeps no null character in a text.
+          await expect(rename(held, "Broken\u0000name")).rejects.toThrow("invalid byte sequence");
+          await rename(held, "Renamed");
+        },
+      });
+
+      expect((await names(saved.id)).toSorted()).toEqual(["Exact match", "Renamed"]);
+    });
+
+    it("writes again when another writer takes its version number first", async () => {
+      const saved = await create();
+      const rename = (writer: Pick<EvaluatorRepository, "update">, name: string) =>
+        writer.update({ id: saved.id, projectId, data: { name } });
+      let others: Promise<unknown> = Promise.resolve();
+
+      await repository.holdGuardrails({
+        evaluators: [saved],
+        write: async (held) => {
+          others = Promise.all([rename(repository, "Second"), rename(repository, "Third")]);
+          await rename(held, "Held");
+        },
+      });
+      await others;
+
+      expect((await names(saved.id)).toSorted()).toEqual([
+        "Exact match",
+        "Held",
+        "Second",
+        "Third",
+      ]);
+    });
+  });
 });

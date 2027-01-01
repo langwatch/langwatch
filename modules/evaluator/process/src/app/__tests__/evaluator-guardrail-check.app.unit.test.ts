@@ -427,9 +427,9 @@ describe("Feature: A write of an evaluator keeps the gateway guardrails that run
       repository.holdGuardrails = ({ evaluators, write }) =>
         original.hold({
           evaluators,
-          write: async () => {
+          write: async (writes) => {
             for (const { id } of evaluators) held.add(id);
-            return write().finally(() => held.clear());
+            return write(writes).finally(() => held.clear());
           },
         });
       repository.update = (input) => (see("write", input.id), original.update(input));

@@ -12,8 +12,7 @@ import {
   type GatewayGuardrailVariables,
   gatewayGuardrailVariablesSchema,
 } from "@langwatch/gateway-contract";
-import { ConcurrencyLimiter } from "@langwatch/limiter";
-import { skipTenantCheck } from "@langwatch/prisma-client";
+import { holdAdvisoryLocks, skipTenantCheck } from "@langwatch/prisma-client";
 import type { GatewayGuardrail, Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
@@ -41,11 +40,6 @@ type GuardrailTransaction = Pick<
   Prisma.TransactionClient,
   "gatewayGuardrail" | "$queryRaw" | "$executeRaw"
 >;
-
-/** Holds the lock across the evaluator's check and the save; Prisma's 5s default is too short. */
-const EVALUATOR_LOCK = { timeout: 60_000, maxWait: 10_000 } as const;
-/** Per process: a held save uses other pooled connections, so cap how many holds pin one. */
-const evaluatorHolds = new ConcurrencyLimiter({ maxConcurrent: 2 });
 
 /** Private Prisma mapping for Gateway's project-scoped guardrail catalogue. */
 export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository {
@@ -147,8 +141,12 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     return row ? toResource(row) : null;
   }
 
-  async create(input: GatewayGuardrailCreateRow): Promise<GatewayGuardrailResource> {
-    const row = await this.database.gatewayGuardrail.create({
+  async create(
+    input: GatewayGuardrailCreateRow,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayGuardrailResource> {
+    const client = (transaction as Prisma.TransactionClient | undefined) ?? this.database;
+    const row = await client.gatewayGuardrail.create({
       data: {
         projectId: input.projectId,
         name: input.name,
@@ -173,27 +171,15 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
   }: {
     projectId: string;
     evaluatorId: string;
-    save: () => Promise<Result>;
+    save: (transaction: GatewayPersistenceTransaction) => Promise<Result>;
   }): Promise<Result> {
-    const project = projectGuardrailsLockKey({ projectId });
-    const own = evaluatorGuardrailsLockKey({ projectId, evaluatorId });
-    return evaluatorHolds.run({
-      task: () =>
-        this.database.$transaction(async (transaction) => {
-          await transaction.$executeRaw`
-            ${skipTenantCheck({
-              // An advisory lock on one project's evaluators reads no table.
-              SKIP_TENANT_CHECK: true,
-            })}
-            SELECT pg_advisory_xact_lock_shared(hashtextextended(${project}, 0))`;
-          await transaction.$executeRaw`
-            ${skipTenantCheck({
-              // An advisory lock on one project's evaluator reads no table.
-              SKIP_TENANT_CHECK: true,
-            })}
-            SELECT pg_advisory_xact_lock(hashtextextended(${own}, 0))`;
-          return save();
-        }, EVALUATOR_LOCK),
+    return holdAdvisoryLocks({
+      database: this.database,
+      locks: [
+        { key: projectGuardrailsLockKey({ projectId }), isShared: true },
+        { key: evaluatorGuardrailsLockKey({ projectId, evaluatorId }) },
+      ],
+      work: save,
     });
   }
 

@@ -35,6 +35,7 @@ import {
   type EvaluatorRepository,
   type EvaluatorVersionLookup,
   type EvaluatorVersionRecord,
+  type HeldEvaluatorWrites,
   type PersistEvaluatorInput,
   type UpdatePersistedEvaluatorInput,
   type WorkflowPinPage,
@@ -73,9 +74,9 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     write,
   }: {
     evaluators: readonly Pick<Evaluator, "id" | "projectId">[];
-    write: () => Promise<Result>;
+    write: (held: HeldEvaluatorWrites) => Promise<Result>;
   }): Promise<Result> {
-    const held = this.#held.then(write);
+    const held = this.#held.then(() => write(this));
     this.#held = held.catch(() => undefined);
     return held;
   }

@@ -37,7 +37,7 @@ function evaluator(overrides: Partial<Evaluator> = {}): Evaluator {
 }
 
 function repository(overrides: Partial<EvaluatorRepository> = {}): EvaluatorRepository {
-  return {
+  const stand: EvaluatorRepository = {
     findById: vi.fn().mockResolvedValue(baseEvaluator),
     findByIdAcrossProjects: vi.fn().mockResolvedValue(baseEvaluator),
     findBySlug: vi.fn().mockResolvedValue(baseEvaluator),
@@ -47,7 +47,7 @@ function repository(overrides: Partial<EvaluatorRepository> = {}): EvaluatorRepo
     create: vi.fn().mockResolvedValue(baseEvaluator),
     update: vi.fn().mockResolvedValue(baseEvaluator),
     archive: vi.fn().mockResolvedValue(baseEvaluator),
-    holdGuardrails: ({ write }) => write(),
+    holdGuardrails: ({ write }) => write(stand),
     findCopies: vi.fn().mockResolvedValue([]),
     updateNameAndConfig: vi.fn().mockResolvedValue(undefined),
     latestVersionNumbers: vi.fn().mockResolvedValue(new Map()),
@@ -56,6 +56,7 @@ function repository(overrides: Partial<EvaluatorRepository> = {}): EvaluatorRepo
     findIdsHoldingTypes: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as EvaluatorRepository;
+  return stand;
 }
 
 function workflows(overrides: Partial<WorkflowApi> = {}): WorkflowApi {

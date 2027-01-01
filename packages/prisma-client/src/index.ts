@@ -1,3 +1,4 @@
+export { type AdvisoryLock, holdAdvisoryLocks } from "./advisory-hold.ts";
 export {
   acquireLease,
   type HeldLease,

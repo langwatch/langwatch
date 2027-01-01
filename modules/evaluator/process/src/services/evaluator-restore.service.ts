@@ -47,9 +47,9 @@ export class EvaluatorRestoreService {
     const { projectId, evaluatorId, version } = input;
     const written = await this.#deps.repository.holdGuardrails({
       evaluators: [{ id: evaluatorId, projectId }],
-      write: async () => {
+      write: async (held) => {
         const old = await this.#restorableVersion(input);
-        return this.#deps.repository.update({
+        return held.update({
           id: evaluatorId,
           projectId,
           data: restoredDataOf(old),

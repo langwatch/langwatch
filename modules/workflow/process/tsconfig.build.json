@@ -63,9 +63,6 @@
       "path": "../../model-provider/contract/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/limiter/tsconfig.build.json"
-    },
-    {
       "path": "../../../packages/ksuid/tsconfig.build.json"
     },
     {

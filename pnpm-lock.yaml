@@ -9395,9 +9395,6 @@ importers:
       '@langwatch/ksuid':
         specifier: workspace:*
         version: link:../../../packages/ksuid
-      '@langwatch/limiter':
-        specifier: workspace:*
-        version: link:../../../packages/limiter
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
@@ -18669,9 +18666,6 @@ importers:
       '@langwatch/ksuid':
         specifier: workspace:*
         version: link:../../../packages/ksuid
-      '@langwatch/limiter':
-        specifier: workspace:*
-        version: link:../../../packages/limiter
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
@@ -19914,6 +19908,9 @@ importers:
 
   packages/prisma-client:
     dependencies:
+      '@langwatch/limiter':
+        specifier: workspace:*
+        version: link:../limiter
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../observability

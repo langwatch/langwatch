@@ -9,7 +9,10 @@ import {
 } from "@langwatch/evaluator-contract";
 import { ValidationError } from "@langwatch/handled-error";
 
-import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
+import type {
+  EvaluatorRepository,
+  HeldEvaluatorWrites,
+} from "../repositories/evaluator.repository.ts";
 import { checkWorkflowLink } from "../rules/evaluator-workflow-link.rules.ts";
 import { readOf } from "../rules/evaluator-write-read.rules.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
@@ -39,6 +42,7 @@ type CopyWrite = {
   source: Evaluator;
   commitMessage: string;
 };
+type HeldCopyWrite = CopyWrite & { held: HeldEvaluatorWrites };
 
 /** Keeps the copies of an evaluator in step with their source: pushes, syncs and their reads. */
 export class EvaluatorCopyService {
@@ -107,9 +111,9 @@ export class EvaluatorCopyService {
   }: Omit<CopyWrite, "copy"> & { copies: readonly CopyWrite["copy"][] }): Promise<void> {
     return this.#deps.repository.holdGuardrails({
       evaluators: copies,
-      write: async () => {
+      write: async (held) => {
         await Promise.all(copies.map((copy) => this.#assertCopyTakes({ copy, ...change })));
-        await Promise.all(copies.map((copy) => this.#writeFromSource({ copy, ...change })));
+        for (const copy of copies) await this.#writeFromSource({ copy, ...change, held });
       },
     });
   }
@@ -131,17 +135,17 @@ export class EvaluatorCopyService {
   }
 
   /** Writes the source's name, type, config and engine onto one copy, as a push or a sync does. */
-  #writeFromSource(input: CopyWrite): Promise<void> {
+  #writeFromSource(input: HeldCopyWrite): Promise<void> {
     return this.#freshly.run(() => this.#writeFromSourceOnce(input));
   }
 
-  async #writeFromSourceOnce({ copy, source, commitMessage }: CopyWrite): Promise<void> {
+  async #writeFromSourceOnce({ copy, source, commitMessage, held }: HeldCopyWrite): Promise<void> {
     const config = evaluatorConfigSchema.safeParse(source.config);
     const { id, projectId } = copy;
     const read = await this.#deps.repository.findById({ id, projectId });
     const stored = read?.engine;
     const engine = await this.#deps.engines?.forCopy({ projectId, source, stored });
-    await this.#deps.repository.updateNameAndConfig({
+    await held.updateNameAndConfig({
       id,
       projectId,
       name: source.name,

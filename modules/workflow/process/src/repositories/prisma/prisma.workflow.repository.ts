@@ -16,6 +16,7 @@ import {
   WorkflowRepository,
   type PersistWorkflowInput,
   type PersistWorkflowVersionInput,
+  type WorkflowPersistenceTransaction,
   type WorkflowVersionHistoryRecord,
 } from "../workflow.repository.ts";
 
@@ -293,13 +294,13 @@ export class PrismaWorkflowRepository extends WorkflowRepository {
     };
   }
 
-  async updateWorkflow(input: {
-    id: string;
-    projectId: string;
-    data: Record<string, unknown>;
-  }): Promise<Workflow> {
+  async updateWorkflow(
+    input: { id: string; projectId: string; data: Record<string, unknown> },
+    transaction?: WorkflowPersistenceTransaction,
+  ): Promise<Workflow> {
+    const client = (transaction as WorkflowDatabase | undefined) ?? this.database;
     return mapWorkflow(
-      await this.database.workflow.update({
+      await client.workflow.update({
         where: { id: input.id, projectId: input.projectId },
         data: input.data,
       }),
@@ -356,14 +357,13 @@ export class PrismaWorkflowRepository extends WorkflowRepository {
     });
   }
 
-  async publish(input: {
-    id: string;
-    projectId: string;
-    versionId: string;
-    actorId?: string;
-  }): Promise<Workflow> {
+  async publish(
+    input: { id: string; projectId: string; versionId: string; actorId?: string },
+    transaction?: WorkflowPersistenceTransaction,
+  ): Promise<Workflow> {
+    const client = (transaction as WorkflowDatabase | undefined) ?? this.database;
     return mapWorkflow(
-      await this.database.workflow.update({
+      await client.workflow.update({
         where: { id: input.id, projectId: input.projectId },
         data: {
           publishedId: input.versionId,

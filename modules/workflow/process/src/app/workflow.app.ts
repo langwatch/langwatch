@@ -115,6 +115,7 @@ import {
   type WorkflowRepositories,
 } from "../repositories/workflow-repositories.registry.ts";
 import type { WorkflowRowRepository } from "../repositories/workflow-row.repository.ts";
+import type { WorkflowPersistenceTransaction } from "../repositories/workflow.repository.ts";
 import { relayTurnCeilingMs } from "../rules/execute-sync-relay.rules.ts";
 import { workflowPlatformUrl } from "../rules/workflow-platform-url.rules.ts";
 import { dispatchKeyFloorMs } from "../rules/workflow-run-key.rules.ts";
@@ -221,7 +222,7 @@ export interface WorkflowPublicationReads {
   /** Runs `change` while nothing else changes what the project's guardrails run. */
   holdGuardrails<Result>(input: {
     projectId: string;
-    change: () => Promise<Result>;
+    change: (transaction: WorkflowPersistenceTransaction) => Promise<Result>;
   }): Promise<Result>;
   findFlags(input: {
     workflowId: string;

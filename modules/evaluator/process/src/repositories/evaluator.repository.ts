@@ -135,6 +135,12 @@ export type AppendEngineMoveInput = {
 };
 
 /** The evaluator rows a project owns. Absence is an answer, never a refusal. */
+/** The writes that can change what a guardrail runs, made while its evaluator is held. */
+export type HeldEvaluatorWrites = Pick<
+  EvaluatorRepository,
+  "update" | "updateNameAndConfig" | "assignLabel" | "removeLabel"
+>;
+
 export interface EvaluatorRepository {
   findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined>;
   /**
@@ -200,11 +206,12 @@ export interface EvaluatorRepository {
   removeLabel(input: { projectId: string; evaluatorId: string; label: string }): Promise<boolean>;
   /**
    * Runs `write`, its guardrail check included, while the gateway can save no guardrail on these
-   * evaluators. Never nested: the same evaluator held twice waits for itself.
+   * evaluators. What it writes goes through `held`, and is kept together or not at all. Never
+   * nested: the same evaluator held twice waits for itself.
    */
   holdGuardrails<Result>(input: {
     evaluators: readonly Pick<Evaluator, "id" | "projectId">[];
-    write: () => Promise<Result>;
+    write: (held: HeldEvaluatorWrites) => Promise<Result>;
   }): Promise<Result>;
   /**
    * Writes the move in one transaction: the row's config and engine (updatedAt kept), one version

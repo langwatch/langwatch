@@ -157,17 +157,17 @@ describe("given a gateway that may save a guardrail at any moment", () => {
     lineage.holdGuardrails = ({ projectId: held, change }) =>
       hold({
         projectId: held,
-        change: async () => {
+        change: async (transaction) => {
           isHeld = held === projectId;
-          return change().finally(() => (isHeld = false));
+          return change(transaction).finally(() => (isHeld = false));
         },
       });
     const original = {
       publish: workflows.publish.bind(workflows),
       updateWorkflow: workflows.updateWorkflow.bind(workflows),
     };
-    workflows.publish = (input) => (see("write"), original.publish(input));
-    workflows.updateWorkflow = (input) => (see("write"), original.updateWorkflow(input));
+    workflows.publish = (...write) => (see("write"), original.publish(...write));
+    workflows.updateWorkflow = (...write) => (see("write"), original.updateWorkflow(...write));
 
     await publish(nextVersionId);
     expect(seen.splice(0)).toEqual(["check, held", "write, held"]);

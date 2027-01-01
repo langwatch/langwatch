@@ -35,13 +35,13 @@ export class WorkflowPublicationService {
     const { id: workflowId, projectId, versionId: workflowVersionId } = command;
     return this.#options.publications.holdGuardrails({
       projectId,
-      change: async () => {
+      change: async (transaction) => {
         const flags = await this.#options.publications.findFlags({ workflowId, projectId });
         if (flags?.publishedId) {
           const publish = { projectId, workflowId, workflowVersionId };
           await this.#options.evaluators.assertWorkflowPublishable(publish);
         }
-        return this.#options.workflows.publish(command);
+        return this.#options.workflows.publish(command, transaction);
       },
     });
   }
@@ -55,11 +55,11 @@ export class WorkflowPublicationService {
     const workflow = { workflowId: input.id, projectId: input.projectId };
     return this.#options.publications.holdGuardrails({
       projectId: input.projectId,
-      change: async () => {
+      change: async (transaction) => {
         const flags = await this.#options.publications.findFlags(workflow);
         if (!flags?.publishedId) return this.#options.workflows.getById(input);
         await this.#options.evaluators.assertWorkflowUnpublishable(workflow);
-        return this.#options.workflows.unpublish(input);
+        return this.#options.workflows.unpublish(input, transaction);
       },
     });
   }

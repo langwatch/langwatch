@@ -264,17 +264,13 @@ export class EvaluatorService {
   update(input: EvaluatorUpdateInput): Promise<Evaluator> {
     return this.options.repository.holdGuardrails({
       evaluators: [input],
-      write: () => this.freshly.run(() => this.#updateOnce(input)),
+      write: (held) => this.freshly.run(async () => held.update(await this.#preparedUpdate(input))),
     });
   }
 
   /** Refuses what {@link update} would refuse, and writes nothing. */
   async checkUpdate(input: EvaluatorUpdateInput): Promise<void> {
     await this.#preparedUpdate(input);
-  }
-
-  async #updateOnce(input: EvaluatorUpdateInput): Promise<Evaluator> {
-    return this.options.repository.update(await this.#preparedUpdate(input));
   }
 
   async #preparedUpdate(

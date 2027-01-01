@@ -589,6 +589,25 @@ describe("GatewayGuardrailService", () => {
     });
   });
 
+  describe("when the audit entry of a change cannot be written", () => {
+    /** @scenario "A guardrail whose audit entry cannot be written is not saved" */
+    it("keeps the project's guardrails as they were", async () => {
+      const { create, edit, repositories } = catalogueWith({
+        seeds: { judge: { versions: [decisionJudge] }, other: { versions: [decisionJudge] } },
+      });
+      const { id } = await create({ evaluatorId: "judge" });
+      vi.spyOn(repositories.audit, "append").mockRejectedValue(new Error("offline"));
+
+      await expect(create({ evaluatorId: "judge", name: "Second" })).rejects.toThrow("offline");
+      await expect(edit({ id, evaluatorId: "other" })).rejects.toThrow("offline");
+
+      const saved = await repositories.guardrails.findAll(PROJECT_ID);
+      expect(saved.map(({ name, evaluatorId }) => ({ name, evaluatorId }))).toEqual([
+        { name: "Guardrail", evaluatorId: "judge" },
+      ]);
+    });
+  });
+
   describe("when evaluator asks which guardrails a save would stop", () => {
     const textCheck = builtIn("langevals/basic");
     const codeTaking = (...inputs: string[]): SeededEvaluator["versions"][0] => ({

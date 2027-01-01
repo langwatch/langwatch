@@ -67,6 +67,12 @@ Feature: A write of an evaluator keeps the gateway guardrails that run it
       Then it waits for the push to end, and neither waits for the other for ever
 
     @integration
+    Scenario: A write that fails while it holds the guardrails changes nothing
+      Given a write that holds the guardrails of an evaluator
+      When it has written a new version and the hold is then lost
+      Then the evaluator and its versions are as they were
+
+    @integration
     Scenario: A guardrail made while its evaluator is saved can run it, or is refused
       Given a save of an evaluator as code that no guardrail stands against
       When a guardrail the code could not run is created before the save is written

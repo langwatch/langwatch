@@ -17,6 +17,7 @@ import {
   type GatewayGuardrailCreateRow,
   type GatewayGuardrailUpdateRow,
 } from "../gateway-guardrail.repository.ts";
+import type { GatewayPersistenceTransaction } from "../gateway-transaction.repository.ts";
 import { MemoryGatewayRowNotFoundError, type MemoryGatewayStore } from "./memory.gateway.store.ts";
 
 /** A project's guardrail catalogue over the shared rows, with evaluator slugs from the seed. */
@@ -25,17 +26,17 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     return new MemoryGatewayGuardrailRepository(store);
   }
 
-  #held: Promise<unknown> = Promise.resolve();
-
   private constructor(private readonly store: MemoryGatewayStore) {
     super();
   }
 
   /** One hold at a time, whichever evaluator it names. */
-  holdEvaluator<Result>({ save }: { save: () => Promise<Result> }): Promise<Result> {
-    const held = this.#held.then(save);
-    this.#held = held.catch(() => undefined);
-    return held;
+  holdEvaluator<Result>({
+    save,
+  }: {
+    save: (transaction: GatewayPersistenceTransaction) => Promise<Result>;
+  }): Promise<Result> {
+    return this.store.atomically(() => save({}));
   }
 
   async findAll(projectId: string): Promise<GatewayGuardrailResource[]> {

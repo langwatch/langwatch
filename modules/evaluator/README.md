@@ -19,9 +19,9 @@ Evaluators: their definitions, and executing them as code or native checks with 
 
 | Kind            | Name                                            | Declared at                                                          |
 | --------------- | ----------------------------------------------- | -------------------------------------------------------------------- |
-| Postgres table  | `Evaluator`                                     | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
-| Postgres table  | `EvaluatorVersion`                              | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
-| Postgres table  | `EvaluatorVersionLabel`                         | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
+| Postgres table  | `Evaluator`                                     | `process/src/repositories/prisma/prisma.evaluator.repository.ts:258` |
+| Postgres table  | `EvaluatorVersion`                              | `process/src/repositories/prisma/prisma.evaluator.repository.ts:258` |
+| Postgres table  | `EvaluatorVersionLabel`                         | `process/src/repositories/prisma/prisma.evaluator.repository.ts:258` |
 | Stores required |                                                 | `process/src/channels/evaluator.channels.ts:21`                      |
 | Secrets         | `openAi` (OPENAI_API_KEY)                       | `process/src/app/evaluator.app.ts:210`                               |
 | Config          | `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/evaluator.config.ts:7`                                 |

@@ -1,6 +1,5 @@
 import { projectGuardrailsLockKey } from "@langwatch/evaluator-contract";
-import { ConcurrencyLimiter } from "@langwatch/limiter";
-import { skipTenantCheck } from "@langwatch/prisma-client";
+import { holdAdvisoryLocks } from "@langwatch/prisma-client";
 import {
   workflowProjectPathSchema,
   workflowSchema,
@@ -14,6 +13,7 @@ import {
 import { z } from "zod";
 
 import { WorkflowLineageRepository } from "../workflow-lineage.repository.ts";
+import type { WorkflowPersistenceTransaction } from "../workflow.repository.ts";
 
 /** The workflow and version tables, named structurally so Prisma types stay here. */
 export type WorkflowLineageDatabase = {
@@ -32,11 +32,6 @@ export type WorkflowLineageDatabase = {
     options: { timeout: number; maxWait: number },
   ): Promise<Result>;
 };
-
-/** Holds the lock across evaluator's check and the publish; Prisma's 5s default is too short. */
-const GUARDRAILS_LOCK = { timeout: 60_000, maxWait: 10_000 } as const;
-/** Per process: a held publish uses other pooled connections, so only one hold pins one. */
-const guardrailHolds = new ConcurrencyLimiter({ maxConcurrent: 1 });
 
 type WorkflowScope = Readonly<{ workflowId: string; projectId: string }>;
 
@@ -185,20 +180,12 @@ export class PrismaWorkflowLineageRepository extends WorkflowLineageRepository {
     change,
   }: {
     projectId: string;
-    change: () => Promise<Result>;
+    change: (transaction: WorkflowPersistenceTransaction) => Promise<Result>;
   }): Promise<Result> {
-    const key = projectGuardrailsLockKey({ projectId });
-    return guardrailHolds.run({
-      task: () =>
-        this.database.$transaction(async (transaction) => {
-          await transaction.$executeRaw`
-            ${skipTenantCheck({
-              // An advisory lock on one project's evaluators reads no table.
-              SKIP_TENANT_CHECK: true,
-            })}
-            SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
-          return change();
-        }, GUARDRAILS_LOCK),
+    return holdAdvisoryLocks({
+      database: this.database,
+      locks: [{ key: projectGuardrailsLockKey({ projectId }) }],
+      work: change,
     });
   }
 

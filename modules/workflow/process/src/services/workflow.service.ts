@@ -29,7 +29,10 @@ import {
 import type * as workflowContractModule from "@langwatch/workflow-contract";
 
 import type { WorkflowDslMigration, WorkflowExecution, WorkflowId } from "../app/workflow.app.ts";
-import type { WorkflowRepository } from "../repositories/workflow.repository.ts";
+import type {
+  WorkflowPersistenceTransaction,
+  WorkflowRepository,
+} from "../repositories/workflow.repository.ts";
 import {
   dslForTargetProject,
   freshCopyDsl,
@@ -275,7 +278,10 @@ export class WorkflowService {
     return this.versionSaves.save(command);
   }
 
-  async publish(input: workflowContractModule.PublishWorkflowCommand): Promise<Workflow> {
+  async publish(
+    input: workflowContractModule.PublishWorkflowCommand,
+    transaction?: WorkflowPersistenceTransaction,
+  ): Promise<Workflow> {
     const command = this.parse(publishWorkflowCommandSchema, input);
     const version = await this.options.repository.findVersion({
       id: command.versionId,
@@ -286,17 +292,23 @@ export class WorkflowService {
       throw new WorkflowVersionNotFoundError(command.versionId);
     }
 
-    return this.options.repository.publish(command);
+    return this.options.repository.publish(command, transaction);
   }
 
-  async unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
+  async unpublish(
+    input: { id: string; projectId: string },
+    transaction?: WorkflowPersistenceTransaction,
+  ): Promise<Workflow> {
     await this.getById(input);
 
-    return this.options.repository.updateWorkflow({
-      id: input.id,
-      projectId: input.projectId,
-      data: { publishedId: null, publishedById: null },
-    });
+    return this.options.repository.updateWorkflow(
+      {
+        id: input.id,
+        projectId: input.projectId,
+        data: { publishedId: null, publishedById: null },
+      },
+      transaction,
+    );
   }
 
   async archive(input: workflowContractModule.ArchiveWorkflowCommand): Promise<Workflow> {

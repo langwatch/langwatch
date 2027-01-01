@@ -22,8 +22,8 @@ import {
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
-import { ConcurrencyLimiter } from "@langwatch/limiter";
 import {
+  holdAdvisoryLocks,
   PrismaRepository,
   type PrismaRepositoryTransactionClient,
   skipTenantCheck,
@@ -55,6 +55,7 @@ import {
   type EvaluatorRepository,
   type EvaluatorVersionLookup,
   type EvaluatorVersionRecord,
+  type HeldEvaluatorWrites,
   type PersistEvaluatorInput,
   type UpdatePersistedEvaluatorInput,
   type WorkflowPinPage,
@@ -140,11 +141,6 @@ function engineInput(engine: EvaluatorEngine): Prisma.InputJsonValue {
   return prismaJsonInputSchema.parse(engine);
 }
 
-/** Holds the lock across the gateway's check and the write; Prisma's 5s default is too short. */
-const GUARDRAILS_LOCK = { timeout: 60_000, maxWait: 10_000 } as const;
-/** Per process: a held write uses other pooled connections, so cap how many holds pin one. */
-const guardrailHolds = new ConcurrencyLimiter({ maxConcurrent: 2 });
-
 const VERSION_MODELS = ["Evaluator", "EvaluatorVersion", "EvaluatorVersionLabel"] as const;
 /** Evaluators whose versions one staff read of prompts loads at once. */
 const EVALUATORS_PER_PROMPT_READ = 100;
@@ -229,6 +225,35 @@ function createDataOf({
   };
 }
 
+/**
+ * The database of the writes a hold makes: they go on its transaction, each behind a savepoint,
+ * so a version number another writer took first leaves the transaction open for a second try.
+ */
+function heldDatabase(transaction: Prisma.TransactionClient): PrismaEvaluatorDatabase {
+  const unscoped = skipTenantCheck({
+    // A savepoint reads no table.
+    SKIP_TENANT_CHECK: true,
+  });
+  const $transaction = async <Result>(
+    write: (client: Prisma.TransactionClient) => Promise<Result>,
+  ): Promise<Result> => {
+    await transaction.$executeRaw`SAVEPOINT held_write ${unscoped}`;
+    try {
+      return await write(transaction);
+    } catch (error) {
+      await transaction.$executeRaw`ROLLBACK TO SAVEPOINT held_write ${unscoped}`;
+      throw error;
+    }
+  };
+  return {
+    evaluator: transaction.evaluator,
+    evaluatorVersion: transaction.evaluatorVersion,
+    evaluatorVersionLabel: transaction.evaluatorVersionLabel,
+    $queryRaw: transaction.$queryRaw.bind(transaction),
+    $transaction,
+  } as PrismaEvaluatorDatabase;
+}
+
 export class PrismaEvaluatorRepository
   extends PrismaRepository.transactionalFor(
     "Evaluator",
@@ -251,7 +276,7 @@ export class PrismaEvaluatorRepository
     write,
   }: {
     evaluators: readonly Pick<Evaluator, "id" | "projectId">[];
-    write: () => Promise<Result>;
+    write: (held: HeldEvaluatorWrites) => Promise<Result>;
   }): Promise<Result> {
     // In one order, so two holds of the same evaluators never wait for each other.
     const projects = [...new Set(evaluators.map(projectGuardrailsLockKey))].toSorted();
@@ -259,27 +284,11 @@ export class PrismaEvaluatorRepository
       evaluatorGuardrailsLockKey({ projectId, evaluatorId: id }),
     );
     const own = [...new Set(keys)].toSorted();
-    return guardrailHolds.run({
-      task: () =>
-        this.database.$transaction(async (transaction) => {
-          for (const key of projects) {
-            await transaction.$executeRaw`
-              ${skipTenantCheck({
-                // An advisory lock on one project's evaluators reads no table.
-                SKIP_TENANT_CHECK: true,
-              })}
-              SELECT pg_advisory_xact_lock_shared(hashtextextended(${key}, 0))`;
-          }
-          for (const key of own) {
-            await transaction.$executeRaw`
-              ${skipTenantCheck({
-                // An advisory lock on one project's evaluator reads no table.
-                SKIP_TENANT_CHECK: true,
-              })}
-              SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
-          }
-          return write();
-        }, GUARDRAILS_LOCK),
+    return holdAdvisoryLocks({
+      database: this.database,
+      locks: [...projects.map((key) => ({ key, isShared: true })), ...own.map((key) => ({ key }))],
+      work: (transaction: Prisma.TransactionClient) =>
+        write(new PrismaEvaluatorRepository(heldDatabase(transaction))),
     });
   }
 

@@ -14,6 +14,7 @@ import { toDate } from "@langwatch/time";
 import type {
   EvaluatorRepository,
   EvaluatorVersionRecord,
+  HeldEvaluatorWrites,
 } from "../repositories/evaluator.repository.ts";
 import { evaluatorAtVersion } from "../rules/evaluator-at-version.rules.ts";
 import type { EvaluatorGuardrailCheckService } from "./evaluator-guardrail-check.service.ts";
@@ -40,9 +41,9 @@ export class EvaluatorLabelService {
     const { projectId, evaluatorId, label, caller } = input;
     const { evaluatorId: _evaluatorId, ...assigned } = await this.deps.repository.holdGuardrails({
       evaluators: [{ id: evaluatorId, projectId }],
-      write: async () => {
+      write: async (held) => {
         const { id: versionId } = await this.assertAssignable(input);
-        return this.deps.repository.assignLabel({
+        return held.assignLabel({
           projectId,
           evaluatorId,
           label,
@@ -81,19 +82,23 @@ export class EvaluatorLabelService {
   removeLabel(input: RemoveEvaluatorLabelInput): Promise<void> {
     return this.deps.repository.holdGuardrails({
       evaluators: [{ id: input.evaluatorId, projectId: input.projectId }],
-      write: () => this.removeHeldLabel(input),
+      write: (held) => this.removeHeldLabel({ ...input, held }),
     });
   }
 
-  private async removeHeldLabel(input: RemoveEvaluatorLabelInput): Promise<void> {
-    const { projectId, evaluatorId, label } = input;
+  private async removeHeldLabel({
+    projectId,
+    evaluatorId,
+    label,
+    held,
+  }: RemoveEvaluatorLabelInput & { held: HeldEvaluatorWrites }): Promise<void> {
     const evaluator = await this.require({ projectId, evaluatorId });
     await this.deps.guardrails.assertKeepsRunning({
       before: await this.deps.versions.atLabelOrLatest({ evaluator, label }),
       after: await this.deps.versions.atLabelOrLatest({ evaluator, label: null }),
       label,
     });
-    const removed = await this.deps.repository.removeLabel({ projectId, evaluatorId, label });
+    const removed = await held.removeLabel({ projectId, evaluatorId, label });
     if (!removed) throw new EvaluatorVersionNotFoundError({ evaluatorId, label });
   }
 

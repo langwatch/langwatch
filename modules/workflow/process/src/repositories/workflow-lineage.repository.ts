@@ -7,6 +7,8 @@ import type {
   WorkflowSourceRow,
 } from "@langwatch/workflow-contract";
 
+import type { WorkflowPersistenceTransaction } from "./workflow.repository.ts";
+
 type WorkflowScope = Readonly<{ workflowId: string; projectId: string }>;
 
 /**
@@ -38,11 +40,12 @@ export abstract class WorkflowLineageRepository {
 
   /**
    * Runs `change`, its check of the guardrails included, while none is saved in the project and no
-   * evaluator a guardrail runs changes. Never nested: a project held twice waits for itself.
+   * evaluator a guardrail runs changes. What it writes goes on the transaction it is handed. Never
+   * nested: a project held twice waits for itself.
    */
   abstract holdGuardrails<Result>(input: {
     projectId: string;
-    change: () => Promise<Result>;
+    change: (transaction: WorkflowPersistenceTransaction) => Promise<Result>;
   }): Promise<Result>;
 
   abstract findVersion(input: {
