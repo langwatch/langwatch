@@ -177,6 +177,16 @@ function savedWithPrompt(prompt: string) {
   };
 }
 
+const SAVED_FORMAT_CHECK = {
+  id: "evaluator_format",
+  name: "Valid JSON",
+  type: "evaluator",
+  config: { evaluatorType: "langevals/valid_format", settings: { format: "json" } },
+  workflowId: null,
+  version: 1,
+  fields: [{ identifier: "output", type: "str" }],
+};
+
 const SAVED_CODE_EVALUATOR = {
   id: "evaluator_code",
   name: "Reply length",
@@ -406,6 +416,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => ({})),
         previewOnlineEvaluationTest: { useQuery: () => answered(undefined) },
         availableEvaluators: { useQuery: () => answered(undefined) },
+        checksNotSetUp: { useQuery: () => answered([]) },
       },
       modelProvider: {
         listDecisionModelsForProject: { useQuery: () => answered(store.decisionModels) },
@@ -1242,6 +1253,40 @@ describe("given a project with a saved evaluator", () => {
       name: "Polite on sales",
       query: "SELECT TraceId, CapturedOutput AS output FROM traces",
       evaluatorId: "evaluator_saved",
+    });
+  });
+
+  /** @scenario "A saved ready-made check starts a new online evaluation that runs it as it is" */
+  it("shows a ready-made check as it is and saves the evaluation on it", async () => {
+    store.evaluators = [SAVED_FORMAT_CHECK];
+    store.monitors = [];
+    const { unmount } = renderGallery();
+    await user().click(screen.getByTestId("template-section-evaluators"));
+    const card = screen.getByTestId("saved-evaluator-card-evaluator_format");
+    expect(card).toHaveTextContent("Ready-made check");
+    unmount();
+
+    renderWithMonitorHost(
+      <NewOnlineEvaluationScreen />,
+      new FakeMonitorHost({
+        editorEnabled: true,
+        query: { evaluator: "evaluator_format" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
+      }),
+    );
+    expect(await screen.findByTestId("evaluation-title")).toHaveTextContent("Valid JSON");
+    const tile = screen.getByTestId("engine-specialised");
+    expect(tile).toHaveAttribute("aria-pressed", "true");
+    expect(tile).toHaveTextContent("Ready-made check");
+    expect(screen.queryByTestId("change-saved-evaluator")).toBeNull();
+    await user().click(screen.getByTestId("save-evaluation"));
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")).toEqual([]);
+    expect(wrote("evaluators.update")).toEqual([]);
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      evaluatorId: "evaluator_format",
+      checkType: "langevals/valid_format",
     });
   });
 

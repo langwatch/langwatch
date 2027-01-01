@@ -8,6 +8,7 @@ import {
   EVALUATOR_TEMPLATE_USE_CASES,
   type EvaluatorProposal,
   fillTemplateQuery,
+  findEvaluatorDefinitions,
   templateNeedsSpan,
   type EvaluatorTemplate,
   type EvaluatorTemplateJudge,
@@ -16,6 +17,8 @@ import {
   type EvaluatorTemplateUseCase,
 } from "@langwatch/evaluator-contract";
 import {
+  configuredTypeOf,
+  DEFAULT_JUDGE,
   ENGINE_CHOICES,
   engineTileOf,
   isExactCheck,
@@ -26,7 +29,18 @@ import {
 } from "@langwatch/monitor-contract/draft";
 
 import { type DecisionModelOption, HOSTED_DECISION_MODEL } from "./decision-models.ts";
-import { engineBadgeOfKind, type EngineBadge } from "./online-evaluation-results-words.ts";
+import {
+  canRunOnTraces,
+  type SavedEvaluatorRow,
+  savedEvaluatorOf,
+  savedTileOf,
+  savedTileShownOf,
+} from "./online-evaluation-evaluator-picker.ts";
+import {
+  engineBadgeOf,
+  engineBadgeOfKind,
+  type EngineBadge,
+} from "./online-evaluation-results-words.ts";
 
 /** The use cases as the rail names them and a card says whom it is for. */
 export const USE_CASE_LABELS: Readonly<Record<EvaluatorTemplateUseCase, string>> = {
@@ -226,8 +240,26 @@ export function engineChipOf(judge: EvaluatorTemplateJudge): EngineBadge {
   return { ...badge, name: label ?? badge.name };
 }
 
+/** The chip of an evaluator the editor runs as it is, named as How to judge names it. */
+function keptEngineChipOf({
+  judge,
+  saved,
+}: {
+  judge: JudgeDraft;
+  saved: NonNullable<JudgeDraft["saved"]>;
+}): EngineBadge {
+  const tile = savedTileOf(saved);
+  const badge = engineBadgeOf({ checkType: configuredTypeOf(saved.config), evaluator: saved });
+  const name =
+    savedTileShownOf({ judge, hasWorkflows: false })?.label ??
+    ENGINE_CHOICES.find((choice) => choice.kind === tile)?.label ??
+    "Evaluator";
+  return { ...(badge ?? engineBadgeOfKind("specialised")), name };
+}
+
 /** A saved evaluator's engine chip; some specialised ones read as their own kind. */
 export function savedEngineChipOf(judge: JudgeDraft): EngineBadge {
+  if (judge.saved) return keptEngineChipOf({ judge, saved: judge.saved });
   const kind = judge.engine ?? "llm_judge";
   const tile = engineTileOf(kind);
   const label = ENGINE_CHOICES.find((choice) => choice.kind === tile)?.label ?? "Evaluator";
@@ -316,7 +348,8 @@ export type SavedEvaluatorEntry = Readonly<{
   id: string;
   name: string;
   judge: JudgeDraft;
-  base: JudgeBase;
+  /** What it was saved as; absent for one the editor runs as it is and cannot write. */
+  base: JudgeBase | undefined;
   /** The online evaluations that run it, by name. */
   usedBy: readonly string[];
   /** The first of those with a query, whose statement and level a new one starts from. */
@@ -324,14 +357,6 @@ export type SavedEvaluatorEntry = Readonly<{
   level: EvaluatorTemplate["level"] | undefined;
 }>;
 
-type EvaluatorRow = Readonly<{
-  id: string;
-  name: string;
-  type: string;
-  config: unknown;
-  engine?: unknown;
-  workflowId?: string | null;
-}>;
 type MonitorRow = Readonly<{
   name: string;
   evaluatorId?: string | null | undefined;
@@ -343,25 +368,51 @@ function templateLevelOf(level: string | null | undefined): EvaluatorTemplate["l
   return level === "trace" || level === "conversation" ? level : void 0;
 }
 
-/** The project's evaluators the editor can write, most used first, then by name. */
+/** How a new evaluation runs an evaluator: a judge to write, one kept as it is, or none. */
+function startJudgesOf({
+  evaluator,
+  notSetUp,
+}: {
+  evaluator: SavedEvaluatorRow;
+  notSetUp: readonly string[];
+}): readonly Pick<SavedEvaluatorEntry, "judge" | "base">[] {
+  const reading = judgeOfEvaluator(evaluator);
+  if (reading.kind === "editable") return [{ judge: reading.judge, base: reading.base }];
+  const type = configuredTypeOf(evaluator.config);
+  const canRun =
+    evaluator.type === "evaluator" &&
+    findEvaluatorDefinitions(type).length > 0 &&
+    canRunOnTraces(evaluator) &&
+    !notSetUp.includes(type);
+  if (!canRun) return [];
+  const saved = savedEvaluatorOf(evaluator);
+  return [{ judge: { ...DEFAULT_JUDGE, engine: "specialised", saved }, base: undefined }];
+}
+
+/**
+ * The project's evaluators a new evaluation can run, most used first, then by name: the ones the
+ * editor writes, and saved ready-made checks as they are. Workflows are picked in How to judge.
+ */
 export function savedEvaluatorEntriesOf({
   evaluators,
   monitors,
+  notSetUp,
 }: {
-  evaluators: readonly EvaluatorRow[];
+  evaluators: readonly SavedEvaluatorRow[];
   monitors: readonly MonitorRow[];
+  /** The checks that judge nothing here, by type. */
+  notSetUp: readonly string[];
 }): SavedEvaluatorEntry[] {
   const entries: SavedEvaluatorEntry[] = [];
   for (const evaluator of evaluators) {
-    const reading = judgeOfEvaluator(evaluator);
-    if (reading.kind !== "editable") continue;
+    const [start] = startJudgesOf({ evaluator, notSetUp });
+    if (!start) continue;
     const runs = monitors.filter((monitor) => monitor.evaluatorId === evaluator.id);
     const withQuery = runs.find((monitor) => monitor.query && templateLevelOf(monitor.level));
     entries.push({
       id: evaluator.id,
       name: evaluator.name,
-      judge: reading.judge,
-      base: reading.base,
+      ...start,
       usedBy: runs.map((monitor) => monitor.name),
       statement: withQuery?.query ?? void 0,
       level: templateLevelOf(withQuery?.level),
@@ -391,7 +442,10 @@ export function savedEvaluatorsShownOf({
   });
 }
 
-/** The editor's start for a saved evaluator: its judge, reused on save while it is unchanged. */
+/**
+ * The editor's start for a saved evaluator: its judge, reused on save while it is unchanged. One
+ * the editor cannot write is the judge itself, so Save runs it as it is.
+ */
 export function savedEvaluatorStartOf(entry: SavedEvaluatorEntry): TemplateStart {
   return {
     ref: void 0,
@@ -400,7 +454,7 @@ export function savedEvaluatorStartOf(entry: SavedEvaluatorEntry): TemplateStart
     level: entry.level,
     judge: entry.judge,
     readsSpan: false,
-    reuse: { evaluatorId: entry.id, base: entry.base },
+    ...(entry.base ? { reuse: { evaluatorId: entry.id, base: entry.base } } : {}),
   };
 }
 

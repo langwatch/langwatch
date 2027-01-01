@@ -101,7 +101,7 @@ function FromProposal({ proposalId, ...scope }: EditorScope & { proposalId: stri
   );
 }
 
-/** A saved evaluator the address names; one the editor cannot write opens a blank editor. */
+/** A saved evaluator the address names; one no online evaluation can run opens a blank editor. */
 function FromSavedEvaluator({ evaluatorId, ...scope }: EditorScope & { evaluatorId: string }) {
   const saved = useSavedEvaluators({ projectId: scope.projectId });
   if (!saved.entries && saved.isError) {

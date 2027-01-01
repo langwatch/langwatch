@@ -51,6 +51,10 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission",
           permission: "evaluations:view",
         },
+        "evaluations.checksNotSetUp": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
         "evaluations.availableCustomEvaluators": {
           kind: "permission",
           permission: "evaluations:view",

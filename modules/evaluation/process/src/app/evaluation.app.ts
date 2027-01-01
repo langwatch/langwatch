@@ -408,6 +408,9 @@ function verdictOf(
 }
 
 /** The batch level: its clock and pipeline, and the windows the Results tab reads (ADR-261). */
+/** The judge a retired check runs as, and the checks whose service was never set up. */
+type RetiredJudges = Pick<EvaluationRetiredEvaluatorService, "judgesOf" | "findTypesNotSetUp">;
+
 type EvaluationBatchLevel = Readonly<{
   clock: EvaluationBatchClockService;
   results: EvaluationBatchResultsService;
@@ -474,6 +477,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   readonly #environment: Pick<EvaluatorEnvironmentService, "read">;
   readonly #customEvaluators: EvaluationCustomEvaluators;
+  readonly #retiredChecks: Pick<EvaluationRetiredEvaluatorService, "findTypesNotSetUp">;
   readonly #rescore: EvaluationRescore;
   readonly #warmup: EvaluationWarmupProbe;
   readonly #analytics: EvaluationRunAnalytics;
@@ -543,7 +547,7 @@ export class EvaluationModule implements EvaluationApiContract {
     reviewBatches: EvaluationRepositories["reviewBatches"];
     batchWindows: EvaluationRepositories["batchWindows"];
     budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
-    retiredJudges: Pick<EvaluationRetiredEvaluatorService, "judgesOf">;
+    retiredJudges: RetiredJudges;
     members: EvaluationInfrastructure;
     commands: EvaluationCommandDispatcherService | undefined;
     clustering: LangevalsClusteringService;
@@ -653,6 +657,7 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#privacy = dependencies.privacy;
     this.#environment = members.environment;
     this.#customEvaluators = members.customEvaluators;
+    this.#retiredChecks = retiredJudges;
     this.#rescore = members.rescore;
     this.#warmup = members.warmup;
     this.#analytics = members.analytics;
@@ -1214,7 +1219,7 @@ export class EvaluationModule implements EvaluationApiContract {
     /** Whether a stopped online evaluation's budgets have room again. */
     budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
     /** The judge a retired check runs as, which names the budgets that stop it. */
-    retiredJudges: Pick<EvaluationRetiredEvaluatorService, "judgesOf">;
+    retiredJudges: RetiredJudges;
     commands?: EvaluationCommandDispatcherService;
     /** Absent where a suite composes none; the app then holds no lifecycle pipeline. */
     lifecycle?: EvaluationLifecycleService;
@@ -1513,6 +1518,10 @@ export class EvaluationModule implements EvaluationApiContract {
     }
 
     return catalogue;
+  }
+
+  findChecksNotSetUp(input: EvaluationProjectScope): Promise<string[]> {
+    return this.#retiredChecks.findTypesNotSetUp({ projectId: input.projectId });
   }
 
   listCustomEvaluators(input: EvaluationProjectScope): Promise<CustomEvaluator[]> {

@@ -67,6 +67,14 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And where the keys are there its judge answers
 
   @unit
+  Scenario: A check whose service was never set up is not offered for a new evaluation
+    Given a project with no Azure Safety keys
+    When the online evaluation editor asks which checks judge nothing there
+    Then the "azure/" ids are named
+    And "openai/moderation" is named on the hosted product, and on a self-hosted install with no OpenAI key
+    And where the keys are there none of them is
+
+  @unit
   Scenario: A guardrail whose service was never set up still lets the text through
     Given a guardrail by one of the "azure/" ids in a project with no Azure Safety keys
     When a text is checked, with the new online evaluation editor on or off

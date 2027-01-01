@@ -103,12 +103,20 @@ Feature: Start an online evaluation from templates
     And the 4 most used are listed over the templates, with a way to see all 5
 
   @unit
-  Scenario: Every evaluator the editor can write starts a new evaluation
+  Scenario: Every evaluator an online evaluation can run starts a new evaluation
     Given the project has an LLM judge, a code evaluator, an exact match, a deterministic evaluator and a personal data evaluator
     When a member opens Your evaluators
     Then each of them is listed
     And a workflow evaluator is not, for it is picked in How to judge
-    And a ready-made check the editor cannot write is not
+    And a saved ready-made check is listed too
+    And one that compares two outputs, or whose service is not set up, is not
+
+  @integration
+  Scenario: A saved ready-made check starts a new online evaluation that runs it as it is
+    Given the project has a ready-made valid format check
+    When a member starts from it under Your evaluators
+    Then How to judge shows it as a Ready-made check with nothing to edit there
+    And saving creates the online evaluation on that evaluator, and no evaluator is created or changed
 
   @integration
   Scenario: A project with no evaluator is offered none

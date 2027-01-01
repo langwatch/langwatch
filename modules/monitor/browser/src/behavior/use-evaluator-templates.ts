@@ -14,7 +14,7 @@ export function useEvaluatorTemplates({ projectId }: { projectId: string }) {
   return monitorApi.evaluators.listTemplates.useQuery({ projectId });
 }
 
-/** The project's evaluators the editor can write, with the online evaluations running them. */
+/** The project's evaluators a new one can run, with the online evaluations running them. */
 export function useSavedEvaluators({
   projectId,
   enabled = true,
@@ -29,17 +29,23 @@ export function useSavedEvaluators({
 }> {
   const evaluators = monitorApi.evaluators.getAll.useQuery({ projectId }, { enabled });
   const monitors = monitorApi.monitors.getAllForProject.useQuery({ projectId }, { enabled });
+  const checks = monitorApi.evaluations.checksNotSetUp.useQuery({ projectId }, { enabled });
   const entries =
-    evaluators.data && monitors.data
-      ? savedEvaluatorEntriesOf({ evaluators: evaluators.data, monitors: monitors.data })
+    evaluators.data && monitors.data && checks.data
+      ? savedEvaluatorEntriesOf({
+          evaluators: evaluators.data,
+          monitors: monitors.data,
+          notSetUp: checks.data,
+        })
       : undefined;
   return {
     entries,
-    isError: evaluators.isError || monitors.isError,
-    error: evaluators.error ?? monitors.error,
+    isError: evaluators.isError || monitors.isError || checks.isError,
+    error: evaluators.error ?? monitors.error ?? checks.error,
     refetch: () => {
       void evaluators.refetch();
       void monitors.refetch();
+      void checks.refetch();
     },
   };
 }

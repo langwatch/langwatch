@@ -1,9 +1,10 @@
+import { defineTrpcContract } from "@langwatch/module";
 /**
  * Every `evaluations.*` procedure, declared once. The names are the browser's
  * cache keys, so they are the wire names the surface has always called.
  * @see specs/evaluators/azure-safety-byok-gating.feature
  */
-import { defineTrpcContract } from "@langwatch/module";
+import { z } from "zod";
 
 import {
   customEvaluatorSchema,
@@ -67,6 +68,11 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("availableEvaluators")
   .withInput(evaluationProjectScopeSchema)
   .withOutput(evaluatorCatalogueSchema)
+
+  /** The checks that judge nothing here, by type: the service they called was never set up. */
+  .query("checksNotSetUp")
+  .withInput(evaluationProjectScopeSchema)
+  .withOutput(z.string().array())
 
   /** The project's own workflow-backed evaluators. */
   .query("availableCustomEvaluators")

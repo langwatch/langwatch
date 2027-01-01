@@ -12,6 +12,10 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.listEvaluators(input))
 
+    .procedure("checksNotSetUp")
+    .withPermission("evaluations:view")
+    .handle(({ app, input }) => app.findChecksNotSetUp(input))
+
     .procedure("availableCustomEvaluators")
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.listCustomEvaluators(input))

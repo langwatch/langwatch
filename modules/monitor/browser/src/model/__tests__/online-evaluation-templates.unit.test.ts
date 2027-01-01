@@ -16,8 +16,8 @@ function row({
 }
 
 describe("savedEvaluatorEntriesOf", () => {
-  /** @scenario "Every evaluator the editor can write starts a new evaluation" */
-  it("lists judges, code, exact checks and personal data, and no workflow or ready-made check", () => {
+  /** @scenario "Every evaluator an online evaluation can run starts a new evaluation" */
+  it("lists judges, code, exact checks, personal data and ready-made checks, and no workflow", () => {
     const evaluators = [
       row({ name: "Polite", evaluatorType: "langevals/llm_boolean" }),
       { id: "Length", name: "Length", type: "code", config: { code: "result = True" } },
@@ -26,14 +26,20 @@ describe("savedEvaluatorEntriesOf", () => {
       row({ name: "Names", evaluatorType: "presidio/pii_detection" }),
       { id: "Refund flow", name: "Refund flow", type: "workflow", config: {} },
       row({ name: "Unsafe", evaluatorType: "azure/content_safety" }),
+      row({ name: "Valid", evaluatorType: "langevals/valid_format" }),
+      row({ name: "Better", evaluatorType: "langevals/select_best_compare" }),
+      row({ name: "Moderated", evaluatorType: "openai/moderation" }),
     ];
-    const entries = savedEvaluatorEntriesOf({ evaluators, monitors: [] });
+    const notSetUp = ["openai/moderation"];
+    const entries = savedEvaluatorEntriesOf({ evaluators, monitors: [], notSetUp });
     expect(entries.map(({ name, judge }) => [name, judge.engine])).toEqual([
       ["Exact", "exact_match"],
       ["Length", "code"],
       ["Matched", "query"],
       ["Names", "pii"],
       ["Polite", "llm_judge"],
+      ["Unsafe", "specialised"],
+      ["Valid", "specialised"],
     ]);
   });
 });

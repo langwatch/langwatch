@@ -115,6 +115,8 @@ export type OnlineEvaluationReader =
 export interface EvaluationApi {
   /** Every evaluator, with what this install and this project are missing for it. */
   listEvaluators(input: EvaluationProjectScope): Promise<EvaluatorCatalogue>;
+  /** The checks no run answers here, by type: the service they called was never set up. */
+  findChecksNotSetUp(input: EvaluationProjectScope): Promise<string[]>;
   /** The project's own workflow-backed evaluators. */
   listCustomEvaluators(input: EvaluationProjectScope): Promise<CustomEvaluator[]>;
   /** Scores one stored trace now, and reports the verdict onto the pipeline. */

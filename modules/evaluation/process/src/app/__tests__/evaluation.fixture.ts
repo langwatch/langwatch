@@ -247,7 +247,7 @@ export function createEvaluationTestApp(
     infrastructure: createEvaluationTestInfrastructure(input.members ?? {}),
     repositories,
     budgets: MemoryProviderSpendChannel.create(),
-    retiredJudges: { judgesOf: async () => [] },
+    retiredJudges: { judgesOf: async () => [], findTypesNotSetUp: async () => [] },
     dependencies: {
       workflows: input.dependencies?.workflows ?? createApiFixture<WorkflowApi>(),
       traces: input.dependencies?.traces ?? createApiFixture<TraceApi>(),
