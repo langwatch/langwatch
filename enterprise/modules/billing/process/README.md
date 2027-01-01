@@ -244,6 +244,14 @@ Who pays for an API call to LangWatch models now (ADR-252): credits, the monthly
 getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead>;
 ```
 
+#### `findActiveSubscriptions`
+
+Every subscription the organization holds active now, newest first. `getActiveSubscriptionPlan` answers the newest one only.
+
+```typescript
+findActiveSubscriptions(input: { organizationId: string; }): Promise<readonly ActiveSubscriptionFact[]>;
+```
+
 ## REST transport
 
 ### `billingStripeWebhookRest`

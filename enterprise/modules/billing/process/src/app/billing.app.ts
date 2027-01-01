@@ -2,6 +2,7 @@
 
 import { AuthzApi, PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import {
+  type ActiveSubscriptionFact,
   AmbiguousSubscriptionError,
   BillingApi,
   CreditsUnavailableError,
@@ -1473,6 +1474,12 @@ export class BillingModule
 
   findActiveGrowthPlans(): Promise<BillingGrowthPlanFact[]> {
     return this.#opsFacts.findActiveGrowthPlans();
+  }
+
+  findActiveSubscriptions(input: {
+    organizationId: string;
+  }): Promise<readonly ActiveSubscriptionFact[]> {
+    return this.#opsFacts.findActiveSubscriptions(input);
   }
 
   findStripePriceFacts(): Promise<BillingStripePriceFact[]> {

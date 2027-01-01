@@ -28,7 +28,7 @@ type MonitorMoveDeps = Readonly<{
   repository: Pick<MonitorRepository, "findAll" | "findUnreadableQuerySettings" | "recordMove">;
   evaluators: Pick<EvaluatorApi, "moveToEngines" | "findById" | "atLabelOrLatest">;
   queries: Pick<MonitorQueryService, "movedQueryColumns">;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  projects: Pick<ProjectApi, "findLiveNonGovernanceIdsByOrganization">;
   holds: Pick<MonitorMoveHoldService, "holdsOf">;
 }>;
 
@@ -46,8 +46,8 @@ type ProjectPass = Readonly<{
 
 /**
  * Moves an organization's online evaluations onto LangWatch engines and the every-trace or
- * every-conversation query. Touches no enabled state, mapping, sample or parameter; a second pass
- * is a no-op.
+ * every-conversation query. Touches no enabled state, mapping, sample or parameter, and no archived
+ * project; a second pass is a no-op.
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 export class MonitorMoveService {
@@ -63,18 +63,21 @@ export class MonitorMoveService {
     signal?: AbortSignal;
   }): Promise<MonitorMoveReport & { aborted: boolean }> {
     const { organizationId, dryRun, signal } = input;
-    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
+    const projectIds = await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
+      organizationId,
+    });
     const held: MonitorMoveReport["held"][number][] = [];
     const items: MonitorMoveItem[] = [];
+    const projects = projectIds.length;
     for (const projectId of projectIds.toSorted()) {
-      if (signal?.aborted) return { held, items, dryRun, aborted: true };
+      if (signal?.aborted) return { projects, held, items, dryRun, aborted: true };
       const holds = await this.deps.holds.holdsOf({ projectId, organizationId });
       held.push(...holds);
       const hold = holds[0]?.reason ?? null;
       const pass = { projectId, hold, dryRun: dryRun || hold !== null, reportOnly: dryRun };
       items.push(...(await this.moveProject(pass)));
     }
-    return { held, items, dryRun, aborted: false };
+    return { projects, held, items, dryRun, aborted: false };
   }
 
   /** The tenant step's pass: finalized once nothing waits, else held with the report. */

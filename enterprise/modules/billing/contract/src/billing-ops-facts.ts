@@ -46,6 +46,13 @@ export type OrganizationBillingFacts = Readonly<{
   overPlanSince: number | null;
 }>;
 
+/** One subscription in force now; an organization can hold more than one. */
+export type ActiveSubscriptionFact = Readonly<{
+  plan: BillingFactPlan;
+  /** Unpaid past the last notice day, so the organization has Free limits until it pays. */
+  pausedForPayment: boolean;
+}>;
+
 /** Subscriptions created in a range, for one plan and state. */
 export type BillingSubscriptionCount = Readonly<{
   plan: BillingFactPlan;

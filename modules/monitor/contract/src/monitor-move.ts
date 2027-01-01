@@ -338,6 +338,8 @@ export type MonitorMoveItem = z.infer<typeof monitorMoveItemSchema>;
 
 const monitorMoveReportSchemaDefinition = z
   .object({
+    /** How many live projects it had; none, and its first project opens the step again. */
+    projects: z.number().int().nonnegative().optional(),
     held: z
       .array(
         z

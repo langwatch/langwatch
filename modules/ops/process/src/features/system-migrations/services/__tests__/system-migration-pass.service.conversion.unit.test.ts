@@ -34,11 +34,14 @@ const MOVES = {
   "identity-d01-identifier-backfill": BACKFILL,
 } as const;
 
-function pageOf(ids: readonly string[]): TenantSource & { pendingFor: () => TenantSource } {
+function pageOf(ids: readonly string[]): TenantSource & {
+  pendingFor: () => TenantSource;
+  reopenForNewProjects: () => Promise<number>;
+} {
   const source: TenantSource = {
     findTenantIdsAfter: async ({ cursor }) => (cursor === null ? [...ids] : []),
   };
-  return { ...source, pendingFor: () => source };
+  return { ...source, pendingFor: () => source, reopenForNewProjects: async () => 0 };
 }
 
 function stepOf({

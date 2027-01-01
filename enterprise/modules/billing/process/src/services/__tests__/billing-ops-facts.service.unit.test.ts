@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /** @see modules/staff-access/specs/staff-access-functions-billing.feature */
 import type { StripePriceDetail } from "@langwatch/enterprise-billing-contract";
-import { Temporal } from "@langwatch/time";
+import { nowInstant, Temporal } from "@langwatch/time";
 import Stripe from "stripe";
 import { describe, expect, it } from "vitest";
 
@@ -72,6 +72,35 @@ function compose({ isSaas = true, withStripe = true } = {}) {
 }
 
 describe("billing ops facts", () => {
+  describe("given ACME with two active subscriptions beside a cancelled and a pending one", () => {
+    /** @scenario "Every active subscription of an organization is answered" */
+    it("answers both, the newer first, and which one is paused for payment", async () => {
+      const { store, service } = compose();
+      const unpaidSince = (days: number) => nowInstant().subtract({ hours: days * 24 });
+      store.subscriptions.push(
+        row({ id: "sub-growth", plan: "GROWTH", paymentRecoveryStartedAt: unpaidSince(22) }),
+        row({ id: "sub-free", plan: "FREE", createdAt: at("2026-12-01T00:00:00Z") }),
+        row({ id: "sub-old", plan: "LAUNCH", status: "CANCELLED" }),
+        row({ id: "sub-open", plan: "ENTERPRISE", status: "PENDING" }),
+        row({
+          id: "sub-globex",
+          organizationId: "org-globex",
+          paymentRecoveryStartedAt: unpaidSince(20),
+        }),
+      );
+
+      await expect(
+        service.findActiveSubscriptions({ organizationId: "org-acme" }),
+      ).resolves.toEqual([
+        { plan: "FREE", pausedForPayment: false },
+        { plan: "GROWTH", pausedForPayment: true },
+      ]);
+      await expect(
+        service.findActiveSubscriptions({ organizationId: "org-globex" }),
+      ).resolves.toEqual([{ plan: "GROWTH_SEAT_EUR_MONTHLY", pausedForPayment: false }]);
+    });
+  });
+
   describe("given ACME with a cancelled and an active subscription", () => {
     it("answers the active one, counts by state and the last cancellation", async () => {
       const { store, service } = compose();
@@ -234,6 +263,7 @@ describe("billing ops facts", () => {
         }),
         service.findStripePriceFacts(),
         service.findActiveGrowthPlans(),
+        service.findActiveSubscriptions({ organizationId: "org-acme" }),
       ]) {
         await expect(read).rejects.toMatchObject({
           code: "billing_facts_unavailable",

@@ -126,7 +126,7 @@ a run id is never reused, so a finished run's flag stops nothing else.
 experimentSlug, status, progress, total, startedAt, finishedAt, summary` with `runUrl`, `error,
 domainError, traceId`), `recentEvents` (last 50, each `{seq, eventId, frame}`), `seq`, `failed`,
     the finished-cell bitmap, each row's target outputs, traces and scored verdicts for comparison
-    cells, and each result's frame when the run writes its cells back. A cell is counted once, so a
+    cells, and each result's frame when the run writes its cells back or a page watches it. A cell is counted once, so a
     redelivered finish neither recounts nor streams; a redelivered start or completion changes nothing.
   - A comparison cell waits (throws, the queue retries) until every target cell's finish is folded,
     exact because a cell appends its results before its finish.
@@ -159,8 +159,17 @@ domainError, traceId`), `recentEvents` (last 50, each `{seq, eventId, frame}`), 
     stream passes it through undeduplicated, since only folded frames are deduplicated.
   - The api handler **subscribes first, then sends StartExperimentRun, then streams**, so it misses no
     frame. It ends on `done`, `stopped` or a run-level `error`.
-  - **No resume, as main had none:** a client that drops the stream polls `GET /runs/:runId` over the
-    fold. `seq` and `recentEvents` stay in the fold for the poller; nothing reads a `Last-Event-ID`.
+  - A passed-over result that arrives late is sent when it arrives. Before the run's last frame the
+    stream reads the fold's stored results and sends each one it never carried.
+  - The stream names the run (`execution_started`) itself once the start is recorded, so the page can
+    follow a run the worker has not folded yet.
+  - **The page follows a run whose stream it lost** (`POST /execute/follow`, session door, the run's
+    own project): subscribed first, then the fold's stored results and progress, then the frames
+    after its `seq`. An error on the page's stream after the start was sent ends the stream without an
+    error frame, since the run goes on; only the run's own completion says it failed. The page tries
+    again for five minutes, then says that it lost the connection.
+  - Any other client that drops the stream polls `GET /runs/:runId` over the fold. Nothing reads a
+    `Last-Event-ID`.
   - Latency: one queue hop and one publish, roughly 50 to 300 ms per frame against main's
     in-process zero.
 - **Polled `GET /runs/:runId`** and `/results` read the fold. Wire unchanged. Abort reads it too,

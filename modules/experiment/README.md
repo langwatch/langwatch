@@ -12,7 +12,7 @@ Experiments: saved definitions, their runs, and the pages that list them.
 | Subjects       | experiment                                                                                                         |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)                        |
 | Api token      | `ExperimentApi` = `moduleApi<ExperimentApi>()("experiment")`, `contract/src/experiment.api.ts:459` (72 operations) |
-| Other token    | `ExperimentV3RestApi`, `process/src/transport/experiment-v3.rest.ts:68`                                            |
+| Other token    | `ExperimentV3RestApi`, `process/src/transport/experiment-v3.rest.ts:69`                                            |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                         |
 
 ## What experiment owns

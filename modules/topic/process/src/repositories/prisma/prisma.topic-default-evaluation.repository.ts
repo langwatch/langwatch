@@ -62,7 +62,7 @@ export class PrismaTopicDefaultEvaluationRepository implements TopicDefaultEvalu
     // Postgres re-checks this WHERE on the locked row, so of two writes on one version one lands.
     const updated = await this.prisma.$executeRaw`
       UPDATE "TopicDefaultEvaluation"
-      SET "monitorId" = ${row.monitorId}, "monitorCreated" = ${row.monitorCreated},
+      SET "evaluatorId" = ${row.evaluatorId}, "monitorId" = ${row.monitorId}, "monitorCreated" = ${row.monitorCreated},
         "backfillAfter" = ${row.backfillAfter},
         "movedAt" = ${movedAt}, "version" = "version" + 1, "updatedAt" = NOW()
       WHERE "projectId" = ${row.projectId}
@@ -70,5 +70,15 @@ export class PrismaTopicDefaultEvaluationRepository implements TopicDefaultEvalu
     `;
     if (updated === 0) return { saved: false };
     return { saved: true, row: { ...row, version: row.version + 1 } };
+  }
+
+  async findProjectIdsPage(input: { afterId: string | null; take: number }): Promise<string[]> {
+    const rows = await this.prisma.topicDefaultEvaluation.findMany({
+      where: { projectId: { gt: input.afterId ?? "" } },
+      select: { projectId: true },
+      orderBy: { projectId: "asc" },
+      take: input.take,
+    });
+    return rows.map(({ projectId }) => projectId);
   }
 }

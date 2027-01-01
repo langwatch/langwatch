@@ -1,23 +1,23 @@
 import "@langwatch/time/polyfill";
+import "./logger-setup.ts";
 import process from "node:process";
 
-import { bootNodeExecutable, configureLogger, createLogger } from "@langwatch/observability";
-import { processLoggerConfiguration } from "@langwatch/process/observability-owner";
+import { bootNodeExecutable, createLogger } from "@langwatch/observability";
 import { setProcessGlobals } from "@langwatch/process/process-globals";
 import { RedisConnectionService, RedisShutdownService } from "@langwatch/redis-client";
-import { secretLogRedactPaths, SecretsChain, SecretsResolver } from "@langwatch/secrets";
+import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 
 import type { CopyDirection } from "./clickhouse-copy-organization.arguments.ts";
 import {
   processEnvironment,
   resolveTasksConfig,
   resolveTasksEnvironment,
-  tasksSecrets,
   type TaskConnections,
   type TaskInput,
   type TasksConfig,
 } from "./config.ts";
 import { openTasksDatabase } from "./database.ts";
+import { maskTaskSecretsInLogs, tasksSecrets } from "./secrets.ts";
 import type { DeclaredCodeSteps } from "./upgrade.ts";
 
 type TaskRun = (input: TaskInput) => Promise<void>;
@@ -169,18 +169,10 @@ async function openConnections({
 }
 
 async function main(): Promise<void> {
-  const { configuration, deprecations } = processLoggerConfiguration({
-    environment: processEnvironment,
-    serviceName: "langwatch-tasks",
-  });
-  configureLogger({
-    ...configuration,
-    redactPaths: secretLogRedactPaths(Object.values(tasksSecrets)),
-  });
-  for (const deprecation of deprecations) createLogger("langwatch:tasks").warn(deprecation);
+  maskTaskSecretsInLogs();
+  const argv = process.argv.slice(2);
   // Main stamped the system migrations too; every task here mints ids with the same prefix.
   setProcessGlobals({ environment: processEnvironment });
-  const argv = process.argv.slice(2);
   const [first, ...rest] = argv;
   if (first === "upgrade" && rest[0] === "steps") {
     // The image's code step list, over memory stores: no connection, no secret, no lock.

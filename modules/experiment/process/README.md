@@ -801,7 +801,7 @@ interface Body {
   projectId: string;
   runId: string;
 }
-// Response: abortExperimentRunResponseSchema, ../contract/src/workbench/execution/types.ts:244
+// Response: abortExperimentRunResponseSchema, ../contract/src/workbench/execution/types.ts:255
 interface Response {
   success: true;
   runId: string;
@@ -813,7 +813,7 @@ interface Response {
 
 |             |                                                |
 | ----------- | ---------------------------------------------- |
-| Declared at | `src/transport/experiment-v3.rest.ts:86`       |
+| Declared at | `src/transport/experiment-v3.rest.ts:87`       |
 | Base URL    | `/api/experiments`, twin `/api/v1/experiments` |
 | Addressing  | dated                                          |
 | Credential  | project                                        |
@@ -823,7 +823,7 @@ interface Response {
 
 Run an experiment
 
-Permission `evaluations:create`. Declared at `src/transport/experiment-v3.rest.ts:91`.
+Permission `evaluations:create`. Declared at `src/transport/experiment-v3.rest.ts:92`.
 
 Answers at `/api/experiments/:slug/run`, `/api/v1/experiments/:slug/run`; also, undocumented, `/api/experiments/2026-08-07/:slug/run`, `/api/v1/experiments/2026-08-07/:slug/run`, `/api/experiments/latest/:slug/run`, `/api/v1/experiments/latest/:slug/run`.
 
@@ -832,8 +832,8 @@ Answers at `/api/experiments/:slug/run`, `/api/v1/experiments/:slug/run`; also, 
 interface Params {
   slug: string;
 }
-// Rawbody: "text" (inline, src/transport/experiment-v3.rest.ts:99)
-// Response: inline, src/transport/experiment-v3.rest.ts:103
+// Rawbody: "text" (inline, src/transport/experiment-v3.rest.ts:100)
+// Response: inline, src/transport/experiment-v3.rest.ts:104
 type Response = unknown;
 ```
 
@@ -841,7 +841,7 @@ type Response = unknown;
 
 List runs of an experiment
 
-Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:150`.
+Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:151`.
 
 Answers at `/api/experiments/runs`, `/api/v1/experiments/runs`; also, undocumented, `/api/experiments/2026-08-07/runs`, `/api/v1/experiments/2026-08-07/runs`, `/api/experiments/latest/runs`, `/api/v1/experiments/latest/runs`.
 
@@ -853,7 +853,7 @@ type Query = z.infer<typeof listRunsQuerySchema>; // ../contract/src/experiment-
 
 Poll a run
 
-Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:175`.
+Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:176`.
 
 Answers at `/api/experiments/runs/:runId`, `/api/v1/experiments/runs/:runId`; also, undocumented, `/api/experiments/2026-08-07/runs/:runId`, `/api/v1/experiments/2026-08-07/runs/:runId`, `/api/experiments/latest/runs/:runId`, `/api/v1/experiments/latest/runs/:runId`.
 
@@ -866,7 +866,7 @@ type Response = z.infer<typeof runStatusResponseSchema>; // ../contract/src/expe
 
 Read run results
 
-Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:192`.
+Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:193`.
 
 Answers at `/api/experiments/runs/:runId/results`, `/api/v1/experiments/runs/:runId/results`; also, undocumented, `/api/experiments/2026-08-07/runs/:runId/results`, `/api/v1/experiments/2026-08-07/runs/:runId/results`, `/api/experiments/latest/runs/:runId/results`, `/api/v1/experiments/latest/runs/:runId/results`.
 
@@ -880,7 +880,7 @@ type Response = z.infer<typeof runResultsResponseSchema>; // ../contract/src/exp
 
 Read the feedback on a run
 
-Permission `experiments:view`. Declared at `src/transport/experiment-v3.rest.ts:218`.
+Permission `experiments:view`. Declared at `src/transport/experiment-v3.rest.ts:219`.
 
 Answers at `/api/experiments/:experimentSlug/runs/:runId/feedback`, `/api/v1/experiments/:experimentSlug/runs/:runId/feedback`; also, undocumented, `/api/experiments/2026-08-07/:experimentSlug/runs/:runId/feedback`, `/api/v1/experiments/2026-08-07/:experimentSlug/runs/:runId/feedback`, `/api/experiments/latest/:experimentSlug/runs/:runId/feedback`, `/api/v1/experiments/latest/:experimentSlug/runs/:runId/feedback`.
 
@@ -897,7 +897,7 @@ type Response = z.infer<typeof runFeedbackResponseSchema>; // ../contract/src/ex
 
 Read an experiment's setup
 
-Permission `experiments:view`. Declared at `src/transport/experiment-v3.rest.ts:243`.
+Permission `experiments:view`. Declared at `src/transport/experiment-v3.rest.ts:244`.
 
 Answers at `/api/experiments/:slug/workbench-state`, `/api/v1/experiments/:slug/workbench-state`; also, undocumented, `/api/experiments/2026-08-07/:slug/workbench-state`, `/api/v1/experiments/2026-08-07/:slug/workbench-state`, `/api/experiments/latest/:slug/workbench-state`, `/api/v1/experiments/latest/:slug/workbench-state`.
 
@@ -911,7 +911,7 @@ type Response = z.infer<typeof workbenchStateAnswerSchema>; // ../contract/src/e
 
 Save an experiment's setup
 
-Permission `experiments:update`. Declared at `src/transport/experiment-v3.rest.ts:266`.
+Permission `experiments:update`. Declared at `src/transport/experiment-v3.rest.ts:267`.
 
 Answers at `/api/experiments/:slug/workbench-state`, `/api/v1/experiments/:slug/workbench-state`; also, undocumented, `/api/experiments/2026-08-07/:slug/workbench-state`, `/api/v1/experiments/2026-08-07/:slug/workbench-state`, `/api/experiments/latest/:slug/workbench-state`, `/api/v1/experiments/latest/:slug/workbench-state`.
 
@@ -925,7 +925,7 @@ type Response = z.infer<typeof saveWorkbenchStateResponseSchema>; // ../contract
 
 List an experiment's versions
 
-Permission `experiments:view`. Declared at `src/transport/experiment-v3.rest.ts:300`.
+Permission `experiments:view`. Declared at `src/transport/experiment-v3.rest.ts:301`.
 
 Answers at `/api/experiments/:slug/versions`, `/api/v1/experiments/:slug/versions`; also, undocumented, `/api/experiments/2026-08-07/:slug/versions`, `/api/v1/experiments/2026-08-07/:slug/versions`, `/api/experiments/latest/:slug/versions`, `/api/v1/experiments/latest/:slug/versions`.
 
@@ -939,7 +939,7 @@ type Response = z.infer<typeof listWorkbenchVersionsResponseSchema>; // ../contr
 
 Restore an experiment version
 
-Permission `experiments:update`. Declared at `src/transport/experiment-v3.rest.ts:323`.
+Permission `experiments:update`. Declared at `src/transport/experiment-v3.rest.ts:324`.
 
 Answers at `/api/experiments/:slug/versions/:version/restore`, `/api/v1/experiments/:slug/versions/:version/restore`; also, undocumented, `/api/experiments/2026-08-07/:slug/versions/:version/restore`, `/api/v1/experiments/2026-08-07/:slug/versions/:version/restore`, `/api/experiments/latest/:slug/versions/:version/restore`, `/api/v1/experiments/latest/:slug/versions/:version/restore`.
 
@@ -957,7 +957,7 @@ type Response = z.infer<typeof restoreWorkbenchVersionResponseSchema>; // ../con
 
 |             |                                                     |
 | ----------- | --------------------------------------------------- |
-| Declared at | `src/transport/experiment-workbench-run.rest.ts:15` |
+| Declared at | `src/transport/experiment-workbench-run.rest.ts:16` |
 | Base URL    | `/api/experiments`, twin `/api/v1/experiments`      |
 | Addressing  | dated                                               |
 | Credential  | browser                                             |
@@ -965,25 +965,41 @@ type Response = z.infer<typeof restoreWorkbenchVersionResponseSchema>; // ../con
 
 #### `POST /execute` · `executeExperiment`
 
-Permission `evaluations:manage`. Hidden from the OpenAPI document. Declared at `src/transport/experiment-workbench-run.rest.ts:24`.
+Permission `evaluations:manage`. Hidden from the OpenAPI document. Declared at `src/transport/experiment-workbench-run.rest.ts:25`.
 
 Answers at `/api/experiments/execute`, `/api/v1/experiments/execute`; also, undocumented, `/api/experiments/2026-08-07/execute`, `/api/v1/experiments/2026-08-07/execute`, `/api/experiments/latest/execute`, `/api/v1/experiments/latest/execute`.
 
 ```typescript
 type Body = z.infer<typeof executionRequestSchema>; // ../contract/src/workbench/execution/types.ts:222
-// Response: inline, src/transport/experiment-workbench-run.rest.ts:31
+// Response: inline, src/transport/experiment-workbench-run.rest.ts:32
+type Response = unknown;
+```
+
+#### `POST /execute/follow` · `followExperimentRun`
+
+Permission `evaluations:manage`. Hidden from the OpenAPI document. Declared at `src/transport/experiment-workbench-run.rest.ts:40`.
+
+Answers at `/api/experiments/execute/follow`, `/api/v1/experiments/execute/follow`; also, undocumented, `/api/experiments/2026-08-07/execute/follow`, `/api/v1/experiments/2026-08-07/execute/follow`, `/api/experiments/latest/execute/follow`, `/api/v1/experiments/latest/execute/follow`.
+
+```typescript
+// Body: followExperimentRunRequestSchema, ../contract/src/workbench/execution/types.ts:244
+interface Body {
+  projectId: string;
+  runId: string;
+}
+// Response: inline, src/transport/experiment-workbench-run.rest.ts:46
 type Response = unknown;
 ```
 
 #### `POST /abort` · `abortExperimentRun`
 
-Permission `evaluations:manage`. Hidden from the OpenAPI document. Declared at `src/transport/experiment-workbench-run.rest.ts:38`.
+Permission `evaluations:manage`. Hidden from the OpenAPI document. Declared at `src/transport/experiment-workbench-run.rest.ts:53`.
 
 Answers at `/api/experiments/abort`, `/api/v1/experiments/abort`; also, undocumented, `/api/experiments/2026-08-07/abort`, `/api/v1/experiments/2026-08-07/abort`, `/api/experiments/latest/abort`, `/api/v1/experiments/latest/abort`.
 
 ```typescript
 type Body = z.infer<typeof abortExperimentRunRequestSchema>; // ../contract/src/workbench/execution/types.ts:233
-type Response = z.infer<typeof abortExperimentRunResponseSchema>; // ../contract/src/workbench/execution/types.ts:244
+type Response = z.infer<typeof abortExperimentRunResponseSchema>; // ../contract/src/workbench/execution/types.ts:255
 ```
 
 ### `experimentWorkflowEvaluationRest`

@@ -89,6 +89,14 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     Then the save names the same mappings, null when none were stored, and the same query, level and conditions
     And no evaluator version is written
 
+  @integration
+  Scenario: A moved evaluation of a conversation saves with another model
+    Given a moved evaluation of one trace whose prompt reads the conversation, which its mapping takes from the thread
+    When the member picks another model and saves
+    Then it saves with that model, and with the same prompt, mappings and query
+    And a run after it is sent the same conversation as before
+    But a prompt that reads a field neither the query nor the mapping fills is refused
+
   @unit
   Scenario: An unchanged save leaves the judge's input as it was
     Given a moved evaluation of each kind, with mappings stored and with none
