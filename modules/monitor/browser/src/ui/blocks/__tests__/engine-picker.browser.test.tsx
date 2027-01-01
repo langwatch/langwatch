@@ -11,6 +11,8 @@ import { EnginePicker } from "../engine-picker.tsx";
 
 afterEach(cleanup);
 
+const SAVED_TILE = { kind: "workflow", label: "Workflow", hint: "Runs a workflow" } as const;
+
 /** @scenario "The form fits its column beside Langy" */
 it.each([
   { width: 340, rows: [4, 3] },
@@ -18,7 +20,7 @@ it.each([
 ])("lays the engine tiles in rows of $rows inside $width px", ({ width, rows }) => {
   renderWithDesignSystem(
     <div data-testid="form" style={{ width }}>
-      <EnginePicker value={null} onChange={vi.fn()} />
+      <EnginePicker value={null} onChange={vi.fn()} savedTile={SAVED_TILE} />
     </div>,
   );
 

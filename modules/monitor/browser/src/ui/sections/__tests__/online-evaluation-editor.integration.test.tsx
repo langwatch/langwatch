@@ -927,9 +927,12 @@ async function setPrompt(text: string) {
 /** What the icon beside the estimated cost says on hover, once the estimate is in. */
 async function expectCostHelp(text: string | RegExp) {
   const hover = userEvent.setup({ pointerEventsCheck: 0 });
+  const name = "How the cost is estimated";
+  // Another pointer may have left the icon without saying so, and then it would not open again.
+  for (const icon of screen.queryAllByRole("button", { name })) fireEvent.pointerLeave(icon);
   await waitFor(
     async () => {
-      await hover.hover(screen.getByRole("button", { name: "How the cost is estimated" }));
+      await hover.hover(screen.getByRole("button", { name }));
       expect(screen.getByRole("tooltip")).toHaveTextContent(text);
     },
     { timeout: 4000 },
@@ -1919,7 +1922,9 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     renderNew();
     await pickEngine("llm_judge");
     await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("Pick a model"),
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "Choose a model your project can call to see a cost",
+      ),
     );
     expect(screen.getByTestId("daily-cap")).toHaveValue("1");
     expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
