@@ -119,6 +119,13 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     And the organization is finalized
 
   @unit
+  Scenario: A guardrail on a check that never judged stays on after the move
+    Given a guardrail and an online evaluation on one check that never judged
+    When the move runs, once or again
+    Then the guardrail is as it was, and only the online evaluation is switched off
+    And the organization is finalized
+
+  @unit
   Scenario: The later retired checks move in an organization that finished the earlier step
     Given an organization that finished "monitor:move-retired-evaluators" on an earlier release
     When the step "monitor:move-dropped-evaluators" runs
