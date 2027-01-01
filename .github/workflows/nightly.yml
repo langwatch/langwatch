@@ -293,7 +293,7 @@ jobs:
       CI: "true"
     services:
       redis:
-        image: redis:alpine
+        image: mirror.gcr.io/library/redis:alpine
         ports:
           - 6379:6379
         options: >-
@@ -302,7 +302,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         ports:
           - 5432:5432
         env:
@@ -327,6 +327,8 @@ jobs:
             !/docs/media/
             !/docs/images/
           sparse-checkout-cone-mode: false
+
+      - uses: ./.github/actions/docker-hub-mirror
 
       - name: Fetch release tags
         run: git fetch --no-tags --depth=1 --filter=blob:none origin '+refs/tags/langwatch@v*:refs/tags/langwatch@v*'
@@ -461,7 +463,7 @@ jobs:
     timeout-minutes: 180
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         ports:
           - 5433:5432
         env:
@@ -493,6 +495,8 @@ jobs:
             !/docs/images/
           sparse-checkout-cone-mode: false
 
+      - uses: ./head/.github/actions/docker-hub-mirror
+
       # Head's upgrade makes ClickHouse read the cell's Postgres at localhost:5433 for LangWatchQL, so the server
       # runs on the host's network, which a service container cannot. The grants and the custom_ settings prefix
       # are what our ClickHouse ships (haven's clickhouse.go, infra/clickhouse-serverless).
@@ -517,11 +521,13 @@ jobs:
             <custom_settings_prefixes>SQL_,custom_</custom_settings_prefixes>
           </clickhouse>
           XML
+          image=clickhouse/clickhouse-server:26.8.36.3
+          for _ in 1 2 3; do docker pull -q "$image" && break; sleep 5; done
           docker run -d --name clickhouse --network host \
             -e CLICKHOUSE_DB=default -e CLICKHOUSE_USER=default -e CLICKHOUSE_PASSWORD=ci_password \
             -v "$config/users.xml:/etc/clickhouse-server/users.d/zz-lwql-access-management.xml:ro" \
             -v "$config/config.xml:/etc/clickhouse-server/config.d/zz-lwql-custom-settings.xml:ro" \
-            clickhouse/clickhouse-server:26.8.36.3
+            "$image"
           url=http://default:ci_password@localhost:8123/
           for _ in $(seq 1 60); do
             curl -fsS "$url" --data-binary "SELECT 1" > /dev/null 2>&1 && break

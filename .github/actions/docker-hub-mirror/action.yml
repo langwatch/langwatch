@@ -1,10 +1,12 @@
 # Sends the runner's Docker Hub pulls through mirror.gcr.io. Anonymous pulls from hosted
 # runners share Docker Hub's per-IP limit and fail with 429 or "incorrect username or password".
 #
+# The daemon reloads rather than restarts, so containers already running stay up.
+#
 # Usage, before the first docker pull, run or build in a job:
 #   - uses: ./.github/actions/docker-hub-mirror
 name: docker-hub-mirror
-description: Add mirror.gcr.io as a registry mirror in the Docker daemon config, then restart Docker.
+description: Add mirror.gcr.io as a registry mirror in the Docker daemon config, then reload Docker.
 runs:
   using: composite
   steps:
@@ -18,5 +20,10 @@ runs:
           | jq '.["registry-mirrors"] = ((.["registry-mirrors"] // []) + ["https://mirror.gcr.io"] | unique)' \
           | sudo tee "$config.new" > /dev/null
         sudo mv "$config.new" "$config"
-        sudo systemctl restart docker
-        docker info --format '{{json .RegistryConfig.Mirrors}}'
+        sudo systemctl reload docker
+        for _ in $(seq 30); do
+          docker info --format '{{json .RegistryConfig.Mirrors}}' | grep mirror.gcr.io && exit 0
+          sleep 1
+        done
+        echo "::error::Docker did not load mirror.gcr.io as a registry mirror"
+        exit 1

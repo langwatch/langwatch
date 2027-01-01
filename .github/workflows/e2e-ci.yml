@@ -135,29 +135,34 @@ jobs:
       - name: Start the datastores and langevals in the background
         timeout-minutes: 1
         run: |
+          # Docker Hub stands in when the mirror does not answer.
+          fetch() { docker pull -q "$image" || { docker pull -q "${image#mirror.gcr.io/}" && docker tag "${image#mirror.gcr.io/}" "$image"; }; }
+          pull() { for image; do (for _ in 1 2 3; do fetch && break; sleep 5; done) & done; wait; }
           {
+            pull mirror.gcr.io/library/postgres:16 mirror.gcr.io/library/redis:alpine mirror.gcr.io/clickhouse/clickhouse-server:26.8.36.3
             docker run -d --name postgres -p 5433:5432 \
               -e POSTGRES_DB=testdb -e POSTGRES_USER=prisma -e POSTGRES_PASSWORD=prisma \
               --health-cmd "pg_isready -h 127.0.0.1 -U prisma" --health-interval 2s --health-timeout 5s --health-retries 60 \
-              postgres:16 &
+              mirror.gcr.io/library/postgres:16 &
             docker run -d --name redis -p 6380:6379 \
               --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 60 \
-              redis:alpine &
+              mirror.gcr.io/library/redis:alpine &
             docker run -d --name clickhouse -p 8123:8123 \
               -e CLICKHOUSE_USER=default -e CLICKHOUSE_PASSWORD=ci_password \
               --health-cmd "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1" \
               --health-interval 2s --health-timeout 5s --health-retries 60 \
-              clickhouse/clickhouse-server:26.8.36.3 &
+              mirror.gcr.io/clickhouse/clickhouse-server:26.8.36.3 &
             wait
+            pull mirror.gcr.io/langwatch/opensearch-lite:latest mirror.gcr.io/langwatch/langevals:latest
             docker run -d --name opensearch -p 9201:9200 \
               -e discovery.type=single-node -e DISABLE_SECURITY_PLUGIN=true -e "OPENSEARCH_JAVA_OPTS=-Xms256m -Xmx256m" \
               -e cluster.routing.allocation.disk.threshold_enabled=false -e bootstrap.memory_lock=false -e node.store.allow_mmap=false \
               --health-cmd "curl -s http://localhost:9200 || exit 1" --health-interval 5s --health-timeout 30s --health-retries 60 \
-              langwatch/opensearch-lite:latest &
+              mirror.gcr.io/langwatch/opensearch-lite:latest &
             docker run -d --name langevals -p 5564:5562 -e DISABLE_EVALUATORS_PRELOAD=true \
               --health-cmd "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5562/healthcheck')\" || exit 1" \
               --health-interval 5s --health-timeout 10s --health-retries 60 --health-start-period 30s \
-              langwatch/langevals:latest &
+              mirror.gcr.io/langwatch/langevals:latest &
             wait
           } > "$RUNNER_TEMP/datastores.log" 2>&1 < /dev/null &
 

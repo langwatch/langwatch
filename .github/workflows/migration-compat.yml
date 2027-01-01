@@ -64,7 +64,7 @@ jobs:
     timeout-minutes: 100
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         ports:
           - 5433:5432
         env:
@@ -77,7 +77,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: redis:alpine
+        image: mirror.gcr.io/library/redis:alpine
         ports:
           - 6380:6379
         options: >-
@@ -86,7 +86,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       clickhouse:
-        image: clickhouse/clickhouse-server:26.8.36.3
+        image: mirror.gcr.io/clickhouse/clickhouse-server:26.8.36.3
         ports:
           - 8123:8123
         env:
@@ -132,6 +132,8 @@ jobs:
             !/docs/media/
             !/docs/images/
           sparse-checkout-cone-mode: false
+
+      - uses: ./head/.github/actions/docker-hub-mirror
 
       # The base suites' fixture migrates ClickHouse database
       # test_analytics_migrated_schema itself; head migrates that one first,
@@ -261,7 +263,7 @@ jobs:
             exit 1
           fi
           echo "release=${release}" >> "$GITHUB_OUTPUT"
-          docker pull -q "langwatch/langwatch:${release}"
+          for _ in 1 2 3; do docker pull -q "langwatch/langwatch:${release}" && break; sleep 5; done
 
       - name: The previous release's image passes the smoke on head's schema
         if: steps.layout.outputs.judged == 'false'
@@ -387,7 +389,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         ports:
           - 5433:5432
         env:
@@ -497,7 +499,7 @@ jobs:
     timeout-minutes: 40
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         ports:
           - 5433:5432
         env:
@@ -510,7 +512,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: redis:alpine
+        image: mirror.gcr.io/library/redis:alpine
         ports:
           - 6380:6379
         options: >-
@@ -519,7 +521,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       clickhouse:
-        image: clickhouse/clickhouse-server:26.8.36.3
+        image: mirror.gcr.io/clickhouse/clickhouse-server:26.8.36.3
         ports:
           - 8123:8123
         env:
@@ -542,6 +544,8 @@ jobs:
             !/docs/images/
           sparse-checkout-cone-mode: false
 
+      - uses: ./.github/actions/docker-hub-mirror
+
       - name: Read the previous release
         id: previous
         run: |
@@ -552,7 +556,7 @@ jobs:
             exit 1
           fi
           echo "release=${release}" >> "$GITHUB_OUTPUT"
-          docker pull "langwatch/langwatch:${release}"
+          for _ in 1 2 3; do docker pull "langwatch/langwatch:${release}" && break; sleep 5; done
 
       - name: Setup pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10

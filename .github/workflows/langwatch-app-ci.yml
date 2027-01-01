@@ -1320,15 +1320,19 @@ jobs:
       - name: Start Postgres and Redis in the background
         timeout-minutes: 1
         run: |
+          # Docker Hub stands in when the mirror does not answer.
+          fetch() { docker pull -q "$image" || { docker pull -q "${image#mirror.gcr.io/}" && docker tag "${image#mirror.gcr.io/}" "$image"; }; }
+          pull() { for image; do (for _ in 1 2 3; do fetch && break; sleep 5; done) & done; wait; }
           {
+            pull mirror.gcr.io/library/postgres:16 mirror.gcr.io/library/redis:alpine
             docker run -d --name postgres -p 5432:5432 \
               -e POSTGRES_USER=langwatch_ci -e POSTGRES_PASSWORD=ci_password -e POSTGRES_DB=langwatch_test \
               --health-cmd "PGPASSWORD=ci_password psql -h 127.0.0.1 -U langwatch_ci -d langwatch_test -c 'select 1'" \
               --health-interval 2s --health-timeout 5s --health-retries 60 \
-              postgres:16 &
+              mirror.gcr.io/library/postgres:16 &
             docker run -d --name redis -p 6379:6379 \
               --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 60 \
-              redis:alpine &
+              mirror.gcr.io/library/redis:alpine &
             wait
           } > "$RUNNER_TEMP/datastores.log" 2>&1 < /dev/null &
 
@@ -1341,6 +1345,8 @@ jobs:
             !/docs/media/
             !/docs/images/
           sparse-checkout-cone-mode: false
+
+      - uses: ./.github/actions/docker-hub-mirror
 
       # The migration-safety suites read the released cutoff from the newest
       # langwatch@v* tag and fail without one; this shallow clone has no tags.

@@ -56,6 +56,8 @@ fi
 # simulation_runs batch-history window query (boundary row dropped from a
 # multi-part partition on a fresh table) — a CH regression, not a code change.
 # Bump both this pin and globalSetup.ts together, deliberately.
+IMAGE=clickhouse/clickhouse-server:26.8.36.3
+for _ in 1 2 3; do docker pull -q "$IMAGE" && break; sleep 5; done
 docker run -d \
   --name clickhouse \
   --network host \
@@ -65,7 +67,7 @@ docker run -d \
   -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 \
   -v /tmp/storage_policy.xml:/etc/clickhouse-server/config.d/storage_policy.xml:ro \
   -v "$PROFILE_PINS":/etc/clickhouse-server/users.d/zz-langwatch-profile-pins.yaml:ro \
-  clickhouse/clickhouse-server:26.8.36.3
+  "$IMAGE"
 
 # ---------------------------------------------------------------------------
 # Step 3: Readiness loop — wait for ClickHouse HTTP interface to respond
