@@ -159,6 +159,7 @@ beforeAll(async () => {
     repository: ClickHouseAnalyticsRepository.create({ clickhouse: clickHouseQueryClientOver(ch) }),
     evaluationRepository: NullAnalyticsEvaluationRepository.create(),
     authz: analyticsTestAuthz(),
+    protectionsFor: async () => ({ canSeeCapturedInput: true }),
     tenantLimiter: new InProcessTenantStatementLimiter({
       maxConcurrent: 4,
       maxQueued: 64,

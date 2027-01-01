@@ -735,6 +735,10 @@ export class AnalyticsModule
       repository: setup.repositories.analytics,
       evaluationRepository,
       authz: setup.dependencies.authz,
+      protectionsFor: ({ projectId, authorization }) =>
+        authorization.principal.type === "user"
+          ? app.resolveProtections({ userId: authorization.principal.id, projectId, authorization })
+          : app.resolveProjectProtections({ projectId }),
       tenantLimiter: new InProcessTenantStatementLimiter({
         maxConcurrent: setup.config.tenantAnalyticsConcurrency,
         maxQueued: TENANT_ANALYTICS_MAX_QUEUED,

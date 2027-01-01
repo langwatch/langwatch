@@ -45,6 +45,7 @@ import type {
   AnalyticsRepository,
   AnalyticsTimeseriesQuery,
 } from "../repositories/analytics.repository.ts";
+import { type FeedbackProtections, feedbackVisibleTo } from "../rules/feedback-visibility.rules.ts";
 import { timeseriesReadsSpanType } from "../rules/span-type-reads.rules.ts";
 import {
   AnalyticsAnswerCacheService,
@@ -86,12 +87,19 @@ function refuseForeignFeedbacksCursor(): never {
   });
 }
 
+type ProtectionsFor = (input: {
+  projectId: string;
+  authorization: Authorization;
+}) => Promise<FeedbackProtections>;
+
 type AnalyticsServiceDeps = {
   repository: AnalyticsRepository;
   evaluationRepository: AnalyticsEvaluationRepository;
   tenantLimiter: TenantStatementLimiter;
   /** Mints the own-project proof a series asked without one reads under. */
   authz: Pick<AuthzApi, "authorizeInternal">;
+  /** What the data-privacy rules leave the reader of a project. */
+  protectionsFor: ProtectionsFor;
   tripwire?: LoggingAnalyticsTripwireService;
   /** The most members one aggregate read may span; LangWatchQL's cap when unset. */
   maxMembers?: number | undefined;
@@ -118,6 +126,7 @@ export class AnalyticsService {
   private readonly tenantQueue: AnalyticsTenantQueueService;
   private readonly timeseriesRequest = AnalyticsTimeseriesRequestService.create();
   private readonly authz: Pick<AuthzApi, "authorizeInternal">;
+  private readonly protectionsFor: ProtectionsFor;
   private readonly tripwire?: LoggingAnalyticsTripwireService;
   private readonly spanAnalyticsFloor: SpanAnalyticsFloorReadService | undefined;
   private readonly seriesAnswers: AnalyticsAnswers<AnalyticsTimeseriesResult> = new Map();
@@ -133,6 +142,7 @@ export class AnalyticsService {
       maxMembers: deps.maxMembers ?? LWQL_TENANT_CAPABILITY_MAX_PROJECTS,
     });
     this.authz = deps.authz;
+    this.protectionsFor = deps.protectionsFor;
     this.tripwire = deps.tripwire;
     this.spanAnalyticsFloor = deps.spanAnalyticsFloor;
     this.removedTraceHolders = deps.removedTraceHolders;
@@ -316,10 +326,15 @@ export class AnalyticsService {
 
     return context.with(activeContext, async () => {
       try {
-        const result = await this.repository.findFeedbackEvents(parsed);
+        const [protections, result] = await Promise.all([
+          this.protectionsFor(parsed),
+          this.repository.findFeedbackEvents(parsed),
+        ]);
         span.setAttribute("event.count", result.events.length);
 
-        return result;
+        return {
+          events: result.events.map((event) => feedbackVisibleTo({ event, protections })),
+        };
       } catch (error) {
         span.recordException(error instanceof Error ? error : String(error));
         span.setStatus({ code: SpanStatusCode.ERROR });
@@ -352,18 +367,22 @@ export class AnalyticsService {
 
     return context.with(activeContext, async (): Promise<AnalyticsFeedbacksPageResult> => {
       try {
-        const read = await this.repository.findFeedbackEventsPage({
-          authorization,
-          projectId: input.projectId,
-          startDate: input.startDate,
-          endDate: input.endDate,
-          filters: input.filters,
-          after: page.data.cursor?.after,
-          limit,
-          ...(await this.floorFieldFor(filtersReadSpanType(input.filters))),
-        });
+        const floorField = await this.floorFieldFor(filtersReadSpanType(input.filters));
+        const [protections, read] = await Promise.all([
+          this.protectionsFor({ projectId: input.projectId, authorization }),
+          this.repository.findFeedbackEventsPage({
+            authorization,
+            projectId: input.projectId,
+            startDate: input.startDate,
+            endDate: input.endDate,
+            filters: input.filters,
+            after: page.data.cursor?.after,
+            limit,
+            ...floorField,
+          }),
+        ]);
         span.setAttribute("event.count", read.rows.length);
-        const events = read.rows.map((row) => row.event);
+        const events = read.rows.map(({ event }) => feedbackVisibleTo({ event, protections }));
         const last = read.rows.at(-1);
         if (!read.hasMore || !last) return { hasMore: false, events };
         const nextCursor: AnalyticsFeedbacksCursor = { scope, after: last.position };

@@ -526,6 +526,7 @@ import {
 import { generateAsciiTree } from "../rules/trace-formatting.rules.ts";
 import { tracePath, tracePlatformUrl } from "../rules/trace-platform-url.rules.ts";
 import { formatSpansDigest, formatSpansDigestBounded } from "../rules/trace-readable-span.rules.ts";
+import { visibleSpanEventAttributes } from "../rules/trace-span-event-attributes.rules.ts";
 import { summaryAsStored } from "../rules/trace-summary-stored-values.rules.ts";
 import { spanAnalyticsFloorOf } from "../rules/trace-widget-columns.rules.ts";
 import {
@@ -2566,10 +2567,7 @@ export class TraceModule implements TraceApi, CollectorApp {
             ? e.timestamps.started_at
             : parseInt(String(e.timestamps.started_at), 10),
         attributes: traceReadMapperPorts.spanProtection.redactObject(
-          Object.fromEntries([
-            ...e.event_details.map((d): [string, unknown] => [d.key, d.value]),
-            ...e.metrics.map((m): [string, unknown] => [m.key, m.value]),
-          ]),
+          visibleSpanEventAttributes({ event: e, protections }),
           redactions,
         ),
       })),

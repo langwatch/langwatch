@@ -118,6 +118,7 @@ function serviceOver(repository: AnalyticsRepository): AnalyticsService {
     repository,
     evaluationRepository: NullAnalyticsEvaluationRepository.create(),
     authz: analyticsTestAuthz(),
+    protectionsFor: async () => ({ canSeeCapturedInput: true }),
     tenantLimiter: new InProcessTenantStatementLimiter({
       maxConcurrent: 4,
       maxQueued: 64,

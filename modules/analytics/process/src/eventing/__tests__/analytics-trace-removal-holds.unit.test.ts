@@ -88,6 +88,7 @@ function harness() {
     repository: analytics,
     evaluationRepository: evaluations.open({ defaultRetentionDays: () => 90 }),
     authz: analyticsTestAuthz(),
+    protectionsFor: async () => ({ canSeeCapturedInput: true }),
     tenantLimiter: new InProcessTenantStatementLimiter({
       maxConcurrent: 4,
       maxQueued: 64,

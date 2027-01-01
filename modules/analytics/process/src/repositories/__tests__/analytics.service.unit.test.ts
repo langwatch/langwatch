@@ -67,6 +67,7 @@ const serviceOver = (options: {
         })
       : NullAnalyticsEvaluationRepository.create(),
     authz: analyticsTestAuthz(),
+    protectionsFor: async () => ({ canSeeCapturedInput: true }),
     tenantLimiter: tenantLimiter(),
   });
 
@@ -157,6 +158,7 @@ function createService(
     repository,
     evaluationRepository: NullAnalyticsEvaluationRepository.create(),
     authz: analyticsTestAuthz(),
+    protectionsFor: async () => ({ canSeeCapturedInput: true }),
     tenantLimiter: limiter,
   });
 }
@@ -276,6 +278,7 @@ describe("AnalyticsService", () => {
         repository,
         evaluationRepository: NullAnalyticsEvaluationRepository.create(),
         authz: analyticsTestAuthz(),
+        protectionsFor: async () => ({ canSeeCapturedInput: true }),
         tenantLimiter: limiter,
         maxMembers: 1,
       });
@@ -660,6 +663,7 @@ describe("AnalyticsService under a proof (ADR-177)", () => {
             return analyticsProof({ projectId });
           },
         }),
+        protectionsFor: async () => ({ canSeeCapturedInput: true }),
         tenantLimiter: tenantLimiter(),
       });
 
@@ -735,6 +739,7 @@ describe("AnalyticsService after a trace removal (ADR-217 §4)", () => {
       repository,
       evaluationRepository: NullAnalyticsEvaluationRepository.create(),
       authz: analyticsTestAuthz(),
+      protectionsFor: async () => ({ canSeeCapturedInput: true }),
       tenantLimiter: tenantLimiter(),
       removedTraceHolders: removals.api,
       traceRemovalHolds: holds,
