@@ -26,6 +26,20 @@ const state: {
   organization: Org | undefined;
 } = { organizations: [], organization: undefined };
 
+let advancedFeatures = false;
+let released = true;
+let permissions: string[] = [];
+
+vi.mock("@langwatch/feature-flag-client", () => ({
+  useFeatureFlag: (_flag: unknown, target: { projectId: string; organizationId: string }) => ({
+    enabled:
+      released &&
+      target.projectId === "proj-personal-second" &&
+      target.organizationId === "org-second",
+    isLoading: false,
+  }),
+}));
+
 vi.mock("~/utils/compat/next-router", () => ({
   useRouter: () => ({
     query: {},
@@ -64,8 +78,26 @@ vi.mock("~/utils/api", () => ({
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
     workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
-    personalWorkspaceFeatures: { get: { useQuery: () => ({ data: undefined }) } },
+    personalWorkspaceFeatures: {
+      get: {
+        useQuery: () => ({
+          data: {
+            evaluations: advancedFeatures,
+            datasets: advancedFeatures,
+            annotations: advancedFeatures,
+            automations: advancedFeatures,
+          },
+        }),
+      },
+    },
     featureFlag: { isEnabledForEachOrganization: { useQuery: () => ({}) } },
+    authz: {
+      effectivePermissions: {
+        useQuery: ({ projectId }: { projectId: string }) => ({
+          data: { permissions: projectId === "proj-personal-second" ? permissions : [] },
+        }),
+      },
+    },
   },
 }));
 
@@ -83,12 +115,14 @@ const orgWithPersonalProject = ({ orgId, slug }: { orgId: string; slug: string }
   ],
 });
 
-function renderLinks() {
+function renderLinks(pathname = "/coding-agents") {
   return renderWithDesignSystem(
     <WithStubNavigationHost
       readings={{
-        pathname: "/coding-agents",
+        pathname,
+        organization: state.organization,
         currentUserId: "user-1",
+        permissions: ["scenarios:view"],
         openableTeams: state.organization?.teams ?? [],
       }}
     >
@@ -102,6 +136,9 @@ const tracesHref = () =>
 
 describe("PersonalSidebarLinks", () => {
   beforeEach(() => {
+    advancedFeatures = false;
+    released = true;
+    permissions = [];
     state.organizations = [
       orgWithPersonalProject({ orgId: "org-first", slug: "personal-first" }),
       orgWithPersonalProject({ orgId: "org-second", slug: "personal-second" }),
@@ -111,6 +148,36 @@ describe("PersonalSidebarLinks", () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  /** @scenario "The Me sidebar opens Agent Testing in the owner's personal project" */
+  it("targets the selected personal project and marks a directly loaded result page active", () => {
+    advancedFeatures = true;
+    permissions = ["scenarios:view"];
+    renderLinks("/personal-second/agent-testing/results");
+
+    expect(screen.getByRole("link", { name: "Agent Testing", current: "page" })).toHaveAttribute(
+      "href",
+      "/personal-second/agent-testing",
+    );
+    expect(screen.getByRole("link", { name: "Online Evals" })).toHaveAttribute(
+      "href",
+      "/personal-second/online-evaluations",
+    );
+  });
+
+  /** @scenario "The Me sidebar hides Agent Testing until the personal project is eligible" */
+  it.each([
+    { advanced: false, flag: true, grants: ["scenarios:view"] },
+    { advanced: true, flag: false, grants: ["scenarios:view"] },
+    { advanced: true, flag: true, grants: [] },
+  ])("hides Agent Testing with advanced=$advanced, flag=$flag and grants=$grants", (testCase) => {
+    advancedFeatures = testCase.advanced;
+    released = testCase.flag;
+    permissions = testCase.grants;
+    renderLinks();
+
+    expect(screen.queryByRole("link", { name: "Agent Testing" })).toBeNull();
   });
 
   describe("given the user owns a personal workspace in several organizations", () => {

@@ -4,10 +4,17 @@
  * Spec: modules/navigation/specs/product-sidebars.feature
  */
 
+import { permissionSatisfiedBy } from "@langwatch/authorization";
+import { useFeatureFlag } from "@langwatch/feature-flag-client";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
+
+import { navigationApi } from "../../behavior/navigation-api.ts";
 import {
   type PersonalWorkspaceFeatures,
+  usePersonalProject,
   usePersonalWorkspace,
 } from "../../behavior/use-personal-workspace.ts";
+import { featureIcons } from "../../model/feature-icons.ts";
 import { isOnlineEvaluationsActivePath } from "../../model/navigation-active-state.ts";
 import { useNavigationHost } from "../../model/navigation-host.ts";
 import {
@@ -19,6 +26,7 @@ import {
   personalUsageNavItem,
 } from "../../model/personal-nav-items.ts";
 import { isPathUnder } from "../../model/products.ts";
+import { projectNavItems } from "../../model/project-nav-items.ts";
 import { SideMenuLink } from "../blocks/side-menu-link.tsx";
 import { ProductTopEntries } from "./product-top-entries.tsx";
 
@@ -30,6 +38,8 @@ export const PersonalSidebarLinks = function PersonalSidebarLinks({
   const host = useNavigationHost();
   const pathname = host.pathname();
   const { personalProjectSlug, features } = usePersonalWorkspace();
+  const advancedFeaturesEnabled =
+    features?.evaluations && features.datasets && features.annotations && features.automations;
   const tracesHref = personalProjectSlug
     ? personalTracesNavItem.hrefFor(personalProjectSlug)
     : null;
@@ -73,6 +83,7 @@ export const PersonalSidebarLinks = function PersonalSidebarLinks({
         personalProjectSlug={personalProjectSlug}
         features={features}
       />
+      {advancedFeaturesEnabled && <PersonalAgentTestingLink showExpanded={showExpanded} />}
       <SideMenuLink
         icon={personalConfigureNavItem.icon}
         label={personalConfigureNavItem.label}
@@ -83,6 +94,37 @@ export const PersonalSidebarLinks = function PersonalSidebarLinks({
     </>
   );
 };
+
+function PersonalAgentTestingLink({ showExpanded }: { showExpanded: boolean }) {
+  const host = useNavigationHost();
+  const organizationId = host.organization()?.id;
+  const project = usePersonalProject();
+  const release = useFeatureFlag(FrontendFlags.release_ui_agent_testing_v2_enabled, {
+    projectId: project?.id,
+    organizationId,
+    enabled: !!project && !!organizationId,
+  });
+  const standing = navigationApi.authz.effectivePermissions.useQuery(
+    { projectId: project?.id ?? "" },
+    { enabled: !!project && release.enabled && !release.isLoading, staleTime: 30_000 },
+  );
+  const granted = standing.data?.permissions;
+  if (!project || !release.enabled || release.isLoading || !granted) return null;
+  if (!permissionSatisfiedBy({ granted: new Set(granted), requested: "scenarios:view" }))
+    return null;
+
+  const item = projectNavItems.agent_testing;
+  const href = item.path.replace("[project]", project.slug);
+  return (
+    <SideMenuLink
+      icon={featureIcons.agent_testing.icon}
+      label={item.title}
+      href={href}
+      isActive={isPathUnder({ pathname: host.pathname(), base: href })}
+      showLabel={showExpanded}
+    />
+  );
+}
 
 /**
  * The library entries link to the personal project's own `/[project]/<section>`
