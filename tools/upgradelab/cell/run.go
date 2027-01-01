@@ -968,10 +968,19 @@ func (cell *run) deathNote() error {
 func (cell *run) settle(ctx context.Context) error {
 	cell.finishTraffic()
 	cell.mark("trafficStopped")
-	err := waitFor(ctx, cell.options.SettleWithin, func() bool {
+	settled := func() bool {
 		rows, err := Ledger(ctx, cell.stores)
 		return err == nil && len(rows) > 0 && len(Outstanding(rows)) == 0 && cell.queueDrained(ctx)
-	})
+	}
+	err := waitFor(ctx, cell.options.SettleWithin, settled)
+	if err != nil && ctx.Err() == nil {
+		reason, waited := cell.waitForLeftEntry(ctx, settled)
+		if reason != "" {
+			cell.report.Notes, err = append(cell.report.Notes, "settle: "+reason), waited
+		} else if waited != nil {
+			cell.report.Notes = append(cell.report.Notes, "settle: "+waited.Error())
+		}
+	}
 	cell.mark("settled")
 	if cell.stopSampler != nil {
 		cell.stopSampler()

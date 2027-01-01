@@ -3,7 +3,7 @@
  * @see specs/features/agent-testing/comparison-mode.feature
  */
 
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 
 import type { DeclaredParameter } from "../../../../behavior/suites/use-run-suite.ts";
 import { lineFromRows, rowsFromLine } from "../../../../model/agent-testing/run/parameter-rows.ts";
@@ -19,6 +19,30 @@ import {
   type ParameterDefaults,
 } from "./compare-rows.ts";
 
+/** What the line was when the comparison opened, and who wrote it. */
+type OpenedLine = { line: string; followsDefaults: boolean; typed: boolean };
+
+/** Puts a row's line back: unedited, as it was owned before; edited, as a typed line. */
+function putLineBack({
+  line,
+  opened,
+  fields,
+}: {
+  line: string;
+  opened: OpenedLine;
+  fields: Pick<
+    RunDialogFields,
+    "fillParameterLineWithDefaults" | "setParameterLine" | "setParameterLineTyped"
+  >;
+}) {
+  if (line === opened.line && opened.followsDefaults) {
+    fields.fillParameterLineWithDefaults(line);
+    return;
+  }
+  fields.setParameterLine(line);
+  fields.setParameterLineTyped(opened.typed || line !== opened.line);
+}
+
 /** The two moves between the one-agent dialog and the comparison. */
 function useCompareTransitions({
   fields,
@@ -33,6 +57,10 @@ function useCompareTransitions({
   const { target, setTarget, showParams, parameterLine, parameterRows } = fields;
   const { setShowParams, setParameterLine, setParameterRows } = fields;
   const { setRowsRequested, secretValues } = fields;
+  const { defaultsLine, parameterLineTyped, setParameterLineTyped } = fields;
+  const { fillParameterLineWithDefaults } = fields;
+  // The line the comparison opened on and who wrote it, so an unedited row goes back the same.
+  const openedOn = useRef<OpenedLine>({ line: "", followsDefaults: false, typed: false });
 
   /** Opens the rows on the agent and the line the dialog holds. */
   const enterCompare = useCallback(() => {
@@ -41,6 +69,11 @@ function useCompareTransitions({
       line = parameterRows ? lineFromRows(parameterRows) : parameterLine;
     }
     const secretRows = (parameterRows ?? []).filter((row) => row.secret);
+    openedOn.current = {
+      line: line.trim(),
+      followsDefaults: defaultsLine !== null && !parameterLineTyped && parameterRows === null,
+      typed: parameterLineTyped,
+    };
     setCompareRows(initialCompareRows({ target, parameterLine: line, agents }));
     setParameterLine("");
     setParameterRows(secretRows.length > 0 ? secretRows : null);
@@ -49,6 +82,8 @@ function useCompareTransitions({
     showParams,
     parameterRows,
     parameterLine,
+    defaultsLine,
+    parameterLineTyped,
     target,
     agents,
     setCompareRows,
@@ -64,7 +99,11 @@ function useCompareTransitions({
       const line = row.parameterLine.trim();
       const hasTypedSecret = Object.values(secretValues).some((v) => v !== "");
       setTarget(row.target);
-      setParameterLine(line);
+      putLineBack({
+        line,
+        opened: openedOn.current,
+        fields: { fillParameterLineWithDefaults, setParameterLine, setParameterLineTyped },
+      });
       setParameterRows(secretRows.length > 0 ? [...rowsFromLine(line), ...secretRows] : null);
       setRowsRequested(secretRows.length > 0);
       setShowParams(line !== "" || secretRows.length > 0 || hasTypedSecret);
@@ -74,7 +113,9 @@ function useCompareTransitions({
       parameterRows,
       secretValues,
       setTarget,
+      fillParameterLineWithDefaults,
       setParameterLine,
+      setParameterLineTyped,
       setParameterRows,
       setRowsRequested,
       setShowParams,

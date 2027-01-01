@@ -12,6 +12,10 @@ export interface DataPrivacyPolicyRepository {
     scopes: Pick<DataPrivacyRow, "scopeType" | "scopeId" | "personalOnly">[];
   }): Promise<DataPrivacyRow[]>;
   findAllInOrganization(input: { organizationId: string }): Promise<DataPrivacyPolicy[]>;
+  /** Every rule of the named organizations; the caller names them, so a scan reads a page. */
+  findAllInOrganizations(input: {
+    organizationIds: readonly string[];
+  }): Promise<DataPrivacyPolicy[]>;
   upsertForScope(input: {
     organizationId: string;
     scope: DataPrivacyScope;

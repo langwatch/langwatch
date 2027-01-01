@@ -266,7 +266,7 @@ describe("the CLI envelope rules", () => {
         meta: { permission: "scenarios:manage" },
         isHandled: true,
         suggestions: ["Ask an admin to raise your role"],
-        docUrl: "https://docs.langwatch.ai/api-reference/api-keys",
+        docUrl: "https://langwatch.ai/docs/api-reference/api-keys",
       },
     });
 
@@ -298,7 +298,7 @@ describe("the CLI envelope rules", () => {
           httpStatus: 403,
           meta: { permission: "scenarios:manage" },
           suggestions: ["Ask an admin to raise your role"],
-          docUrl: "https://docs.langwatch.ai/api-reference/api-keys",
+          docUrl: "https://langwatch.ai/docs/api-reference/api-keys",
         },
       });
     });

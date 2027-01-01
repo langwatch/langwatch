@@ -252,6 +252,27 @@ describe("runScenarioEvaluations", () => {
     });
   });
 
+  describe("given a saved judge that was moved from an older check", () => {
+    /** @scenario "Every run of a saved moved check keeps its required fields" */
+    it("names the evaluator to the runner and files the missing field as its error", async () => {
+      const deps = makeDeps({
+        result: new Error("expected_output is required for LLM Answer Match evaluator"),
+      });
+
+      await runScenarioEvaluations({ deps, payload, isFinalAttempt: true });
+
+      expect(deps.runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ evaluatorId: "eval-exact" }),
+      );
+      expect(recorded(deps)?.evaluations).toEqual([
+        expect.objectContaining({
+          status: "error",
+          details: "expected_output is required for LLM Answer Match evaluator",
+        }),
+      ]);
+    });
+  });
+
   describe("given an LLM judge whose failOn is true", () => {
     const failOnTrue = {
       kind: "llm_judge",

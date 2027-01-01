@@ -47,10 +47,9 @@ class RecordingRetroactive implements RetroactiveRetentionRepository {
     return 0;
   }
 
-  async sampleStoredRetention(): Promise<never[]> {
-    this.calls.push("sampleStoredRetention");
-
-    return [];
+  async countUnfinishedRewrites(): Promise<number> {
+    this.calls.push("countUnfinishedRewrites");
+    return 0;
   }
 
   async findMutationProgress(): Promise<never[]> {
@@ -61,6 +60,11 @@ class RecordingRetroactive implements RetroactiveRetentionRepository {
 
   async killMutation(): Promise<void> {
     this.calls.push("killMutation");
+  }
+
+  async getProjectTarget(): Promise<ClickHouseTarget> {
+    this.calls.push("getProjectTarget");
+    return {};
   }
 
   keepForeverTargets(): readonly ClickHouseTarget[] {

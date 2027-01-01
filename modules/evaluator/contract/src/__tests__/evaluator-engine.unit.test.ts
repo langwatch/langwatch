@@ -133,7 +133,7 @@ describe("Feature: The engine an evaluator judges with", () => {
         "langevals/llm_score",
         "langevals/llm_category",
         "langevals/exact_match",
-        "openai/moderation",
+        "presidio/pii_detection",
       ]) {
         const mapped = engineOf({ type: "evaluator", config: { evaluatorType } });
         if (mapped.kind !== "derived") throw new Error(`${evaluatorType} maps onto no engine`);
@@ -335,8 +335,6 @@ describe("Feature: The engine an evaluator judges with", () => {
         "langevals/valid_format",
         "langevals/competitor_blocklist",
         "langevals/basic",
-        "ragas/bleu_score",
-        "ragas/rouge_score",
         "ragas/context_f1",
         "ragas/context_precision",
         "ragas/context_recall",
@@ -346,9 +344,6 @@ describe("Feature: The engine an evaluator judges with", () => {
       expect(engineRunsCode({ kind: "specialised", evaluatorType: "presidio/pii_detection" })).toBe(
         false,
       );
-      expect(
-        engineRunsCode({ kind: "specialised", evaluatorType: "lingua/language_detection" }),
-      ).toBe(false);
       expect(engineRunsCode({ kind: "code", source: "inline" })).toBe(true);
       expect(engineRunsCode({ kind: "code", source: "workflow" })).toBe(true);
       expect(engineRunsCode({ kind: "llm_judge", resultType: "pass_fail" })).toBe(false);

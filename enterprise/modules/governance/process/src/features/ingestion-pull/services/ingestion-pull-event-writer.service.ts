@@ -115,7 +115,7 @@ export class IngestionPullEventWriterService {
           {
             ingestionSourceId: input.source.id,
             sourceEventId: event.source_event_id,
-            error: normalized.message,
+            error: normalized,
           },
         );
         this.diagnostics.capture(normalized, {

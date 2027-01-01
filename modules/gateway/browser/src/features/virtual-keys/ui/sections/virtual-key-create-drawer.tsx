@@ -544,7 +544,7 @@ export function VirtualKeyCreateDrawer({
             Name
             <FieldInfoTooltip
               description="A name to help you recognize this key in the list and audit log. For example, 'prod-openai' or 'codex-cli-team-ml'."
-              docHref="/ai-gateway/virtual-keys#creating-a-vk"
+              docHref="/ai-gateway/virtual-keys#create-a-virtual-key"
             />
           </Field.Label>
           <Input

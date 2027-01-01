@@ -274,6 +274,13 @@ Feature: Model → provider routing via VK config
       And no call is made to Google
 
     @unit
+    Scenario: A Vertex region or project has Google Cloud's format
+      Given a Vertex credential whose region or project has a space, a slash or another character Google does not use
+      When a request reaches the Vertex provider
+      Then the request is refused as a bad request naming the field
+      But a region Google offers, "global", "us" and "eu" are sent on
+
+    @unit
     Scenario: Studio and workflow calls to Vertex AI use the provider's saved service account key
       Given a Vertex provider with a saved service account key
       And the key reaches the gateway from the control plane, from Studio and workflows, or from /go/proxy

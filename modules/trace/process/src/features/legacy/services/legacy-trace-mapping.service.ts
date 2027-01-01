@@ -90,7 +90,7 @@ export class LegacyTraceMappingService {
     traceIds: string[];
     protections: Protections;
     occurredAt?: OccurredAtRange | undefined;
-    opts?: { resolveBlobs?: boolean | undefined };
+    opts?: { resolveBlobs?: boolean | undefined; onPreviewKept?: (() => void) | undefined };
   }): Promise<Trace[]> {
     const rows = await this.repository.findTracesWithSpans({
       authorization,
@@ -104,6 +104,7 @@ export class LegacyTraceMappingService {
       rows,
       protections,
       resolveBlobs: opts?.resolveBlobs,
+      onPreviewKept: opts?.onPreviewKept,
       failure: "Failed to fetch traces with spans",
     });
   }
@@ -296,6 +297,7 @@ export class LegacyTraceMappingService {
     rows: TraceLegacyRow[];
     protections: Protections;
     resolveBlobs: boolean | undefined;
+    onPreviewKept?: (() => void) | undefined;
     failure: string;
   }): Promise<Trace[]> {
     try {
@@ -312,18 +314,21 @@ export class LegacyTraceMappingService {
     rows,
     protections,
     resolveBlobs,
+    onPreviewKept,
   }: {
     projectId: string;
     rows: TraceLegacyRow[];
     protections: Protections;
     /** Only true resolves offloaded refs; list and search reads keep the preview. */
     resolveBlobs: boolean | undefined;
+    onPreviewKept?: (() => void) | undefined;
   }): Promise<Trace[]> {
     const resolutions = await this.resolveSpansBatch({
       projectId,
       spansPerTrace: rows.map((row) => row.spans),
       resolveBlobs,
     });
+    if (resolutions.some(({ keptPreview }) => keptPreview)) onPreviewKept?.();
     return rows.map((row, i) =>
       this.mapTrace({ projectId, summary: row.summary, resolution: resolutions[i]!, protections }),
     );

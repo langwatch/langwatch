@@ -27,7 +27,8 @@ func handlerFault(code herr.Code) (string, zapcore.Level) {
 		domain.ErrUnsupportedNodeKind, domain.ErrUnauthorized, domain.ErrNotFound,
 		domain.ErrCodeBlockTimeout, domain.ErrSSRFBlocked,
 		gatewaydomain.ErrRateLimited, gatewaydomain.ErrBudgetExceeded, gatewaydomain.ErrModelNotAllowed,
-		gatewaydomain.ErrProviderNotBound, gatewaydomain.ErrModelNotRecognized:
+		gatewaydomain.ErrProviderNotBound, gatewaydomain.ErrModelNotRecognized,
+		gatewaydomain.ErrProviderConfigInvalid:
 		return "customer", zapcore.InfoLevel
 	default:
 		// internal_error, idle_timeout, gateway_unavailable, unknown.

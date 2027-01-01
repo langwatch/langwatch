@@ -40,6 +40,13 @@ Feature: Activating a self-hosted install with a code
     Then every hosted service is included unless the operator unticks it
     And the license the code mints names those services, so the install syncs and refreshes on its own
 
+  @unit @integration
+  Scenario: A code is issued only for an organization that exists
+    Given an operator issuing an activation code in the backoffice
+    When the operator names an organization id that no organization has
+    Then issuing is refused with "Organization not found" and no code is stored
+    And the form says "No organisation with this id" on the organization id field
+
   @unit
   Scenario: A code issued with no lite seats mints the plan's lite seats
     Given an operator issuing an enterprise activation code with no lite seats given

@@ -13,6 +13,9 @@ import type { PiiFreeCallFigures } from "../rules/pii-redaction-outcome.rules.ts
  */
 export type PiiRedactionOutcomeTally = PiiRedactionUsageCount & PiiFreeCallFigures;
 
+/** Characters of every answered check, and of the guardrails among them. */
+export type PiiCheckCharacters = Readonly<{ characters: number; guardrailCharacters: number }>;
+
 /** How batches routed to the PII redaction model ended, and their sizes, summed per day. */
 export abstract class PiiRedactionOutcomeRepository {
   /**
@@ -36,4 +39,11 @@ export abstract class PiiRedactionOutcomeRepository {
     since: number;
     until: number;
   }): Promise<PiiModelDay[]>;
+
+  /** The characters of one organization's answered PII checks over the same UTC days. */
+  abstract sumCheckCharacters(input: {
+    organizationId: string;
+    since: number;
+    until: number;
+  }): Promise<PiiCheckCharacters>;
 }

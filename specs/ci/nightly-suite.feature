@@ -17,21 +17,29 @@ Feature: One nightly suite runs the slow checks and reports them on one dashboar
     @unit
     Scenario: The nightly starts at 01:00 UTC and can be started by hand
       Given the nightly workflow
-      Then it is scheduled at 01:00 UTC every day
+      Then it is scheduled at 01:00 UTC once on every day of the week
       And it can be dispatched by hand on any branch
+
+    # Twenty-four runners for a report a week of merges fills better than a day.
+    @unit
+    Scenario: The flaky-test hunt runs on Mondays and on a manual run
+      Given Monday has a schedule entry of its own
+      Then the hunt and its report start from that entry or from a manual run
+      And on the other nights both are skipped and every other job runs
 
     @unit
     Scenario: The older nightly workflows run inside it and no longer schedule themselves
       Given codebase health, migration compatibility, the npx server smoke and the gateway matrix
       Then each is a reusable workflow the nightly calls
       And none of them carries a schedule of its own
-      And each keeps the manual and pull request or push triggers it had
+      And each can still be started by hand
+      And only migration compatibility also starts on a pull request
 
     @unit
     Scenario: A nightly run never cancels another run
       Given the nightly workflow and every workflow it calls
       Then the nightly has no concurrency group that cancels a run in progress
-      And a called workflow cancels a run in progress only for a pull request or a branch push
+      And a called workflow cancels a run in progress only for a pull request
 
     # A called workflow cannot ask for more than its calling job grants; a missing
     # grant makes the whole run fail at startup, with no job to read a log from.
@@ -58,6 +66,13 @@ Feature: One nightly suite runs the slow checks and reports them on one dashboar
       Then it has one row per job with its outcome and what turns it red
       And each report's section follows the table
       And a job that left no report says so instead of leaving a gap
+
+    @unit
+    Scenario: A night without the flaky-test hunt says when it runs
+      Given a night whose schedule skips the hunt
+      When the dashboard is written
+      Then the hunt's section says it runs on Mondays
+      But a hunt that ran and left no report says so
 
     @unit
     Scenario: A dashboard too long for an issue is cut, never refused
@@ -156,9 +171,9 @@ Feature: One nightly suite runs the slow checks and reports them on one dashboar
       Then the file is listed as flaky
 
     @unit
-    Scenario: A newly flaky test goes red, one already flaky last night does not
-      Given last night's report listing one flaky test
-      When tonight that test and another one are flaky
+    Scenario: A newly flaky test goes red, one the last hunt listed does not
+      Given the last hunt's report listing one flaky test
+      When that test and another one are flaky in this hunt
       Then only the other one is new
 
     @unit

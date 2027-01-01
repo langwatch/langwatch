@@ -126,7 +126,7 @@ const agentActions = {
   triggerLabel: "Set up with your agent",
   langy: null,
   copy: { label: "Copy prompt", hint: "", copiedTitle: "Copied" },
-  docs: { href: "https://docs.langwatch.ai", label: "Docs", hint: "" },
+  docs: { href: "https://langwatch.ai/docs", label: "Docs", hint: "" },
 };
 
 afterEach(() => {

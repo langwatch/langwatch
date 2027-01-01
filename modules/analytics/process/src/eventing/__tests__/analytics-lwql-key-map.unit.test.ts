@@ -137,6 +137,7 @@ describe("analytics' key-map reaction to a created project", () => {
           app: {
             probeLwqlAccessModelOwner: async () => "none",
             refreshLwqlAccessModelAnswer: () => Promise.resolve(),
+            keepLwqlReaderProfile: () => Promise.resolve(),
             convergeLwqlAccessModel: async () => void 0,
             findLwqlAppOwnedDrift: async () => ({
               clickHouse: [],

@@ -32,6 +32,7 @@ import {
 } from "../../rules/experiment-run-stored-target.rules.ts";
 import { ExperimentRunRepository } from "../experiment-run.repository.ts";
 import type { ExperimentWorkflowVersionRepository } from "../experiment-workflow-version.repository.ts";
+import { ClickHouseExperimentRunStateRepository } from "./clickhouse.experiment-run-state.repository.ts";
 import {
   buildDedupedRunItemsWhere,
   computeOccurredAtRangeForRuns,
@@ -145,7 +146,8 @@ type BreakdownRow = {
   EvaluatorName: string | null;
   avgScore: number | null;
   passRate: number | null;
-  hasPassedCount: number;
+  /** UInt64: ClickHouse sends it as a string. */
+  hasPassedCount: number | string;
 };
 type CostRow = {
   ExperimentId: string;
@@ -239,6 +241,7 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
           TargetId AS targetId
         FROM experiment_run_items
         WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}
+        ORDER BY experimentId, runId, index, targetId
       `,
       params: { tenantId, traceIds: [...traceIds] },
     });
@@ -256,12 +259,12 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
     for (let at = 0; at < cells.length; at += CELLS_PER_ERASE) {
       const chunk = cells.slice(at, at + CELLS_PER_ERASE);
       const rowKeys = chunk.map((cell) => [cell.experimentId, cell.runId, cell.index].join("\n"));
-      await clickhouse.command({
+      const mutation = {
         tenantId,
         table: "experiment_run_items",
-        kind: "write",
-        sql:
-          "ALTER TABLE experiment_run_items DELETE WHERE TenantId = {tenantId:String} " +
+        change: "DELETE",
+        where:
+          "TenantId = {tenantId:String} " +
           "AND RunId IN {runIds:Array(String)} AND ResultType = 'evaluator' " +
           "AND (concat(ExperimentId, '\\n', RunId, '\\n', toString(RowIndex), '\\n', TargetId) " +
           "IN {cellKeys:Array(String)} " +
@@ -275,9 +278,26 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
           cellKeys: chunk.map((cell, i) => `${rowKeys[i]}\n${cell.targetId}`),
           comparisonFields: [...COMPARISON_INPUT_FIELDS],
         },
-        settings: { mutations_sync: 2 },
-      });
+      };
+      await clickhouse.mutate({ mutations: [mutation] });
     }
+  }
+
+  async settleStateDeletes({
+    tenantId,
+    runKeys,
+    erasureId,
+  }: {
+    tenantId: string;
+    runKeys: readonly string[];
+    erasureId: string;
+  }): Promise<void> {
+    if (runKeys.length === 0) return;
+    await this.erasureClient().settleMutations({
+      mutations: runKeys.map((aggregateId) =>
+        ClickHouseExperimentRunStateRepository.deleteOf({ tenantId, aggregateId, erasureId }),
+      ),
+    });
   }
 
   async eraseTraces({
@@ -288,13 +308,16 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
     traceIds: readonly string[];
   }): Promise<void> {
     if (traceIds.length === 0) return;
-    await this.erasureClient().command({
-      tenantId,
-      table: "experiment_run_items",
-      kind: "write",
-      sql: "ALTER TABLE experiment_run_items DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
-      params: { tenantId, traceIds: [...traceIds] },
-      settings: { mutations_sync: 2 },
+    await this.erasureClient().mutate({
+      mutations: [
+        {
+          tenantId,
+          table: "experiment_run_items",
+          change: "DELETE",
+          where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+          params: { tenantId, traceIds: [...traceIds] },
+        },
+      ],
     });
   }
 
@@ -941,11 +964,12 @@ function mapRun({
 }): ExperimentRun {
   const evaluations: ExperimentRun["summary"]["evaluations"] = {};
   for (const item of breakdown ?? []) {
+    const decided = Number(item.hasPassedCount);
     evaluations[item.EvaluatorId] = {
       name: item.EvaluatorName ?? item.EvaluatorId,
       averageScore: item.avgScore,
-      ...(item.hasPassedCount > 0 && item.passRate !== null
-        ? { averagePassed: item.passRate }
+      ...(decided > 0 && item.passRate !== null
+        ? { averagePassed: item.passRate, decidedItems: decided }
         : {}),
     };
   }

@@ -15,7 +15,7 @@ import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 
 import type { PrivacyBillingCurrency, PrivacyBillingCurrencyReading } from "./data-privacy-host.ts";
 import {
-  PII_REDACTION_MODEL_PRICE_UNIT,
+  piiRedactionModelPriceUnit,
   piiRedactionModelPriceIn,
 } from "./pii-redaction-level-offer.ts";
 import { type PrivacyStrictCredits, strictPayerSentence } from "./strict-credits.ts";
@@ -249,7 +249,7 @@ export function piiFinancingQuestion({
       confirmLabel: "Try again",
     };
   }
-  const price = `${piiRedactionModelPriceIn(currency)} ${PII_REDACTION_MODEL_PRICE_UNIT}`;
+  const price = `${piiRedactionModelPriceIn(currency)} ${piiRedactionModelPriceUnit(currency)}`;
   const payer = strictPayerSentence(credits);
   return {
     kind: "accept",

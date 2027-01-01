@@ -63,6 +63,7 @@ import {
   newestThreadTracesWithinBudget,
   type ThreadTraceRow,
 } from "../../rules/thread-read-budget.rules.ts";
+import { traceIdSelection } from "../../rules/trace-id-selection.rules.ts";
 import { translateLegacyFilters } from "../../rules/trace-legacy-filter-conditions.rules.ts";
 import {
   type PromptStudioSpanRow,
@@ -410,7 +411,9 @@ function buildPageFilterClauses({
 
   // Explicit trace ID filter — when callers provide specific trace IDs
   const traceIdFilter =
-    traceIds && traceIds.length > 0 ? " AND ts.TraceId IN ({traceIds:Array(String)})" : "";
+    traceIds && traceIds.length > 0
+      ? ` AND ${traceIdSelection({ column: "ts.TraceId", traceIds }).sql}`
+      : "";
   return { extraFilters, traceIdFilter };
 }
 
@@ -487,7 +490,9 @@ function buildPageSharedParams({
     startDate: startDate ?? 0,
     endDate: endDate ?? nowInstant().epochMilliseconds,
     ...filterParams,
-    ...(traceIds && traceIds.length > 0 ? { traceIds } : {}),
+    ...(traceIds && traceIds.length > 0
+      ? traceIdSelection({ column: "ts.TraceId", traceIds }).params
+      : {}),
     ...(effectiveQuery
       ? {
           searchQuery: `%${effectiveQuery.replace(/[%_\\]/g, "\\$&").toLowerCase()}%`,
@@ -2202,12 +2207,17 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             searchFilter,
             traceIdFilter,
           });
+        // Named ids that fit on one page are all on it, so the page itself is the count.
+        const isWholeOnPage =
+          !cursor && traceIds !== undefined && traceIds.length > 0 && traceIds.length <= pageSize;
         const [countResult, idsResult] = await Promise.all([
-          clickHouseClient.query({
-            query: countQuery,
-            query_params: sharedParams,
-            format: "JSONEachRow",
-          }),
+          isWholeOnPage
+            ? null
+            : clickHouseClient.query({
+                query: countQuery,
+                query_params: sharedParams,
+                format: "JSONEachRow",
+              }),
           clickHouseClient.query({
             query: idQuery,
             query_params: {
@@ -2220,11 +2230,11 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         ]);
 
         const [countRows, idRows] = await Promise.all([
-          countResult.json().then((rows) => totalRowsSchema.parse(rows)),
+          countResult ? countResult.json().then((rows) => totalRowsSchema.parse(rows)) : null,
           idsResult.json().then((rows) => traceIdRowsSchema.parse(rows)),
         ]);
 
-        const totalHits = parseInt(countRows[0]?.total ?? "0", 10);
+        const totalHits = countRows ? parseInt(countRows[0]?.total ?? "0", 10) : idRows.length;
         const pageTraceIds = idRows.map((r) => r.TraceId);
 
         if (pageTraceIds.length === 0) {

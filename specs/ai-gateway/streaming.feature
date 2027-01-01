@@ -50,6 +50,39 @@ Feature: SSE streaming — exact byte preservation post-first-chunk
       And the HTTP connection is closed (chunked-encoding end)
       And the gateway does NOT switch to fallback provider mid-stream
 
+  Rule: A provider stream that ends too early is a failure, on every route
+
+    @unit
+    Scenario: A stream the provider cuts off halfway ends with an error
+      Given a streamed call on /v1/chat/completions, /v1/responses or /v1/messages
+      And the provider is OpenAI, Anthropic, Gemini, Bedrock, Bedrock at a private endpoint or a custom provider
+      When the provider closes the stream before its final event
+      Then the caller's stream ends with an error event in that route's own shape, never a normal end
+      And the spend record is a failure that keeps the tokens the provider did report
+
+    @unit
+    Scenario: A stream the provider closes without one event ends with an error
+      Given a streamed call on /v1/chat/completions, /v1/responses or /v1/messages
+      When the provider answers 200 and closes the stream before its first event
+      Then the caller gets an error within seconds, a 502 when nothing was sent yet
+      And the call is recorded as failed
+
+    @unit
+    Scenario: A stream whose body ends on a connection the provider keeps open ends with it
+      Given a streamed call on /v1/chat/completions, /v1/responses or /v1/messages to OpenAI, Anthropic, Gemini or a custom provider
+      And the provider ends its body cleanly, sends no [DONE] and keeps the connection open for its next request
+      When the caller streams it
+      Then the caller's stream ends within a second of the provider's body
+      And an empty or cut answer ends with the error of a stream that ended too early
+      And a whole answer with its finish reason ends as a success
+      And the provider connection is given back, so the gateway holds no connection after the stream
+
+    @unit
+    Scenario: A stream that ends with its final event is unchanged
+      Given a streamed call whose provider ends with its finish reason or final event
+      Then the caller's stream is the same as before
+      And a Gemini-native passthrough stream is forwarded as Google sent it, its end not judged
+
   Rule: Post-response guardrails are non-blocking on streaming
 
     @integration @unimplemented
@@ -182,6 +215,23 @@ Feature: SSE streaming — exact byte preservation post-first-chunk
       Given a raw-framed passthrough stream whose upstream reported no usage block
       When the gateway emits the stream
       Then the bytes are exactly what upstream sent, with nothing appended
+
+  Rule: A stream that sends no [DONE] is read to its end, so the usage after finish_reason counts
+
+    # Bifrost ends the chat stream of Gemma 4 on Bedrock and of Cerebras at
+    # finish_reason. An OpenAI-shaped server sends the usage in a later
+    # piece, which was never read, and the call was recorded as free (#11194).
+
+    @unit
+    Scenario: A streamed chat on a provider that sends no [DONE] counts the usage that follows finish_reason
+      Given a stream that ends without [DONE]: Gemma 4 on Bedrock on /v1/chat/completions, or Cerebras on /v1/chat/completions, /v1/responses or /v1/messages
+      And the usage comes in its own piece after the finish_reason piece, or inside it
+      When the caller streams it
+      Then the call is recorded with the input and output tokens the provider reported
+      And the caller's last usage piece carries the same tokens
+      And a stream that reports no usage at all is still recorded with none
+      And an error answer reaches the caller with the provider's status and name
+      And Gemma 4 on Bedrock on /v1/responses and /v1/messages, and Bedrock models Bifrost does not send to bedrock-mantle, keep their own routes
 
   Rule: Chat completion streams open with a role-carrying delta, matching OpenAI's contract
 

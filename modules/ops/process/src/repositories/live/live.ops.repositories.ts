@@ -53,7 +53,9 @@ export const LiveOpsRepositories = {
   }>): OpsRepositories => {
     const privateTenants = privateTenantListing({
       prisma,
-      organizationIds: [...clickhouse.privateRoutes().keys()],
+      // Asked per listing: an organization can move to its own server while this process runs.
+      canBePrivate: true,
+      organizationIds: () => [...clickhouse.privateRoutes().keys()],
     });
     return {
       ...PostgresOpsRepositories.create({ prisma }),

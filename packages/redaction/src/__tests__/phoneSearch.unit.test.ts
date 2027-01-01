@@ -60,8 +60,8 @@ describe("PhoneSearch", () => {
     for (const text of texts) {
       const expected = positionsOf(findPhoneNumbersInText(text, { defaultCountry: "US" }));
       if (expected.length > 0) withNumber++;
-      expect(positionsOf(phones.inText(text)), text).toEqual(expected);
-      expect(positionsOf(phones.inText(text)), text).toEqual(expected);
+      expect(positionsOf(phones.inText(text).found), text).toEqual(expected);
+      expect(positionsOf(phones.inText(text).found), text).toEqual(expected);
     }
     expect(withNumber).toBeGreaterThan(100);
   });

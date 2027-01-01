@@ -190,6 +190,25 @@ Feature: Enterprise licensing lifecycle
       When an operator lists the self-hosted instances
       Then the install is listed with no organization name
 
+  Rule: The admin console's license terms form switches hosted services on and off
+
+    @integration
+    Scenario: An operator ticks and unticks a hosted service on the license terms form
+      Given the license terms form with no hosted service ticked
+      When the operator ticks Managed models
+      Then Managed models is ticked and the form holds it among its services
+      When the operator unticks it again
+      Then no hosted service is ticked
+
+  Rule: A license is issued only for an organization that exists
+
+    @unit @integration
+    Scenario: A license is issued only for an organization that exists
+      Given an operator issuing a license for an existing organization in the admin console
+      When the operator names an organization id that no organization has
+      Then issuing is refused with "Organization not found" and no license is recorded
+      And the form says "No organisation with this id" on the organization id field
+
   Rule: Licensing records that a customer's contract terms moved
 
     The contract budget follows the customer's terms, and the budget is connect's. Licensing says only

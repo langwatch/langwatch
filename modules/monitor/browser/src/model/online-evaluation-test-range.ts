@@ -141,6 +141,8 @@ export type TestEstimate = Readonly<{
   matchedPerDay?: number | undefined;
   /** What one judge call costs; absent when it is not priced. */
   costPerCallUsd?: number | undefined;
+  /** The judge calls a model whose price is not known. */
+  isUnpriced?: boolean | undefined;
 }>;
 
 /** "Latest 5 of about 1,240", or that more matched where no count is at hand. */
@@ -178,21 +180,32 @@ export function testCostWordsOf({
   return cost < 0.01 ? "under $0.01" : `about ${USD.format(cost)}`;
 }
 
+/** How many of the matches the conditions were checked on met them, when others went unchecked. */
+export function testCheckedWordsOf({
+  listed,
+  checkedMatches,
+}: {
+  listed: number;
+  checkedMatches: number | undefined;
+}): string | undefined {
+  if (checkedMatches === undefined) return undefined;
+  return `${COUNT.format(listed)} of the first ${COUNT.format(checkedMatches)} match`;
+}
+
 /** The line under the menus before a run; "" when there is nothing to say. */
 export function testPlanLineOf(input: {
   listed: number;
   hasMore: boolean;
+  checkedMatches?: number | undefined;
   range: TestRange;
   estimate: TestEstimate;
 }): string {
   if (input.listed === 0) return "";
-  const cost = testCostWordsOf({
-    count: input.listed,
-    costPerCallUsd: input.estimate.costPerCallUsd,
-  });
-  return [matchedWordsOf(input), cost && `${cost} to run`]
-    .filter((words) => words !== "")
-    .join(" · ");
+  const { listed, checkedMatches, estimate } = input;
+  const cost = testCostWordsOf({ count: listed, costPerCallUsd: estimate.costPerCallUsd });
+  const billed = estimate.isUnpriced ? "Each call is billed as a test" : "";
+  const matched = testCheckedWordsOf({ listed, checkedMatches }) ?? matchedWordsOf(input);
+  return [matched, cost && `${cost} to run`, billed].filter((words) => words !== "").join(" · ");
 }
 
 /** Said when the project no longer keeps the start of the picked range. */
@@ -204,17 +217,19 @@ export function testCutNoteOf(cutToDays: number | null | undefined): string | un
 /** How many examples are judged at once over every request of a run. */
 const JUDGED_AT_ONCE = 10;
 const REQUESTS_AT_ONCE = 5;
+/** How many requests a run is split over before they grow. */
 const MOST_REQUESTS = 10;
 
 /**
  * A run's examples split over requests: one each while there are few, so a verdict shows as soon
- * as it is there. More share a request, as each one reads the query again.
+ * as it is there. More share a request, as each one reads the query again, up to what is judged
+ * at once.
  */
 export function testRequestsOf<Row>(rows: readonly Row[]): {
   requests: Row[][];
   atOnce: number;
 } {
-  const size = Math.max(1, Math.ceil(rows.length / MOST_REQUESTS));
+  const size = Math.min(JUDGED_AT_ONCE, Math.max(1, Math.ceil(rows.length / MOST_REQUESTS)));
   const requests: Row[][] = [];
   for (let start = 0; start < rows.length; start += size) {
     requests.push(rows.slice(start, start + size));

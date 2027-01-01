@@ -218,6 +218,7 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
       Given the routed flag's store takes the question and never answers
       When a predicate decisions call on Instant arrives
       Then the door waits two seconds for it, then answers the call unrouted
+      And where the every-call flag is read apart and is on, the call is still routed
 
     @unit
     Scenario: A decisions call on a LangWatch model carrying an Idempotency-Key is refused before it runs

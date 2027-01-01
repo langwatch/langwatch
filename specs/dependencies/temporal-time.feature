@@ -166,6 +166,12 @@ Feature: Date and time arithmetic runs on Temporal
       Then it answers with the system clock's count without building an instant
 
     @unit
+    Scenario: A time left is handed to a timer in whole milliseconds
+      Given a time left with a part of a millisecond, or less than one
+      When it is handed to a timer
+      Then it is cut to whole milliseconds, and is at least one
+
+    @unit
     Scenario: A Date arriving from a boundary becomes an instant naming the same moment
       Given a Date handed over by a store or an SDK that only speaks Date
       When it is converted at the boundary

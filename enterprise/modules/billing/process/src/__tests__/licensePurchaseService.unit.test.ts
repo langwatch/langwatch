@@ -6,6 +6,7 @@ import {
   LicensePurchaseDelivery,
   LicensePurchaseService,
 } from "../features/license-purchase/services/license-purchase.service.ts";
+import { MemoryLicenseRenewalClaimRepository } from "../repositories/memory/memory.license-renewal-claim.repository.ts";
 import { BillingErrorReporter } from "../services/billing-error-reporter.service.ts";
 
 /** The provider holding the four seats `checkout_1` bought. */
@@ -44,11 +45,14 @@ describe("LicensePurchaseService", () => {
     const service = LicensePurchaseService.create({
       delivery,
       generateLicense: generator,
+      claims: MemoryLicenseRenewalClaimRepository.create(),
     });
 
     await service.handle({
       checkoutSession: {
         id: "checkout_1",
+        payment_status: "paid",
+        subscription: "sub_1",
         customer_details: { email: "buyer@example.com", name: "Acme" },
         amount_total: 1200,
         currency: "eur",
@@ -123,11 +127,14 @@ async function purchase({
   const service = LicensePurchaseService.create({
     delivery,
     generateLicense: new TestLicenseGenerator(),
+    claims: MemoryLicenseRenewalClaimRepository.create(),
     ...(errorReporter ? { errorReporter } : {}),
   });
   await service.handle({
     checkoutSession: {
       id: "checkout_1",
+      payment_status: "paid",
+      subscription: "sub_1",
       customer_details: { email: "buyer@example.com", name: "Acme" },
       amount_total: 1200,
       currency: "eur",

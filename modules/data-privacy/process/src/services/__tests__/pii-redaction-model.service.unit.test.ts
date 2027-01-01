@@ -35,6 +35,7 @@ import type { PresidioChannel } from "../../channels/presidio.channel.ts";
 import type { DataPrivacyProjectScopeRepository } from "../../repositories/data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
+import { modelTextOf, modelTextsOf } from "../../rules/pii-field-pack.rules.ts";
 import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import {
   MODEL_CALL_RULES,
@@ -50,7 +51,7 @@ import type {
   PiiRedactionModelFallbackReason,
   PiiRedactionModelPressure,
 } from "../pii-analysis-metrics-otel.service.ts";
-import { PiiAnalysisService } from "../pii-analysis.service.ts";
+import { PiiAnalysisService, PRESIDIO_FALLBACK_FLAG } from "../pii-analysis.service.ts";
 import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
 import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
@@ -115,6 +116,7 @@ function hangingPresidio() {
   const signals: AbortSignal[] = [];
   const channel: PresidioChannel = {
     detect: (input: PiiDetectionRequest) => {
+      if (input.texts.length === 0) return Promise.resolve({ kind: "detected", results: [] });
       signals.push(input.signal);
       return new Promise((_resolve, reject) => {
         input.signal.addEventListener("abort", () => reject(new Error("aborted")));
@@ -122,6 +124,16 @@ function hangingPresidio() {
     },
   };
   return { signals, channel };
+}
+
+/** The channel, with the empty batch that asks whether it is set up always answered. */
+function answeringEmptyBatches(channel: PresidioChannel): PresidioChannel {
+  return {
+    detect: (request) =>
+      request.texts.length === 0
+        ? Promise.resolve({ kind: "detected", results: [] })
+        : channel.detect(request),
+  };
 }
 
 /** A Lambda client whose invoke never answers until its abort signal fires, as the SDK does. */
@@ -383,6 +395,9 @@ function setup({
       now: () => Date.now(),
     }),
     metrics: { presidioCalled: () => {} },
+    featureFlags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (key) => key === PRESIDIO_FALLBACK_FLAG,
+    }),
     log: { error: () => {} },
     dlp: GoogleDlpRedactionService.create({ dlp, disabled: false, metrics }),
   });
@@ -575,7 +590,16 @@ describe("PiiRedactionModelService", () => {
       vi.useFakeTimers();
       const { analysis, memoryModel, priced } = setup({ spendStalls: true });
       const texts = Array.from({ length: 64 }, (_, span) => `call Ana Silva, order ${span}`);
-      memoryModel.answerWith(maskedNames(texts));
+      const pieces = texts.map(({ length }, text) => ({
+        text,
+        start: 0,
+        end: length,
+        whole: true,
+      }));
+      const packed = modelTextsOf({ texts, pieces }).map((modelText) =>
+        modelTextOf({ texts, modelText }),
+      );
+      memoryModel.answerWith(maskedNames(packed));
       let settled = false;
 
       const clearing = analysis
@@ -601,7 +625,7 @@ describe("PiiRedactionModelService", () => {
 
   describe("given a self-hosted deployment that names the model, with its flag forced on", () => {
     describe("when the organization's active plan is not Enterprise", () => {
-      /** @scenario "A self-hosted organization without an Enterprise licence keeps the Presidio path" */
+      /** @scenario "A self-hosted organization without an Enterprise licence keeps the fallback path" */
       it("sends the batch to Presidio, counts it not_licensed and prices nothing", async () => {
         const { analysis, presidio, memoryModel, sent, fallbacks, priced } = setup({
           selfHosted: true,
@@ -651,7 +675,7 @@ describe("PiiRedactionModelService", () => {
     });
 
     describe("when the organization's Enterprise licence has expired", () => {
-      /** @scenario "A self-hosted organization whose Enterprise licence expired keeps the Presidio path" */
+      /** @scenario "A self-hosted organization whose Enterprise licence expired keeps the fallback path" */
       it("sends the batch to Presidio and counts it not_licensed", async () => {
         // Entitlement answers a lapsed licence with the free baseline plan (its
         // "An expired license resolves the baseline plan" scenario).
@@ -763,7 +787,7 @@ describe("PiiRedactionModelService", () => {
 
   describe("given LangWatch Cloud and an organization on the model flag, not on the free list", () => {
     describe("when no organization admin accepted the model's price", () => {
-      /** @scenario "A Strict organization that never accepted the price stays on Presidio, unbilled" */
+      /** @scenario "A Strict organization that never accepted the price stays on the fallback, unbilled" */
       it("sends the batch to Presidio, counts it not_accepted and prices nothing", async () => {
         const { analysis, presidio, memoryModel, sent, fallbacks, priced } = setup({
           accepted: false,
@@ -779,7 +803,7 @@ describe("PiiRedactionModelService", () => {
         expect(priced).toEqual([]);
       });
 
-      /** @scenario "A Strict organization that never accepted the price stays on Presidio, unbilled" */
+      /** @scenario "A Strict organization that never accepted the price stays on the fallback, unbilled" */
       it("logs the organization once a minute, not once per batch", async () => {
         vi.useFakeTimers();
         try {
@@ -902,7 +926,7 @@ describe("PiiRedactionModelService", () => {
       expect(priced).toEqual([]);
     });
 
-    /** @scenario "A batch whose free list cannot be read goes to Presidio and is priced for nobody" */
+    /** @scenario "A batch whose free list cannot be read goes to the fallback and is priced for nobody" */
     it("sends the batch to Presidio as a routing error when the free list cannot be read", async () => {
       const { analysis, presidio, memoryModel, sent, fallbacks, priced } = setup({
         freeFails: true,
@@ -1061,14 +1085,13 @@ describe("PiiRedactionModelService", () => {
           {
             status: "processed",
             raw_response: {
-              anonymized: "call <PERSON> at <PHONE_NUMBER>",
+              anonymized: "call <PERSON> at <PHONE_NUMBER>\n---\nnothing here",
               results: [
                 { entity_type: "PERSON", start: 5, end: 8, score: 0.9 },
-                { entity_type: "PHONE_NUMBER", start: 12, end: 24, score: 0.9 },
+                { entity_type: "PHONE_NUMBER", start: 12, end: 23, score: 0.9 },
               ],
             },
           },
-          { status: "skipped" },
         ],
       });
 
@@ -1263,7 +1286,6 @@ describe("PiiRedactionModelService", () => {
     }) {
       return OtlpSpanPiiRedactionService.create({
         transport: analysis,
-        isLangevalsConfigured: async () => true,
         isProduction: true,
         nativePolicyEnforced: true,
         piiRedactionMaxAttributeLength: 400_000,
@@ -1522,7 +1544,6 @@ describe("PiiRedactionModelService", () => {
         const { analysis, memoryModel, priced } = setup();
         const service = OtlpSpanPiiRedactionService.create({
           transport: analysis,
-          isLangevalsConfigured: async () => true,
           isProduction: true,
           nativePolicyEnforced: true,
           piiRedactionMaxAttributeLength: 400_000,
@@ -1559,7 +1580,7 @@ describe("PiiRedactionModelService", () => {
   });
 
   describe("given an organization not allowlisted for the model", () => {
-    /** @scenario "An organization not allowlisted keeps the Presidio path" */
+    /** @scenario "An operator can go back to Presidio" */
     it("sends the batch to Presidio and nothing to the model", async () => {
       const { analysis, presidio, memoryModel, sent } = setup({ allowlisted: false });
       presidio.answerWith(anonymized("call <PERSON>"));
@@ -1592,7 +1613,7 @@ describe("PiiRedactionModelService", () => {
   });
 
   describe("when the model fails for an allowlisted organization", () => {
-    /** @scenario "A model failure falls back to Presidio, never to unredacted text" */
+    /** @scenario "A model failure sends the batch to the fallback, never to unredacted text" */
     it("sends the batch to Presidio when the model refuses", async () => {
       const { analysis, presidio, memoryModel, sent } = setup();
       presidio.answerWith(anonymized("call <PERSON>"));
@@ -1603,7 +1624,7 @@ describe("PiiRedactionModelService", () => {
       expect(cleared).toEqual(["call [PERSON]"]);
     });
 
-    /** @scenario "A model failure falls back to Presidio, never to unredacted text" */
+    /** @scenario "A model failure sends the batch to the fallback, never to unredacted text" */
     it("sends the batch to Presidio when the model runs out of time", async () => {
       const { analysis, presidio } = setup({ model: hangingModel, modelTimeoutMs: 5 });
       presidio.answerWith(anonymized("call <PERSON>"));
@@ -1655,14 +1676,13 @@ describe("PiiRedactionModelService", () => {
         dlp.answerWith([{ start: 5, end: 8, quote: "Ana", infoType: "PERSON_NAME" }]);
         const policy = PiiRedactionPolicyService.create({
           transport: analysis,
-          isLangevalsConfigured: async () => true,
           isProduction: true,
           nativePolicyEnforced: true,
           piiRedactionMaxAttributeLength: 400_000,
           dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("unused")) },
         });
 
-        const cleared = policy.clearBatch([{ text: "call Ana", isNameExempt: false }], {
+        const clearing = policy.clearBatch([{ text: "call Ana", isNameExempt: false }], {
           piiRedactionLevel: "STRICT",
           effectivePiiLevel: "strict",
           mainMethod: "presidio",
@@ -1679,7 +1699,7 @@ describe("PiiRedactionModelService", () => {
 
         await vi.advanceTimersByTimeAsync(1);
         expect(slowPresidio.signals[0]!.aborted).toBe(true);
-        await expect(cleared).resolves.toEqual(["call [REDACTED]"]);
+        expect((await clearing).texts).toEqual(["call [REDACTED]"]);
         expect(dlp.inspections).toHaveLength(1);
       });
 
@@ -1699,24 +1719,25 @@ describe("PiiRedactionModelService", () => {
             });
           },
         };
-        const { analysis, dlp } = setup({ presidioChannel });
+        const { analysis, dlp } = setup({
+          presidioChannel: answeringEmptyBatches(presidioChannel),
+        });
         answerAnaThenNothing({ dlp, windows: 5 });
         const policy = PiiRedactionPolicyService.create({
           transport: analysis,
-          isLangevalsConfigured: async () => true,
           isProduction: true,
           nativePolicyEnforced: true,
           piiRedactionMaxAttributeLength: 1_000_000,
           dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("unused")) },
         });
         const text = "call Ana ".repeat(66_000);
-        const cleared = policy.clearBatch([{ text, isNameExempt: false }], {
+        const clearing = policy.clearBatch([{ text, isNameExempt: false }], {
           piiRedactionLevel: "ESSENTIAL",
           effectivePiiLevel: "essential",
           mainMethod: "presidio",
           projectId: PROJECT_ID,
         });
-        return { cleared, dlp, signals, text };
+        return { cleared: clearing.then(({ texts }) => texts), dlp, signals, text };
       };
 
       /** @scenario "Each Presidio request of a batch gets its own 60 seconds" */
@@ -1749,7 +1770,7 @@ describe("PiiRedactionModelService", () => {
       });
     });
 
-    /** @scenario "A model failure falls back to Presidio, never to unredacted text" */
+    /** @scenario "A model failure sends the batch to the fallback, never to unredacted text" */
     it("sends the batch to Presidio when the flag cannot be read", async () => {
       const { analysis, presidio, memoryModel, sent } = setup({ flagFails: true });
       presidio.answerWith(anonymized("call <PERSON>"));
@@ -1758,20 +1779,19 @@ describe("PiiRedactionModelService", () => {
       expect(sent(memoryModel)).toHaveLength(0);
     });
 
-    /** @scenario "A model failure falls back to Presidio, never to unredacted text" */
+    /** @scenario "A model failure sends the batch to the fallback, never to unredacted text" */
     it("reaches the Google DLP fallback when Presidio fails too", async () => {
       const { analysis, dlp, presidio, memoryModel, sent } = setup();
       dlp.answerWith([{ start: 5, end: 8, quote: "Ana", infoType: "PERSON_NAME" }]);
       const policy = PiiRedactionPolicyService.create({
         transport: analysis,
-        isLangevalsConfigured: async () => true,
         isProduction: true,
         nativePolicyEnforced: true,
         piiRedactionMaxAttributeLength: 400_000,
         dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("unused")) },
       });
 
-      const cleared = await policy.clearBatch([{ text: "call Ana", isNameExempt: false }], {
+      const { texts } = await policy.clearBatch([{ text: "call Ana", isNameExempt: false }], {
         piiRedactionLevel: "STRICT",
         effectivePiiLevel: "strict",
         mainMethod: "presidio",
@@ -1781,7 +1801,7 @@ describe("PiiRedactionModelService", () => {
       expect(sent(memoryModel)).toHaveLength(2);
       expect(sent(presidio)).toHaveLength(1);
       expect(dlp.inspections).toHaveLength(1);
-      expect(cleared).toEqual(["call [REDACTED]"]);
+      expect(texts).toEqual(["call [REDACTED]"]);
     });
   });
 
@@ -1801,7 +1821,7 @@ describe("PiiRedactionModelService", () => {
   });
 
   describe("given an allowlisted organization and a long batch", () => {
-    /** @scenario "A long batch skips the model and goes to Presidio" */
+    /** @scenario "A long batch skips the model and goes to the fallback" */
     it("sends a batch over 8,000 characters to Presidio and nothing to the model", async () => {
       const { analysis, presidio, memoryModel, sent } = setup();
       presidio.answerWith({
@@ -2129,7 +2149,7 @@ describe("PiiRedactionModelService", () => {
       expect(fallbacks).toEqual(["timeout", "timeout", "timeout", "error"]);
     });
 
-    /** @scenario "A model call that fails is tried once more before the batch goes to Presidio" */
+    /** @scenario "A model call that fails is tried once more before the batch goes to the fallback" */
     it.each([
       // Only the third timeout in a row is retried, as the probe of the cool-down it opened.
       {
@@ -2163,7 +2183,7 @@ describe("PiiRedactionModelService", () => {
       },
     );
 
-    /** @scenario "A model call that fails is tried once more before the batch goes to Presidio" */
+    /** @scenario "A model call that fails is tried once more before the batch goes to the fallback" */
     it("counts a batch whose retry fails too by its first failure, logging the retry's apart", async () => {
       const { analysis, fallbacks, usage } = setupWith([
         { kind: "hang" },

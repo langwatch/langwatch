@@ -88,7 +88,7 @@ func TestMistral_LimitOnABaseURLOfItsOwn(t *testing.T) {
 		return string(wire)
 	}
 
-	for _, own := range []string{"https://api.mistral.ai/v1", "https://API.eu.mistral.ai", "https://codestral.mistral.ai:443/v1"} {
+	for _, own := range []string{"https://api.mistral.ai/v1", "https://API.eu.mistral.ai", "https://api.mistral.ai./v1", "https://codestral.mistral.ai:443/v1"} {
 		for limits, want := range map[string]int64{
 			`"max_completion_tokens":20`:                   20,
 			`"max_completion_tokens":20,"max_tokens":10`:   20,

@@ -6,6 +6,8 @@
 import { createHash } from "node:crypto";
 
 import {
+  EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
+  EVALUATION_PII_PLAN_REQUIRED_SKIP_REASON,
   EVALUATION_SPEND_SKIP_REASONS,
   type EvaluationResultColumns,
   type ExecuteEvaluationCommandData,
@@ -80,7 +82,16 @@ export const BACKFILL_CHANGED_SKIP =
 export const NOT_RUN_SKIP_REASONS = {
   unconfirmedOrganization: "organization_unconfirmed",
   azureNotConfigured: "azure_safety_not_configured",
+  piiModelNotConfigured: EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
+  piiPlanRequired: EVALUATION_PII_PLAN_REQUIRED_SKIP_REASON,
+  piiPriceNotAccepted: "pii_price_not_accepted",
+  piiNotChargeable: "pii_not_chargeable",
 } as const;
+
+/** Whether a refusal's code is itself the reason of a skip: the check could not run at all. */
+export function isNotRunSkipReason(code: string): boolean {
+  return Object.values<string>(NOT_RUN_SKIP_REASONS).includes(code);
+}
 
 /** Skips by what stopped the evaluation, not by its evaluator: the trace was never judged. */
 export const UNJUDGED_SKIP_REASONS: readonly string[] = [
@@ -273,6 +284,40 @@ export function scaledBackfillCount({
   }
   const bound = roundedUp((found + 2 * Math.sqrt(found) + 3) * scale);
   return { count: Math.min(storedTraces, bound), precision: "fewer_than" };
+}
+
+/**
+ * How many traces a backfill judges: its matches scaled to everything stored, cut to the share
+ * of the `checked` ones that `met` the evaluation's kept conditions, and to its own limit.
+ */
+export function backfillToJudgeOf({
+  found,
+  met,
+  checked,
+  sampled,
+  storedTraces,
+}: {
+  found: number;
+  met: number;
+  checked: number;
+  sampled: number;
+  storedTraces: number;
+}): { count: number; precision: OnlineEvaluationBackfillPrecision; isOverLimit: boolean } {
+  const sent = scaledBackfillCount({ found, sampled, storedTraces });
+  const isPartial = checked < found;
+  const judged = scaledBackfillCount({
+    found: met,
+    sampled: isPartial ? Math.max(1, Math.floor((sampled * checked) / found)) : sampled,
+    storedTraces,
+  });
+  // The limit counts every sent trace, the ones the conditions then leave out included.
+  const share = Math.min(1, ONLINE_EVALUATION_BACKFILL_MAX_JUDGED / Math.max(1, sent.count));
+  const count = Math.min(sent.count, judged.count);
+  return {
+    count: Math.round(count * share),
+    precision: judged.precision,
+    isOverLimit: sent.count > ONLINE_EVALUATION_BACKFILL_MAX_JUDGED,
+  };
 }
 
 /** What a sample found, at its share of everything stored; none found reads as none. */
