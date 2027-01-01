@@ -172,6 +172,25 @@ describe("given a row on 10 March 2027", () => {
   });
 
   /** @scenario "A provider at the customer's own address says nothing" */
+  it("says it when the selected row added it from OpenAI's EU address and another serves it too", () => {
+    stored.providers = [
+      { ...CUSTOM_NANO, customKeys: { OPENAI_BASE_URL: "https://eu.api.openai.com/v1" } },
+      { ...CUSTOM_NANO, customKeys: { OPENAI_BASE_URL: "https://llm.acme.example/v1" } },
+    ];
+    show({ models: ["openai/gpt-5.4-nano"] });
+
+    expect(said()).toEqual([SOON]);
+  });
+
+  /** @scenario "A saved custom model says nothing" */
+  it("says nothing when a run leaves the selected row for the one that lists the model", () => {
+    stored.providers = [{ ...OPENAI, models: ["gpt-6-luna"] }, CUSTOM_NANO];
+    show({ models: ["openai/gpt-5.4-nano"] });
+
+    expect(said()).toEqual([]);
+  });
+
+  /** @scenario "A provider at the customer's own address says nothing" */
   it("says it when only a provider row the project does not use is at its own address", () => {
     stored.providers = [
       OPENAI,

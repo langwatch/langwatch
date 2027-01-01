@@ -5,6 +5,7 @@ import type { SavedModelNoticeProps } from "@langwatch/model-provider-client";
 import {
   isAtOwnAddress,
   isCustomModelOf,
+  type ModelProviderEditorValue,
   savedModelNoticeOf,
 } from "@langwatch/model-provider-contract";
 import { AlertTriangle, CalendarClock } from "lucide-react";
@@ -30,14 +31,17 @@ export function SavedModelNotice({ models, isMark = false }: SavedModelNoticePro
   if (!providers || !selected) return null;
 
   const isKept = (modelId: string) => {
-    const [provider = "", ...rest] = modelId.split("/");
-    const row = selected[provider];
-    const builtIn = [...(row?.models ?? []), ...(row?.embeddingsModels ?? [])];
-    // A run leaves the selected row only for a model that row does not have.
-    const serving = row && builtIn.includes(rest.join("/")) ? [row] : providers;
-    return (
-      isCustomModelOf({ modelId, providers: serving }) ||
-      (!!row?.enabled && isAtOwnAddress({ model: modelId, providers: selected }))
+    const row = selected[modelId.split("/")[0] ?? ""];
+    const others = providers.filter((other) => other.enabled && isOnRow({ modelId, row: other }));
+    // A run leaves the selected row only for a model that row does not have and another lists.
+    const isElsewhere = others.length > 0 && !(row && isOnRow({ modelId, row }));
+    const own = row ? [row] : [];
+    const serving = isElsewhere ? others : own;
+    return serving.some(
+      (each) =>
+        each.enabled &&
+        (isCustomModelOf({ modelId, providers: [each] }) ||
+          isAtOwnAddress({ model: modelId, providers: { [each.provider]: each } })),
     );
   };
   return due
@@ -49,6 +53,17 @@ export function SavedModelNotice({ models, isMark = false }: SavedModelNoticePro
         <NoticeSentence key={modelId} modelId={modelId} />
       ),
     );
+}
+
+/** Whether a provider row has a model, built in or as a custom one. */
+function isOnRow({ modelId, row }: { modelId: string; row: ModelProviderEditorValue }): boolean {
+  const custom = [...(row.customModels ?? []), ...(row.customEmbeddingsModels ?? [])];
+  const ids = [
+    ...(row.models ?? []),
+    ...(row.embeddingsModels ?? []),
+    ...custom.map((model) => model.modelId),
+  ];
+  return ids.some((id) => `${row.provider}/${id}` === modelId);
 }
 
 function NoticeSentence({ modelId }: { modelId: string }) {

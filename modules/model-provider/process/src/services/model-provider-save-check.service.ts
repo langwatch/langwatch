@@ -9,6 +9,8 @@ import {
   isCustomModelOf,
   type ModelProvider,
   type ModelProviderExecution,
+  modelIdsThatLeftTheCatalogue,
+  modelIdsWithShutdownDate,
   modelShutdownOf,
   providerModelIdOf,
   translateModelIdForLitellm,
@@ -35,12 +37,28 @@ type DueModel = Readonly<{
   date: string;
 }>;
 
-/** The one spelling of an id a save may write as `mistralai/…`, with `:batch` or with dots. */
-const catalogueIdOf = (modelId: string): string =>
-  translateModelIdForLitellm(providerModelIdOf(standardIdOf(modelId)));
-
 /** The id without the batch lane, which runs the same model on the same provider row. */
 const standardIdOf = (modelId: string): string => modelId.replace(/:batch$/, "");
+
+/**
+ * The one spelling of an id a save may write as `mistralai/…`, with `:batch`, with dots or, at
+ * Anthropic, with the day of its release.
+ */
+const sameIdOf = (modelId: string): string =>
+  translateModelIdForLitellm(providerModelIdOf(standardIdOf(modelId))).replace(
+    /^(anthropic\/.+)-20\d{6}$/,
+    "$1",
+  );
+
+/** The id the shutdown dates are kept under, by the one spelling of it. */
+const DATED_ID_BY_SAME_ID: ReadonlyMap<string, string> = new Map(
+  [...modelIdsThatLeftTheCatalogue, ...modelIdsWithShutdownDate].map((id) => [sameIdOf(id), id]),
+);
+
+const catalogueIdOf = (modelId: string): string => {
+  const same = sameIdOf(modelId);
+  return DATED_ID_BY_SAME_ID.get(same) ?? same;
+};
 
 type ProviderRow = ModelProvider | ModelProviderExecution;
 type ProviderRows = Readonly<Record<string, ModelProviderExecution>>;
@@ -127,7 +145,8 @@ export class ModelProviderSaveCheckService {
     rows: ProviderRows;
     model: DueModel;
   }): Promise<boolean> {
-    const spellings = [model.modelId, standardIdOf(model.modelId), model.catalogueId];
+    const { modelId: written, catalogueId } = model;
+    const spellings = [written, standardIdOf(written), sameIdOf(written), catalogueId];
     const kept = await Promise.all(
       [...new Set(spellings)].map(async (modelId) => {
         const row = await this.findServingRow({ projectId, rows, modelId });

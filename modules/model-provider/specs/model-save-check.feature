@@ -50,7 +50,8 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
   @unit
   Scenario: A model is judged by what it is, however its id is written
     Given a model that was shut down
-    When something new names it with dots, with its provider's other name, or as a batch model
+    When something new names it with dots, with its provider's other name, with the day of its
+      release at Anthropic, or as a batch model
     Then the save is refused, and the answer names the model as it was written
     But an item that has the model already keeps it in any of those spellings
 

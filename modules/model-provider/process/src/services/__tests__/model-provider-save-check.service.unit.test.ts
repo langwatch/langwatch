@@ -2,6 +2,8 @@
  * @see modules/model-provider/specs/model-save-check.feature
  */
 import {
+  modelIdsThatLeftTheCatalogue,
+  modelIdsWithShutdownDate,
   type ModelProviderApi,
   type ModelProviderExecution,
   type ModelsToSave,
@@ -107,21 +109,44 @@ describe("ModelProviderSaveCheckService", () => {
   });
 
   /** @scenario A model is judged by what it is, however its id is written */
-  it.each(["anthropic/claude-opus-4.1", "anthropic/claude-opus-4-1", "openai/gpt-5:batch"])(
-    "refuses %s, by the id as it was written",
-    async (model) => {
-      await expect(check({ models: [model] })).rejects.toMatchObject({
-        code: "model_shut_down",
-        meta: { model },
-      });
-    },
-  );
+  it.each([
+    "anthropic/claude-opus-4.1",
+    "anthropic/claude-opus-4-1",
+    "anthropic/claude-opus-4",
+    "anthropic/claude-sonnet-4",
+    "anthropic/claude-sonnet-4-20250514",
+    "anthropic/claude-3.5-haiku",
+    "anthropic/claude-3.5-sonnet",
+    "anthropic/claude-3-5-sonnet",
+    "mistralai/mistral-large-2411",
+    "openai/gpt-5:batch",
+  ])("refuses %s, by the id as it was written", async (model) => {
+    await expect(check({ models: [model] })).rejects.toMatchObject({
+      code: "model_shut_down",
+      meta: { model },
+    });
+  });
+
+  /** @scenario A model is judged by what it is, however its id is written */
+  it("finds the date of every model that has one, by the id it is kept under", async () => {
+    vi.setSystemTime(new Date("2100-01-01T09:00:00Z"));
+    const allowed: string[] = [];
+    for (const model of [...modelIdsWithShutdownDate, ...modelIdsThatLeftTheCatalogue]) {
+      await check({ models: [model] }).then(
+        () => allowed.push(model),
+        () => undefined,
+      );
+    }
+
+    expect(allowed).toEqual([]);
+  });
 
   /** @scenario A model is judged by what it is, however its id is written */
   it.each([
     { saved: "anthropic/claude-opus-4-1", written: "anthropic/claude-opus-4.1" },
     { saved: "mistral/devstral-2512", written: "mistralai/devstral-2512" },
     { saved: "openai/gpt-5", written: "openai/gpt-5:batch" },
+    { saved: "anthropic/claude-sonnet-4-20250514", written: "anthropic/claude-sonnet-4" },
   ])("takes $written for the $saved an item already had", async ({ saved, written }) => {
     await expect(check({ models: [written], savedModels: [saved] })).resolves.toEqual([]);
   });
