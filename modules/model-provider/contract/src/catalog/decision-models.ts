@@ -254,7 +254,7 @@ export type LangWatchHostedModel = Readonly<{
  * config (INSTANT_EVAL_JUDGE_PRICING); re-take the averages when its version moves.
  */
 export const LANGWATCH_EVALS_LISTED_ROUTE_PRICING_VERSION = "2026-11-27.prod-1";
-export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2027-01-01.prod-8";
+export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2027-01-07.prod-9";
 
 /** Per 1M input tokens, output included: the average of what calls are charged. */
 const EVALS_LISTED_USD = 0.37;

@@ -36,7 +36,7 @@ const EVALS_USD = 0.37;
 const EVALS_PRICING_VERSION = "2026-11-27.prod-1";
 const JUDGE_USD_UNDER_8K = 0.35;
 const JUDGE_USD_FROM_8K = 0.2;
-const JUDGE_PRICING_VERSION = "2027-01-01.prod-8";
+const JUDGE_PRICING_VERSION = "2027-01-07.prod-9";
 
 const AT = Temporal.Instant.from("2026-12-01T00:00:00.000Z");
 
