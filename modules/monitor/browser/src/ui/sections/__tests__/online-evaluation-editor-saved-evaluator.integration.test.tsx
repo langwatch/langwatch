@@ -293,7 +293,11 @@ describe("given Specialised model on a new evaluation", () => {
     },
     {
       evaluator: WORKFLOW,
-      draft: { evaluatorType: "custom/workflow_7", workflowId: "workflow_7" },
+      draft: {
+        evaluatorType: "custom/workflow_7",
+        workflowId: "workflow_7",
+        evaluatorId: WORKFLOW.id,
+      },
     },
   ])("tests with $evaluator.name", async ({ evaluator, draft }) => {
     await openNew();

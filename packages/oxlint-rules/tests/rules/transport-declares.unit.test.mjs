@@ -449,6 +449,21 @@ describe("given a route whose handler asks the permission a body field needs", (
   });
 });
 
+describe("given a route that asks for a click before it spends", () => {
+  /** @scenario "A handler taking a producer its own route did not declare is reported at the field" */
+  it("accepts assertSpendingCovered from confirmsSpending and reports it otherwise", () => {
+    expect(
+      located(
+        '  .post("/widgets/make", "makeWidget")',
+        "  .confirmsSpending(makeSpends)",
+        "  .handle(async ({ app, assertSpendingCovered }) => app.makeWidget(assertSpendingCovered))",
+        '  .post("/widgets/own", "ownWidget")',
+        "  .handle(async ({ app, assertSpendingCovered }) => app.ownWidget(assertSpendingCovered))",
+      ),
+    ).toEqual([["rawContextField", "assertSpendingCovered", 7, 24]]);
+  });
+});
+
 describe("given a handler taking a producer its route did not declare", () => {
   /** @scenario "A handler taking a producer its own route did not declare is reported at the field" */
   it("reports raw without withRawBody, request on a bytes route and files without withMultipart", () => {

@@ -26,3 +26,16 @@ export {
   type MonitorSchedule,
   type MonitorTemplateSpanName,
 } from "./monitors-api.service";
+export type {
+  MonitorDatasetTest,
+  MonitorPreview,
+  MonitorTestJudge,
+  MonitorTestResult,
+  MonitorTestSpending,
+  MonitorTestSubject,
+  MonitorTestVerdict,
+  MonitorTestWindow,
+  PreviewMonitorBody,
+  TestMonitorBody,
+  TestMonitorOnDatasetBody,
+} from "./monitor-tests.types";

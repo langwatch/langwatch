@@ -326,6 +326,7 @@ export async function makeRequest(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
+  { signal }: { signal?: AbortSignal } = {},
 ): Promise<unknown> {
   const config = getConfig();
   const url = config.endpoint + path;
@@ -350,6 +351,7 @@ export async function makeRequest(
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...(signal ? { signal } : {}),
     crossOrigin: "drop-key",
   });
 

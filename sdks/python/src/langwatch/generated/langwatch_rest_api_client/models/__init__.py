@@ -9549,6 +9549,27 @@ from .post_api_monitors_estimate_response_200_type_1_issues_item import (
 from .post_api_monitors_estimate_response_200_type_1_issues_item_at import (
     PostApiMonitorsEstimateResponse200Type1IssuesItemAt,
 )
+from .post_api_monitors_preview_body import PostApiMonitorsPreviewBody
+from .post_api_monitors_preview_body_evaluator import PostApiMonitorsPreviewBodyEvaluator
+from .post_api_monitors_preview_body_evaluator_settings import PostApiMonitorsPreviewBodyEvaluatorSettings
+from .post_api_monitors_preview_body_level import PostApiMonitorsPreviewBodyLevel
+from .post_api_monitors_preview_body_preconditions_item import PostApiMonitorsPreviewBodyPreconditionsItem
+from .post_api_monitors_preview_body_preconditions_item_field_type_0 import (
+    PostApiMonitorsPreviewBodyPreconditionsItemFieldType0,
+)
+from .post_api_monitors_preview_body_preconditions_item_rule import PostApiMonitorsPreviewBodyPreconditionsItemRule
+from .post_api_monitors_preview_body_schedule_type_0 import PostApiMonitorsPreviewBodyScheduleType0
+from .post_api_monitors_preview_body_window_type_0 import PostApiMonitorsPreviewBodyWindowType0
+from .post_api_monitors_preview_body_window_type_1 import PostApiMonitorsPreviewBodyWindowType1
+from .post_api_monitors_preview_response_200 import PostApiMonitorsPreviewResponse200
+from .post_api_monitors_preview_response_200_traces_item import PostApiMonitorsPreviewResponse200TracesItem
+from .post_api_monitors_preview_response_200_traces_item_variables import (
+    PostApiMonitorsPreviewResponse200TracesItemVariables,
+)
+from .post_api_monitors_preview_response_200_window import PostApiMonitorsPreviewResponse200Window
+from .post_api_monitors_preview_response_402 import PostApiMonitorsPreviewResponse402
+from .post_api_monitors_preview_response_403 import PostApiMonitorsPreviewResponse403
+from .post_api_monitors_preview_response_404 import PostApiMonitorsPreviewResponse404
 from .post_api_monitors_response_201 import PostApiMonitorsResponse201
 from .post_api_monitors_response_201_end_rule_type_0 import PostApiMonitorsResponse201EndRuleType0
 from .post_api_monitors_response_201_execution_mode import PostApiMonitorsResponse201ExecutionMode
@@ -9599,6 +9620,49 @@ from .post_api_monitors_templates_apply_response_201 import PostApiMonitorsTempl
 from .post_api_monitors_templates_apply_response_201_created_item import (
     PostApiMonitorsTemplatesApplyResponse201CreatedItem,
 )
+from .post_api_monitors_test_body import PostApiMonitorsTestBody
+from .post_api_monitors_test_body_evaluator import PostApiMonitorsTestBodyEvaluator
+from .post_api_monitors_test_body_evaluator_settings import PostApiMonitorsTestBodyEvaluatorSettings
+from .post_api_monitors_test_body_level import PostApiMonitorsTestBodyLevel
+from .post_api_monitors_test_body_preconditions_item import PostApiMonitorsTestBodyPreconditionsItem
+from .post_api_monitors_test_body_preconditions_item_field_type_0 import (
+    PostApiMonitorsTestBodyPreconditionsItemFieldType0,
+)
+from .post_api_monitors_test_body_preconditions_item_rule import PostApiMonitorsTestBodyPreconditionsItemRule
+from .post_api_monitors_test_body_schedule_type_0 import PostApiMonitorsTestBodyScheduleType0
+from .post_api_monitors_test_body_window_type_0 import PostApiMonitorsTestBodyWindowType0
+from .post_api_monitors_test_body_window_type_1 import PostApiMonitorsTestBodyWindowType1
+from .post_api_monitors_test_dataset_body import PostApiMonitorsTestDatasetBody
+from .post_api_monitors_test_dataset_body_columns import PostApiMonitorsTestDatasetBodyColumns
+from .post_api_monitors_test_dataset_body_evaluator import PostApiMonitorsTestDatasetBodyEvaluator
+from .post_api_monitors_test_dataset_body_evaluator_settings import PostApiMonitorsTestDatasetBodyEvaluatorSettings
+from .post_api_monitors_test_dataset_response_200 import PostApiMonitorsTestDatasetResponse200
+from .post_api_monitors_test_dataset_response_200_agreement import PostApiMonitorsTestDatasetResponse200Agreement
+from .post_api_monitors_test_dataset_response_200_rows_item import PostApiMonitorsTestDatasetResponse200RowsItem
+from .post_api_monitors_test_dataset_response_200_rows_item_status import (
+    PostApiMonitorsTestDatasetResponse200RowsItemStatus,
+)
+from .post_api_monitors_test_dataset_response_200_rows_item_variables import (
+    PostApiMonitorsTestDatasetResponse200RowsItemVariables,
+)
+from .post_api_monitors_test_dataset_response_402 import PostApiMonitorsTestDatasetResponse402
+from .post_api_monitors_test_dataset_response_403 import PostApiMonitorsTestDatasetResponse403
+from .post_api_monitors_test_dataset_response_404 import PostApiMonitorsTestDatasetResponse404
+from .post_api_monitors_test_response_200 import PostApiMonitorsTestResponse200
+from .post_api_monitors_test_response_200_agreement import PostApiMonitorsTestResponse200Agreement
+from .post_api_monitors_test_response_200_traces_item import PostApiMonitorsTestResponse200TracesItem
+from .post_api_monitors_test_response_200_traces_item_previous_type_0 import (
+    PostApiMonitorsTestResponse200TracesItemPreviousType0,
+)
+from .post_api_monitors_test_response_200_traces_item_previous_type_0_status import (
+    PostApiMonitorsTestResponse200TracesItemPreviousType0Status,
+)
+from .post_api_monitors_test_response_200_traces_item_status import PostApiMonitorsTestResponse200TracesItemStatus
+from .post_api_monitors_test_response_200_traces_item_variables import PostApiMonitorsTestResponse200TracesItemVariables
+from .post_api_monitors_test_response_200_window import PostApiMonitorsTestResponse200Window
+from .post_api_monitors_test_response_402 import PostApiMonitorsTestResponse402
+from .post_api_monitors_test_response_403 import PostApiMonitorsTestResponse403
+from .post_api_monitors_test_response_404 import PostApiMonitorsTestResponse404
 from .post_api_optimization_by_workflow_id_by_version_id_body import PostApiOptimizationByWorkflowIdByVersionIdBody
 from .post_api_optimization_by_workflow_id_by_version_id_response_200 import (
     PostApiOptimizationByWorkflowIdByVersionIdResponse200,
@@ -17989,6 +18053,23 @@ __all__ = (
     "PostApiMonitorsEstimateResponse200Type1",
     "PostApiMonitorsEstimateResponse200Type1IssuesItem",
     "PostApiMonitorsEstimateResponse200Type1IssuesItemAt",
+    "PostApiMonitorsPreviewBody",
+    "PostApiMonitorsPreviewBodyEvaluator",
+    "PostApiMonitorsPreviewBodyEvaluatorSettings",
+    "PostApiMonitorsPreviewBodyLevel",
+    "PostApiMonitorsPreviewBodyPreconditionsItem",
+    "PostApiMonitorsPreviewBodyPreconditionsItemFieldType0",
+    "PostApiMonitorsPreviewBodyPreconditionsItemRule",
+    "PostApiMonitorsPreviewBodyScheduleType0",
+    "PostApiMonitorsPreviewBodyWindowType0",
+    "PostApiMonitorsPreviewBodyWindowType1",
+    "PostApiMonitorsPreviewResponse200",
+    "PostApiMonitorsPreviewResponse200TracesItem",
+    "PostApiMonitorsPreviewResponse200TracesItemVariables",
+    "PostApiMonitorsPreviewResponse200Window",
+    "PostApiMonitorsPreviewResponse402",
+    "PostApiMonitorsPreviewResponse403",
+    "PostApiMonitorsPreviewResponse404",
     "PostApiMonitorsResponse201",
     "PostApiMonitorsResponse201EndRuleType0",
     "PostApiMonitorsResponse201ExecutionMode",
@@ -18013,6 +18094,39 @@ __all__ = (
     "PostApiMonitorsTemplatesApplyBodyTemplatesItem",
     "PostApiMonitorsTemplatesApplyResponse201",
     "PostApiMonitorsTemplatesApplyResponse201CreatedItem",
+    "PostApiMonitorsTestBody",
+    "PostApiMonitorsTestBodyEvaluator",
+    "PostApiMonitorsTestBodyEvaluatorSettings",
+    "PostApiMonitorsTestBodyLevel",
+    "PostApiMonitorsTestBodyPreconditionsItem",
+    "PostApiMonitorsTestBodyPreconditionsItemFieldType0",
+    "PostApiMonitorsTestBodyPreconditionsItemRule",
+    "PostApiMonitorsTestBodyScheduleType0",
+    "PostApiMonitorsTestBodyWindowType0",
+    "PostApiMonitorsTestBodyWindowType1",
+    "PostApiMonitorsTestDatasetBody",
+    "PostApiMonitorsTestDatasetBodyColumns",
+    "PostApiMonitorsTestDatasetBodyEvaluator",
+    "PostApiMonitorsTestDatasetBodyEvaluatorSettings",
+    "PostApiMonitorsTestDatasetResponse200",
+    "PostApiMonitorsTestDatasetResponse200Agreement",
+    "PostApiMonitorsTestDatasetResponse200RowsItem",
+    "PostApiMonitorsTestDatasetResponse200RowsItemStatus",
+    "PostApiMonitorsTestDatasetResponse200RowsItemVariables",
+    "PostApiMonitorsTestDatasetResponse402",
+    "PostApiMonitorsTestDatasetResponse403",
+    "PostApiMonitorsTestDatasetResponse404",
+    "PostApiMonitorsTestResponse200",
+    "PostApiMonitorsTestResponse200Agreement",
+    "PostApiMonitorsTestResponse200TracesItem",
+    "PostApiMonitorsTestResponse200TracesItemPreviousType0",
+    "PostApiMonitorsTestResponse200TracesItemPreviousType0Status",
+    "PostApiMonitorsTestResponse200TracesItemStatus",
+    "PostApiMonitorsTestResponse200TracesItemVariables",
+    "PostApiMonitorsTestResponse200Window",
+    "PostApiMonitorsTestResponse402",
+    "PostApiMonitorsTestResponse403",
+    "PostApiMonitorsTestResponse404",
     "PostApiOptimizationByWorkflowIdByVersionIdBody",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200Error",

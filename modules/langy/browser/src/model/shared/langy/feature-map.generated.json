@@ -302,6 +302,8 @@
                 "monitor templates",
                 "monitor apply-template",
                 "monitor check-query",
+                "monitor preview",
+                "monitor test",
                 "monitor create",
                 "monitor update",
                 "monitor delete"
@@ -315,6 +317,8 @@
                 "monitor templates": "langwatch monitor templates -o json",
                 "monitor apply-template": "langwatch monitor apply-template <templateId>",
                 "monitor check-query": "langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id> -o json",
+                "monitor preview": "langwatch monitor preview <id> -o json",
+                "monitor test": "langwatch monitor test <id> --limit-usd <usd> -o json",
                 "monitor create": "langwatch monitor create \"Request solved\" --evaluator-id <id> --level conversation --query-file conversations.sql",
                 "monitor update": "langwatch monitor update <id> --enabled false",
                 "monitor delete": "langwatch monitor delete <id>"
@@ -331,6 +335,8 @@
                 "platform_list_monitor_templates",
                 "platform_apply_monitor_template",
                 "platform_check_monitor_query",
+                "platform_preview_monitor",
+                "platform_test_monitor",
                 "platform_create_monitor",
                 "platform_update_monitor",
                 "platform_delete_monitor"

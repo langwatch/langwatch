@@ -12,7 +12,9 @@ export type ResolvedEvaluatorVersion = {
 };
 
 /** The engine and version number of the evaluator version the monitor read. */
-export function resolvedVersionOf(monitor: MonitorWithEvaluator): ResolvedEvaluatorVersion {
+export function resolvedVersionOf(
+  monitor: Pick<MonitorWithEvaluator, "evaluator" | "checkType" | "parameters">,
+): ResolvedEvaluatorVersion {
   const { evaluator } = monitor;
   // A monitor with no evaluator row reads as a built-in evaluator on its own check type.
   const reading = readEvaluatorEngine({

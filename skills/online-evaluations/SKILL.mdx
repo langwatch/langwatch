@@ -12,7 +12,7 @@ import PlanLimits from "../_shared/plan-limits.mdx";
 
 # Set Up Online Evaluations and Guardrails
 
-**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `monitor preview`, `monitor test`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results`, `platform_preview_monitor` and `platform_test_monitor` need `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `platform_preview_monitor`, `platform_test_monitor`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
 
 Online evaluations apply reusable evaluators to production traffic:
 
@@ -21,7 +21,7 @@ Online evaluations apply reusable evaluators to production traffic:
 
 ## Hand Off Batch Testing Requests
 
-If the user wants to test a dataset, compare prompts or models, benchmark, or create a CI quality gate, this is the wrong workflow.
+If the user wants to test their agent or a prompt on a dataset, compare prompts or models, benchmark, or create a CI quality gate, this is the wrong workflow. Trying the judge of an online evaluation on a dataset belongs here: see the test step below.
 
 1. If the `experiments` skill is available, load it and follow it now.
 2. Otherwise, tell the user to install it with:
@@ -129,7 +129,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
    ```
 
-   To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
+   To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
 
 4. **Say what it costs.** Run the same check with the `--sample` you will create with. Tell the user the `costPerDayUsd` it answers before you create, enable, or raise the cost of an online evaluation that is on. When `calls.isAtLeast` is true, say it costs at least that. When it is null or there is no estimate, say in the chat that the cost is not known, and never guess one. The price is for the newest version of the evaluator, so for an online evaluation that runs a deploy label (`evaluatorLabel`), or that names its own model in `parameters`, say that the cost is not known. Another level, query, evaluator or sample is another cost: check again.
 
@@ -137,7 +137,18 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
    ```
 
-5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+5. **Try it.** `preview` lists the traces the query picks, at no cost. `test` judges them and answers each verdict and the cost. The judge calls are paid: ask the user for the amount before you pass `--limit-usd`, and never fill it in yourself. Pass the `--only-when` of the check to both, or matches the evaluation would skip are judged and paid.
+
+   ```bash
+   langwatch monitor preview --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
+   ```
+
+   To change a saved online evaluation, name it: `langwatch monitor test <monitorId>` with the changed flags. Each answer then has the `previous` one beside it and `agreement` counts the same ones. To judge a dataset, add `--dataset <id> --column <variable>=<column> --expected <column>`.
+
+   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow, custom code, the organization's own decision model or a model with no known price: tell the user it is unknown, not zero, and that only `--limit` caps such a run. When `unknownCostCalls` is above 0 beside a total, say "at least" that amount and how many calls have no known cost. When `hasLateCosts` is true, say "at least" too: a call was still running and its cost comes later. The limit cannot stop a topic evaluation, which groups up to 100 texts in one go: say so before you test one. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
+
+6. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
 
    ```bash
    langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
@@ -145,7 +156,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
 
    Tell the user what `scope` in the answer says it judges.
 
-6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+7. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \
@@ -242,5 +253,6 @@ If the LangWatch MCP server is connected, `platform_get_monitor_results` reads t
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
 - Do not save a query you have not checked with `langwatch monitor check-query`.
+- Do not repeat a `monitor test` that failed or timed out without asking: each run is paid.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.

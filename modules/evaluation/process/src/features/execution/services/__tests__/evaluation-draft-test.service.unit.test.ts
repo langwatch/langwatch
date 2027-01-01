@@ -288,6 +288,7 @@ function harness({
   const costs: EvaluationCostRecord[] = [];
   const topics = MemoryEvaluationTopicsChannel.create();
   const service = EvaluationDraftTestService.create({
+    stored: createApiFixture({}, "stored verdicts"),
     examples: taughtJudge().examples,
     flag: { isOn: async () => flag },
     monitors,

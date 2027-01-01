@@ -13,14 +13,17 @@ import { createDatasetSchema, datasetColumnDefinitionSchema } from "./schemas/cr
 import {
   MONITOR_DAILY_CAP_DESCRIPTION,
   MONITOR_EVALUATOR_LABEL_DESCRIPTION,
+  MONITOR_PAID_RUN_DESCRIPTION,
   MONITOR_PRECONDITIONS_DESCRIPTION,
   MONITOR_QUERY_DESCRIPTION,
   MONITOR_UPDATE_END_RULE_DESCRIPTION,
   MONITOR_UPDATE_SCHEDULE_DESCRIPTION,
   monitorEndRuleInputSchema,
   monitorLevelSchema,
+  monitorPreviewFields,
   monitorPreconditionsInputSchema,
   monitorScheduleInputSchema,
+  monitorTestFields,
 } from "./schemas/monitors.ts";
 import { runExperimentSchema } from "./schemas/run-experiment.ts";
 import {
@@ -2526,6 +2529,28 @@ function registerMonitorTools(server: McpServer): void {
       requireApiKey();
       const { handleGetMonitorResults } = await import("./tools/get-monitor-results.ts");
       return handleGetMonitorResults(params);
+    }),
+  );
+
+  server.tool(
+    "platform_preview_monitor",
+    "List the newest traces an online evaluation picks, with the variables its evaluator would read: a saved one, a saved one with changes, or a query that is not saved. Runs no judge, costs nothing and saves nothing.",
+    monitorPreviewFields,
+    withToolLogging("platform_preview_monitor", async (params) => {
+      requireApiKey();
+      const { handlePreviewMonitor } = await import("./tools/test-monitor.ts");
+      return handlePreviewMonitor(params);
+    }),
+  );
+
+  server.tool(
+    "platform_test_monitor",
+    `Judge the newest of your traces an online evaluation picks, before it is saved or turned on, and answer each verdict and what it cost. With monitorId, each verdict is compared with the result that evaluation stored. With datasetId, judge a dataset and compare with its expected answers. Preview your traces first with platform_preview_monitor. Stores no result. ${MONITOR_PAID_RUN_DESCRIPTION}`,
+    monitorTestFields,
+    withToolLogging("platform_test_monitor", async (params, extra) => {
+      requireApiKey();
+      const { handleTestMonitor } = await import("./tools/test-monitor.ts");
+      return handleTestMonitor(params, extra.signal);
     }),
   );
 

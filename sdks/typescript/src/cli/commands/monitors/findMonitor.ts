@@ -12,6 +12,8 @@ export interface MonitorRow {
   id: string;
   name: string;
   slug: string;
+  /** The type of its evaluator, which says whether it judges or groups into topics. */
+  checkType?: string;
 }
 
 // Same shape the platform sends, with only the message replaced. A plain Error would be

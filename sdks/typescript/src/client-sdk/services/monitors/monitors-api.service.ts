@@ -6,6 +6,15 @@ import { scopedApiKey } from "@/internal/credentialContext";
 import { resolveEndpoint } from "@/internal/endpoint";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
+import type {
+  MonitorDatasetTest,
+  MonitorPreview,
+  MonitorTestResult,
+  PreviewMonitorBody,
+  TestMonitorBody,
+  TestMonitorOnDatasetBody,
+} from "./monitor-tests.types";
+
 /** The levels an online evaluation runs at; `thread` is the older name of `conversation`. */
 export type MonitorLevel = "trace" | "conversation" | "thread" | "batch";
 
@@ -419,6 +428,33 @@ export class MonitorsApiService {
   /** Counts what a draft matches a day and what judging it costs. */
   async estimate(body: EstimateMonitorBody): Promise<MonitorEstimate> {
     return this.request<MonitorEstimate>("/api/v1/monitors/estimate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** The traces a saved evaluation or a query picks. Runs no judge. */
+  async preview(body: PreviewMonitorBody): Promise<MonitorPreview> {
+    return this.request<MonitorPreview>("/api/v1/monitors/preview-traces", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  /**
+   * Judges matching traces and stores no result; with `monitorId` beside the stored results.
+   * Paid: a repeated call is a new paid run.
+   */
+  async test(body: TestMonitorBody): Promise<MonitorTestResult> {
+    return this.request<MonitorTestResult>("/api/v1/monitors/test", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** Judges a dataset's rows beside their expected answers. Paid, as `test` is. */
+  async testOnDataset(body: TestMonitorOnDatasetBody): Promise<MonitorDatasetTest> {
+    return this.request<MonitorDatasetTest>("/api/v1/monitors/test/dataset", {
       method: "POST",
       body: JSON.stringify(body),
     });

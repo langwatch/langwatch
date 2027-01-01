@@ -18,6 +18,7 @@ export * from "./evaluation.queries.ts";
 export * from "./evaluation.api.ts";
 export * from "./evaluation-rest.schemas.ts";
 export * from "./evaluation-trpc.schemas.ts";
+export * from "./online-evaluation-test-rest.ts";
 export * from "./evaluation-inputs-preview.ts";
 export * from "./evaluation.trpc.ts";
 export * from "./evaluation-review.schemas.ts";

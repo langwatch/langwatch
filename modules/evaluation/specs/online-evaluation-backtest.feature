@@ -62,7 +62,7 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
   @unit
   Scenario: A topic clustering draft cannot be backtested on a dataset
     When the member backtests a topic clustering draft on a dataset
-    Then the backtest is refused with online_evaluation_backtest_topics_unsupported
+    Then the backtest is refused with online_evaluation_test_topics_unsupported
     And the dataset is not read
 
   @unit
@@ -105,13 +105,13 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
   @unit
   Scenario: A dataset the project does not have is refused by name
     When the member backtests the draft on a dataset that is missing or archived
-    Then the backtest is refused with online_evaluation_backtest_dataset_not_found
+    Then the backtest is refused with online_evaluation_test_dataset_not_found
     And no evaluator runs
 
   @unit
   Scenario: A column the dataset does not have is refused by name
     When the member points a variable or the expected answer at a column the dataset does not have
-    Then the backtest is refused with online_evaluation_backtest_column_missing
+    Then the backtest is refused with online_evaluation_test_column_missing
     And no evaluator runs
 
   @unit
@@ -242,7 +242,7 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
   @unit
   Scenario: A topic clustering draft cannot be backtested on past traces
     When the member backtests a topic clustering draft on past traces
-    Then the backtest is refused with online_evaluation_backtest_topics_unsupported
+    Then the backtest is refused with online_evaluation_test_topics_unsupported
     And no trace is read
 
   @unit

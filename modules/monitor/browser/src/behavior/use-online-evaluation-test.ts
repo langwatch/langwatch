@@ -84,17 +84,18 @@ export function judgeTestDraftOf({
   evaluatorId,
 }: Readonly<{ write: JudgeWrite; evaluatorId?: string | undefined }>) {
   const read = write.type === "code" ? readCodeOf(write.config) : undefined;
-  const isSavedJudge = evaluatorId !== undefined && isLlmJudgeEvaluator(write.evaluatorType);
+  const isRead =
+    write.evaluatorType.startsWith("custom/") || isLlmJudgeEvaluator(write.evaluatorType);
   return {
     evaluatorType: write.evaluatorType,
     settings: write.settings,
     engine: write.engine,
     ...(read?.success ? { code: read.data } : {}),
-    ...(isSavedJudge ? { evaluatorId } : {}),
+    ...(evaluatorId !== undefined && isRead ? { evaluatorId } : {}),
   } satisfies EvaluatorTestInput["draft"];
 }
 
-/** The unsaved evaluation as a test or a backtest hands it to the evaluation module. */
+/** The unsaved evaluation as a test hands it to the evaluation module. */
 export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft"] {
   const { statement, write, level = "trace" } = input;
   const schedule = level === "batch" ? input.schedule : undefined;
@@ -170,6 +171,7 @@ function runKeyOf({ draft, reads }: Readonly<{ draft: Draft; reads: TestReads }>
 function draftKeyOf(draft: Draft): string {
   const { statement, write, level = "trace", schedule, preconditions, examplesOf } = draft;
   return JSON.stringify({
+    evaluatorId: draft.evaluatorId,
     preconditions,
     examplesOf,
     statement: statement.trim(),

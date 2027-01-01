@@ -10,6 +10,7 @@ import {
   type RestoreEvaluatorVersionInput,
 } from "@langwatch/evaluator-contract";
 import type { MonitorApi, MonitorRunningEvaluator } from "@langwatch/monitor-contract";
+import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
@@ -20,6 +21,7 @@ type EvaluatorSpendingServiceOptions = Readonly<{
   versions: Pick<EvaluatorVersionService, "resolve" | "atLabelOrLatest" | "summaries">;
   engines: Pick<EvaluatorEngineService, "forSave">;
   monitors: Pick<MonitorApi, "findRunningByEvaluator">;
+  workflows: Pick<WorkflowApi, "findWorkflowFlags">;
 }>;
 
 /** An evaluator as a save would leave it, whose settings are read as sent. */
@@ -127,7 +129,13 @@ export class EvaluatorSpendingService {
       type === "workflow" &&
       (workflowId !== before.workflowId ||
         workflowVersionId !== (before.workflowVersionId ?? null));
-    const runsOn = { type, config, engine, workflowId, workflowVersionId };
+    const runsOn = {
+      type,
+      config,
+      engine,
+      workflowId,
+      workflowVersionId: workflowVersionId ?? (await this.publishedVersionOf(after)),
+    };
     const preview = { name, settings, added, isAnotherWorkflowVersion, runsOn };
     const costsMore =
       paidSettingsChangeWords(settings).length > 0 ||
@@ -144,6 +152,16 @@ export class EvaluatorSpendingService {
       ...preview,
       running: running.filter(isReached).map(({ id, name: called }) => ({ id, name: called })),
     };
+  }
+
+  /** The version a workflow evaluator that follows its workflow runs now; null for any other. */
+  private async publishedVersionOf({
+    projectId,
+    workflowId,
+  }: Pick<Evaluator, "projectId" | "workflowId">): Promise<string | null> {
+    if (!workflowId) return null;
+    const flags = await this.options.workflows.findWorkflowFlags({ workflowId, projectId });
+    return flags?.publishedId ?? null;
   }
 
   /** A label that points at no version runs the newest one, as no label does. */

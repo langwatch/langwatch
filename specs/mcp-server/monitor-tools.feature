@@ -196,6 +196,83 @@ Feature: MCP online evaluation tools
     Then each line has the result, runs and cost of the last 7 days
 
   @unit
+  Scenario: Agent previews the traces an online evaluation picks
+    When the agent calls platform_preview_monitor with an id or a query
+    Then the answer lists the newest traces with the variables the evaluator would read
+    And it names the tool that tests them
+
+  @unit
+  Scenario: Agent previews with conditions no checked match meets
+    Given conditions that none of the newest 200 matches meets, and older matches
+    When the agent calls platform_preview_monitor
+    Then the answer says how many matches were checked, and not that the query matched nothing
+
+  @unit
+  Scenario: Agent tests an online evaluation under a spending limit
+    When the agent calls platform_test_monitor with a query, an evaluator and limitUsd
+    Then the answer has each verdict and what the calls cost beside the limit
+
+  @unit
+  Scenario: Agent tests an online evaluation whose last call was still running
+    When the agent calls platform_test_monitor and the request ends before one call answers
+    Then the total is shown as "at least", because that call's cost is recorded later
+
+  @unit
+  Scenario: Agent tests traces the query no longer matches
+    Given a topic evaluation that groups the window and answers no row for them
+    When the agent calls platform_test_monitor
+    Then the answer still has what the calls cost
+
+  @unit
+  Scenario: Agent tests with a key that hides content
+    Given an API key that may not read captured content
+    When the agent previews or tests an online evaluation
+    Then the answer says the variables show no hidden text, and that the judge did not read it
+    And a test on a dataset says neither
+
+  @unit
+  Scenario: Agent previews a query that matches nothing
+    When the agent calls platform_preview_monitor or platform_test_monitor and no trace matches
+    Then the answer says nothing was judged, and to raise days or check the query
+
+  @unit
+  Scenario: Agent tests with the conditions a match must also meet
+    When the agent previews or tests with preconditions
+    Then they are sent, so a match that does not meet them is not judged
+    And at level batch the call is refused, and says to put the condition in the query
+
+  @unit
+  Scenario: Agent stops a paid run
+    When the agent cancels platform_test_monitor
+    Then the request to the platform is closed, so no new judge call starts
+
+  @unit
+  Scenario: Agent tests an evaluator whose cost cannot be read
+    Given a workflow evaluator that answers no cost
+    When the agent calls platform_test_monitor
+    Then the answer says the cost is unknown, not zero, and that the limit cannot stop such calls
+
+  @unit
+  Scenario: The paid tools tell the agent not to repeat a call that was lost
+    When the agent lists the tools
+    Then platform_test_monitor says that a second call is a new paid run
+
+  @unit
+  Scenario: Agent tests a saved online evaluation beside its stored results
+    When the agent calls platform_test_monitor with an id
+    Then each verdict is beside the stored one, and the answer counts the matches
+
+  @unit
+  Scenario: Agent tests a judge on a dataset
+    When the agent calls platform_test_monitor with a dataset and its columns
+    Then each verdict is beside the expected answer, and the answer counts the matches
+
+  @unit
+  Scenario: Agent mixes trace and dataset fields in a test
+    When the agent calls platform_test_monitor with a dataset and days
+    Then it is refused, naming the field, before any judge call
+
+  @unit
   Scenario: Agent creates an evaluator with the answers that fail
     When the agent calls platform_create_evaluator with failOn
     Then the platform receives it

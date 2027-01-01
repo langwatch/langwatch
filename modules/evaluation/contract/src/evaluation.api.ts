@@ -98,6 +98,14 @@ import type {
   OnlineEvaluationBackfillStopInput,
 } from "./online-evaluation-backfill.ts";
 import type {
+  OnlineEvaluationRestDatasetTestInput,
+  OnlineEvaluationRestDatasetTestResult,
+  OnlineEvaluationRestPreview,
+  OnlineEvaluationRestPreviewInput,
+  OnlineEvaluationRestTestInput,
+  OnlineEvaluationRestTestResult,
+} from "./online-evaluation-test-rest.ts";
+import type {
   StoredErrorLeftoversPage,
   StoredErrorLeftoversQuery,
 } from "./stored-error-leftovers.ts";
@@ -106,6 +114,43 @@ import type {
 export type OnlineEvaluationReader =
   | Readonly<{ id: string }>
   | Readonly<{ credential: RestProjectCredentialPrincipal }>;
+
+/** A paid run asked for over a key, before anything of it runs. */
+export type OnlineEvaluationTestSpendingRequest = Readonly<{
+  projectId: string;
+  input: OnlineEvaluationRestTestInput | OnlineEvaluationRestDatasetTestInput;
+}>;
+
+/** What a paid run judges with, how much of it, and the most it may spend. */
+export type OnlineEvaluationPaidTest = Readonly<{
+  isPaid: true;
+  subject: "online evaluation" | "evaluator";
+  name: string;
+  /** The most it judges, in words: `10 traces`. */
+  most: string;
+  limitUsd: number;
+  /**
+   * False where LangWatch cannot read what a call costs, so the limit cannot stop the run: a
+   * workflow, custom code, the organization's own decision model, a model with no known price.
+   */
+  isCostReadable: boolean;
+  /** One grouping of a window into topics, which has no estimate the limit could stop it by. */
+  groupsTopics: boolean;
+  /** What it judges with and the traces it reads, for a yes to cover; no card shows it. */
+  runsOn: Readonly<Record<string, unknown>>;
+}>;
+
+export type OnlineEvaluationTestStart = OnlineEvaluationPaidTest | Readonly<{ isPaid: false }>;
+
+/** One request of an API key that tests an online evaluation; the signal ends when it hangs up. */
+export type OnlineEvaluationKeyRequest<Input> = Readonly<{
+  projectId: string;
+  input: Input;
+  by: Extract<OnlineEvaluationReader, { credential: unknown }>;
+  signal?: AbortSignal | undefined;
+  /** Told what a paid run starts before anything is read or judged; a throw stops it. */
+  onStart?: ((start: OnlineEvaluationTestStart) => void) | undefined;
+}>;
 
 /** The complete callable Evaluation capability shared by process peers. */
 export interface EvaluationApi {
@@ -149,6 +194,29 @@ export interface EvaluationApi {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview>;
+  /** The traces a saved evaluation or a query picks, as the API key; no judge runs. */
+  previewOnlineEvaluationForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestPreviewInput>,
+  ): Promise<OnlineEvaluationRestPreview>;
+  /**
+   * What a paid run over a key would start, for the yes Langy asks first, or that it costs
+   * nothing. Refuses what the run itself would refuse, and judges nothing.
+   */
+  previewKeyTestSpending(
+    request: OnlineEvaluationTestSpendingRequest,
+  ): Promise<OnlineEvaluationTestStart>;
+  /**
+   * Test it as an API key: the page's run under a spending limit, with what it cost, each answer
+   * beside the one a saved evaluation stored. Refused without a limit when the evaluator can cost
+   * money, and while a budget blocks.
+   */
+  testOnlineEvaluationForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestTestInput>,
+  ): Promise<OnlineEvaluationRestTestResult>;
+  /** The same on a dataset's first rows, beside the expected answers. */
+  testOnlineEvaluationOnDatasetForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestDatasetTestInput>,
+  ): Promise<OnlineEvaluationRestDatasetTestResult>;
   /** Nudges the evaluator runtime ahead of a run. */
   warmupEvaluators(input: WarmupEvaluatorsInput): Promise<EvaluationWarmup>;
   executeForTrace(input: ExecuteEvaluationCommand): Promise<EvaluationExecutionResult>;
