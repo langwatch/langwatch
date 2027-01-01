@@ -488,10 +488,7 @@ export class ScenarioPrefetchCompletionService {
           ? { privateEndpointsHeaders: { ...input.privateEndpointsHeaders } }
           : {}),
       },
-      telemetry: {
-        endpoint: this.options.config.langwatchEndpoint,
-        apiKey: runKey,
-      },
+      telemetry: { endpoint: this.options.config.langwatchEndpoint, apiKey: runKey },
       // The names, not the params: the caller that queues the run records
       // which models it ran on, and reads them back off the run a month later.
       resolvedModels: { simulatorModel: models.simulator, judgeModel: models.judge },
