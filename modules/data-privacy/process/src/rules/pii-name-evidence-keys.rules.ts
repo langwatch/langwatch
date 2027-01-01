@@ -46,6 +46,22 @@ export type Reading = Readonly<{
 
 export type Cues = Readonly<{ nearest: CueKind; second: CueKind }>;
 
+const LABEL_GAP = /^\s*[:=]\s*$/;
+
+/**
+ * A field label in capitals, the "AGE" of "NAME: JOHN DOE AGE: 42": it starts the next field, so
+ * it is no neighbour of the name before it and no part of its row of capitals.
+ */
+export function isFieldLabel({
+  tokens,
+  at,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+}): boolean {
+  return tokens[at]?.shape === "capitals" && LABEL_GAP.test(tokens[at + 1]?.gap ?? "");
+}
+
 /** The kind of the word beside another, "_" for none, with a mark for small letters and commas. */
 function neighbourOf({
   token,
@@ -94,10 +110,15 @@ export function evidenceOf({
   const isLast =
     isShortSurname({ word: token, first: previous }) &&
     isSentenceEnd({ before: token, first: previous, gap: next?.gap ?? "" });
-  const right = isLast ? "_" : neighbourOf({ token: next, gap: next?.gap });
+  const right =
+    isLast || isFieldLabel({ tokens, at: at + 1 })
+      ? "_"
+      : neighbourOf({ token: next, gap: next?.gap });
   const farLeft = left === "_" ? "_" : neighbourOf({ token: tokens[at - 2], gap: previous?.gap });
   const farRight =
-    right === "_" ? "_" : neighbourOf({ token: tokens[at + 2], gap: tokens[at + 2]?.gap });
+    right === "_" || isFieldLabel({ tokens, at: at + 2 })
+      ? "_"
+      : neighbourOf({ token: tokens[at + 2], gap: tokens[at + 2]?.gap });
   const after = text[token.end] ?? "";
   const evidence = [
     "word",

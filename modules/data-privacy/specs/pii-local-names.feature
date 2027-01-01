@@ -58,6 +58,15 @@ Feature: Finding names and places inside the process
     And one name alone stays under the name of a file, a host, a tool, an app or a project, in Hindi too, but a full name there is found
 
   @unit
+  Scenario: A full name in capitals after a name label is hidden whole
+    Given form text with a label such as "NAME:", "SURNAME:" or "PATIENT:"
+    When the name after it is written in capitals and its surname is a common word or an abbreviation
+    Then the whole name is hidden, as in "NAME: JOHN DOE"
+    And the next field on the same line does not keep the surname readable, as in "NAME: JOHN DOE AGE: 42"
+    And capitals that are no name stay readable, such as "FIELD" in a sentence about form fields
+    And the check does not get slower on long texts
+
+  @unit
   Scenario: Ordinary words with a capital stay readable
     Given text with weekdays, products, headings, field names or a stack trace, and no name
     When the process looks for names and places

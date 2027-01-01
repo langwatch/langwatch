@@ -15,6 +15,7 @@ import {
 import {
   type Cues,
   evidenceOf,
+  isFieldLabel,
   NO_RUN,
   type Reading,
   COUNTRY_CODES,
@@ -56,7 +57,7 @@ export function nameEvidenceIn({
     else smallCue = "no name";
     const canBeName = token.shape === "small" ? smallCue !== "no name" : isWrittenAsName(token);
     if (!canBeName || isNoName({ text, tokens, at, token, place })) return;
-    if (isOrdinaryInCapitals({ tokens, at })) return;
+    if (isOrdinaryInCapitals({ tokens, at }) && !isInLabelledName({ tokens, at })) return;
     const runCue = smallCue === "no name" ? runCueOf({ reading, at }) : smallCue;
     if (isKnownOtherwise({ reading, at, runCue })) return;
     words.push({ token, evidence: evidenceOf({ reading, at, key: place.key, cues, runCue }) });
@@ -119,6 +120,66 @@ function isOrdinaryInCapitals({
   if (!token || !(isOrdinaryWord({ tokens, at }) || isSmallLetter({ tokens, at }))) return false;
   if (isReadInCapitals({ tokens, at })) return false;
   return !REGION_CODES.has(token.word) || isSmallWordNotState({ tokens, at });
+}
+
+const LONGEST_LABELLED_NAME = 6;
+const LABEL_GAP = /^\s*[:=]\s*$/;
+
+/** Small words inside a surname, as in "van der Berg" and "de la Cruz": no boundary. */
+const NAME_PARTICLES: ReadonlySet<string> = new Set(
+  (
+    "van von der den het de del della dello di da do dos das du des la las los le lo zu zur zum " +
+    "ter ten te t bin ibn el al"
+  ).split(" "),
+);
+
+/** Cues of a word that stands beside a name and is none, so the name ends before it. */
+const BOUNDARY_CUES: ReadonlySet<CueKind> = new Set([
+  "title",
+  "greeting",
+  "named",
+  "speech",
+  "place",
+  "article",
+  "calendar",
+  "term",
+  "company",
+]);
+
+/**
+ * A word that ends the name after a label: the "IS" of "NAME: JOHN IS INVALID" and the "IN" of
+ * "NAME: JOHN IN THE FIELD" are grammar, not part of the name, and no ordinary word after them
+ * is read as the name either. A word some list holds as a name is no boundary: the "SON" of
+ * "NAME: JOHN SON" is a surname, though "son" is a form of "to be" elsewhere.
+ */
+function isNameBoundary(token: NameToken): boolean {
+  if (token.kind !== "o" || NAME_PARTICLES.has(token.lower)) return false;
+  return BE.test(token.lower) || BOUNDARY_CUES.has(token.cue);
+}
+
+/**
+ * A word of the name after a form label, "NAME: JOHN DOE": the label says a name follows, so a
+ * surname that is also an ordinary word or an abbreviation is read there, though capitals alone
+ * would keep it. The walk back is bounded, so long texts stay as fast. A word the next label
+ * follows ("... DOE ADDRESS: ...") is that label, not part of the name.
+ */
+function isInLabelledName({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const token = tokens[at];
+  if (!token || token.shape !== "capitals") return false;
+  if (LABEL_GAP.test(tokens[at + 1]?.gap ?? "")) return false;
+  let first = at;
+  while (
+    first > 0 &&
+    at - first < LONGEST_LABELLED_NAME &&
+    tokens[first]?.gap === " " &&
+    tokens[first - 1]?.shape === "capitals"
+  ) {
+    first -= 1;
+  }
+  const label = tokens[first - 1];
+  if (!label || label.cue !== "named" || !LABEL_GAP.test(tokens[first]?.gap ?? "")) return false;
+  if (tokens.slice(first, at + 1).some(isNameBoundary)) return false;
+  return tokens.slice(first, at).some(({ kind }) => "GSg".includes(kind)) || first === at;
 }
 
 /** A word in capitals that is still read: beside a name, in an address or a place, a number. */
@@ -301,7 +362,14 @@ function runsOf(tokens: readonly NameToken[]): Run[] {
   let first = 0;
   while (first < tokens.length) {
     let end = first;
-    while (isInRun({ token: tokens[end], isFirst: end === first })) end += 1;
+    while (
+      isInRun({
+        token: tokens[end],
+        isFirst: end === first,
+        isLabel: isFieldLabel({ tokens, at: end }),
+      })
+    )
+      end += 1;
     const members = tokens.slice(first, end);
     const ordinary = members.filter(({ kind }) => kind === "o").length;
     const hasName = members.some((word) => !isDateOrProduct(word) && "GSg".includes(word.kind));
@@ -318,8 +386,18 @@ function runsOf(tokens: readonly NameToken[]): Run[] {
   return runs;
 }
 
-function isInRun({ token, isFirst }: { token: NameToken | undefined; isFirst: boolean }): boolean {
+function isInRun({
+  token,
+  isFirst,
+  isLabel,
+}: {
+  token: NameToken | undefined;
+  isFirst: boolean;
+  isLabel: boolean;
+}): boolean {
   if (!token || ["small", "uncased", "number", "inner-capital"].includes(token.shape)) return false;
+  // The next field's label starts its own row: "NAME: JOHN DOE AGE: 42".
+  if (isLabel && !isFirst) return false;
   return isFirst || RUN_GAP.test(token.gap);
 }
 
