@@ -51,9 +51,9 @@ const STORED = {
 };
 
 const PEOPLE = {
-  disposition: "restrict",
+  disposition: "restrict" as const,
   audience: { ...EMPTY_AUDIENCE, groupIds: ["group-people"] },
-} as const;
+};
 
 const restricting = (patterns: readonly string[]): ResolvedDataPrivacy => ({
   ...PLATFORM_DEFAULT_DATA_PRIVACY,
