@@ -576,21 +576,22 @@ func (h *Handler) check(c *call, dir Direction, body []byte) *refusal {
 		}
 		return &refuseUnscannable
 	}
-	return h.checkTexts(c, dir, p.texts)
+	return h.checkTexts(c, ScanInput{Direction: dir, Texts: p.texts})
 }
 
 // checkTexts sends the texts to the scanner and maps a deny to a refusal.
-func (h *Handler) checkTexts(c *call, dir Direction, texts []string) *refusal {
-	if len(texts) == 0 {
+func (h *Handler) checkTexts(c *call, in ScanInput) *refusal {
+	if len(in.Texts) == 0 {
 		return nil
 	}
-	in := ScanInput{Bundle: c.bundle, Direction: dir, Texts: texts}
+	in.Bundle = c.bundle
+	dir := in.Direction
 	if dir == DirectionResponse && c.bundle.Config.Guardrails.ResponseReadsRequest {
 		in.RequestTexts = c.readRequestTexts()
 	}
 	verdict, err := h.cfg.Scanner.Scan(c.ctx, in)
 	if err != nil {
-		return h.scanFailed(c, dir, err)
+		return h.scanFailed(c, in, err)
 	}
 	if verdict.Action != domain.GuardrailBlock {
 		if verdict.FailedOpen {
@@ -621,13 +622,15 @@ func (c *call) readRequestTexts() []string {
 // scanFailed applies the key's fail-open setting for that direction. Stream
 // chunks always fail open, as on the LLM routes. The cause goes to the hop
 // span and the log either way, never to the caller.
-func (h *Handler) scanFailed(c *call, dir Direction, cause error) *refusal {
+func (h *Handler) scanFailed(c *call, in ScanInput, cause error) *refusal {
+	dir := in.Direction
 	var failOpen bool
 	switch dir {
 	case DirectionRequest:
 		failOpen = c.bundle.Config.Guardrails.RequestFailOpen
 	case DirectionResponse:
-		failOpen = c.bundle.Config.Guardrails.ResponseFailOpen
+		failOpen = c.bundle.Config.Guardrails.ResponseFailOpen ||
+			in.Streamed && c.bundle.Config.Guardrails.StreamFailsOpen()
 	case DirectionStreamChunk:
 		failOpen = true
 	}

@@ -69,6 +69,13 @@ Feature: Gateway errors are logged with fault attribution
     And the rejection is counted against its error code and virtual key
 
   @unit
+  Scenario: A guardrail that says why it gave no verdict is logged with customer fault
+    Given a guardrail that fails closed and whose evaluator failed, such as a judge with a refused key
+    When the call is refused with 503
+    Then an info log records the failure with customer fault, and the answer carries the same fault
+    But a guardrail LangWatch could not run or reach is logged as an error with platform fault
+
+  @unit
   Scenario: Failure logs identify the calling project
     Given an authenticated request fails
     When the failure is logged

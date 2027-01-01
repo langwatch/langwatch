@@ -32,6 +32,7 @@ import {
   type SeededEvaluator,
   workflowEvaluator,
 } from "../../__tests__/support/guardrail-evaluators.fixture.ts";
+import type { GatewayGuardrailCreateRow } from "../../repositories/gateway-guardrail.repository.ts";
 import { MemoryGatewayRepositories } from "../../repositories/memory/memory.gateway.repositories.ts";
 import { MemoryGatewayStore } from "../../repositories/memory/memory.gateway.store.ts";
 import { guardrailToWire } from "../../rules/gateway-config-wire.rules.ts";
@@ -47,6 +48,7 @@ function catalogueWith({
   seeds,
   isEditorOn = true,
   monitored = [],
+  monitorSettings = {},
   piiAccess = { kind: "available" },
   piiTerms = { kind: "charged", by: "checks_price", since: 0 },
 }: {
@@ -54,6 +56,8 @@ function catalogueWith({
   isEditorOn?: boolean;
   /** The evaluators that have an enabled guardrail monitor. */
   monitored?: string[];
+  /** The settings of a monitor, by the evaluator's name. */
+  monitorSettings?: Record<string, EnabledGuardrailMonitor["parameters"]>;
   piiAccess?: PiiEvaluationAccess;
   piiTerms?: PiiCheckTerms["terms"];
 }) {
@@ -68,7 +72,7 @@ function catalogueWith({
           id: `mon-${id}`,
           evaluatorId: id,
           checkType: checkTypeOf(id),
-          parameters: {},
+          parameters: monitorSettings[id] ?? {},
         })),
   );
   const { repositories } = new MemoryGatewayRepositories(MemoryGatewayStore.create());
@@ -118,6 +122,14 @@ function catalogueWith({
   };
 }
 
+const EXACT_CHECK = builtIn("langevals/basic");
+/** Exact checks that need the code sandbox, so they judge the whole answer. */
+const FORMAT_CHECK = builtIn("langevals/valid_format");
+const PATTERN = { rules: [{ field: "output", rule: "not_matches_regex", value: "ref.nd" }] };
+const PATTERN_CHECK: SeededEvaluator["versions"][0] = {
+  type: "evaluator",
+  config: { evaluatorType: "langevals/basic", settings: PATTERN },
+};
 const text = (identifier: string) => ({ identifier, type: "str" });
 /** An evaluator whose latest version, and "staging", require a variable "production" does not. */
 const TWO_VERSIONS: SeededEvaluator = {
@@ -168,20 +180,153 @@ describe("GatewayGuardrailService", () => {
       });
     });
 
-    /** @scenario "A decision model is refused on a streamed chunk" */
-    it("refuses a decision model on each streamed chunk", async () => {
-      const { create } = catalogueWith({ seeds: { judge: { versions: [decisionJudge] } } });
+    /** @scenario "An LLM judge is accepted after the model call" */
+    it("saves an LLM judge on the answer with the names in its prompt", async () => {
+      const asking: SeededEvaluator["versions"][0] = {
+        ...llmJudge,
+        config: {
+          evaluatorType: "langevals/llm_boolean",
+          settings: { model: "openai/gpt-6-luna", prompt: "Does {{output}} break {{policy}}?" },
+        },
+      };
+      const { create } = catalogueWith({
+        seeds: { judge: { versions: [llmJudge] }, asking: { versions: [asking] } },
+      });
+
+      await expect(create({ evaluatorId: "judge", direction: "POST" })).resolves.toMatchObject({
+        variables: { input: "input", output: "output" },
+      });
+      await expect(
+        create({ evaluatorId: "asking", direction: "POST", variables: { output: "output" } }),
+      ).rejects.toMatchObject({
+        code: "gateway_guardrail_variables_invalid",
+        meta: { fieldErrors: { policy: [expect.any(String)] } },
+      });
+    });
+
+    /** @scenario "Only an exact check is accepted on streamed chunks" */
+    it.each([
+      ["a decision model", decisionJudge],
+      ["an LLM judge", llmJudge],
+      ["PII detection", builtIn("presidio/pii_detection")],
+      ["a code evaluator", codeEvaluator],
+      ["a format check", FORMAT_CHECK],
+      ["a text rule with a pattern", PATTERN_CHECK],
+    ])("refuses %s on streamed chunks", async (_name, version) => {
+      const { create } = catalogueWith({ seeds: { slow: { versions: [version] } } });
 
       await expect(
-        create({
-          evaluatorId: "judge",
-          direction: "STREAM_CHUNK",
-          variables: { output: "output" },
-        }),
+        create({ evaluatorId: "slow", direction: "STREAM_CHUNK" }),
       ).rejects.toMatchObject({
         code: "gateway_guardrail_engine_not_allowed",
         meta: { reason: "no_stream_chunks" },
       });
+    });
+
+    /** @scenario "Only an exact check is accepted on streamed chunks" */
+    it("saves an exact check on streamed chunks", async () => {
+      const { create } = catalogueWith({ seeds: { exact: { versions: [EXACT_CHECK] } } });
+
+      await expect(
+        create({ evaluatorId: "exact", direction: "STREAM_CHUNK" }),
+      ).resolves.toMatchObject({ variables: { output: "output" } });
+    });
+
+    /** @scenario "The key's configuration says which chunk guardrails check the whole answer" */
+    it("marks the attached chunk guardrails that are too slow for a chunk", async () => {
+      const { service, repositories } = catalogueWith({
+        seeds: {
+          judge: { versions: [EXACT_CHECK, decisionJudge], labels: { exact: 1 } },
+          retired: { versions: [decisionJudge], isArchived: true },
+          slow: { versions: [llmJudge] },
+          query: { versions: [builtIn("langwatch/query")] },
+          pii: { versions: [builtIn("presidio/pii_detection")] },
+          format: { versions: [FORMAT_CHECK] },
+          rules: { versions: [EXACT_CHECK, PATTERN_CHECK], labels: { words: 1 } },
+          "langevals/basic": { versions: [EXACT_CHECK] },
+          "langevals/valid_format": { versions: [FORMAT_CHECK] },
+        },
+        monitored: ["pii", "langevals/basic", "langevals/valid_format"],
+      });
+      const add = async (name: string, row: Partial<GatewayGuardrailCreateRow>) => {
+        const { id } = await repositories.guardrails.create({
+          projectId: PROJECT_ID,
+          actorUserId: "user-1",
+          name,
+          evaluatorId: "judge",
+          evaluatorLabel: null,
+          variables: { output: "output" },
+          usesMonitor: false,
+          direction: "STREAM_CHUNK",
+          ...row,
+        });
+        return id;
+      };
+      const guardrailIds = [
+        await add("exact", { evaluatorLabel: "exact" }),
+        await add("model", {}),
+        await add("llm judge", { evaluatorId: "slow" }),
+        await add("query", { evaluatorId: "query" }),
+        await add("retired", { evaluatorId: "retired" }),
+        await add("format", { evaluatorId: "format" }),
+        await add("pattern", { evaluatorId: "rules" }),
+        await add("words", { evaluatorId: "rules", evaluatorLabel: "words" }),
+        await add("monitor format", { evaluatorId: "langevals/valid_format", usesMonitor: true }),
+        await add("monitor exact", { evaluatorId: "langevals/basic", usesMonitor: true }),
+        await add("monitor pii", { evaluatorId: "pii", usesMonitor: true }),
+        await add("monitor off", { usesMonitor: true }),
+        await add("moved to the reply", { direction: "POST" }),
+      ];
+      await add("not attached", {});
+
+      const { guardrails, attachments } = await service().bundleFor({
+        traceProjectId: PROJECT_ID,
+        guardrailAttachments: [{ direction: "stream_chunk", guardrailIds }],
+      });
+
+      const held = guardrails.map(guardrailToWire).filter((entry) => entry.checks_whole_answer);
+      expect(held.map(({ name }) => name).toSorted()).toEqual([
+        "format",
+        "llm judge",
+        "model",
+        "monitor format",
+        "monitor pii",
+        "pattern",
+      ]);
+      expect(attachments).toEqual([
+        { direction: "stream_chunk", guardrailIds: guardrailIds.slice(0, -1) },
+      ]);
+    });
+
+    /** @scenario "The key's configuration says which chunk guardrails check the whole answer" */
+    it("reads the settings of a guardrail's monitor", async () => {
+      const heldWith = async (rules: Record<string, string>[]) => {
+        const { service, repositories } = catalogueWith({
+          seeds: { "langevals/basic": { versions: [EXACT_CHECK] } },
+          monitored: ["langevals/basic"],
+          monitorSettings: { "langevals/basic": { rules } },
+        });
+        const { id } = await repositories.guardrails.create({
+          projectId: PROJECT_ID,
+          actorUserId: "user-1",
+          name: "Rules",
+          evaluatorId: "langevals/basic",
+          evaluatorLabel: null,
+          variables: null,
+          usesMonitor: true,
+          direction: "STREAM_CHUNK",
+        });
+        const { guardrails } = await service().bundleFor({
+          traceProjectId: PROJECT_ID,
+          guardrailAttachments: [{ direction: "stream_chunk", guardrailIds: [id] }],
+        });
+        return guardrails.map(({ checksWholeAnswer }) => checksWholeAnswer);
+      };
+
+      await expect(heldWith(PATTERN.rules)).resolves.toEqual([true]);
+      await expect(
+        heldWith([{ field: "output", rule: "not_contains", value: "refund" }]),
+      ).resolves.toEqual([false]);
     });
 
     /** @scenario "A specialised model after the model call reads only the reply by default" */
@@ -349,9 +494,10 @@ describe("GatewayGuardrailService", () => {
     /** @scenario "A new label or direction checks the saved variables again" */
     it.each([
       ["a label whose version needs another variable", { evaluatorLabel: "staging" }],
-      ["a direction with no input", { direction: "STREAM_CHUNK" }],
+      ["a direction with no output yet", { direction: "PRE" }],
     ] as const)("refuses %s", async (_name, change) => {
       const { edit, id } = await guardrailAt("production");
+      await edit({ id, direction: "POST", variables: { question: "output" } });
 
       await expect(edit({ id, ...change })).rejects.toMatchObject({
         code: "gateway_guardrail_variables_invalid",
@@ -426,6 +572,79 @@ describe("GatewayGuardrailService", () => {
         ["VK_CONFIG_UPDATED", "vk-runs"],
         ["VK_CONFIG_UPDATED", "vk-runs"],
       ]);
+    });
+  });
+
+  describe("when a guardrail that keys run is moved to another point of the call", () => {
+    /** @scenario "When an attached guardrail runs is changed only once no key runs it" */
+    it("names the keys that run it, and moves it once none does", async () => {
+      const { create, edit, repositories } = catalogueWith({
+        seeds: { judge: { versions: [decisionJudge] } },
+      });
+      const { id } = await create({ evaluatorId: "judge" });
+      const at = (direction: string) => ({
+        guardrailAttachments: [{ direction, guardrailIds: [id] }],
+      });
+      for (const [name, config, traceProjectId] of [
+        ["support", at("pre"), PROJECT_ID],
+        ["sales", at("pre"), PROJECT_ID],
+        ["another direction", at("post"), PROJECT_ID],
+        ["none", {}, PROJECT_ID],
+        ["elsewhere", at("pre"), "project-2"],
+      ] as const) {
+        const seed = memoryVirtualKeySeed({ id: `vk-${name}`, name, organizationId: "org-1" });
+        await repositories.virtualKeys.create({ ...seed, config, traceProjectId });
+      }
+
+      const refused = await edit({ id, direction: "POST" }).catch((error: unknown) => error);
+      expect(refused).toMatchObject({ code: "gateway_guardrail_direction_in_use" });
+      const { keys } = (refused as { meta: { keys: string[] } }).meta;
+      expect(keys.toSorted()).toEqual(["sales", "support"]);
+      await expect(edit({ id, direction: "PRE", failureMode: "FAIL_OPEN" })).resolves.toMatchObject(
+        { failureMode: "FAIL_OPEN" },
+      );
+
+      vi.spyOn(repositories.virtualKeys, "findUnrevokedInOrganization").mockResolvedValue([]);
+      await expect(edit({ id, direction: "POST" })).resolves.toMatchObject({ direction: "POST" });
+    });
+  });
+
+  describe("when the editor flag is off and a guardrail is on streamed chunks", () => {
+    /** @scenario "Streamed chunks take only an exact check with the editor flag off too" */
+    it("refuses a slow check, new or moved, and renames a saved one", async () => {
+      const { create, edit, repositories } = catalogueWith({
+        seeds: {
+          pii: { versions: [builtIn("presidio/pii_detection")] },
+          "langevals/basic": { versions: [EXACT_CHECK] },
+        },
+        isEditorOn: false,
+        monitored: ["pii", "langevals/basic"],
+      });
+      const refused = {
+        code: "gateway_guardrail_engine_not_allowed",
+        meta: { reason: "no_stream_chunks" },
+      };
+      const onChunks = { direction: "STREAM_CHUNK" } as const;
+
+      await expect(create({ evaluatorId: "pii", ...onChunks })).rejects.toMatchObject(refused);
+      const slow = await create({ evaluatorId: "pii", direction: "POST" });
+      await expect(edit({ id: slow.id, ...onChunks })).rejects.toMatchObject(refused);
+      const exact = await create({ evaluatorId: "langevals/basic", ...onChunks });
+      await expect(edit({ id: exact.id, evaluatorId: "pii" })).rejects.toMatchObject(refused);
+
+      const saved = await repositories.guardrails.create({
+        projectId: PROJECT_ID,
+        actorUserId: "user-1",
+        name: "Guardrail",
+        evaluatorId: "pii",
+        evaluatorLabel: null,
+        variables: null,
+        usesMonitor: true,
+        ...onChunks,
+      });
+      await expect(edit({ id: saved.id, name: "Renamed", ...onChunks })).resolves.toMatchObject({
+        name: "Renamed",
+      });
     });
   });
 
@@ -640,6 +859,31 @@ describe("GatewayGuardrailService", () => {
       async ({ after, isStopped }) => {
         const catalogue = catalogueWith({ seeds: { check: { versions: [decisionJudge] } } });
         const { id } = await catalogue.create({ evaluatorId: "check" });
+
+        await expect(askAbout({ ...catalogue, after })).resolves.toEqual(
+          isStopped ? [{ id, name: "Guardrail" }] : [],
+        );
+      },
+    );
+
+    /** @scenario "A slow evaluator does not stop a chunk guardrail, as it checks the whole answer" */
+    it.each([
+      { name: "a decision model", today: textCheck, after: decisionJudge, isStopped: false },
+      { name: "an LLM judge", today: textCheck, after: llmJudge, isStopped: false },
+      { name: "a query", today: textCheck, after: builtIn("langwatch/query"), isStopped: true },
+      {
+        name: "code over another name",
+        today: decisionJudge,
+        after: codeTaking("question"),
+        isStopped: true,
+      },
+    ])(
+      "answers $name with $isStopped for one on streamed chunks",
+      async ({ today, after, isStopped }) => {
+        const check: SeededEvaluator = { versions: [textCheck] };
+        const catalogue = catalogueWith({ seeds: { check } });
+        const { id } = await catalogue.create({ evaluatorId: "check", direction: "STREAM_CHUNK" });
+        check.versions = [today];
 
         await expect(askAbout({ ...catalogue, after })).resolves.toEqual(
           isStopped ? [{ id, name: "Guardrail" }] : [],

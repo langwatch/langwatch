@@ -21,6 +21,7 @@ import {
   GUARDRAIL_FAILURE,
   GUARDRAIL_MOMENT,
   guardrailRefusalText,
+  isMomentUnavailable,
 } from "../../model/guardrail-choices.ts";
 import { GuardrailEvaluatorFields } from "../blocks/guardrail-evaluator-fields.tsx";
 import { GuardrailVariablesFields } from "../blocks/guardrail-variables-fields.tsx";
@@ -146,10 +147,7 @@ export function EvaluatorGuardrailDrawer({
                       key={moment}
                       value={moment}
                       disabled={
-                        moment === "STREAM_CHUNK" &&
-                        !!version &&
-                        version.refusal === null &&
-                        !!guardrailRefusalText({ evaluator: version, direction: moment })
+                        !!version && isMomentUnavailable({ evaluator: version, direction: moment })
                       }
                     >
                       {GUARDRAIL_MOMENT[moment].label}

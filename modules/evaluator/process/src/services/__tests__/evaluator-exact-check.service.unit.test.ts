@@ -190,7 +190,7 @@ describe("given a check this process can judge itself", () => {
     expect([...events, ...programs]).toEqual([]);
     expect(result).toMatchObject({
       error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
-      details: expect.stringContaining("Turn streaming off"),
+      details: expect.stringContaining("after the model call"),
     });
   });
 });

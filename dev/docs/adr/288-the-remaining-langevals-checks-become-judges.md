@@ -27,8 +27,8 @@
 - The checks that called Azure or OpenAI for free now cost what one question costs, and the text goes to the judge's model.
 - The score is 1 on a pass and 0 on a fail. Content safety gave a severity, moderation a probability and similarity a distance, so a chart or an automation on those scores needs a look. Sentiment gives a label and no score.
 - A question names a text that may be missing inside `{% if name %}`, so a check of the input or the output still runs with one of the two.
-- The AI Gateway runs a judge only on a decision model. A gateway guardrail on an Azure check, moderation or similarity is refused after the upgrade where the project has no decision model, and its failure mode decides. The upgrade guide says to set one first.
-- A decision model never checks streamed chunks, so a gateway guardrail that ran one of these checks on them stops checking, also with a decision model set. The upgrade guide says to move it to the response direction first.
+- Before the model call the AI Gateway runs a judge only on a decision model. A gateway guardrail on requests that uses an Azure check, moderation or similarity does not run after the upgrade where the project has no decision model, and its failure mode decides. The upgrade guide says to set one first. After the model call an LLM judge runs too.
+- No judge checks a single streamed chunk. A gateway guardrail that ran one of these checks on streamed chunks checks the whole answer instead, and the gateway holds the stream until then ([ADR-295](./295-a-streamed-answer-is-held-for-a-slow-guardrail.md)). An exact check that needs the code sandbox is held the same way. The upgrade guide says so.
 - A chart grouped by the label shows the judge's answer from the upgrade on.
 - An online evaluation of a check that never judged is off after the upgrade. It can be switched on again once its keys are there, or replaced by a judge.
 

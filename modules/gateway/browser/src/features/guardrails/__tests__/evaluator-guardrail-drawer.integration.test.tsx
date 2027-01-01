@@ -110,6 +110,7 @@ const evaluator = (
 ): GatewayGuardrailEvaluator => ({
   slug: row.id,
   engineKind: "decision",
+  judgesChunks: false,
   detectsPii: false,
   refusal: null,
   labels: [],
@@ -206,22 +207,37 @@ describe("the guardrail drawer on evaluators", () => {
         ],
       }),
       evaluator({
+        id: "ev-exact",
+        name: "Exact match",
+        engineKind: "specialised",
+        judgesChunks: true,
+      }),
+      evaluator({
         id: "ev-llm",
         name: "Long judge",
         engineKind: "llm_judge",
         refusal: "llm_judge",
+      }),
+      evaluator({
+        id: "ev-query",
+        name: "Slow query",
+        engineKind: "query",
+        refusal: "deterministic",
       }),
     ];
   });
   afterEach(cleanup);
 
   describe("when the editor flag is on", () => {
-    /** @scenario "The drawer offers fast engines and shows why the others cannot be picked" */
-    it("offers the decision judge and disables the LLM judge under its reason", async () => {
+    /** @scenario "The drawer offers what runs on the gateway and shows why the others cannot be picked" */
+    it("offers the judges and disables the query under its reason", async () => {
       openDrawer();
 
       expect(await screen.findByRole("option", { name: "Tone" })).toBeEnabled();
-      expect(screen.getByRole("option", { name: "Long judge (LLM judge)" })).toBeDisabled();
+      expect(
+        screen.getByRole("option", { name: "Long judge (LLM judge, after the model call only)" }),
+      ).toBeEnabled();
+      expect(screen.getByRole("option", { name: "Slow query (deterministic)" })).toBeDisabled();
       expect(
         screen.getByRole("group", { name: "Does not run on the gateway" }),
       ).toBeInTheDocument();
@@ -317,20 +333,42 @@ describe("the guardrail drawer on evaluators", () => {
       expect(state.updateKey).not.toHaveBeenCalled();
     });
 
-    /** @scenario "The drawer does not offer a decision model on streamed chunks" */
-    it("disables the streamed chunk for a decision model and explains one already chosen", async () => {
+    /** @scenario "The drawer offers only exact checks on streamed chunks" */
+    it("disables the streamed chunk for a judge and for code, and explains one already chosen", async () => {
       const { user } = openDrawer();
       await user.type(await field("name"), "Tone check");
       await user.selectOptions(await field("direction"), "STREAM_CHUNK");
       await user.selectOptions(await field("evaluator"), "ev-tone");
 
       expect(screen.getByRole("option", { name: "On each streamed chunk" })).toBeDisabled();
-      expect(await screen.findByText(/does not check streamed chunks/)).toBeInTheDocument();
+      expect(await screen.findByText(/too slow for streamed chunks/)).toBeInTheDocument();
       await user.click(await field("submit"));
       expect(state.create).not.toHaveBeenCalled();
 
       await user.selectOptions(await field("evaluator"), "ev-code");
+      expect(screen.getByRole("option", { name: "On each streamed chunk" })).toBeDisabled();
+      await user.selectOptions(await field("evaluator"), "ev-exact");
       expect(screen.getByRole("option", { name: "On each streamed chunk" })).toBeEnabled();
+    });
+
+    /** @scenario "The drawer offers an LLM judge after the model call alone" */
+    it("saves an LLM judge once it is set to run after the model call", async () => {
+      const { user } = openDrawer();
+      await user.type(await field("name"), "Long check");
+      await user.selectOptions(await field("evaluator"), "ev-llm");
+
+      expect(screen.getByRole("option", { name: "Before the model call" })).toBeDisabled();
+      expect(screen.getByRole("option", { name: "On each streamed chunk" })).toBeDisabled();
+      expect(await screen.findByText(/too slow before the model call/)).toBeInTheDocument();
+      await user.click(await field("submit"));
+      expect(state.create).not.toHaveBeenCalled();
+
+      await user.selectOptions(await field("direction"), "POST");
+      expect(screen.queryByText(/too slow before the model call/)).not.toBeInTheDocument();
+      await user.click(await field("submit"));
+      expect(state.create).toHaveBeenCalledWith(
+        expect.objectContaining({ evaluatorId: "ev-llm", direction: "POST" }),
+      );
     });
 
     /** @scenario "The drawer tells a missing label from one it could not read" */

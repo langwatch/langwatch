@@ -409,6 +409,7 @@ describe("the platform ops functions", () => {
               lastTraceAt: "2027-03-10T09:30:00.000Z",
               lastEvaluationAt: null,
               ...NOTHING,
+              gatewayGuardrails: 2,
               publishedWorkflows: 1,
             },
             expect.objectContaining({

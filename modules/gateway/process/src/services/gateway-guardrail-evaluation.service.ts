@@ -14,10 +14,7 @@ import {
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import type {
-  GatewayGuardrailDirection,
-  GuardrailWireDirection,
-} from "@langwatch/gateway-contract";
+import type { GuardrailWireDirection } from "@langwatch/gateway-contract";
 import { GUARDRAIL_JUDGE_LIMITS } from "@langwatch/instant-eval-judge-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger, withholdWhere } from "@langwatch/observability";
@@ -28,8 +25,8 @@ import type {
   GatewayGuardrailRepository,
 } from "../repositories/gateway-guardrail.repository.ts";
 import {
+  GUARDRAIL_CHECKED_DIRECTIONS,
   type GuardrailCheckContent,
-  GUARDRAIL_STORED_DIRECTION,
 } from "../rules/gateway-guardrail-variables.rules.ts";
 import {
   GUARDRAIL_ALLOW as ALLOW,
@@ -67,7 +64,7 @@ type CheckDeadline = Readonly<{ at: number; signal: AbortSignal; clear: () => vo
 /** Finding the guardrails and their evaluators has the usual one: no evaluator is known yet. */
 type CheckDeadlines = Readonly<{ usual: CheckDeadline; pii: CheckDeadline }>;
 
-/** A fail-closed guardrail out of time, or not read, has no verdict: a retryable 503. */
+/** A fail-closed guardrail out of time, not read or not run has no verdict: a retryable 503. */
 type GuardrailOutcome = GuardrailCheckVerdict | "deadline_exceeded";
 export type GuardrailCheckAnswer =
   | Readonly<{ status: "evaluated"; verdict: GuardrailCheckVerdict }>
@@ -99,10 +96,6 @@ export class GatewayGuardrailEvaluationService {
 
   static create(input: GuardrailEvaluationDependencies): GatewayGuardrailEvaluationService {
     return new GatewayGuardrailEvaluationService(input);
-  }
-
-  storedDirectionFor(direction: GuardrailWireDirection): GatewayGuardrailDirection {
-    return GUARDRAIL_STORED_DIRECTION[direction];
   }
 
   /**
@@ -183,14 +176,13 @@ export class GatewayGuardrailEvaluationService {
       work: this.repository.findRunnableForCheck({
         projectId,
         ids: guardrailIds,
-        direction: this.storedDirectionFor(direction),
+        directions: GUARDRAIL_CHECKED_DIRECTIONS[direction],
       }),
     });
-    // A streamed chunk always goes through when a guardrail has no verdict on it.
-    const guardrails =
-      direction === "stream_chunk"
-        ? rows.map((row) => ({ ...row, failureMode: "FAIL_OPEN" }))
-        : rows;
+    // A guardrail on streamed chunks always lets the answer through when it has no verdict.
+    const guardrails = rows.map((row) =>
+      row.direction === "STREAM_CHUNK" ? { ...row, failureMode: "FAIL_OPEN" } : row,
+    );
     const plans = this.plans.plansFor({ projectId, guardrails, direction, content });
 
     return Promise.all(
@@ -210,7 +202,7 @@ export class GatewayGuardrailEvaluationService {
                     : deadlines?.usual,
               })
             : plan.outcome;
-        if (outcome !== "deadline_exceeded" && outcome.decision === "block") {
+        if (outcome !== "deadline_exceeded" && isJudgedBlock(outcome)) {
           settled.abort(SIBLING_BLOCKED);
         }
 
@@ -263,7 +255,9 @@ export class GatewayGuardrailEvaluationService {
 
   private aggregate(outcomes: GuardrailOutcome[]): GuardrailCheckAnswer {
     const verdicts = outcomes.filter((outcome) => outcome !== "deadline_exceeded");
-    const blocked = verdicts.filter((verdict) => verdict.decision === "block");
+    const judged = verdicts.filter(isJudgedBlock);
+    const unjudged = verdicts.filter((verdict) => verdict.no_verdict);
+    const blocked = judged.length > 0 ? judged : unjudged;
     if (blocked.length === 0) {
       return verdicts.length < outcomes.length
         ? { status: "deadline_exceeded" }
@@ -284,6 +278,9 @@ export class GatewayGuardrailEvaluationService {
         reason: joinedReasons(blocked) || null,
         modified_content: null,
         policies_triggered: blocked.flatMap((verdict) => verdict.policies_triggered),
+        ...(judged.length === 0 && { no_verdict: true as const }),
+        ...(judged.length === 0 &&
+          unjudged.every((verdict) => verdict.retryable) && { retryable: true as const }),
         failed_open: [],
       },
     };
@@ -337,7 +334,7 @@ export class GatewayGuardrailEvaluationService {
         "guardrail evaluator threw",
       );
 
-      return guardrailFailureVerdict({ guardrail, reason: "guardrail evaluator failed to run" });
+      return noVerdictOf({ guardrail, reason: "guardrail evaluator failed to run" });
     }
 
     if (outcome.status === "stopped") {
@@ -382,14 +379,21 @@ export class GatewayGuardrailEvaluationService {
     checkType: string;
     direction: GuardrailWireDirection;
     result: SingleEvaluationResult;
-  }): GuardrailCheckVerdict {
+  }): GuardrailOutcome {
     if (result.status === "error") {
-      const { kind } = evaluatorResultFailureOf(result);
+      const { cause, kind, hint } = evaluatorResultFailureOf(result);
       logger.warn({ guardrailId: guardrail.id, kind }, "guardrail evaluator could not run");
+      // Ours to fix: without a reason the gateway logs the refusal as a platform fault.
+      if (cause === "evaluator_internal_error") return noVerdictOf({ guardrail, reason: hint });
     }
 
     return guardrailVerdictOf({ guardrail, checkType, direction, result });
   }
+}
+
+/** A guardrail decided on the block, so no other verdict can change the answer. */
+function isJudgedBlock(verdict: GuardrailCheckVerdict): boolean {
+  return verdict.decision === "block" && !verdict.no_verdict;
 }
 
 function joinedReasons(verdicts: readonly GuardrailCheckVerdict[]): string {

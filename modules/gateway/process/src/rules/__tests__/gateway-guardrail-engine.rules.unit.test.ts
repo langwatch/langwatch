@@ -15,14 +15,25 @@ const decisionJudgeOf = (prompt: string): Parameters<typeof guardrailFieldsOf>[0
   fields: [{ identifier: "input", type: "str", optional: true }],
 });
 const fieldsOf = (prompt: string) => guardrailFieldsOf(decisionJudgeOf(prompt));
+const llmJudgeOf = (prompt: string): Parameters<typeof guardrailFieldsOf>[0] => ({
+  ...decisionJudgeOf(prompt),
+  config: {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { model: "openai/gpt-5-mini", prompt },
+  },
+  engine: { kind: "llm_judge", resultType: "pass_fail" },
+});
 
 describe("guardrailFieldsOf", () => {
   /** @scenario "A gateway guardrail may leave out a variable a condition can do without" */
-  it("requires every name but the ones a condition can do without", () => {
+  it.each([
+    ["a decision judge", decisionJudgeOf],
+    ["an LLM judge", llmJudgeOf],
+  ])("requires every name of %s but the ones a condition can do without", (_, judgeOf) => {
     const prompt =
       "{{input}} {% if topic %}{{topic}} of {{subject}}{% else %}{{summary}}{% endif %}";
 
-    expect(fieldsOf(prompt)).toEqual([
+    expect(guardrailFieldsOf(judgeOf(prompt))).toEqual([
       { name: "input", isOptional: false },
       { name: "topic", isOptional: true },
       { name: "subject", isOptional: false },

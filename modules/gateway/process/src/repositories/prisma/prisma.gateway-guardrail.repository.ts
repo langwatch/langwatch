@@ -3,7 +3,6 @@ import {
   type GatewayAttachedGuardrail,
   GatewayGuardrailChangedError,
   type GatewayGuardrailResource,
-  type GatewayGuardrailBundleEntry,
   type GatewayGuardrailDirection,
   type GatewayGuardrailVariables,
   gatewayGuardrailVariablesSchema,
@@ -16,6 +15,7 @@ import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.r
 import { editedAt } from "../../rules/gateway-guardrails-version.rules.ts";
 import {
   GatewayGuardrailRepository,
+  type GatewayGuardrailBundleRow,
   type GatewayGuardrailCheckRow,
   type GatewayGuardrailCreateRow,
   type GatewayGuardrailUpdateRow,
@@ -44,14 +44,14 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
   async findRunnableForCheck({
     projectId,
     ids,
-    direction,
+    directions,
   }: {
     projectId: string;
     ids: string[];
-    direction: GatewayGuardrailDirection;
+    directions: readonly GatewayGuardrailDirection[];
   }): Promise<GatewayGuardrailCheckRow[]> {
     const rows = await this.database.gatewayGuardrail.findMany({
-      where: { id: { in: ids }, projectId, archivedAt: null, direction },
+      where: { id: { in: ids }, projectId, archivedAt: null, direction: { in: [...directions] } },
       select: {
         id: true,
         name: true,
@@ -59,6 +59,7 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
         evaluatorLabel: true,
         variables: true,
         usesMonitor: true,
+        direction: true,
         failureMode: true,
       },
     });
@@ -73,7 +74,7 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     return rows.map(toResource);
   }
 
-  async findBundleEntries(projectId: string): Promise<GatewayGuardrailBundleEntry[]> {
+  async findBundleEntries(projectId: string): Promise<GatewayGuardrailBundleRow[]> {
     const rows = await this.database.gatewayGuardrail.findMany({
       where: { projectId, archivedAt: null },
       include: { evaluator: { select: { slug: true } } },
@@ -84,6 +85,8 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
       name: row.name,
       evaluatorId: row.evaluatorId,
       evaluatorSlug: row.evaluator?.slug ?? null,
+      evaluatorLabel: row.evaluatorLabel,
+      usesMonitor: row.usesMonitor,
       direction: guardrailDirectionOf(row.direction),
       failureMode: row.failureMode === "FAIL_OPEN" ? "fail_open" : "fail_closed",
       readsRequest: guardrailReadsRequest({ ...row, ...storedVariables(row) }),
@@ -98,7 +101,7 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     now: Instant;
   }): Promise<GatewayAttachedGuardrail[]> {
     return this.database.$queryRaw<GatewayAttachedGuardrail[]>`
-      SELECT g."projectId", g."evaluatorId", g."evaluatorLabel", g."usesMonitor"
+      SELECT g."projectId", g."evaluatorId", g."evaluatorLabel", g."direction", g."usesMonitor"
       FROM "GatewayGuardrail" g
       WHERE g."archivedAt" IS NULL
         AND g."evaluatorId" = ANY(${[...evaluatorIds]}::text[])

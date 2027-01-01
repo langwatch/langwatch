@@ -6,6 +6,7 @@ import { passesEvaluatorDataThrough } from "@langwatch/evaluation-contract";
 import type {
   GatewayGuardrailDirection,
   GatewayGuardrailVariables,
+  GuardrailDirection,
   GuardrailWireDirection,
 } from "@langwatch/gateway-contract";
 
@@ -25,6 +26,19 @@ export type GuardrailCheckContent = {
 /** The direction a guardrail is stored under, for the one a check arrives with. */
 export const GUARDRAIL_STORED_DIRECTION: Record<GuardrailWireDirection, GatewayGuardrailDirection> =
   { request: "PRE", response: "POST", stream_chunk: "STREAM_CHUNK" };
+
+/** The direction a guardrail is stored under, for the one a key attaches it at. */
+export const GUARDRAIL_ATTACHED_DIRECTION: Record<GuardrailDirection, GatewayGuardrailDirection> = {
+  pre: "PRE",
+  post: "POST",
+  stream_chunk: "STREAM_CHUNK",
+};
+
+/** Every direction a check runs: a streamed answer checked whole also has its chunk guardrails. */
+export const GUARDRAIL_CHECKED_DIRECTIONS: Record<
+  GuardrailWireDirection,
+  readonly GatewayGuardrailDirection[]
+> = { request: ["PRE"], response: ["POST", "STREAM_CHUNK"], stream_chunk: ["STREAM_CHUNK"] };
 
 /** Whether the gateway sends the request with a check after the model call. */
 export function guardrailReadsRequest({

@@ -50,6 +50,13 @@ Feature: SSE streaming — exact byte preservation post-first-chunk
       And the HTTP connection is closed (chunked-encoding end)
       And the gateway does NOT switch to fallback provider mid-stream
 
+    @unit
+    Scenario: a Gemini stream that breaks off ends with the error its clients raise on
+      Given a stream on the Gemini routes that has sent a chunk
+      When the provider fails
+      Then the stream ends with the error as JSON on a line of its own, outside the SSE frames
+      And a stream on the OpenAI and Anthropic routes still ends with an "event: error" frame
+
   Rule: A provider stream that ends too early is a failure, on every route
 
     @unit
@@ -83,17 +90,7 @@ Feature: SSE streaming — exact byte preservation post-first-chunk
       Then the caller's stream is the same as before
       And a Gemini-native passthrough stream is forwarded as Google sent it, its end not judged
 
-  Rule: Post-response guardrails are non-blocking on streaming
-
-    @integration @unimplemented
-    Scenario: post guardrail flags the assembled response without altering the stream
-      Given a VK with a post-guardrail "pii-check" configured
-      When I POST /v1/chat/completions with stream=true
-      Then every chunk reaches the client in real time (never buffered waiting for guardrail)
-      And after the stream closes, the gateway reassembles the full response
-      And runs the post-guardrail asynchronously
-      And records span attribute `langwatch.guardrail.post_flag` on the trace if it flags
-      And the client's response was NOT modified retroactively
+  # Response guardrails hold the stream: held-streams.feature.
 
   Rule: Stream-chunk guardrails gate each chunk with a 50ms budget
 

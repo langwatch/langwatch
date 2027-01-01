@@ -7651,10 +7651,20 @@ const presentations = {
     describe: () =>
       "Someone changed or removed this guardrail after you opened it. Reload the list and try again.",
   },
+  gateway_guardrail_direction_in_use: {
+    title: "Virtual keys run this guardrail",
+    describe: (error) => {
+      const names = strList(error, "keys", 256);
+      const total = Array.isArray(error.meta.keys) ? error.meta.keys.length : 0;
+      const others = total > names.length ? ` and ${total - names.length} more` : "";
+      const where = names.length === 0 ? "at least one key" : `${names.join(", ")}${others}`;
+      return `A key attaches a guardrail before the model call, after it or on streamed chunks. This one is attached to: ${where}. Remove it from each key first, then change when it runs and attach it again. Or create another guardrail.`;
+    },
+  },
   gateway_guardrail_engine_not_allowed: {
-    title: "That evaluator does not run on the gateway",
+    title: "That evaluator cannot run at this point of the call",
     describe: () =>
-      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code, and a decision model does not check each streamed chunk. For an LLM judge, set a decision model in Settings > Model Providers, under Default Models, Instant Evals, then choose it in the evaluator. Otherwise choose another evaluator or another direction.",
+      "Before the model call, a guardrail runs a decision model, a specialised model or code. After it, an LLM judge too. On each streamed chunk, only a competitor blocklist or text rules without a regular expression. Choose another direction or another evaluator. To use an LLM judge before the call, set a decision model in Settings > Model Providers, under Default Models, Instant Evals, then choose it in the evaluator.",
   },
   gateway_guardrail_variables_invalid: {
     title: "Some variables have nothing to read",

@@ -1,6 +1,6 @@
 /**
- * Whether an evaluator version may hold a request open: decision models, specialised models and
- * code may, anything that waits on a language model or a query may not (ADR-285).
+ * Whether an evaluator version may hold a call open: decision models, specialised models and code
+ * may, an LLM judge only on the answer, a query or an agent never (ADR-285).
  */
 import {
   resolveEvaluatorEffectiveSettings,
@@ -11,12 +11,14 @@ import {
   type EvaluatorEngine,
   type EvaluatorField,
   findEvaluatorDefinitions,
+  judgeTextOf,
   optionalPromptVariablesOf,
   PII_DETECTION_EVALUATOR,
   promptVariablesOf,
   readEvaluatorEngine,
   takesProjectModel,
 } from "@langwatch/evaluator-contract";
+import { judgesStreamedChunks } from "@langwatch/evaluator-contract/exact-checks";
 import type { GatewayGuardrailField, GatewayGuardrailRefusal } from "@langwatch/gateway-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
@@ -25,6 +27,7 @@ const CALL_FIELDS: ReadonlySet<string> = new Set(["input", "output"]);
 
 export type GuardrailEngineReading = {
   engineKind: EvaluatorEngine["kind"] | null;
+  judgesChunks: boolean;
   refusal: GatewayGuardrailRefusal | null;
 };
 
@@ -60,8 +63,16 @@ export function guardrailEngineOf(
   evaluator: Pick<Evaluator, "type" | "config" | "engine" | "workflowId">,
 ): GuardrailEngineReading {
   const reading = readEvaluatorEngine({ ...evaluator, isDecisionModel: isDecisionModelId });
-  if (reading.kind !== "engine") return { engineKind: null, refusal: "unknown_engine" };
-  return { engineKind: reading.engine.kind, ...engineRefusal(reading.engine) };
+  if (reading.kind !== "engine")
+    return { engineKind: null, judgesChunks: false, refusal: "unknown_engine" };
+  const { engine } = reading;
+  const judgesChunks =
+    engine.kind === "specialised" &&
+    judgesStreamedChunks({
+      evaluatorType: engine.evaluatorType,
+      settings: guardrailSettingsOf(evaluator),
+    });
+  return { engineKind: engine.kind, judgesChunks, ...engineRefusal(engine) };
 }
 
 /** The evaluator type a version runs, as every other run of it resolves it. */
@@ -78,11 +89,13 @@ type FieldsReading = Pick<Evaluator, "type" | "config" | "engine" | "workflowId"
   fields: readonly EvaluatorField[];
 };
 
-/** The names a decision judge's prompt reads and those it needs; none on another engine. */
+/** The names a judge's prompt reads and those it needs; none on another engine. */
 function promptNamesOf(evaluator: FieldsReading): { named: string[]; required: Set<string> } {
-  const isDecision = guardrailEngineOf(evaluator).engineKind === "decision";
-  const { prompt } = guardrailSettingsOf(evaluator);
-  if (!isDecision || typeof prompt !== "string") return { named: [], required: new Set() };
+  const { engineKind } = guardrailEngineOf(evaluator);
+  if (engineKind !== "decision" && engineKind !== "llm_judge") {
+    return { named: [], required: new Set() };
+  }
+  const prompt = judgeTextOf(guardrailSettingsOf(evaluator));
   const named = promptVariablesOf(prompt);
   const optional = optionalPromptVariablesOf(prompt);
   return { named, required: new Set(named.filter((name) => !optional.includes(name))) };
@@ -90,7 +103,7 @@ function promptNamesOf(evaluator: FieldsReading): { named: string[]; required: S
 
 /**
  * The variables a call can fill: any a program declares, input and output on a built-in, and
- * every name in a decision judge's prompt, required unless a condition does without it.
+ * every name in a judge's prompt, required unless a condition does without it.
  */
 export function guardrailFieldsOf(evaluator: FieldsReading): GatewayGuardrailField[] {
   const { named, required } = promptNamesOf(evaluator);

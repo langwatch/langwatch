@@ -35,6 +35,7 @@ type App struct {
 	modelsOrgLimits  domain.RateLimits
 	metrics          MetricsRecorder
 	breaker          CircuitBreaker
+	holdLimits       pipeline.HoldLimits
 	logger           *zap.Logger
 
 	pipeline pipeline.Pipeline
@@ -52,6 +53,10 @@ func WithPolicy(p PolicyMatcher) Option          { return func(app *App) { app.p
 func WithCache(c CacheEvaluator) Option          { return func(app *App) { app.cache = c } }
 func WithModels(m ModelResolver) Option          { return func(app *App) { app.models = m } }
 func WithTraces(t AITraceEmitter) Option         { return func(app *App) { app.traces = t } }
+
+// WithHoldLimits bounds the streamed answers held for a guardrail; zero values
+// take the defaults.
+func WithHoldLimits(l pipeline.HoldLimits) Option { return func(app *App) { app.holdLimits = l } }
 
 // WithSpend wires the spend emitter that records billing lifecycle events.
 func WithSpend(e pipeline.SpendEmitter) Option { return func(app *App) { app.spend = e } }
@@ -130,9 +135,12 @@ func (a *App) buildInterceptors() []pipeline.Interceptor {
 	}
 	if a.guardrails != nil {
 		chain = append(chain, pipeline.Guardrail(
-			a.guardrails.EvaluatePre,
-			a.guardrails.EvaluatePost,
-			a.guardrails.EvaluateChunk,
+			pipeline.GuardrailFuncs{
+				Pre:   a.guardrails.EvaluatePre,
+				Post:  a.guardrails.EvaluatePost,
+				Chunk: a.guardrails.EvaluateChunk,
+			},
+			pipeline.NewAnswerHold(a.holdLimits, a.metrics, a.logger),
 			a.logger,
 		))
 	}
@@ -169,6 +177,9 @@ func (discardMetrics) RecordBudgetBlock(_ string)                         {}
 func (discardMetrics) RecordRealtimeMint(_, _ string)                     {}
 func (discardMetrics) RecordRealtimeSessionLimitBlock()                   {}
 func (discardMetrics) RecordRealtimeRegistryError(_ string)               {}
+func (discardMetrics) RecordGuardrailHold(_ string, _ float64)            {}
+func (discardMetrics) RecordGuardrailHoldLimit(_ string)                  {}
+func (discardMetrics) AddGuardrailHeldBytes(_ int64)                      {}
 func (discardMetrics) SetRequestLabels(_ context.Context, _, _ string)    {}
 func (discardMetrics) ModelLabel(_ domain.BundleConfig, model string) string {
 	return model

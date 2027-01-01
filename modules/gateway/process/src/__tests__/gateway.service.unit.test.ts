@@ -193,7 +193,7 @@ function serviceOverCatalogues({
   guardrails,
 }: {
   cacheRules: unknown[];
-  guardrails: { id: string }[];
+  guardrails: { id: string; direction: "pre" }[];
 }): GatewayService {
   const projects = createApiFixture<ProjectApi>({ listIdsByOrganization: async () => [] });
   const cacheRuleRepository = new EmptyCacheRuleRepository();
@@ -234,7 +234,7 @@ describe("GatewayService configuration bundle", () => {
       it("takes the enabled rules the catalogue answers with and drops attachments the project has not got", async () => {
         const service = serviceOverCatalogues({
           cacheRules: [{ id: "rule_enabled" }],
-          guardrails: [{ id: "guardrail_present" }],
+          guardrails: [{ id: "guardrail_present", direction: "pre" }],
         });
 
         const bundle = await service.loadConfigurationPersistence({
@@ -247,7 +247,7 @@ describe("GatewayService configuration bundle", () => {
         });
 
         expect(bundle.cacheRules).toEqual([{ id: "rule_enabled" }]);
-        expect(bundle.guardrails).toEqual([{ id: "guardrail_present" }]);
+        expect(bundle.guardrails).toMatchObject([{ id: "guardrail_present" }]);
         // The output attachment named only a guardrail this project's
         // catalogue does not hold, so it leaves the bundle entirely rather
         // than travelling as an empty direction the gateway would enforce.
@@ -260,7 +260,7 @@ describe("GatewayService configuration bundle", () => {
       it("asks no project catalogue and attaches no guardrail when the key targets no trace project", async () => {
         const service = serviceOverCatalogues({
           cacheRules: [{ id: "rule_enabled" }],
-          guardrails: [{ id: "guardrail_present" }],
+          guardrails: [{ id: "guardrail_present", direction: "pre" }],
         });
 
         const bundle = await service.loadConfigurationPersistence({

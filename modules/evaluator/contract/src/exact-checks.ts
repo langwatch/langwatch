@@ -15,6 +15,7 @@ import {
   contextPrecisionCode,
   contextRecallCode,
 } from "./exact-checks.contexts.python.ts";
+import { withoutNulls } from "./exact-checks.direct.ts";
 import {
   BASIC_CHECK_CODE,
   COMPETITOR_BLOCKLIST_CODE,
@@ -24,6 +25,16 @@ import {
 } from "./exact-checks.python.ts";
 
 export type { ContextDistance };
+export {
+  areComparableNames,
+  type BasicRule,
+  basicRuleWordsOf,
+  isPlainBasicRule,
+  judgesStreamedChunks,
+  MAX_BASIC_RULES,
+  MAX_SEARCH_COST,
+  searchCostPerCharacterOf,
+} from "./exact-checks.direct.ts";
 
 const text = (identifier: string) => ({ identifier, type: "str" });
 const CONTEXTS = ["contexts", "expected_contexts"].map((identifier) => ({
@@ -128,11 +139,7 @@ export function exactCheckProgramOf({
   evaluatorType: ExactCheckType;
   settings: Record<string, unknown> | null | undefined;
 }): ExactCheckProgram {
-  // A setting saved as null was left empty in the form, which reads as its default.
-  const given = Object.fromEntries(
-    Object.entries(settings ?? {}).filter(([, value]) => value !== null),
-  );
-  const source = sourceOf({ evaluatorType, settings: given });
+  const source = sourceOf({ evaluatorType, settings: withoutNulls(settings) });
   if (source.kind === "refused") return source;
   return {
     kind: "code",

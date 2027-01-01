@@ -35,7 +35,7 @@ export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor
 
 const ENGINE_REFUSED = "guardrail evaluator does not run on the gateway";
 const LLM_JUDGE_REFUSED =
-  "guardrail evaluator is an LLM judge, which does not run on the gateway: set a decision model in Settings > Model Providers and choose it in the evaluator";
+  "guardrail evaluator is an LLM judge, too slow before the model call: set a decision model in Settings > Model Providers and choose it in the evaluator";
 
 /** What a check runs for one evaluator: its type, settings, version and verdict engine. */
 export type GuardrailEvaluatorRun = {
@@ -191,6 +191,24 @@ export class GatewayGuardrailEvaluatorService {
     return detectsPii(await this.deps.evaluators.atLabelOrLatest({ evaluator: found, label }));
   }
 
+  /** Whether the evaluator can judge a whole answer but not one chunk of it (ADR-295). */
+  async checksWholeAnswer({
+    projectId,
+    evaluatorId,
+    label,
+  }: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<boolean> {
+    const found = await this.deps.evaluators.findById({ id: evaluatorId, projectId });
+    if (!found || found.archivedAt) return false;
+    const evaluator = await this.deps.evaluators.atLabelOrLatest({ evaluator: found, label });
+    const engine = guardrailEngineOf(evaluator);
+    const { refusal } = readGatewayGuardrailRefusal({ ...engine, direction: "POST" });
+    return refusal === null && !engine.judgesChunks;
+  }
+
   /**
    * The version a check runs. Its engine and its variables are read again, because a label can move
    * after a save to a version that is too slow, or that reads something the guardrail does not map.
@@ -273,7 +291,10 @@ export class GatewayGuardrailEvaluatorService {
     }
   }
 
-  /** Whether a guardrail can run a version; one whose workflow is gone runs nowhere. */
+  /**
+   * Whether a guardrail can run a version; one whose workflow is gone runs nowhere. One on streamed
+   * chunks also runs what is too slow for a chunk, on the whole answer (ADR-295).
+   */
   private async canRun(input: {
     guardrail: StoppableGuardrail;
     evaluator: Evaluator;
@@ -297,7 +318,8 @@ export class GatewayGuardrailEvaluatorService {
       const described = await this.deps.evaluators.describeFields({ evaluator });
       return monitorGuardrailRuns({ evaluator: described, mappings: monitor.mappings });
     }
-    const { kind } = await this.readVersion({ evaluator, direction, variables });
+    const checked = direction === "STREAM_CHUNK" ? "POST" : direction;
+    const { kind } = await this.readVersion({ evaluator, direction: checked, variables });
     return kind === "runs";
   }
 

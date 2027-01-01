@@ -4,8 +4,11 @@ import {
   type EvaluatorApi,
   PII_DETECTION_EVALUATOR,
 } from "@langwatch/evaluator-contract";
+import { judgesStreamedChunks } from "@langwatch/evaluator-contract/exact-checks";
 import {
   GatewayGuardrailChangedError,
+  GatewayGuardrailDirectionInUseError,
+  GatewayGuardrailEngineNotAllowedError,
   GatewayGuardrailEvaluatorInvalidError,
   GatewayGuardrailNotFoundError,
   GatewayGuardrailProjectNotFoundError,
@@ -14,6 +17,7 @@ import {
   type GatewayAttachedGuardrail,
   type GatewayConfigBundlePersistence,
   type GatewayConfigGuardrailAttachment,
+  type GatewayGuardrailDirection,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
   type GatewayStoppedGuardrail,
@@ -22,7 +26,7 @@ import {
   parseVirtualKeyConfig,
   serializeRowForAudit,
 } from "@langwatch/gateway-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { fromDate, nowInstant } from "@langwatch/time";
@@ -38,6 +42,7 @@ import type {
   GatewayTransactionRepository,
 } from "../repositories/gateway-transaction.repository.ts";
 import type { GatewayVirtualKeyRepository } from "../repositories/gateway-virtual-key.repository.ts";
+import { GUARDRAIL_ATTACHED_DIRECTION } from "../rules/gateway-guardrail-variables.rules.ts";
 import type { GatewayGuardrailEvaluatorService } from "./gateway-guardrail-evaluator.service.ts";
 import { GatewayGuardrailPiiPlanService } from "./gateway-guardrail-pii-plan.service.ts";
 
@@ -198,15 +203,54 @@ export class GatewayGuardrailService {
   }): Promise<GatewayGuardrailBundle> {
     if (!traceProjectId) return { guardrails: [], attachments: [] };
 
-    const guardrails = await this.repository.findBundleEntries(traceProjectId);
-    const available = new Set(guardrails.map(({ id }) => id));
+    const rows = await this.repository.findBundleEntries(traceProjectId);
+    const directions = new Map(rows.map(({ id, direction }) => [id, direction]));
     const attachments = guardrailAttachments
       .map(({ direction, guardrailIds }) => ({
         direction,
-        guardrailIds: guardrailIds.filter((id) => available.has(id)),
+        guardrailIds: guardrailIds.filter((id) => directions.get(id) === direction),
       }))
       .filter(({ guardrailIds }) => guardrailIds.length > 0);
+    const attached = new Set(attachments.flatMap(({ guardrailIds }) => guardrailIds));
+    const guardrails = await Promise.all(
+      rows.map(async ({ evaluatorLabel, usesMonitor, ...entry }) => ({
+        ...entry,
+        checksWholeAnswer:
+          entry.direction === "stream_chunk" &&
+          attached.has(entry.id) &&
+          (await this.checksWholeAnswer({
+            projectId: traceProjectId,
+            evaluatorId: entry.evaluatorId,
+            evaluatorLabel,
+            usesMonitor,
+          })),
+      })),
+    );
     return { guardrails, attachments };
+  }
+
+  /** Whether a guardrail on streamed chunks is too slow for one, so it checks the whole answer. */
+  private async checksWholeAnswer({
+    projectId,
+    evaluatorId,
+    evaluatorLabel,
+    usesMonitor,
+  }: { projectId: string } & Pick<
+    GatewayGuardrailResource,
+    "evaluatorId" | "evaluatorLabel" | "usesMonitor"
+  >): Promise<boolean> {
+    if (!usesMonitor) {
+      return this.guardrailEvaluators.checksWholeAnswer({
+        projectId,
+        evaluatorId,
+        label: evaluatorLabel,
+      });
+    }
+    const [monitor] = await this.monitors.listEnabledGuardrailMonitors({
+      projectId,
+      evaluatorIds: [evaluatorId],
+    });
+    return monitor !== undefined && !monitorJudgesChunks(monitor);
   }
 
   findById(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null> {
@@ -256,6 +300,9 @@ export class GatewayGuardrailService {
     const organizationId = await this.organizationIdFor(input.projectId);
     const { id, projectId, actorUserId } = input;
     return this.transactions.run(async (transaction) => {
+      if (input.direction !== undefined && input.direction !== existing.direction) {
+        await this.assertNoKeyRunsIt({ organizationId, guardrail: existing, transaction });
+      }
       const readAt = fromDate(existing.updatedAt);
       const row = await this.repository.update({ ...change, readAt }, transaction);
       await this.announceTo({ organizationId, projectId, id, transaction });
@@ -305,6 +352,30 @@ export class GatewayGuardrailService {
     });
   }
 
+  /** A key attaches a guardrail at one point of the call, so it would not run at another. */
+  private async assertNoKeyRunsIt({
+    organizationId,
+    guardrail,
+    transaction,
+  }: {
+    organizationId: string;
+    guardrail: GatewayGuardrailResource;
+    transaction: GatewayPersistenceTransaction;
+  }): Promise<void> {
+    const keys = await this.virtualKeys.findUnrevokedInOrganization(organizationId, transaction);
+    const runIt = keys.filter(({ traceProjectId, config }) => {
+      if (traceProjectId !== guardrail.projectId) return false;
+      return parseVirtualKeyConfig(config).guardrailAttachments.some(
+        ({ direction, guardrailIds }) =>
+          GUARDRAIL_ATTACHED_DIRECTION[direction] === guardrail.direction &&
+          guardrailIds.includes(guardrail.id),
+      );
+    });
+    if (runIt.length > 0) {
+      throw new GatewayGuardrailDirectionInUseError(runIt.map(({ name }) => name));
+    }
+  }
+
   /** Wakes the gateways holding a key that runs this guardrail, so they read its config again. */
   private async announceTo({
     organizationId,
@@ -343,7 +414,7 @@ export class GatewayGuardrailService {
       if (detectsPii) await this.piiPlan.assertIncluded(input);
       return { ...input, evaluatorLabel, variables, usesMonitor: false };
     }
-    await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
+    await this.assertEvaluatorEligible(input);
     return { ...input, evaluatorLabel: null, variables: null, usesMonitor: true };
   }
 
@@ -356,8 +427,11 @@ export class GatewayGuardrailService {
     existing: GatewayGuardrailResource;
   }): Promise<UpdateGatewayGuardrailInput> {
     if (existing.usesMonitor) {
-      if (input.evaluatorId !== undefined && input.evaluatorId !== existing.evaluatorId) {
-        await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
+      const { projectId } = input;
+      const evaluatorId = input.evaluatorId ?? existing.evaluatorId;
+      const direction = input.direction ?? existing.direction;
+      if (evaluatorId !== existing.evaluatorId || direction !== existing.direction) {
+        await this.assertEvaluatorEligible({ projectId, evaluatorId, direction });
       }
       return { ...input, evaluatorLabel: undefined, variables: undefined };
     }
@@ -383,7 +457,15 @@ export class GatewayGuardrailService {
     return { ...input, variables: checked.variables };
   }
 
-  private async assertEvaluatorEligible(evaluatorId: string, projectId: string): Promise<void> {
+  private async assertEvaluatorEligible({
+    projectId,
+    evaluatorId,
+    direction,
+  }: {
+    projectId: string;
+    evaluatorId: string;
+    direction: GatewayGuardrailDirection;
+  }): Promise<void> {
     const evaluator = await this.evaluators.findById({ id: evaluatorId, projectId });
     if (!evaluator) {
       throw new GatewayGuardrailEvaluatorInvalidError();
@@ -393,8 +475,12 @@ export class GatewayGuardrailService {
       projectId,
       evaluatorIds: [evaluatorId],
     });
-    if (monitors.length === 0) {
+    const [monitor] = monitors;
+    if (!monitor) {
       throw new GatewayGuardrailEvaluatorInvalidError();
+    }
+    if (direction === "STREAM_CHUNK" && !monitorJudgesChunks(monitor)) {
+      throw new GatewayGuardrailEngineNotAllowedError("no_stream_chunks");
     }
   }
 
@@ -407,3 +493,7 @@ export class GatewayGuardrailService {
     return project.team.organizationId;
   }
 }
+
+/** Whether what the monitor runs judges a chunk of a streamed answer, by its type and settings. */
+const monitorJudgesChunks = ({ checkType, parameters }: EnabledGuardrailMonitor): boolean =>
+  judgesStreamedChunks({ evaluatorType: checkType, settings: parameters });

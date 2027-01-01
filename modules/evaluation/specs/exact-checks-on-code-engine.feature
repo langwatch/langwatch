@@ -44,6 +44,7 @@ Feature: Exact checks run on the code engine
       Given names in Latin letters, with pattern characters and accents in some of them
       When each text is judged by our process and by the Python program
       Then the verdict, the score and the details are the same
+      And so they are for every character Python reads as the other case of a letter, such as the Turkish dotless i
 
     @unit
     Scenario: A competitor blocklist our process cannot judge as Python does runs in the sandbox
@@ -242,11 +243,18 @@ Feature: Exact checks run on the code engine
   Rule: a check that cannot run says why
 
     @unit
+    Scenario: The type and the settings of an exact check decide whether it judges chunks
+      Given a gateway guardrail on the chunks of a streamed answer
+      When it runs text rules, a pattern of only words, or a competitor blocklist in Latin letters
+      Then it judges each chunk in our process, whatever the chunk says
+      But any other pattern, a format, contexts, a name in another alphabet, more than 200 rules or a slow search need the sandbox
+      And such a guardrail judges the whole answer, which the gateway holds (ADR-295)
+
+    @unit
     Scenario: A streamed chunk is judged in our process, or gets no verdict
-      Given a gateway guardrail that reads each chunk of a streamed answer, and has 50 ms for it
-      When an exact check runs on a chunk
-      Then our process answers an exact match, plain basic rules, a blocklist or a context check
-      And any other is an error that says to turn streaming off, and no code starts
+      Given a gateway that still sends chunks to a check whose settings now need the sandbox
+      When the check runs on a chunk
+      Then it is an error that says to run the guardrail after the model call, and no code starts
       And the gateway lets the chunk through and names the guardrail as failed open
 
     @unit

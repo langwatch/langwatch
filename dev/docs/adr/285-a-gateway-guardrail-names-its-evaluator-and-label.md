@@ -4,7 +4,7 @@
 
 **Status:** Accepted, behind `release_online_evaluations_editor`
 
-> One line: a new guardrail names **an evaluator, a deploy label and what its variables read** (`input` or `output` of the call), only **decision, specialised and code** engines may run, and the guardrail's existing **failure mode** decides what a slow or failing evaluator does.
+> One line: a new guardrail names **an evaluator, a deploy label and what its variables read** (`input` or `output` of the call), only **decision, specialised and code** engines may run, and an **LLM judge** after the model call, and the guardrail's existing **failure mode** decides what a slow or failing evaluator does.
 
 ## Context
 
@@ -17,7 +17,7 @@
 
 1. **The row holds the choice.** `GatewayGuardrail` gains `evaluatorLabel` (null runs the latest version), `variables` and `usesMonitor`. Virtual keys keep attaching guardrails by id, so a guardrail is still made once and turned on for many keys.
 2. **How a guardrail runs is fixed when it is made.** `usesMonitor` is true on every existing row and on rows made with the flag off; those keep running their monitor, also when edited later. Rows made with the flag on run the evaluator at the label. Turning the flag off stops new ones and leaves saved ones running, so a flag change never changes what a live key enforces.
-3. **An allow-list of engines, checked twice.** Decision, specialised and code engines run, except a decision model on a streamed chunk: it skips every chunk, so it would never check one. LLM judges, agents, deterministic evaluators and built-in evaluators that call one of the project's language models are refused with a reason. The save checks the version at the label. An edit names the `updatedAt` its form was filled from, and is refused when the guardrail changed after it. The check repeats it, for the engine and for the required variables, because a label can move to another version after the save.
+3. **An allow-list of engines, checked twice.** Decision, specialised and code engines run, and only an exact check runs on a streamed chunk: anything else needs longer than its 50 ms ([ADR-295](./295-a-streamed-answer-is-held-for-a-slow-guardrail.md)). An LLM judge runs only after the model call: the caller already waits for the whole answer there, and a judge with a fast model answers within the 12 seconds. Agents, deterministic evaluators and built-in evaluators that call one of the project's language models are refused with a reason. The save checks the version at the label. An edit names the `updatedAt` its form was filled from, and is refused when the guardrail changed after it. The check repeats it, for the engine and for the required variables, because a label can move to another version after the save.
 4. **Every variable reads one of two parts of the call.** `variables` maps each variable of the evaluator to `input` or `output`. The variables have the names the evaluator gives them, as on a guardrail call over REST or an SDK: the inputs a program declares, `input` and `output` on a built-in evaluator, and every name in a decision model's prompt, such as `{{policy}}`, which is then required. Before the model call only `input` exists. After it, `output` and, when mapped, `input`. A stream chunk has only `output`.
 5. **The gateway sends the request with the reply only when it is read.** The key's configuration marks a response guardrail with `reads_request`. Without the mark the check carries the reply alone, as before, so prompts are not sent a second time for nothing. The configuration's version covers the guardrails a key runs, and an edit announces those keys, so a gateway that holds the key picks the mark up. A reply check that needs the request and does not get it has no verdict.
 6. **The failure mode covers every way of having no verdict.** Too slow, down, archived, or a label that now names an engine off the list or a version whose required variables are not mapped: fail closed refuses the request and fail open lets it through. A guardrail that ran out of time or could not be read is a retryable refusal, not a block. A stream chunk with no verdict goes through; a block verdict still stops the stream. An evaluator that skips the call has not judged it, so a skip follows the failure mode too. A guardrail made on a monitor passes a skip, as before. A result with no pass, fail, score or label is no verdict on either kind, as on the REST route ([ADR-282](./282-a-guardrail-passes-only-what-its-evaluator-judged.md)). One with only a label passes: its evaluator has no failing categories set. Each guardrail decides for itself, so one that is slow does not stop the others from running, and every pass without a verdict is recorded on the span.
@@ -28,7 +28,7 @@
 
 - Rejected: a label and variables on the virtual key's attachment. The same guardrail on five keys would then hold five copies, and moving one label would mean editing five keys.
 - Rejected: moving existing rows to the new form. A monitor's settings can differ from its evaluator's, so the move could change what a live key blocks.
-- Rejected: LLM judges within the same limit. Every caller of the key would wait seconds for the first token.
+- Rejected: LLM judges before the model call. Every caller of the key would wait seconds for the first token.
 
 ## Consequences
 

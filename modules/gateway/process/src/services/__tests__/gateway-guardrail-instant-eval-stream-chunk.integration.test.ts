@@ -22,9 +22,11 @@ import { GatewayGuardrailEvaluationService } from "../gateway-guardrail-evaluati
 const PROJECT_ID = "proj-stream";
 
 function gatewayOverEvaluation({
+  direction = "STREAM_CHUNK",
   failureMode = "FAIL_CLOSED",
   isHostedOff = false,
 }: {
+  direction?: "PRE" | "STREAM_CHUNK";
   failureMode?: "FAIL_CLOSED" | "FAIL_OPEN";
   isHostedOff?: boolean;
 } = {}) {
@@ -43,6 +45,7 @@ function gatewayOverEvaluation({
           evaluatorLabel: null,
           variables: null,
           usesMonitor: true,
+          direction,
           failureMode,
         },
       ],
@@ -110,6 +113,7 @@ describe("Gateway guardrail over a judge on Instant Evals", () => {
         "answers an error with no verdict, and a $failureMode guardrail gives $decision",
         async ({ failureMode, decision, failedOpen }) => {
           const { gateway, judge, outcomes } = gatewayOverEvaluation({
+            direction: "PRE",
             failureMode,
             isHostedOff: true,
           });

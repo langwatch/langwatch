@@ -25,10 +25,14 @@ func (c *Client) EvaluatePre(ctx context.Context, bundle *domain.Bundle, req *do
 	})
 }
 
-// EvaluatePost runs post-response guardrails.
+// EvaluatePost runs post-response guardrails. The whole of a streamed answer is
+// also judged by the key's stream_chunk guardrails that are too slow for a chunk.
 func (c *Client) EvaluatePost(ctx context.Context, bundle *domain.Bundle, req *domain.Request, resp *domain.Response) (domain.GuardrailVerdict, error) { //nolint:revive // the app port sets this signature
 	call := guardrailCall{
 		direction: "response", content: resp.Body, timeout: c.guardrailTimeouts.Post,
+	}
+	if resp.Streamed {
+		call.guardrailIDs = bundle.Config.Guardrails.StreamedIDs()
 	}
 	if bundle.Config.Guardrails.ResponseReadsRequest && req != nil {
 		call.request = req.Body
@@ -106,6 +110,10 @@ type guardrailCheckResponse struct {
 	Decision          string   `json:"decision"`
 	Reason            string   `json:"reason,omitempty"`
 	PoliciesTriggered []string `json:"policies_triggered,omitempty"`
+	// NoVerdict marks a block no guardrail decided: one that fails closed could not judge.
+	NoVerdict bool `json:"no_verdict,omitempty"`
+	// Retryable marks a block with no verdict that may get one the next time.
+	Retryable bool `json:"retryable,omitempty"`
 	// FailedOpen names the guardrails that let an allowed call through without a verdict.
 	FailedOpen []guardrailFailedOpen `json:"failed_open,omitempty"`
 }
@@ -153,7 +161,9 @@ type guardrailCall struct {
 	content   []byte
 	// request is the body the model answered, only for a response check that reads it.
 	request []byte
-	timeout time.Duration
+	// guardrailIDs are the guardrails to run, when not the direction's own.
+	guardrailIDs []string
+	timeout      time.Duration
 }
 
 // contentOf packs the judged payload, with the request beside a reply that is
@@ -180,12 +190,16 @@ func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, c
 		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, err
 	}
 
+	ids := call.guardrailIDs
+	if ids == nil {
+		ids = bundle.Config.Guardrails.IDs(call.direction)
+	}
 	body, err := json.Marshal(guardrailCheckRequest{
 		VirtualKeyID: bundle.VirtualKeyID,
 		ProjectID:    bundle.ProjectID,
 		Direction:    call.direction,
 		Content:      packed,
-		GuardrailIDs: bundle.Config.Guardrails.IDs(call.direction),
+		GuardrailIDs: ids,
 	})
 	if err != nil {
 		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, err
@@ -229,6 +243,9 @@ func (e guardrailRefusedError) LogRefusal() logsafe.Refusal {
 func verdictFor(result guardrailCheckResponse) (domain.GuardrailVerdict, error) {
 	switch result.Decision {
 	case "block":
+		if result.NoVerdict {
+			return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, &domain.GuardrailUnjudgedError{Reason: result.Reason, IsRetryable: result.Retryable}
+		}
 		return domain.GuardrailVerdict{Action: domain.GuardrailBlock, Message: result.Reason}, nil
 	case "modify":
 		return domain.GuardrailVerdict{Action: domain.GuardrailModify, Message: result.Reason}, nil

@@ -140,7 +140,13 @@ function serviceWith({
         const stopped = new Promise<"stopped">((resolve) =>
           input.signal?.addEventListener("abort", () => resolve("stopped"), { once: true }),
         );
-        const result = await Promise.race([run(input).catch(() => "stopped" as const), stopped]);
+        const result = await Promise.race([
+          run(input).catch((error: unknown) => {
+            if (input.signal?.aborted) return "stopped" as const;
+            throw error;
+          }),
+          stopped,
+        ]);
 
         return result === "stopped"
           ? { status: "stopped", by: "cancelled" }
@@ -481,6 +487,101 @@ describe("GatewayGuardrailEvaluationService", () => {
     });
   });
 
+  describe("when a guardrail has no verdict", () => {
+    const broken: SingleEvaluationResult = {
+      status: "error",
+      error_type: "Error",
+      details: "boom",
+      traceback: [],
+    };
+
+    /** @scenario "A guardrail with no verdict is told apart from one that blocks" */
+    it.each([
+      ["the other allows", passing, { no_verdict: true, policies_triggered: ["gr-judge"] }],
+      [
+        "the other blocks later",
+        failing,
+        { reason: "PII detected", policies_triggered: ["gr-pii"] },
+      ],
+    ])("answers it when %s", async (_name, result, expected) => {
+      const { service } = serviceWith({
+        runs: { judge: async () => broken, pii: answersAfter({ ms: 100, result }) },
+      });
+
+      const answer = service.check(checkOf({ names: ["judge", "pii"], direction: "request" }));
+      await vi.advanceTimersByTimeAsync(100);
+
+      const { verdict } = (await answer) as { verdict: Record<string, unknown> };
+      expect(verdict).toMatchObject({ decision: "block", ...expected });
+      expect("no_verdict" in verdict).toBe("no_verdict" in expected);
+    });
+
+    const failedWith = (details: string) => async (): Promise<SingleEvaluationResult> => ({
+      ...broken,
+      details,
+    });
+
+    /** @scenario "A guardrail says whether the same call may get a verdict the next time" */
+    it.each([
+      ["its model is rate limited", { judge: failedWith("429 too many requests") }, true],
+      ["its model did not answer in time", { judge: failedWith("request timed out") }, true],
+      ["its model is down", { judge: failedWith("503 service unavailable") }, true],
+      ["its key is refused", { judge: failedWith("401 Incorrect API key provided") }, false],
+      [
+        "one of two would fail again",
+        { judge: failedWith("429 too many requests"), pii: failedWith("boom") },
+        false,
+      ],
+    ])("is retryable or not when %s", async (_name, runs, isRetryable) => {
+      const { service } = serviceWith({ runs });
+
+      const answer = await service.check(
+        checkOf({ names: Object.keys(runs) as (keyof typeof runs)[], direction: "request" }),
+      );
+
+      const { verdict } = answer as { verdict: Record<string, unknown> };
+      expect(verdict).toMatchObject({ decision: "block", no_verdict: true });
+      expect(verdict.retryable).toBe(isRetryable ? true : undefined);
+    });
+
+    /** @scenario "A guardrail LangWatch failed to run is not the customer's fault" */
+    it.each([
+      ["refuses without a reason", "FAIL_CLOSED", { status: "deadline_exceeded" }],
+      [
+        "allows and says why",
+        "FAIL_OPEN",
+        {
+          status: "evaluated",
+          verdict: { decision: "allow", reason: expect.stringContaining("failed on our side") },
+        },
+      ],
+    ] as const)("%s when its evaluator failed on our side", async (_name, failureMode, answer) => {
+      const { service } = serviceWith({
+        runs: { judge: failedWith("500 Internal Server Error") },
+        failureMode,
+      });
+
+      await expect(
+        service.check(checkOf({ names: ["judge"], direction: "request" })),
+      ).resolves.toMatchObject(answer);
+    });
+
+    /** @scenario "A guardrail LangWatch failed to run is not the customer's fault" */
+    it("answers without a verdict or a reason when running it threw", async () => {
+      const { service } = serviceWith({
+        runs: {
+          judge: async () => {
+            throw new Error("connection lost");
+          },
+        },
+      });
+
+      await expect(
+        service.check(checkOf({ names: ["judge"], direction: "request" })),
+      ).resolves.toEqual({ status: "deadline_exceeded" });
+    });
+  });
+
   describe("when the caller cancels the check", () => {
     /** @scenario "the caller's cancellation reaches the evaluator" */
     it("aborts the evaluator and fails closed", async () => {
@@ -648,7 +749,10 @@ describe("GatewayGuardrailEvaluationService", () => {
 
       const answer = await service.check(checkOf({ names: ["judge"], direction: "request" }));
 
-      expect(answer).toMatchObject({ status: "evaluated", verdict: { decision: "block" } });
+      expect(answer).toMatchObject({
+        status: "evaluated",
+        verdict: { decision: "block", no_verdict: true },
+      });
       const reason = answer.status === "evaluated" ? (answer.verdict.reason ?? "") : "";
       expect(reason).not.toMatch(/sk-|abcd|wxyz|Incorrect API key/);
       expect(reason).toContain("could not run");

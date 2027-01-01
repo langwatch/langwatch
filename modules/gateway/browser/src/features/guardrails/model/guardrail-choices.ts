@@ -80,11 +80,11 @@ export const GUARDRAIL_MOMENT: Record<GatewayGuardrailDirection, { label: string
     },
     POST: {
       label: "After the model call",
-      help: "Checks the reply before the caller gets it. The check has 12 seconds, or 15 for PII detection. Streamed replies are not checked here.",
+      help: "Checks the reply before the caller gets it. The check has 12 seconds, or 15 for PII detection. Streamed answers arrive in one go.",
     },
     STREAM_CHUNK: {
       label: "On each streamed chunk",
-      help: "Checks each piece of a streamed reply. The check has 50 milliseconds, and a piece it cannot check in time goes through.",
+      help: "Checks each piece of a streamed answer, only for a competitor blocklist or text rules without a regular expression. A piece not checked within 50 milliseconds goes through.",
     },
   };
 
@@ -108,18 +108,36 @@ const REFUSAL: Record<GatewayGuardrailRefusal, string> = {
   deterministic: "deterministic",
   calls_language_model: "calls a language model",
   not_a_guardrail: "gives no pass or fail",
-  no_stream_chunks: "does not check streamed chunks",
+  no_stream_chunks: "too slow for streamed chunks",
   unknown_engine: "unknown type",
 };
 
+/** Whether the version runs at any moment: what runs before the call also runs after it. */
+function runsOnTheGateway(evaluator: GatewayGuardrailEvaluator): boolean {
+  return readGatewayGuardrailRefusal({ ...evaluator, direction: "POST" }).refusal === null;
+}
+
 /** One that can be picked: its latest version runs here, or a label may name one that does. */
 export function canPickGuardrailEvaluator(evaluator: GatewayGuardrailEvaluator): boolean {
-  return evaluator.refusal === null || evaluator.labels.length > 0;
+  return runsOnTheGateway(evaluator) || evaluator.labels.length > 0;
+}
+
+/** Whether to grey out a moment: this version runs on the gateway, only not then. */
+export function isMomentUnavailable({
+  evaluator,
+  direction,
+}: {
+  evaluator: GatewayGuardrailEvaluator;
+  direction: GatewayGuardrailDirection;
+}): boolean {
+  return runsOnTheGateway(evaluator) && guardrailRefusalText({ evaluator, direction }) !== null;
 }
 
 export function guardrailEvaluatorOptionText(evaluator: GatewayGuardrailEvaluator): string {
   if (evaluator.refusal === null) return evaluator.name;
   const reason = REFUSAL[evaluator.refusal];
+  if (runsOnTheGateway(evaluator))
+    return `${evaluator.name} (${reason}, after the model call only)`;
   return canPickGuardrailEvaluator(evaluator)
     ? `${evaluator.name} (latest version: ${reason})`
     : `${evaluator.name} (${reason})`;
@@ -136,9 +154,12 @@ export function guardrailRefusalText({
   const { refusal } = readGatewayGuardrailRefusal({ ...evaluator, direction });
   if (refusal === null) return null;
   if (refusal === "no_stream_chunks") {
-    return "A decision model does not check streamed chunks. Choose when it runs, or choose a specialised model or code.";
+    return "This evaluator is too slow for streamed chunks. Choose After the model call instead.";
   }
-  return `This version does not run on the gateway: ${REFUSAL[refusal]}. Choose a decision model, a specialised model or code.`;
+  if (refusal === "llm_judge") {
+    return "An LLM judge is too slow before the model call. Choose After the model call instead.";
+  }
+  return `This version does not run on the gateway: ${REFUSAL[refusal]}. Choose another evaluator.`;
 }
 
 const WIRE_DIRECTION = { PRE: "pre", POST: "post", STREAM_CHUNK: "stream_chunk" } as const;

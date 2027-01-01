@@ -145,7 +145,7 @@ export const EXACT_CHECK_UNAVAILABLE_TEXTS = {
     "This check was saved with a setting it does not accept. Open the evaluator, correct its settings and save it.",
   /** A streamed chunk waits less than a Python process takes to start. */
   no_time_for_the_sandbox:
-    "This check runs as code, which takes longer to start than a streamed chunk can wait. Turn streaming off, so that the whole response is checked.",
+    "This check runs as code, which takes longer to start than a streamed chunk can wait. Set the guardrail to run after the model call, so that the whole answer is checked.",
   engine_not_configured: `${RUNS_AS_CODE} this LangWatch server has no NLP service to run it.`,
   code_blocks_disabled: `${RUNS_AS_CODE} running code is switched off on this LangWatch server.`,
   code_runner_missing: `${RUNS_AS_CODE} this LangWatch server has no Python to run it.`,

@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:744`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:750`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -1036,7 +1036,7 @@ Answers at `/api/internal/gateway/resolve-key`.
 
 ```typescript
 // Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:157)
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:366
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:370
 ```
 
 #### `POST /api/internal/gateway/codex/refresh` · `gatewayInternalCodexRefresh`
@@ -1047,7 +1047,7 @@ Answers at `/api/internal/gateway/codex/refresh`.
 
 ```typescript
 // Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:170)
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:366
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:370
 ```
 
 #### `GET /api/internal/gateway/config/:vk_id` · `gatewayInternalConfig`
@@ -1061,7 +1061,7 @@ Answers at `/api/internal/gateway/config/:vk_id`.
 interface Params {
   vk_id: string;
 }
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:366
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:370
 ```
 
 #### `GET /api/internal/gateway/changes` · `gatewayInternalChanges`
@@ -1071,7 +1071,7 @@ Authenticated: the Go data plane signs every call with the deployment's own gate
 Answers at `/api/internal/gateway/changes`.
 
 ```typescript
-// Query: gatewayInternalChangesQuerySchema, ../contract/src/gateway-internal.schemas.ts:376
+// Query: gatewayInternalChangesQuerySchema, ../contract/src/gateway-internal.schemas.ts:380
 interface Query {
   organization_id?: string;
   since?: string;
@@ -1096,7 +1096,7 @@ Authenticated: the Go data plane signs every call with the deployment's own gate
 Answers at `/api/internal/gateway/budget-bucket-spend`.
 
 ```typescript
-// Query: gatewayInternalBucketQuerySchema, ../contract/src/gateway-internal.schemas.ts:385
+// Query: gatewayInternalBucketQuerySchema, ../contract/src/gateway-internal.schemas.ts:389
 interface Query {
   budget_id?: string;
   end_user_id?: string;
@@ -1908,7 +1908,7 @@ interface Input {
   evaluatorId: string;
   label: string | null;
 }
-type Output = z.infer<typeof gatewayGuardrailEvaluatorSchema>; // ../contract/src/gateway-guardrail.ts:62
+type Output = z.infer<typeof gatewayGuardrailEvaluatorSchema>; // ../contract/src/gateway-guardrail.ts:64
 
 // gatewayGuardrails.create
 // Input: guardrailCreateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:22
@@ -1922,7 +1922,7 @@ interface Input {
   direction: "PRE" | "POST" | "STREAM_CHUNK";
   failureMode?: "FAIL_OPEN" | "FAIL_CLOSED";
 }
-type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:108
+type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:110
 
 // gatewayGuardrails.update
 // Input: guardrailUpdateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:33
@@ -1938,7 +1938,7 @@ interface Input {
   failureMode?: "FAIL_OPEN" | "FAIL_CLOSED";
   seenUpdatedAt?: unknown;
 }
-type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:108
+type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:110
 
 // gatewayGuardrails.archive
 type Input = z.infer<typeof guardrailIdSchema>; // ../contract/src/gateway-guardrail.trpc.ts:20

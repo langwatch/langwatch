@@ -240,10 +240,10 @@ Feature: Platform ops functions
     And online evaluations, guardrails, gateway guardrails, a published workflow and a daily topic clustering run on GPT-5, which shut down on 11 December 2026, or on GPT-5.4 nano, which shuts down on 1 April 2027
     And an online evaluation is pinned to a deploy label whose version is on another model
     And an archived project has an online evaluation on GPT-5
-    And a gateway guardrail is attached directly to an LLM judge on GPT-5, which the gateway refuses to run
+    And gateway guardrails are attached directly to an LLM judge on GPT-5, before the model call, after it and on streamed chunks
     When the agent calls "models.shutdown_projects"
     Then each project and model carries its shutdown date, how many of each kind run on it, the plan and whether it is paid, and the last trace and evaluation times
-    And the online evaluation on another version, the guardrail attached directly and the archived project are not counted
+    And the online evaluation on another version, the guardrail attached directly before the model call and the archived project are not counted
     And no name, prompt text or evaluator setting
 
   @integration

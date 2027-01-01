@@ -230,6 +230,9 @@ type guardrailWire struct {
 	FailureMode   string `json:"failure_mode"`
 	// ReadsRequest says a check after the model call reads the request too.
 	ReadsRequest bool `json:"reads_request"`
+	// ChecksWholeAnswer says a stream_chunk guardrail is too slow for a chunk,
+	// so it judges the whole answer. An older control plane never sends it.
+	ChecksWholeAnswer bool `json:"checks_whole_answer"`
 }
 
 // guardrailAttachmentWire is the VK's per-direction opt-in
@@ -433,7 +436,12 @@ func buildGuardrails(
 				responseFailClosed = responseFailClosed || failsClosed(g)
 				cfg.ResponseReadsRequest = cfg.ResponseReadsRequest || g.ReadsRequest
 			case "stream_chunk":
-				cfg.StreamChunk = append(cfg.StreamChunk, entry)
+				if g.ChecksWholeAnswer {
+					cfg.SlowStreamChunk = append(cfg.SlowStreamChunk, entry)
+					cfg.ResponseReadsRequest = cfg.ResponseReadsRequest || g.ReadsRequest
+				} else {
+					cfg.StreamChunk = append(cfg.StreamChunk, entry)
+				}
 			}
 		}
 	}

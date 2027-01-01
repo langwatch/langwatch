@@ -79,16 +79,16 @@ Feature: The control plane evaluates guardrails for the gateway
       Given a fail-closed guardrail on the answer, set up on its evaluator
       And the evaluator <outcome>, with a text that quotes the answer
       When the gateway posts the check
-      Then the decision is "block"
+      Then the decision is "block", marked as no verdict
       And the reason names the guardrail and says that it "<reason>"
       And failed_open is empty
       And no part of the evaluator's own text is in the verdict
 
       Examples:
-        | outcome                      | reason                         |
-        | errors                       | could not run                  |
-        | skips the answer             | did not judge the call         |
-        | gives no pass, fail or score | got no pass, fail or score     |
+        | outcome                             | reason                            |
+        | errors                              | could not run                     |
+        | skips the answer                    | did not judge the call            |
+        | gives no pass, fail, score or label | got no pass, fail, score or label |
 
     @unit
     Scenario Outline: a streamed chunk without a verdict goes through without the evaluator's text
@@ -101,10 +101,10 @@ Feature: The control plane evaluates guardrails for the gateway
       And no part of the evaluator's own text is in the verdict
 
       Examples:
-        | outcome                      | reason                         |
-        | errors                       | could not run                  |
-        | skips the chunk              | did not judge the call         |
-        | gives no pass, fail or score | got no pass, fail or score     |
+        | outcome                             | reason                            |
+        | errors                              | could not run                     |
+        | skips the chunk                     | did not judge the call            |
+        | gives no pass, fail, score or label | got no pass, fail, score or label |
 
     @unit
     Scenario: an answer that a monitor's evaluator skips goes through without a reason
@@ -158,7 +158,7 @@ Feature: The control plane evaluates guardrails for the gateway
       Given the guardrail's failure mode is FAIL_CLOSED
       And the bound evaluator returns an error saying its provider rejected the API key
       When the gateway posts a request-direction check
-      Then the decision is "block"
+      Then the decision is "block" and says no guardrail had a verdict
       And the reason names the guardrail, the kind evaluator_credential_invalid and the model provider settings
       And the reason holds no part of the key or the provider's message
 

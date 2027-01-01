@@ -73,6 +73,28 @@ func TestGuardrailOutcome(t *testing.T) {
 		})
 	})
 
+	for reason, isRetryable := range map[string]bool{"the judge's key was refused": false, "the judge is rate limited": true} {
+		/** @scenario "an evaluator that could not judge is a 503 with its reason" */
+		t.Run("given an evaluator that could not judge as "+reason+", the caller reads why and whether to retry", func(t *testing.T) {
+			unjudged := guardrailOutcomeInput{
+				direction: "request", logger: logger,
+				err: &domain.GuardrailUnjudgedError{Reason: reason, IsRetryable: isRetryable},
+			}
+			err := guardrailOutcome(ctx, unjudged)
+			var refusal herr.E
+			if !errors.As(err, &refusal) || refusal.Code != domain.ErrGuardrailUpstreamUnavailable {
+				t.Fatalf("err = %v, want %v", err, domain.ErrGuardrailUpstreamUnavailable)
+			}
+			if refusal.Retryable != isRetryable || refusal.Meta["message"] != reason {
+				t.Fatalf("refusal = %+v, want the reason and retryable %v", refusal, isRetryable)
+			}
+			unjudged.failOpen = true
+			if err := guardrailOutcome(ctx, unjudged); err != nil {
+				t.Fatalf("a key that fails open was refused: %v", err)
+			}
+		})
+	}
+
 	t.Run("given a verdict was returned", func(t *testing.T) {
 		t.Run("when it blocks, the request stops with guardrail_blocked", func(t *testing.T) {
 			err := guardrailOutcome(ctx, guardrailOutcomeInput{
@@ -170,7 +192,7 @@ func TestGuardrailInterceptorFailsClosedOnEvaluationError(t *testing.T) {
 	// completion takes.
 	t.Run("given a sync call whose request guardrail cannot be evaluated", func(t *testing.T) {
 		dispatched := false
-		handler := Guardrail(unreachableControlPlane, allowingPost, allowingChunk, logger).
+		handler := Guardrail(GuardrailFuncs{Pre: unreachableControlPlane, Post: allowingPost, Chunk: allowingChunk}, nil, logger).
 			Sync(func(context.Context, *Call) (*domain.Response, error) {
 				dispatched = true
 				return &domain.Response{}, nil
@@ -192,7 +214,7 @@ func TestGuardrailInterceptorFailsClosedOnEvaluationError(t *testing.T) {
 	// already happened by the time it runs. The response must not reach the
 	// caller unchecked.
 	t.Run("given a sync call whose response guardrail cannot be evaluated", func(t *testing.T) {
-		handler := Guardrail(allowingPre, failingPost, allowingChunk, logger).
+		handler := Guardrail(GuardrailFuncs{Pre: allowingPre, Post: failingPost, Chunk: allowingChunk}, nil, logger).
 			Sync(func(context.Context, *Call) (*domain.Response, error) {
 				return &domain.Response{}, nil
 			})
@@ -211,7 +233,7 @@ func TestGuardrailInterceptorFailsClosedOnEvaluationError(t *testing.T) {
 	// stream is already open.
 	t.Run("given a streaming call whose request guardrail cannot be evaluated", func(t *testing.T) {
 		opened := false
-		stream := Guardrail(unreachableControlPlane, allowingPost, allowingChunk, logger).
+		stream := Guardrail(GuardrailFuncs{Pre: unreachableControlPlane, Post: allowingPost, Chunk: allowingChunk}, nil, logger).
 			Stream(func(context.Context, *Call) (domain.StreamIterator, error) {
 				opened = true
 				return nil, nil
@@ -240,7 +262,7 @@ func TestGuardrailInterceptorFailsOpenWhenTheKeyOptedIn(t *testing.T) {
 	ctx, span := provider.Tracer("test").Start(context.Background(), "gateway.request")
 
 	dispatched := false
-	handler := Guardrail(unreachableControlPlane, allowingPost, allowingChunk, logger).
+	handler := Guardrail(GuardrailFuncs{Pre: unreachableControlPlane, Post: allowingPost, Chunk: allowingChunk}, nil, logger).
 		Sync(func(context.Context, *Call) (*domain.Response, error) {
 			dispatched = true
 			return &domain.Response{}, nil
@@ -336,9 +358,12 @@ func TestStreamChunkThatFailsOpenIsReportedOncePerStream(t *testing.T) {
 			Action: domain.GuardrailAllow, FailedOpen: true, FailOpenReason: "no verdict in 50ms",
 		}, nil
 	}
-	stream := Guardrail(allowingPre, allowingPost, unjudged, zap.New(core)).
+	stream := Guardrail(GuardrailFuncs{Pre: allowingPre, Post: allowingPost, Chunk: unjudged}, nil, zap.New(core)).
 		Stream(func(context.Context, *Call) (domain.StreamIterator, error) { return &threeChunks{}, nil })
-	iter, err := stream(ctx, callWithGuardrail(false, false))
+	call := callWithGuardrail(false, false)
+	call.Bundle.Config.Guardrails.Post = nil
+	call.Bundle.Config.Guardrails.StreamChunk = []domain.GuardrailEntry{{ID: "guard_3", Evaluator: "exact"}}
+	iter, err := stream(ctx, call)
 	if err != nil {
 		t.Fatalf("expected the stream to open, got %v", err)
 	}

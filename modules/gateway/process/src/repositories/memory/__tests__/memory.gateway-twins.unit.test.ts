@@ -339,7 +339,13 @@ describe("memory gateway twins", () => {
     await keys.revoke({ id: "vk_revoked", organizationId: ORG, revokedById: "usr_1" });
 
     await expect(guardrails.findAttached({ evaluatorIds: ["ev_1"], now })).resolves.toEqual([
-      { projectId: PROJECT, evaluatorId: "ev_1", evaluatorLabel: null, usesMonitor: true },
+      {
+        projectId: PROJECT,
+        evaluatorId: "ev_1",
+        evaluatorLabel: null,
+        direction: "PRE",
+        usesMonitor: true,
+      },
     ]);
   });
 

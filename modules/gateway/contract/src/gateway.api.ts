@@ -69,6 +69,7 @@ import type {
 import type {
   ArchiveGatewayGuardrailInput,
   CreateGatewayGuardrailInput,
+  GatewayGuardrailDirection,
   GatewayGuardrailEvaluator,
   GatewayGuardrailResource,
   ListedGatewayGuardrail,
@@ -414,6 +415,10 @@ export type GatewayGuardrailCheckResult =
         reason: string | null;
         modified_content: Record<string, unknown> | null;
         policies_triggered: string[];
+        /** On a block: no guardrail decided it, one that fails closed could not judge. */
+        no_verdict?: true | undefined;
+        /** Beside no_verdict: the same call may get a verdict the next time. */
+        retryable?: true | undefined;
         failed_open: { id: string; reason: string }[];
       };
     };
@@ -735,6 +740,7 @@ export type GatewayAttachedGuardrail = Readonly<{
   projectId: string;
   evaluatorId: string;
   evaluatorLabel: string | null;
+  direction: GatewayGuardrailDirection;
   usesMonitor: boolean;
 }>;
 

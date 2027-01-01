@@ -55,8 +55,7 @@ Feature: Guardrails wrap every gateway dispatch
       When the upstream returns a completion
       Then the client receives 403 with error.type "guardrail_blocked"
       And the completion was NOT forwarded to the client
-      And the budget-debit captures input tokens (provider cost) but nobody saw the output
-      And a zero-cost `blocked_by_guardrail` debit is recorded so dashboards still count the attempt
+      And the spend record is failed, with the tokens and the cost of the answer the provider generated
 
     @integration @unimplemented
     Scenario: response-direction modify rewrites the assistant text in place
@@ -208,6 +207,13 @@ Feature: Guardrails wrap every gateway dispatch
       Then the answer carries the reason
       And the data plane logs it, counts it as fail open and marks the span `langwatch.guardrail.fail_open=true`
       But an allow every guardrail granted carries no reason and no mark
+
+    @unit
+    Scenario: a call refused because its guardrail gave no verdict counts as a block
+      Given a request or response guardrail that gave no verdict
+      When the key fails closed and the call is refused
+      Then `gateway_guardrail_verdicts_total` counts verdict=block, not fail_open
+      But a call the key let through counts verdict=fail_open
 
     @unit
     Scenario: a stream chunk let through without a verdict marks the span and the log

@@ -116,6 +116,17 @@ func faultForCode(code herr.Code) Fault {
 	}
 }
 
+// faultForError attributes a handled error of the gateway's own. A guardrail
+// that ran and says why it gave no verdict, such as a refused judge key, is the
+// customer's to fix; one that could not be asked shares its code and is ours.
+func faultForError(e herr.E) Fault {
+	var unjudged *domain.GuardrailUnjudgedError
+	if e.Code == domain.ErrGuardrailUpstreamUnavailable && errors.As(e, &unjudged) && unjudged.Reason != "" {
+		return FaultCustomer
+	}
+	return faultForCode(e.Code)
+}
+
 // requestError is one failure, as the log line states it.
 type requestError struct {
 	fault  Fault
@@ -181,7 +192,7 @@ func handledRefusal(e herr.E) logsafe.Refusal {
 
 // recordClientReject counts a rejection the GATEWAY issued against the caller.
 //
-// Scoped to faultForCode deliberately, with two exclusions on top of that.
+// Scoped to faultForError deliberately, with two exclusions on top of that.
 // faultForUpstreamStatus also answers FaultCustomer, for any provider 4xx, so
 // counting every customer fault would put every OpenAI 429 and Anthropic 402
 // on a counter named "client rejects". A provider having a bad hour would
@@ -194,19 +205,19 @@ func handledRefusal(e herr.E) logsafe.Refusal {
 // wrong" reason: a key legitimately sustained at its RPM/RPD ceiling would
 // pin this counter and mute the alert it exists for, and that rejection is
 // already carried by gateway_rate_limit_denied_total.
-func recordClientReject(ctx context.Context, code herr.Code) {
+func recordClientReject(ctx context.Context, e herr.E) {
 	// domain.ErrRequestAbandoned is excluded alongside the rate limit: the
 	// caller disconnecting is not a rejection the gateway issued, and a client
 	// on a flaky network would otherwise read as one looping on bad bodies.
-	if faultForCode(code) != FaultCustomer ||
-		code == domain.ErrRateLimited || code == domain.ErrRequestAbandoned {
+	if faultForError(e) != FaultCustomer ||
+		e.Code == domain.ErrRateLimited || e.Code == domain.ErrRequestAbandoned {
 		return
 	}
 	virtualKeyID := ""
 	if bundle := BundleFromContext(ctx); bundle != nil {
 		virtualKeyID = bundle.VirtualKeyID
 	}
-	gatewaymetrics.RecorderFromContext(ctx).RecordClientReject(code.String(), virtualKeyID)
+	gatewaymetrics.RecorderFromContext(ctx).RecordClientReject(e.Code.String(), virtualKeyID)
 }
 
 // logWriteError classifies err and logs it; the single logging choke point
@@ -229,7 +240,7 @@ func logWriteError(logger *zap.Logger, ctx context.Context, err error) {
 	var e herr.E
 	if errors.As(err, &e) {
 		failure := requestError{
-			fault:    faultForCode(e.Code),
+			fault:    faultForError(e),
 			code:     e.Code.String(),
 			raisedAt: logsafe.RaisedAt(e),
 			refusal:  handledRefusal(e),
@@ -238,7 +249,7 @@ func logWriteError(logger *zap.Logger, ctx context.Context, err error) {
 			failure.cause = logsafe.Cause(e.Reasons[0])
 		}
 		logRequestError(logger, ctx, failure)
-		recordClientReject(ctx, e.Code)
+		recordClientReject(ctx, e)
 		return
 	}
 	logRequestError(logger, ctx, requestError{

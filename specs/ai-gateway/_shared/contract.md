@@ -313,6 +313,9 @@ When the request offers the control plane's sealing key id in `X-LangWatch-Gatew
     "response_fail_open": false,
     "pre": [{ "id": "guard_01HZ...", "evaluator": "evaluators/pii-check-abc12" }],
     "post": [{ "id": "guard_01HZ...", "evaluator": "evaluators/hallucination-check-def34" }],
+    /* On a streamed call "post" is judged on the whole answer before any of it
+       is sent (ADR-295). A chunk guardrail with "checks_whole_answer": true is
+       judged the same way, and fails open. */
     "stream_chunk": []
   },
   "policy_rules": {
@@ -637,6 +640,8 @@ Inline guardrail call. Gateway pipelines multiple guardrails in parallel and agg
 
 The control plane stops each guardrail at 12 s on a request or a response, a retry on a second model included, or at 15 s when it runs PII detection. An `allow` carries a `reason` only when a fail-open guardrail gave no verdict; the gateway then records it as a fail open, not as a pass. The gateway waits 16 s for a request or a response and 50 ms for a stream chunk.
 
+A check with `direction=response` may name chunk guardrails that check the whole answer. They are evaluated as response guardrails that fail open.
+
 Request:
 
 ```json
@@ -665,9 +670,12 @@ Response:
   "reason": "PII detected: email",
   "modified_content": { "messages": [...] | "output": "..." | "chunk": "..." },
   "policies_triggered": ["pii-email", "prompt-injection"],
+  "no_verdict": true,
   "failed_open": [{ "id": "guard_01HZ...", "reason": "guardrail evaluator timed out" }]
 }
 ```
+
+`no_verdict` is present only on a `block` that no guardrail decided: one that fails closed could not judge. The gateway answers `503 guardrail_upstream_unavailable` with the reason, not retryable, or lets the call through when the key fails open for that direction. A gateway that does not know the field answers `403`.
 
 `reason` reaches the caller on a block. In the `response` and `stream_chunk` directions it only names the guardrail, since an evaluator's own text can quote the answer that is withheld.
 
@@ -718,7 +726,7 @@ All errors OpenAI-compatible:
 | `permission_denied`              | 403  | Principal lacks RBAC permission for endpoint                                                                                                                                                                                   |
 | `budget_exceeded`                | 402  | Any hard-cap budget scope is over limit                                                                                                                                                                                        |
 | `rate_limit_exceeded`            | 429  | VK / project / org rate limit hit                                                                                                                                                                                              |
-| `guardrail_blocked`              | 403  | Pre- or post-call guardrail returned `block` (post-block also records a zero-cost `blocked_by_guardrail` debit)                                                                                                                |
+| `guardrail_blocked`              | 403  | Pre- or post-call guardrail returned `block` (a post-call block is recorded as failed with the tokens and cost of the answer)                                                                                                  |
 | `guardrail_upstream_unavailable` | 503  | Guardrail evaluator service unreachable/errored; VK is fail-closed by default. Opt into fail-open per direction via `guardrails.{request,response}_fail_open: true`                                                            |
 | `tool_not_allowed`               | 403  | Requested tool/MCP matches VK `policy_rules.tools` or `policy_rules.mcp` (deny-wins, RE2)                                                                                                                                      |
 | `url_not_allowed`                | 403  | Any `http(s)://` URL extracted from the request body matches VK `policy_rules.urls` deny (or falls outside a non-null `allow`) — extraction is permissive: user messages / tool args / system prompts / anywhere               |
@@ -797,7 +805,7 @@ Idempotency: gateway does **not** retry POST unless upstream responded before he
 - **Pre-first-chunk mutations allowed:** gateway may inject response headers (e.g. `X-LangWatch-Gateway-Request-Id`, `X-LangWatch-Provider`), run pre-call guardrails that modify the request payload, and transparently switch providers via fallback.
 - **Post-first-chunk immutability:** once the first byte has been emitted to the client, the gateway MUST pass through subsequent SSE chunks byte-for-byte from the upstream provider. No reordering, no delta merging, no re-chunking. Coding CLIs (Claude Code, Codex) depend on exact tool-call delta shapes.
 - **Mid-stream failure:** if the upstream connection drops mid-stream, the gateway closes the client connection (rather than silently switching to a fallback, which would produce a Frankenstein stream). A terminal SSE `error` event is emitted with `type: provider_error`.
-- **Post-response guardrails (stream case):** run on the **reassembled full stream** after the client connection closes. Non-blocking to the response. If a guardrail flags the completed response, emit an OTel trace attribute (`langwatch.guardrail.post_flag`) but do not retroactively alter the response; for real-time redaction, use `direction: stream_chunk` guardrails which gate each chunk before it's emitted.
+- **Post-response guardrails (stream case):** the gateway holds the stream, runs them on the whole answer and then sends the provider's chunks unchanged, or refuses the call with no part of the answer sent (ADR-295, `held-streams.feature`).
 - **Stream-chunk guardrails:** invoked only on chunks with visible delta text (role-only frames, tool-call deltas, terminal usage frames skip the call — ~95% of frames). Decision `block` terminates the stream with a byte-locked terminal `event: error` frame: `{"error":{"type":"guardrail_blocked","code":"stream_chunk_blocked","message":"<reason>","param":null}}` — wire shape matches provider-failure terminator, distinguishable by `code`. Decision `modify` is **not implemented in v1** (chunk-level rewriting is provider-shape-specific; deferred pending real customer ask). Latency budget per chunk ≤50ms; slow or errored guardrails **fail open** — chunk passes through and `gateway_guardrail_verdicts_total{direction=stream_chunk,verdict=fail_open}` + OTel `langwatch.guardrail.stream_chunk_fail_open=<reason>` surface the degradation. Never block the user's stream on a slow policy service.
 
 ---

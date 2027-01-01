@@ -795,3 +795,39 @@ func TestLoadConfig_ModelsOrgRPM(t *testing.T) {
 		})
 	}
 }
+
+// Spec: specs/ai-gateway/held-streams.feature.
+func TestLoadConfig_GuardrailHold(t *testing.T) {
+	const answer, total = "LW_GATEWAY_GUARDRAIL_HOLD_MAX_ANSWER_BYTES", "LW_GATEWAY_GUARDRAIL_HOLD_MAX_TOTAL_BYTES"
+	for _, tc := range []struct {
+		name, answer, total string
+		want                GuardrailHoldConfig
+		wantErr             bool
+	}{
+		{name: "unset takes the defaults", want: GuardrailHoldConfig{MaxAnswerBytes: 8 << 20, MaxTotalBytes: 64 << 20}},
+		{name: "overrides are kept", answer: "1000", total: "2000", want: GuardrailHoldConfig{MaxAnswerBytes: 1000, MaxTotalBytes: 2000}},
+		{name: "zero is refused", answer: "0", total: "2000", wantErr: true},
+		{name: "a total under one answer is refused", answer: "2000", total: "1000", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearGatewayEnv(t)
+			t.Setenv("LW_GATEWAY_INTERNAL_SECRET", "internal-1")
+			t.Setenv("LW_GATEWAY_JWT_SECRET", "jwt-1")
+			t.Setenv(answer, tc.answer)
+			t.Setenv(total, tc.total)
+			cfg, err := LoadConfig(context.Background())
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), answer) {
+					t.Fatalf("LoadConfig error = %v, want one naming %s", err, answer)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LoadConfig: %v", err)
+			}
+			if cfg.GuardrailHold != tc.want {
+				t.Errorf("GuardrailHold = %+v, want %+v", cfg.GuardrailHold, tc.want)
+			}
+		})
+	}
+}

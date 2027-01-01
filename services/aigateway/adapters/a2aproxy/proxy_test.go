@@ -218,7 +218,11 @@ func TestHTTPJSONRefusalUsesHTTPStatus(t *testing.T) {
 }
 
 // fakeEvaluator blocks any content holding its phrase, like a guardrail would.
-type fakeEvaluator struct{ deny string }
+type fakeEvaluator struct {
+	deny string
+	// err is what a check of a reply answers, when set.
+	err error
+}
 
 func (e fakeEvaluator) verdict(body []byte) domain.GuardrailVerdict {
 	if bytes.Contains(body, []byte(e.deny)) {
@@ -232,7 +236,7 @@ func (e fakeEvaluator) EvaluatePre(_ context.Context, _ *domain.Bundle, req *dom
 }
 
 func (e fakeEvaluator) EvaluatePost(_ context.Context, _ *domain.Bundle, _ *domain.Request, resp *domain.Response) (domain.GuardrailVerdict, error) {
-	return e.verdict(resp.Body), nil
+	return e.verdict(resp.Body), e.err
 }
 
 func (e fakeEvaluator) EvaluateChunk(_ context.Context, _ *domain.Bundle, _ *domain.Request, chunk []byte) (domain.GuardrailVerdict, error) {

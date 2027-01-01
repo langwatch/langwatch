@@ -4,10 +4,7 @@
  * Spec: specs/ai-gateway/gateway-health.feature
  */
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
-import type {
-  GatewayGuardrailBundleEntry,
-  GatewayGuardrailResource,
-} from "@langwatch/gateway-contract";
+import type { GatewayGuardrailResource } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-contract";
 import { gatewayInternalSignatureHeaders } from "@langwatch/process/gateway-internal-signature";
@@ -21,6 +18,7 @@ import { gatewayProcessModule } from "../../gateway.module.ts";
 import type { GatewayChangeEventsRepository } from "../../repositories/gateway-change-event.repository.ts";
 import {
   GatewayGuardrailRepository,
+  type GatewayGuardrailBundleRow,
   type GatewayGuardrailCheckRow,
 } from "../../repositories/gateway-guardrail.repository.ts";
 import type { GatewayInternalStoreRepository } from "../../repositories/gateway-internal-store.repository.ts";
@@ -90,7 +88,7 @@ class TestGuardrailRepository extends GatewayGuardrailRepository {
   override findAttached(): Promise<never[]> {
     return Promise.reject(new Error("not used by this test"));
   }
-  override findBundleEntries(): Promise<GatewayGuardrailBundleEntry[]> {
+  override findBundleEntries(): Promise<GatewayGuardrailBundleRow[]> {
     return Promise.reject(new Error("not used by this test"));
   }
   override findById(): Promise<GatewayGuardrailResource | null> {
@@ -387,6 +385,7 @@ describe("the gateway internal control plane", () => {
               evaluatorLabel: null,
               variables: null,
               usesMonitor: true,
+              direction: "PRE",
               failureMode: "FAIL_CLOSED",
             },
           ],

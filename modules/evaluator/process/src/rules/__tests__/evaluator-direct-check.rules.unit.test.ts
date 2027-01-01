@@ -8,7 +8,10 @@ import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import type { CodeEvaluatorConfig, ExactCheckType } from "@langwatch/evaluator-contract";
-import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
+import {
+  exactCheckProgramOf,
+  judgesStreamedChunks,
+} from "@langwatch/evaluator-contract/exact-checks";
 import { describe, expect, it } from "vitest";
 
 import { directAnswerOf } from "../evaluator-direct-check.rules.ts";
@@ -135,6 +138,9 @@ const rulesOf = (...rules: { field?: string; rule: string; value: string }[]) =>
 const shortRules = (count: number) =>
   Array.from({ length: count }, (_, at) => ({ rule: "not_contains", value: `b${at}` }));
 
+const shortRulesOnOutput = (count: number) =>
+  shortRules(count).map((rule) => ({ field: "output", ...rule }));
+
 describe("given the program of basic rules", () => {
   /** @scenario "Basic rules answered in our process have the program's own verdict" */
   it("gives the same verdict, score and details for every plain rule", () => {
@@ -246,13 +252,27 @@ describe("given the program of a competitor blocklist", () => {
     ).toEqual([]);
   });
 
+  /** @scenario "A competitor blocklist answered in our process has the program's own verdict" */
+  it("finds each letter in every character Python reads as its other case", () => {
+    const letters = Array.from({ length: 256 }, (_, code) => String.fromCodePoint(code)).filter(
+      (letter) => /[\x20-\x7e\xa0-\xb4\xb6-\xff]/.test(letter),
+    );
+    const everyCharacter = Array.from({ length: 0xd800 }, (_, code) => String.fromCodePoint(code));
+
+    expect(
+      differencesFromPython({
+        configs: [...letters.map((letter) => blocklistOf(letter)), blocklistOf("Kiwi", "Straße")],
+        texts: [{ input: "Kıwİ ſtraẞe", output: everyCharacter.join("") }],
+      }),
+    ).toEqual([]);
+  });
+
   /** @scenario "A competitor blocklist our process cannot judge as Python does runs in the sandbox" */
   it.each([
     ["a name in another alphabet", ["Ακμή"], "Paris"],
     ["an empty name", ["Acme", ""], "Paris"],
     ["no names", [], "Paris"],
     ["a name of tens of thousands of letters", ["a".repeat(40_000)], "Paris"],
-    ["a letter only Python reads as another's case", ["Kiwi"], "Kiwi"],
     [
       "a very long search",
       Array.from({ length: 100 }, (_, at) => `name ${at}`),
@@ -412,5 +432,61 @@ describe("given code that is not a fixed program this process knows", () => {
     const config = configOf({ evaluatorType: "langevals/valid_format", settings: {} });
 
     expect(directAnswerOf({ config, data: DATA })).toEqual(LEFT);
+  });
+});
+
+const basicOn = (rule: string, value: string) => ({
+  evaluatorType: "langevals/basic" as const,
+  settings: { rules: [{ field: "output", rule, value }] },
+});
+const blocklistOn = (competitors: string[]) => ({
+  evaluatorType: "langevals/competitor_blocklist" as const,
+  settings: { competitors },
+});
+
+const namesOfEight = (count: number) =>
+  Array.from({ length: count }, (_, index) => `brand${String(index).padStart(3, "0")}`);
+
+describe("given an exact check on a streamed answer", () => {
+  /** @scenario "The type and the settings of an exact check decide whether it judges chunks" */
+  it.each([
+    ["a text rule", basicOn("not_contains", "refund")],
+    ["a pattern of words", basicOn("not_matches_regex", "refund|voucher")],
+    [
+      "200 text rules",
+      { evaluatorType: "langevals/basic" as const, settings: { rules: shortRulesOnOutput(200) } },
+    ],
+    ["a competitor blocklist", blocklistOn(["Acme", "Caf\u00e9 (EU)"])],
+    ["120 competitor names", blocklistOn(namesOfEight(120))],
+    ["no rules", { evaluatorType: "langevals/basic" as const, settings: { rules: [] } }],
+  ])("judges each chunk with %s, whatever the chunk says", (_name, check) => {
+    const config = configOf(check);
+
+    expect(judgesStreamedChunks(check)).toBe(true);
+    for (const output of ["", "a", "\u212a\u0130 \ud83d", "9".repeat(5_000)]) {
+      expect(directAnswerOf({ config, data: { input: "", output } }).kind).toBe("answered");
+      expect(directAnswerOf({ config, data: { input: output, output } }).kind).toBe("answered");
+    }
+  });
+
+  /** @scenario "The type and the settings of an exact check decide whether it judges chunks" */
+  it.each([
+    ["a pattern", basicOn("not_matches_regex", "ref.nd")],
+    ["half of a character", basicOn("contains", "\ud83d")],
+    [
+      "201 text rules",
+      { evaluatorType: "langevals/basic" as const, settings: { rules: shortRulesOnOutput(201) } },
+    ],
+    ["one very long text rule", basicOn("contains", "a".repeat(4_000))],
+    ["a name in another alphabet", blocklistOn(["\u0391\u03ba\u03bc\u03ae"])],
+    ["no names", blocklistOn([])],
+    ["names that take long to look for", blocklistOn(["a".repeat(4_000)])],
+    ["names that take long to look for in both texts", blocklistOn(namesOfEight(130))],
+    ["settings it does not accept", { evaluatorType: "langevals/basic", settings: { rules: 1 } }],
+    ["a format", { evaluatorType: "langevals/valid_format", settings: { format: "json" } }],
+    ["contexts", { evaluatorType: "ragas/context_f1", settings: {} }],
+    ["a check that is not exact", { evaluatorType: "presidio/pii_detection", settings: {} }],
+  ])("judges the whole answer with %s", (_name, check) => {
+    expect(judgesStreamedChunks(check)).toBe(false);
   });
 });

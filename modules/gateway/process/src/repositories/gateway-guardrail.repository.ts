@@ -14,7 +14,7 @@ import type { GatewayPersistenceTransaction } from "./gateway-transaction.reposi
 
 export abstract class GatewayGuardrailRepository {
   abstract findAll(projectId: string): Promise<GatewayGuardrailResource[]>;
-  abstract findBundleEntries(projectId: string): Promise<GatewayGuardrailBundleEntry[]>;
+  abstract findBundleEntries(projectId: string): Promise<GatewayGuardrailBundleRow[]>;
   /** Live guardrails on the evaluators that a working key tracing to their project attaches. */
   abstract findAttached(input: {
     evaluatorIds: readonly string[];
@@ -36,15 +36,19 @@ export abstract class GatewayGuardrailRepository {
   ): Promise<void>;
   /**
    * The live guardrails a data-plane check may run: named by the caller,
-   * pointing the stated way, and scoped to the project as well as the id so
+   * pointing one of the stated ways, and scoped to the project as well as the id so
    * one project's virtual key cannot name another project's guardrail.
    */
   abstract findRunnableForCheck(input: {
     projectId: string;
     ids: string[];
-    direction: GatewayGuardrailDirection;
+    directions: readonly GatewayGuardrailDirection[];
   }): Promise<GatewayGuardrailCheckRow[]>;
 }
+
+/** A bundle entry before its evaluator is read, with what names that evaluator. */
+export type GatewayGuardrailBundleRow = Omit<GatewayGuardrailBundleEntry, "checksWholeAnswer"> &
+  Pick<GatewayGuardrailResource, "evaluatorLabel" | "usesMonitor">;
 
 /** A new row, with who names its evaluator already decided. */
 export type GatewayGuardrailCreateRow = Omit<
@@ -64,5 +68,6 @@ export type GatewayGuardrailCheckRow = {
   evaluatorLabel: string | null;
   variables: GatewayGuardrailVariables | null;
   usesMonitor: boolean;
+  direction: GatewayGuardrailDirection;
   failureMode: string;
 };

@@ -237,6 +237,7 @@ describe("what a guardrail's refusal says", () => {
         status: "evaluated",
         verdict: {
           decision: "block",
+          no_verdict: true,
           reason: row.reason,
           modified_content: null,
           policies_triggered: ["gr-acme/judge"],

@@ -113,7 +113,7 @@ func Spend(emit SpendEmitter) Interceptor {
 					emit.AdmitSpend(admission)
 				}
 				if err != nil {
-					emit.FailSpend(outcomeFor(outcomeInput{call: call, start: start, err: classifySpendError(err), admission: admission}))
+					emit.FailSpend(outcomeFor(outcomeInput{call: call, start: start, usage: call.UnsentUsage, err: classifySpendError(err), admission: admission}))
 					return nil, err
 				}
 				if isDeferred {
@@ -134,7 +134,7 @@ func Spend(emit SpendEmitter) Interceptor {
 				iter, err := next(ctx, call)
 				admission.TraceID = requestTraceID(ctx, call)
 				if err != nil {
-					emit.FailSpend(outcomeFor(outcomeInput{call: call, start: start, err: classifySpendError(err), admission: admission}))
+					emit.FailSpend(outcomeFor(outcomeInput{call: call, start: start, usage: call.UnsentUsage, err: classifySpendError(err), admission: admission}))
 					return nil, err
 				}
 				return &spendStreamWrapper{

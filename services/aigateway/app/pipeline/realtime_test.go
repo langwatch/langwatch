@@ -96,7 +96,7 @@ func TestGuardrailsAreSkippedForASessionMint(t *testing.T) {
 		return &domain.Response{StatusCode: 200}, nil
 	}
 
-	resp, err := Guardrail(pre, post, chunk, zap.NewNop()).Sync(next)(context.Background(), call)
+	resp, err := Guardrail(GuardrailFuncs{Pre: pre, Post: post, Chunk: chunk}, nil, zap.NewNop()).Sync(next)(context.Background(), call)
 	require.NoError(t, err, "a blocking guardrail must not stop a mint it cannot judge")
 	require.NotNil(t, resp)
 	assert.False(t, preRan, "the guardrail is not evaluated against a session declaration")
@@ -123,7 +123,7 @@ func TestGuardrailsStillRunForEveryOtherRequestType(t *testing.T) {
 		return &domain.Response{}, nil
 	}
 
-	_, err := Guardrail(pre, post, chunk, zap.NewNop()).Sync(next)(context.Background(), call)
+	_, err := Guardrail(GuardrailFuncs{Pre: pre, Post: post, Chunk: chunk}, nil, zap.NewNop()).Sync(next)(context.Background(), call)
 	require.Error(t, err)
 	assert.True(t, herr.IsCode(err, domain.ErrGuardrailBlocked))
 	assert.Empty(t, call.Meta.Snapshot().GuardrailsNotApplied)

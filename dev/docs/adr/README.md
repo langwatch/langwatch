@@ -173,6 +173,7 @@ Reusable framework decisions live with their packages:
 | [290](./290-langy-fills-in-the-online-evaluation-editor.md)                           | Langy fills in the online evaluation editor, never saves, and tests after a yes to the price                               | Proposed                  |
 | [291](./291-the-comparison-judge-runs-in-typescript.md)                               | The Comparison judge runs in TypeScript                                                                                    | Accepted                  |
 | [292](./292-no-evaluator-falls-back-to-langevals.md)                                  | No LLM judge and no exact check falls back to langevals                                                                    | Accepted                  |
+| [295](./295-a-streamed-answer-is-held-for-a-slow-guardrail.md)                        | A streamed answer is held until its slow guardrails have judged it                                                         | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

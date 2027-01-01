@@ -59,8 +59,9 @@ const DIRECTION_LABEL: Record<GatewayGuardrailDirection, string> = {
 
 const DIRECTION_HELP: Record<GatewayGuardrailDirection, string> = {
   PRE: "Runs on the inbound request body before any provider call. Block returns 403 guardrail_blocked.",
-  POST: "Runs on the assistant response before the client sees it. Block returns 403 + zero-cost debit.",
-  STREAM_CHUNK: "Runs per visible SSE delta. Always fail-open per contract (50ms budget).",
+  POST: "Runs on the assistant response before the client sees it. Block returns 403. Streamed answers arrive in one go.",
+  STREAM_CHUNK:
+    "Runs on each streamed chunk. Checks that need longer than 50 milliseconds read the whole answer first.",
 };
 
 const FAILURE_LABEL: Record<GatewayGuardrailFailureMode, string> = {
@@ -620,7 +621,8 @@ function MonitorGuardrailDrawer({
               </NativeSelect.Field>
             </NativeSelect.Root>
             <Field.HelperText>
-              stream_chunk is always fail-open per contract regardless of this setting.
+              A stream chunk guardrail always lets the answer through when its check gives no
+              verdict.
             </Field.HelperText>
           </Field.Root>
         </VStack>

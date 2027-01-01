@@ -30,11 +30,11 @@ const DIRECTION_META: Record<GuardrailDirectionEnum, { label: string; hint: stri
   },
   POST: {
     label: "Post-response",
-    hint: "Runs on the full completion before it returns to the caller.",
+    hint: "Runs on the full completion before it returns to the caller. Streamed answers arrive in one go.",
   },
   STREAM_CHUNK: {
     label: "Stream chunk",
-    hint: "Runs on each streamed chunk as it passes through.",
+    hint: "Runs on each streamed chunk. Checks that need longer than 50 milliseconds read the whole answer first.",
   },
 };
 

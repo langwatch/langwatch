@@ -34,6 +34,10 @@ type Call struct {
 	// blocks, naming an excluding budget, only when nothing is left to
 	// dispatch to.
 	BudgetExcludedProviders []domain.ExcludedProvider
+
+	// UnsentUsage is what the provider counted for an answer that a guardrail
+	// kept from the caller. The spend record of the failed call states it.
+	UnsentUsage domain.Usage
 }
 
 // Meta holds metadata accumulated during dispatch for response headers. It is
