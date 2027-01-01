@@ -25,6 +25,13 @@ export class EvaluationErasedTraceService {
     return (await this.withoutErased([evaluation], (one) => one)).length === 0;
   }
 
+  /** The same, asked of the store itself: a failed lookup throws, for a write that can be left. */
+  async isConfirmedErased({ tenantId, traceId }: Required<OfTrace>): Promise<boolean> {
+    if (!traceId) return false;
+    const lookup = { projectId: tenantId, traceIds: [traceId], strict: true };
+    return (await this.traces.findErasedTraceIds(lookup)).length > 0;
+  }
+
   /** The entries whose trace was not deleted, in order: one lookup per project among them. */
   async withoutErased<Entry>(
     entries: readonly Entry[],

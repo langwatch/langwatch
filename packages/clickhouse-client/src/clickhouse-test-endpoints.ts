@@ -2,12 +2,12 @@
  * Isolated endpoints for routing tests: native (databases per endpoint) or
  * containers. Schemas persist across runs.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { createClient } from "@clickhouse/client";
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { load as loadYaml } from "js-yaml";
 import { customAlphabet } from "nanoid";
@@ -50,13 +50,14 @@ export const TEST_CLICKHOUSE_IMAGE = "clickhouse/clickhouse-server:26.8.36.3";
 export const TEST_CLICKHOUSE_MAX_CONCURRENT_QUERIES = 100;
 
 /**
- * Test container tuning: memory cap, caches off, pools for container. Same
- * as haven applies (tools/thuishaven/domain/clickhouse.go).
+ * Test container tuning: memory cap, caches off, pools for container, as haven applies
+ * (tools/thuishaven/domain/clickhouse.go). Every migrated suite of a package shares one server,
+ * and at 1 GiB the organization copies ran out of memory in CI.
  */
 export const TEST_CLICKHOUSE_TUNING = {
   target: "/etc/clickhouse-server/config.d/zz-langwatch-test-tuning.xml",
   content: `<clickhouse>
-    <max_server_memory_usage>1073741824</max_server_memory_usage>
+    <max_server_memory_usage>2147483648</max_server_memory_usage>
     <mark_cache_size>67108864</mark_cache_size>
     <uncompressed_cache_size>0</uncompressed_cache_size>
     <mmap_cache_size>0</mmap_cache_size>
@@ -137,7 +138,7 @@ export function testClickHouseProfilePins(): {
  * the hash — so bumping this value is what forces new containers when tuning changes.
  */
 export const TEST_CLICKHOUSE_TUNING_LABEL = {
-  "langwatch.test.clickhouse-tuning": "v3",
+  "langwatch.test.clickhouse-tuning": "v4",
 };
 
 export interface TestClickHouseEndpoint {
@@ -145,6 +146,8 @@ export interface TestClickHouseEndpoint {
   url: string;
   /** The database this endpoint owns, for statements that qualify a table. */
   database: string;
+  /** The image's profile pins, for a client on a native server; a container mounts them itself. */
+  settings?: Record<string, string | number>;
 }
 
 /**
@@ -295,20 +298,34 @@ async function dropOwned({
 const migratedUrls = new Set<string>();
 
 /**
- * Runs `migrate` at most once per ClickHouse URL in this process. A second
- * call for the same URL returns without migrating; a different URL migrates
- * on its own.
+ * Runs `migrate` at most once per ClickHouse URL in this process, then `keepRows`, so the
+ * suite's rows never age out. A second call for the same URL returns without migrating; a
+ * different URL migrates on its own.
  */
 export async function migrateTestClickHouseOnce({
   url,
   migrate,
+  keepRows = keepExpiredRowsAt,
 }: {
   url: string;
   migrate: () => Promise<void>;
+  keepRows?: (input: { url: string }) => Promise<void>;
 }): Promise<void> {
   if (migratedUrls.has(url)) return;
   await migrate();
+  await keepRows({ url });
   migratedUrls.add(url);
+}
+
+/** {@link keepExpiredTestRows} for the database a migrated URL names. */
+async function keepExpiredRowsAt({ url }: { url: string }): Promise<void> {
+  const database = decodeURIComponent(new URL(url).pathname.slice(1)) || "default";
+  const client = createClient({ url });
+  try {
+    await keepExpiredTestRows({ client, database });
+  } finally {
+    await client.close();
+  }
 }
 
 /**
@@ -335,6 +352,36 @@ export async function startTestClickHouseEndpoints({
     : startContainerEndpoints({ suite, names, image });
 }
 
+/** The endpoint whose server every suite may use, which has databases of its own there. */
+const SHARED_SERVER = { suite: "migrated-schema", names: ["server"] };
+
+/** The one test server that suites share, by the endpoint it was made for. */
+export async function startSharedTestServer({
+  environment,
+}: {
+  environment: Readonly<Record<string, string | undefined>>;
+}): Promise<TestClickHouseEndpoint> {
+  const [server] = await startTestClickHouseEndpoints({ ...SHARED_SERVER, environment });
+  if (!server) throw new Error("No shared ClickHouse test server was provisioned");
+  return server;
+}
+
+/**
+ * An empty database of a new name on the server that suites share. An endpoint with a random
+ * name would start a container of its own each time, which takes most of a test's time in CI.
+ */
+export async function startTestDatabase({
+  suite,
+  environment,
+}: {
+  suite: string;
+  environment: Readonly<Record<string, string | undefined>>;
+}): Promise<TestClickHouseEndpoint> {
+  const { url } = await startSharedTestServer({ environment });
+  const name = randomBytes(8).toString("hex");
+  return ensureEndpoint({ baseUrl: url, database: databaseName({ suite, name }) });
+}
+
 /** One database per endpoint on the shared native server. */
 async function startNativeEndpoints({
   suite,
@@ -345,16 +392,39 @@ async function startNativeEndpoints({
   names: string[];
   baseUrl: string;
 }): Promise<TestClickHouseEndpoint[]> {
+  const settings = profilePinSettings();
   const endpoints: TestClickHouseEndpoint[] = [];
   for (const name of names) {
-    endpoints.push(
-      await ensureEndpoint({
-        baseUrl,
-        database: databaseName({ suite, name }),
-      }),
-    );
+    const endpoint = await ensureEndpoint({ baseUrl, database: databaseName({ suite, name }) });
+    endpoints.push({ ...endpoint, settings });
   }
   return endpoints;
+}
+
+/**
+ * Stops merges in `database` from deleting rows past their table's retention, so a test row with a
+ * fixed date stays however old it gets. A test of the deletion itself turns it back on with
+ * `SYSTEM START TTL MERGES <table>`. Spec: specs/ci/package-suite-integration-lane.feature
+ */
+export async function keepExpiredTestRows({
+  client,
+  database,
+}: {
+  client: ClickHouseClient;
+  database: string;
+}): Promise<void> {
+  const result = await client.query({
+    query:
+      "SELECT name FROM system.tables WHERE database = {database:String} AND engine LIKE '%MergeTree'",
+    query_params: { database },
+    format: "JSONEachRow",
+  });
+  const tables = await result.json<{ name: string }>();
+  await Promise.all(
+    tables.map(({ name }) =>
+      client.command({ query: `SYSTEM STOP TTL MERGES \`${database}\`.\`${name}\`` }),
+    ),
+  );
 }
 
 const TURN_PORT_BASE = 28_000;

@@ -39,7 +39,7 @@ import { LibraryBoardRow } from "./library-board-rows.tsx";
 import { MoveBoardDialog } from "./move-board-dialog.tsx";
 import { NewDashboardDialog } from "./new-dashboard-dialog.tsx";
 
-const LIBRARY_DOCS = "https://docs.langwatch.ai/features/dashboards";
+const LIBRARY_DOCS = "https://langwatch.ai/docs/features/dashboards";
 
 export default function DashboardsLibraryScreen() {
   const library = useOrganizationLibrary();

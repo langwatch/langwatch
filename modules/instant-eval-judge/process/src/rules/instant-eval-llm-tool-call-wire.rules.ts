@@ -6,12 +6,14 @@
  */
 
 import {
+  estimateJudgedTextTokens,
   INSTANT_EVAL_JUDGE_REASONING_MAX_OUTPUT_TOKENS,
   instantEvalTokenCountSchema,
   isInstantEvalJudgeReasoning,
   type InstantEvalJudgeReasoningEffort,
   type InstantEvalScenarioJudgeTool,
 } from "@langwatch/instant-eval-judge-contract";
+import { pickServedModelMetadata, servedModelIdOf } from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
 import {
@@ -111,9 +113,20 @@ export function instantEvalLlmToolCallBodyOf({
     max_output_tokens: cap,
     ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
     store: false,
+    ...(hasPaidCacheWrites(model) ? { prompt_cache_options: { mode: "explicit" } } : {}),
     tools: tools.map((tool) => ({ type: "function", ...tool, strict: false })),
     tool_choice: forcedTool ? { type: "function", name: forcedTool } : "required",
   };
+}
+
+/**
+ * Whether OpenAI charges this model more for a prompt it writes to its cache. Explicit mode keeps
+ * it from writing a judged text, which is sent once. Older models refuse the setting.
+ */
+function hasPaidCacheWrites(model: string): boolean {
+  const served = servedModelIdOf(model.includes("/") ? model : `openai/${model}`);
+  if (!served.startsWith("openai/")) return false;
+  return pickServedModelMetadata(served)?.pricing.inputCacheWritePerToken !== undefined;
 }
 
 const usageSchema = z
@@ -195,6 +208,40 @@ export function readInstantEvalLlmToolCall({
   const input = argumentsOf(call.arguments);
   if (input === undefined) return none;
   return { outcome: "called", tool: call.name, input, ...usage };
+}
+
+/**
+ * The tokens an answer reports. A provider charges every answer it gives, so one that reports none
+ * is counted from the bytes sent and received, never as free.
+ */
+export function readInstantEvalLlmUsage({
+  wire,
+  sent,
+  answer,
+}: {
+  wire: InstantEvalLlmJudgeWire;
+  sent: unknown;
+  answer: unknown;
+}): Readonly<{ inputTokens: number; outputTokens: number; isEstimated: boolean }> {
+  const { inputTokens, outputTokens } =
+    wire === "gemini_generate_content" ? readInstantEvalGeminiAnswer(answer) : usageOf(answer);
+  if (inputTokens > 0 || outputTokens > 0) return { inputTokens, outputTokens, isEstimated: false };
+  return { ...instantEvalUsageFromSizeOf({ sent, answer }), isEstimated: true };
+}
+
+/** A call's tokens counted from its bytes; a `sent` string is the body as it went out. */
+export function instantEvalUsageFromSizeOf({
+  sent,
+  answer,
+}: {
+  sent: unknown;
+  answer: unknown;
+}): Readonly<{ inputTokens: number; outputTokens: number }> {
+  const body = typeof sent === "string" ? sent : JSON.stringify(sent);
+  return {
+    inputTokens: estimateJudgedTextTokens({ text: body }),
+    outputTokens: estimateJudgedTextTokens({ text: JSON.stringify(answer) }),
+  };
 }
 
 function argumentsOf(raw: string | undefined): unknown {

@@ -78,6 +78,8 @@ import {
   cadenceIsSet,
   extractGraphAlertFromTriggerRow,
   extractReportFromTriggerRow,
+  filterQueryIsSet,
+  filtersAreSet,
   INITIAL_DRAFT,
   notifyChannel,
   presetLabels,
@@ -786,6 +788,20 @@ function useResetOnIdentityChange({
 
 type SavedTriggerRow = NonNullable<RouterOutputs["automation"]["getTriggerById"]>;
 
+/** The query a saved trace automation watches, when no filter of its own says the same. */
+function storedQueryOf({
+  row,
+  source,
+  filters,
+}: {
+  row: SavedTriggerRow;
+  source: AutomationDraft["source"];
+  filters: AutomationDraft["filters"];
+}): string | null {
+  const hasFilter = filterQueryIsSet(row.filterQuery ?? null) || filtersAreSet(filters);
+  return source === "trace" && !hasFilter ? (row.query ?? null) : null;
+}
+
 /** The draft an edit opens on, read from the saved row. */
 function draftFromTriggerRow(row: SavedTriggerRow): AutomationDraft {
   const action = row.action as TriggerAction;
@@ -816,6 +832,7 @@ function draftFromTriggerRow(row: SavedTriggerRow): AutomationDraft {
     // saved row keeps its liqe query so the Subject editor rehydrates it
     // (null for legacy rows and for graph/dashboard sources).
     filterQuery: row.filterQuery ?? null,
+    storedQuery: storedQueryOf({ row, source, filters }),
     // Pull the threshold rule out of actionParams when this row is a
     // graph alert so the threshold form pre-populates on edit.
     graphAlert: row.customGraphId

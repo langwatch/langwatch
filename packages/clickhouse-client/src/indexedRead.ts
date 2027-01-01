@@ -58,6 +58,8 @@ export interface IndexedReadOptions<Row> {
   onMiss?: WindowFallback | undefined;
   /** A window the caller's rows must lie in: a ready index may narrow it, never widen it. */
   within?: WindowFragment | undefined;
+  /** Asks by key alone whether a miss window holds the id; only then does a miss read in full. */
+  holdsRow?: ((window: WindowFragment) => Promise<boolean>) | undefined;
   isEmpty: (rows: Row[]) => boolean;
   run: (window: WindowFragment | null) => Promise<Row[]>;
 }
@@ -139,13 +141,28 @@ async function readMiss<Row>({
     onMiss === "none"
       ? NOTHING
       : narrowed({ window: fallbackFragment(onMiss, windowMs), within: options.within });
-  const probed = window.empty ? [] : await run(window.window);
+  const probed =
+    window.empty || !(await mayHoldRow({ options, window: window.window }))
+      ? []
+      : await run(window.window);
   if (isEmpty(probed)) {
     incrementWindowedReadCount(table, "index_miss");
   } else {
     reportIndexMissFound({ table, tenantId });
   }
   return probed;
+}
+
+/** Without the check, or with no window to check in, only the read itself can say. */
+async function mayHoldRow<Row>({
+  options,
+  window,
+}: {
+  options: IndexedReadOptions<Row>;
+  window: WindowFragment | null;
+}): Promise<boolean> {
+  if (options.holdsRow === undefined || window === null) return true;
+  return options.holdsRow(window);
 }
 
 type Narrowed = { empty: true } | { empty: false; window: WindowFragment | null };

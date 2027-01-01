@@ -21,3 +21,10 @@ export function piiRedactionMeterIdentifier({
 }): string {
   return `${organizationId}:${billingMonth}:${PII_REDACTION_USD_EVENT_NAME}:from:${lastReportedTotal}:to:${targetTotal}`;
 }
+
+/** An organization's PII price acceptances, the first one first; empty when none was given. */
+export function acceptancesInOrder(acceptedAtMs: readonly (number | null | undefined)[]): number[] {
+  return acceptedAtMs
+    .filter((at) => at !== null && at !== undefined)
+    .toSorted((first, second) => first - second);
+}

@@ -116,6 +116,7 @@ const confirmed = () =>
         input_tokens: 869,
         output_tokens: 207,
         cache_read_input_tokens: 0,
+        cache_read_audio_tokens: 0,
         cache_creation_input_tokens: 0,
         reasoning_tokens: 0,
         cache_creation_1h_tokens: 0,
@@ -150,6 +151,7 @@ const failed = () =>
         input_tokens: 869,
         output_tokens: 0,
         cache_read_input_tokens: 0,
+        cache_read_audio_tokens: 0,
         cache_creation_input_tokens: 0,
         reasoning_tokens: 0,
         cache_creation_1h_tokens: 0,
@@ -313,6 +315,58 @@ describe("gatewaySpend fold", () => {
     expect(afterAdmit.model).toBe("openai/gpt-5");
     expect(afterAdmit.providerKey).not.toBe("");
     expect(afterAdmit.needsReconciliation).toBe(true);
+  });
+
+  /** @scenario An outcome that arrives before its admission takes the time the request started */
+  it("dates a record at the admission its outcome states", () => {
+    const confirmation = confirmed();
+    const failure = failed();
+    const settlement = settled();
+
+    const records = [
+      projection.handleGatewaySpendConfirmed(
+        { ...confirmation, data: { ...confirmation.data, admitted_at: T0 } },
+        initial(),
+      ),
+      projection.handleGatewaySpendFailed(
+        { ...failure, data: { ...failure.data, admitted_at: T0 } },
+        initial(),
+      ),
+      projection.handleGatewaySpendSettled(
+        { ...settlement, data: { ...settlement.data, admitted_at: T0 } },
+        initial(),
+      ),
+    ];
+
+    expect(records.map(({ occurredAtMs }) => occurredAtMs)).toEqual([T0, T0, T0]);
+  });
+
+  /** @scenario Usage reports of a realtime session are dated at the start of the session */
+  it("dates every usage report of a realtime session at the time the session was opened", () => {
+    const reports = [T0 + 60_000, T0 + 3_600_000].map((reportedAt) => {
+      const { data } = confirmed();
+      return makeEvent<GatewaySpendConfirmedEvent>(
+        GATEWAY_SPEND_CONFIRMED_EVENT_TYPE,
+        { ...data, request_type: "realtime_response", occurred_at: reportedAt, admitted_at: T0 },
+        reportedAt,
+      );
+    });
+
+    const records = reports.map((report) =>
+      projection.handleGatewaySpendConfirmed(report, initial()),
+    );
+
+    expect(records.map(({ occurredAtMs }) => occurredAtMs)).toEqual([T0, T0]);
+  });
+
+  /** @scenario A later admission does not move the time of a stored record */
+  it("keeps the stored time when the admission comes after an outcome that names none", () => {
+    const early = projection.handleGatewaySpendConfirmed(confirmed(), initial());
+
+    const afterAdmit = projection.handleGatewaySpendAdmitted(admitted(), early);
+
+    expect(early.occurredAtMs).toBe(T0 + 3800);
+    expect(afterAdmit.occurredAtMs).toBe(early.occurredAtMs);
   });
 
   /** @scenario Partial usage on a failure still prices */

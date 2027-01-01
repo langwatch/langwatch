@@ -329,10 +329,7 @@ export class ProcessRuntime {
     this.paused = true;
     if (!this.running) return;
     void this.stopWorkers().catch((error: unknown) => {
-      this.logger.error(
-        { error: error instanceof Error ? error.message : String(error) },
-        "A process worker failed to settle while pausing",
-      );
+      this.logger.error({ error }, "A process worker failed to settle while pausing");
     });
   }
 
@@ -586,7 +583,7 @@ export class ProcessRuntime {
         this.logger.error(
           {
             processName,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Schedule arming failed; the next worker boot will retry",
         );

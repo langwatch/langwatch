@@ -19,6 +19,7 @@ import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import type { ExperimentApi } from "@langwatch/experiment-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -128,6 +129,7 @@ function process(
       dataset: createApiFixture<DatasetApi>(),
       annotation: createApiFixture<AnnotationApi>(),
       monitor: createApiFixture<MonitorApi>(),
+      evaluation: createApiFixture<EvaluationApi>(),
       experiment: createApiFixture<ExperimentApi>(),
       prompt: createApiFixture<PromptApi>(),
       workflow: createApiFixture<WorkflowApi>(),

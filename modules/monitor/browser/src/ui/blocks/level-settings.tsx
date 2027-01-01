@@ -1,23 +1,22 @@
 /**
  * The level settings: the level picker and, for a conversation, when it ends, for a batch, when it
- * runs and what it judges. Plain words shows them in the level token's popover, Variables as rows.
+ * runs and what it judges. Simple shows them in the level token's popover, Variables as rows.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
 import { Separator, Text, VStack } from "@langwatch/design-system/primitives";
 import type { MonitorBatchPeriod } from "@langwatch/monitor-contract";
-
 import {
-  scheduleOf,
   type BatchSchedule,
   type BatchSlot,
-} from "../../model/online-evaluation-batch.ts";
-import {
   DEFAULT_END_RULE,
+  type EditorLevel,
   type EndRuleDraft,
   type EndRuleIssues,
-} from "../../model/online-evaluation-end-rule.ts";
-import type { EditorLevel, LevelChoice } from "../../model/online-evaluation-query-words.ts";
+  type LevelChoice,
+  scheduleOf,
+} from "@langwatch/monitor-contract/draft";
+
 import { SettingRow } from "../elements/setting-row.tsx";
 import { BatchControls } from "./batch-controls.tsx";
 import { EndRuleControls } from "./end-rule-controls.tsx";
@@ -73,14 +72,9 @@ export function LevelSettings({ settings }: { settings: LevelSettingsValue }) {
       {(isConversationLevel(settings) || settings.isBatch) && <Separator />}
       {isConversationLevel(settings) && (
         <VStack align="stretch" gap={2}>
-          <VStack align="stretch" gap={0.5}>
-            <Text textStyle="sm" fontWeight="medium">
-              When a conversation ends
-            </Text>
-            <Text textStyle="xs" color="fg.muted" data-testid="end-rule-intro">
-              Each conversation is judged once, when it ends. It ends at the first of these:
-            </Text>
-          </VStack>
+          <Text textStyle="sm" fontWeight="medium">
+            When a conversation ends
+          </Text>
           <EndRuleControls
             endRule={settings.endRule}
             onChange={settings.onEndRuleChange}

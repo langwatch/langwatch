@@ -167,16 +167,22 @@ type Defaults struct {
 	} `yaml:"run"`
 }
 
-// PullRequest is the `on.pull_request` trigger and the event types that fire
-// it.
+// PullRequest is the `on.pull_request` trigger, the event types that fire it
+// and the paths that start it.
 type PullRequest struct {
 	Types []string `yaml:"types"`
+	Paths []string `yaml:"paths"`
 }
 
-// On models the workflow `on:` triggers the guards read. Only pull_request is
-// modeled, because that is the trigger whose event types a guard asserts.
+// Push is the `on.push` trigger and the paths that start it.
+type Push struct {
+	Paths []string `yaml:"paths"`
+}
+
+// On models the workflow `on:` triggers the guards read.
 type On struct {
 	PullRequest PullRequest `yaml:"pull_request"`
+	Push        Push        `yaml:"push"`
 }
 
 // UnmarshalYAML decodes the mapping form of `on:` and tolerates GitHub's

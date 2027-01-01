@@ -1,4 +1,5 @@
 import type {
+  ThumbsDownTracesInput,
   TraceCandidate,
   TraceCandidatePageInput,
   TraceCandidateRange,
@@ -15,4 +16,6 @@ export abstract class TraceCandidateRepository {
   abstract findPage(input: TraceCandidatePageInput): Promise<TraceCandidate[]>;
   abstract count(input: TraceCandidateRange): Promise<number>;
   abstract findSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
+  /** The traces whose latest vote in the range is a thumbs down, the latest vote first. */
+  abstract findThumbsDown(input: ThumbsDownTracesInput): Promise<string[]>;
 }

@@ -1,5 +1,6 @@
 import { createLogger } from "@langwatch/observability";
 
+import type { ServedOrganizations } from "../../rules/gateway-served-organizations.rules.ts";
 import { MAX_OPEN_ADMISSIONS_PER_SWEEP } from "../../rules/gateway-spend-settlement.rules.ts";
 import {
   GatewayOpenAdmissionsRepository,
@@ -15,6 +16,7 @@ const logger = createLogger("langwatch:gateway-spend:settlement");
 export interface GatewayClickHouseInstance {
   target: string;
   client: GatewayClickHouseClient;
+  served: ServedOrganizations;
 }
 
 export type GatewayClickHouseInstanceResolver = () => Promise<GatewayClickHouseInstance[]>;
@@ -38,8 +40,8 @@ export class ClickHouseGatewayOpenAdmissionsSweepRepository extends GatewayOpenA
   async findOpenAdmissions(params: OpenAdmissionQuery): Promise<OpenAdmission[]> {
     const instances = await this.resolveInstances();
     const results = await Promise.allSettled(
-      instances.map(({ client }) =>
-        ClickHouseGatewayOpenAdmissionsRepository.create(client).findOpenAdmissions(params),
+      instances.map(({ client, served }) =>
+        ClickHouseGatewayOpenAdmissionsRepository.create(client, served).findOpenAdmissions(params),
       ),
     );
 

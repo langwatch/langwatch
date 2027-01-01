@@ -54,10 +54,7 @@ export function runUpgradeAlertsCheck(deps: {
     try {
       await deps.check(window);
     } catch (error) {
-      logger.error(
-        { error: error instanceof Error ? error.message : String(error), ...window },
-        "upgrade alert check failed",
-      );
+      logger.error({ error, ...window }, "upgrade alert check failed");
     }
     try {
       await deps.deleteDispatchedBefore({
@@ -65,10 +62,7 @@ export function runUpgradeAlertsCheck(deps: {
         before: window.until - CHECK_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "upgrade alert outbox retention failed",
-      );
+      logger.warn({ error }, "upgrade alert outbox retention failed");
     }
   };
 }

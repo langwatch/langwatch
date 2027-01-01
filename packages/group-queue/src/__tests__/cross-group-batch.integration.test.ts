@@ -2,6 +2,7 @@ import IORedis, { type Redis } from "ioredis";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GroupBatchEntry, GroupQueueRuntimeDefinition, JobDelivery } from "../contracts.ts";
+import { GroupQueueError } from "../errors.ts";
 import { GroupQueueProcessor } from "../groupQueue.ts";
 
 type TestPayload = {
@@ -80,6 +81,7 @@ function queueHarness() {
 
   return {
     redis: () => redis,
+    readyKey: () => `${queueName}:gq:ready`,
     groupKey: (groupId: string, suffix: string) => `${queueName}:gq:group:${groupId}:${suffix}`,
     createQueue({
       processGroups,
@@ -218,6 +220,120 @@ describe("given a group in a running batch was recovered by another worker", () 
       expect(active).toEqual([0, 0, 1, 0]);
     }, WAIT);
     expect(await harness.redis().hget(claimedKey, "token")).toBe("another-worker");
+  });
+});
+
+/** Refuses one sibling's way back to its group, as a full Redis does. */
+function refuseOneRestage({
+  queue,
+  stagedGroupId,
+}: {
+  queue: GroupQueueProcessor<TestPayload>;
+  stagedGroupId: string;
+}): () => number {
+  const scripts = queue["scripts"];
+  const stage = scripts.stage.bind(scripts);
+  let refused = 0;
+  vi.spyOn(scripts, "stage").mockImplementation(async (job) => {
+    if (refused > 0 || job.groupId !== stagedGroupId) return stage(job);
+    refused += 1;
+    throw new Error("OOM command not allowed when used memory > 'maxmemory'.");
+  });
+  return () => refused;
+}
+
+describe("given Redis refuses to put a sibling back on its group", () => {
+  const harness = queueHarness();
+  const retrySoon = () =>
+    new GroupQueueError({
+      queueName: "test",
+      operation: "process",
+      message: "handler failed",
+      retryAfterMs: 100,
+    });
+
+  /** @scenario "A refused re-stage of a batch sibling leaves the whole claim for recovery" */
+  it("brings the whole claim back after its lease ends, and runs each job once", async () => {
+    const [groupId = ""] = groupsOf("tenant-a", 1);
+    const done: string[] = [];
+    let failures = 0;
+    const queue = harness.createQueue({
+      process: async (payload) => {
+        if (failures === 0) {
+          failures += 1;
+          throw retrySoon();
+        }
+        done.push(payload.id);
+      },
+    });
+    await queue.waitUntilReady();
+    const refusals = refuseOneRestage({ queue, stagedGroupId: groupId });
+    await queue.sendBatch(payloadsFor({ groupIds: [groupId], jobsPerGroup: 2 }));
+    await vi.waitFor(() => expect(refusals()).toBe(1), WAIT);
+    expect(done).toEqual([]);
+
+    // Nothing renews the lease; its end and the next look at the group come five minutes early.
+    await harness.redis().del(harness.groupKey(groupId, "active"));
+    await harness.redis().zadd(harness.readyKey(), "XX", Date.now(), groupId);
+
+    await vi.waitFor(() => expect(done).toHaveLength(2), WAIT);
+    await vi.waitFor(
+      async () =>
+        expect(await harness.redis().exists(harness.groupKey(groupId, "claimed"))).toBe(0),
+      WAIT,
+    );
+    expect(done).toEqual([`${groupId}#0`, `${groupId}#1`]);
+  });
+
+  /** @scenario "A refused re-stage in one group does not stop the groups claimed with it" */
+  it("completes the other groups when the refusal follows a failed call", async () => {
+    const groupIds = groupsOf("tenant-a", 4);
+    const [failing = ""] = groupIds;
+    const done = new Set<string>();
+    const process = async (payload: TestPayload) => {
+      if (payload.groupId === failing) throw retrySoon();
+      done.add(payload.groupId);
+    };
+    const queue = harness.createQueue({
+      process,
+      processGroups: async (groups) => {
+        if (groups.some((group) => groupOf(group) === failing)) throw new Error("poison group");
+        for (const payload of groups.flatMap((group) => group.payloads)) await process(payload);
+      },
+    });
+    await queue.waitUntilReady();
+    const refusals = refuseOneRestage({ queue, stagedGroupId: failing });
+
+    await queue.sendBatch(payloadsFor({ groupIds, jobsPerGroup: 2 }));
+
+    await vi.waitFor(() => expect(done.size).toBe(3), WAIT);
+    expect(refusals()).toBe(1);
+  });
+
+  /** @scenario "A refused re-stage in one group does not stop the groups claimed with it" */
+  it("runs the other groups when the refusal comes before the call", async () => {
+    const groupIds = groupsOf("tenant-a", 4);
+    const [mixed = ""] = groupIds;
+    const done = new Set<string>();
+    const queue = harness.createQueue({
+      processGroups: async (groups) => {
+        for (const group of groups) done.add(groupOf(group));
+      },
+    });
+    await queue.waitUntilReady();
+    const refusals = refuseOneRestage({ queue, stagedGroupId: mixed });
+
+    await queue.sendBatch(
+      payloadsFor({ groupIds, jobsPerGroup: 2 }).map((payload) =>
+        payload.groupId === mixed && payload.value === 1
+          ? { ...payload, __jobName: "traceAnalytics" }
+          : payload,
+      ),
+    );
+
+    await vi.waitFor(() => expect(done.size).toBe(3), WAIT);
+    expect(refusals()).toBe(1);
+    expect(done).not.toContain(mixed);
   });
 });
 

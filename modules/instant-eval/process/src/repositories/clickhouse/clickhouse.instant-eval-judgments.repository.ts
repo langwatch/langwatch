@@ -1,4 +1,4 @@
-import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
+import { COUNT_SETTINGS, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 import { z } from "zod";
@@ -54,7 +54,7 @@ const VERDICT_COLUMNS = `
 export class ClickHouseInstantEvalJudgmentsRepository implements InstantEvalJudgmentsRepository {
   private constructor(
     private readonly resolveClient: InstantEvalClickHouseResolver,
-    private readonly clickhouse: Pick<InstantEvalClickHouseMember, "command"> | undefined,
+    private readonly clickhouse: Pick<InstantEvalClickHouseMember, "mutate"> | undefined,
   ) {}
 
   static create({
@@ -62,8 +62,8 @@ export class ClickHouseInstantEvalJudgmentsRepository implements InstantEvalJudg
     clickhouse,
   }: {
     resolveClient: InstantEvalClickHouseResolver;
-    /** The routing member, for statements that return no rows (the erasure's delete). */
-    clickhouse?: Pick<InstantEvalClickHouseMember, "command">;
+    /** The routing member, for the erasure's delete. */
+    clickhouse?: Pick<InstantEvalClickHouseMember, "mutate">;
   }): ClickHouseInstantEvalJudgmentsRepository {
     return new ClickHouseInstantEvalJudgmentsRepository(resolveClient, clickhouse);
   }
@@ -80,13 +80,16 @@ export class ClickHouseInstantEvalJudgmentsRepository implements InstantEvalJudg
     if (!this.clickhouse) {
       throw new Error("The Instant Eval judgments repository was built without its writer");
     }
-    await this.clickhouse.command({
-      tenantId,
-      table: TABLE_NAME,
-      kind: "write",
-      sql: `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
-      params: { tenantId, traceIds: [...traceIds] },
-      settings: { mutations_sync: 2 },
+    await this.clickhouse.mutate({
+      mutations: [
+        {
+          tenantId,
+          table: TABLE_NAME,
+          change: "DELETE",
+          where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+          params: { tenantId, traceIds: [...traceIds] },
+        },
+      ],
     });
   }
 
@@ -111,6 +114,8 @@ export class ClickHouseInstantEvalJudgmentsRepository implements InstantEvalJudg
               ${window}`,
           query_params: since === undefined ? { tenantId } : { tenantId, since },
           format: "JSONEachRow",
+          clickhouse_settings: COUNT_SETTINGS,
+          retryOnTimeout: false,
         });
         const [row] = totalRowsSchema.parse(await result.json());
         return Number.parseInt(row?.Total ?? "0", 10);

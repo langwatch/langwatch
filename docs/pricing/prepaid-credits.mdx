@@ -62,7 +62,7 @@ When the balance reaches \$0, what happens depends on your plan and the use:
 
 | Your organisation | Strict PII checks | API calls to LangWatch models |
 | --- | --- | --- |
-| On a monthly usage plan (Growth) | Carry on with no gap, paid on the monthly bill, once Strict is a line on your bill. Without that line, they fall back to the free basic check | Carry on with no gap, paid on the monthly bill |
+| On a monthly usage plan (Growth) | Carry on with no gap, paid on the monthly bill, once Strict is a line on your bill. Without that line, they fall back to the free basic check | Carry on with no gap, paid on the monthly bill if your plan is [charged for Instant Evals](/pricing#instant-evals). Without that line, they carry on and are not charged on the bill at the moment |
 | Any other organisation, such as one on the Free plan | Fall back to the free basic check (rule-based detection). Organisation admins get one email saying no prepaid credits are left | Refused with `402 credits_exhausted` until you buy more credits |
 
 Traces are never stopped when credits run out. Strict goes back to the model shortly after you buy credits again.
@@ -105,9 +105,9 @@ The [`/v1/pii` endpoints](/platform/data-privacy#strict-with-the-langwatch-pii-r
 Organisations on a monthly usage plan (Growth) can buy credits too. Credits are spent first, and the monthly bill charges only what credits did not pay:
 
 - The Strict PII line on your invoice shows Strict use minus the part credits paid.
-- The Instant Evals line on your invoice shows Instant Evals use plus LangWatch models API calls, minus the part credits paid.
+- The Instant Evals line, on the invoice of a plan that is [charged for Instant Evals](/pricing#instant-evals), shows Instant Evals use plus LangWatch models API calls, minus the part credits paid.
 
-When credits run out, use carries on and is billed monthly as before. An amount already reported on your bill never goes down because of a later purchase: credits pay only for use after the purchase is recorded.
+When credits run out, use carries on as in [Running out](#running-out). An amount already reported on your bill never goes down because of a later purchase: credits pay only for use after the purchase is recorded.
 
 ## Refunds and disputes
 

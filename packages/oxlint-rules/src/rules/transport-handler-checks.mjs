@@ -149,6 +149,34 @@ export function inspectDeclaredHandler({ call, program, tools }) {
   }
 }
 
+/** The local name a handler's destructured context gives `askFieldPermission`, or nothing. */
+function localAskName(handler) {
+  const pattern = parameterPattern(handler.params[0]);
+  if (pattern?.type !== "ObjectPattern") return undefined;
+
+  return pattern.properties.map(bindingElement).find(({ key }) => key === "askFieldPermission")
+    ?.local;
+}
+
+/** Each field the route leaves to its handler, that the handler never asks the permission of. */
+export function inspectFieldAsks({ fields, handler, tools }) {
+  if (fields.length === 0) return;
+  const local = localAskName(handler);
+  const asked = new Set();
+  walk(handler.body, (node) => {
+    if (node.type !== "CallExpression") return;
+    const asks =
+      propertyName(node.callee) === "askFieldPermission" ||
+      (local !== undefined && node.callee.name === local);
+    if (asks) asked.add(node.arguments[0]?.value);
+  });
+  for (const field of fields) {
+    if (!asked.has(field.value)) {
+      tools.report(field, "fieldPermissionNotAsked", { field: field.value });
+    }
+  }
+}
+
 function boundaryReaders(aliases) {
   const startsAtContext = (node) => {
     const path = propertyPath(node);

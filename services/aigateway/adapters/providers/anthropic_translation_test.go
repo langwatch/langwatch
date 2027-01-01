@@ -16,6 +16,7 @@ import (
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -463,17 +464,17 @@ func TestMessagesTranslatedStream_UpstreamClosesEarly_ClientStillGetsTerminalFra
 	// would be missing.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	events, _ := collectAnthropicStream(t, ctx, iter)
+	events, streamErr := collectAnthropicStream(t, ctx, iter)
 	require.NoError(t, ctx.Err(),
 		"the stream never terminated; a dropped upstream must not leave the client waiting")
 
 	require.NotEmpty(t, events, "an upstream that vanishes must not produce zero bytes")
 
 	types := eventTypes(events)
-	assert.Contains(t, types, "message_delta",
-		"the gateway must close the message itself when the upstream does not")
-	assert.Equal(t, "message_stop", types[len(types)-1],
-		"message_stop is what releases the client; without it the request hangs")
+	assert.NotContains(t, types, "message_stop", "half an answer must not end as a whole one")
+	var upstream *domain.UpstreamError
+	require.ErrorAs(t, streamErr, &upstream, "the cut ends with an error the caller can read")
+	assert.Equal(t, "error", gjson.GetBytes(upstream.Body, "type").String(), "in Anthropic's shape")
 
 	// No block may be left dangling.
 	open := map[int]bool{}
@@ -488,7 +489,7 @@ func TestMessagesTranslatedStream_UpstreamClosesEarly_ClientStillGetsTerminalFra
 		}
 	}
 	for idx, stillOpen := range open {
-		assert.False(t, stillOpen, "block %d must be closed before message_stop", idx)
+		assert.False(t, stillOpen, "block %d must be closed before the error", idx)
 	}
 }
 

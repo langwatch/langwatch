@@ -224,6 +224,11 @@ export interface ApiKeyApi {
   ): Promise<OrganizationApiKeyResolution>;
   resolveVisibleProjects(input: ApiKeyVisibleProjectsInput): Promise<ApiKeyVisibleProjects>;
   markUsed(input: ApiKeyIdInput): void;
+  /**
+   * A personal project's own old key was refused: remembered for its owner's notice once per
+   * project (project ADR-002). The caller does not wait on it; a failure only rejects.
+   */
+  recordLegacyKeyRefusal(input: Readonly<{ projectId: string }>): Promise<void>;
   list(input: ApiKeyListInput): Promise<ApiKey[]>;
   listAll(input: ApiKeyListAllInput): Promise<ApiKey[]>;
   /**

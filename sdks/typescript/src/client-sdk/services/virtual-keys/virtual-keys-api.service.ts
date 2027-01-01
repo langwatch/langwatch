@@ -101,8 +101,15 @@ export interface VirtualKeyProviderCredentialSummary {
  */
 export type VirtualKeyProviderCredentialInput =
   | {
-      kind: "anthropic" | "openai" | "gemini" | "openrouter";
+      kind: "anthropic" | "gemini" | "openrouter";
       api_key: string;
+      models?: string[];
+    }
+  | {
+      kind: "openai";
+      api_key: string;
+      /** Such as `https://eu.api.openai.com/v1`. Default: `https://api.openai.com`. */
+      base_url?: string;
       models?: string[];
     }
   | {

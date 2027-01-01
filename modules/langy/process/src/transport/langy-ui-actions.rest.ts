@@ -9,6 +9,7 @@ import {
   defineRestRouter,
   MANAGEMENT_API_VERSION,
   projectCredentialOfRequest,
+  recordAuditedPerson,
   type RestAnswer,
   type RestProtocolProducer,
 } from "@langwatch/api/rest";
@@ -55,6 +56,7 @@ async function dispatchUiAction(input: {
     projectId: credential.project.id,
     credential,
     raw: input.raw,
+    onActingFor: ({ userId }) => recordAuditedPerson({ request: input.request, userId }),
   });
   if (dispatched.dark) return input.response.write(HONO_NOT_FOUND);
   return json(input.response, dispatched.outcome);
@@ -67,9 +69,11 @@ async function listUiActions(input: {
   response: UiActionsProducer;
   actor: Parameters<LangyApi["listUiActions"]>[0]["actor"];
 }): Promise<RestAnswer<"protocol">> {
+  const credential = projectCredentialOfRequest(input.request);
   const listed = await input.app.listUiActions({
     actor: input.actor,
-    projectId: projectCredentialOfRequest(input.request).project.id,
+    projectId: credential.project.id,
+    credential,
   });
   if (listed.dark) return input.response.write(HONO_NOT_FOUND);
   return json(input.response, { actions: listed.actions });

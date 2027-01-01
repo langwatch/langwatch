@@ -27,7 +27,7 @@ export function PromptPlaygroundChatUnavailable({
           {
             kind: "docs",
             label: "Prompt playground",
-            href: "https://docs.langwatch.ai/prompt-management/prompt-playground",
+            href: "https://langwatch.ai/docs/prompt-management/prompt-playground",
           },
         ]}
       />

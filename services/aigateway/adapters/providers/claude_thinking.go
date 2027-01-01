@@ -7,6 +7,7 @@ import (
 
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
+	"github.com/tidwall/gjson"
 
 	"github.com/langwatch/langwatch/pkg/claudemodel"
 )
@@ -29,11 +30,22 @@ func claude5Thinking(model string, effort *string, display string) map[string]an
 	return fields
 }
 
-// losesEffort reports a Claude 5 model whose effort bifrost takes out of the
-// body for Vertex, because it does not know the model takes one. The gateway
-// reports the effort as dropped there, and the model thinks at its default.
+// stripsEffort reports a model that takes an effort which bifrost takes out of
+// a body it sends as it is, because it does not know the model takes one.
+func stripsEffort(model string) bool {
+	return claudemodel.TakesEffort(model) && !bfanthropic.SupportsEffortParameter(model)
+}
+
+// losesEffort reports a model whose effort never reaches Vertex. The gateway
+// reports it as dropped there, and the model thinks at its default.
 func losesEffort(provider bfschemas.ModelProvider, model string) bool {
-	return provider == bfschemas.Vertex && claudemodel.IsClaude5(model) && !bfanthropic.SupportsEffortParameter(model)
+	return provider == bfschemas.Vertex && stripsEffort(model)
+}
+
+// forwardsEffort reports a /v1/messages body whose effort bifrost would take
+// out on its way to an Anthropic API, so the gateway sends the body itself.
+func forwardsEffort(body []byte, model string) bool {
+	return gjson.GetBytes(body, "output_config.effort").Exists() && stripsEffort(model)
 }
 
 // effortSent is the caller's effort, unless the provider would never see it.

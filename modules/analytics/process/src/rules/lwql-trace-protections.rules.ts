@@ -30,5 +30,13 @@ export function traceProtectionsOf({
       system: visibility(canSeeInput),
       tools: visibility(protections.contentCategories?.tools?.canSee !== false),
     },
+    ...(protections.hiddenAttributes?.length
+      ? {
+          hiddenAttributes: protections.hiddenAttributes.map((pattern) => ({
+            pattern,
+            visibleTo: "those a data privacy rule names",
+          })),
+        }
+      : {}),
   };
 }

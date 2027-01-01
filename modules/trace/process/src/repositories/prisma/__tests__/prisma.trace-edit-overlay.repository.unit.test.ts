@@ -86,3 +86,29 @@ describe("saving a correction", () => {
     });
   });
 });
+
+describe("removing a correction only while it is unchanged", () => {
+  it.each([
+    [1, true],
+    [0, false],
+  ])(
+    "asks for the version that was read, and with %i rows removed says %s",
+    async (count, removed) => {
+      const deleteMany = vi.fn().mockResolvedValue({ count });
+      const repository = PrismaTraceEditOverlayRepository.create(
+        prismaDouble({ traceEditOverlay: { deleteMany } }),
+      );
+
+      const answer = await repository.deleteIfUnchanged({
+        projectId: "project-1",
+        traceId: "trace-1",
+        updatedAt: Temporal.Instant.from("2026-08-04T00:00:01.000Z"),
+      });
+
+      expect(answer).toBe(removed);
+      expect(deleteMany).toHaveBeenCalledWith({
+        where: { projectId: "project-1", traceId: "trace-1", updatedAt: row.updatedAt },
+      });
+    },
+  );
+});

@@ -233,6 +233,7 @@ describe("a call with questions of several kinds", () => {
       slot: "short",
       inputView: "full" as const,
       flags,
+      isLlmAnswered: true,
     });
     const merged = instantEvalMergedJudgementOf({
       questions: [POLITE, TOPIC],
@@ -287,6 +288,48 @@ describe("a call with questions of several kinds", () => {
       ],
     });
     expect(skipped.skippedReason).toBe("classifier_rate_limited");
+  });
+
+  /** @scenario "Questions of several kinds in one call are routed per kind and merged in order" */
+  it("sums each leg's time, joins the legs that timed out and says whether an LLM answered", () => {
+    const part = (
+      kind: "boolean" | "score",
+      routing: { legMs: Record<string, number>; timedOut?: string[]; isLlmAnswered: boolean },
+    ) => ({
+      kind,
+      judgement: {
+        verdicts: [],
+        inputTokens: 0,
+        isTextTruncated: false,
+        routing: {
+          answeredBy: {},
+          escalated: 0,
+          mode: "balanced" as const,
+          slot: "short",
+          inputView: "full" as const,
+          flags: [],
+          ...routing,
+        },
+      },
+    });
+
+    const merged = instantEvalMergedJudgementOf({
+      questions: [POLITE],
+      parts: [
+        part("boolean", {
+          legMs: { "decision-a": 600, "llm-b": 22_000 },
+          timedOut: ["llm-b"],
+          isLlmAnswered: false,
+        }),
+        part("score", { legMs: { "decision-a": 400, "llm-c": 1_700 }, isLlmAnswered: true }),
+      ],
+    });
+
+    expect(merged.routing).toMatchObject({
+      legMs: { "decision-a": 1_000, "llm-b": 22_000, "llm-c": 1_700 },
+      timedOut: ["llm-b"],
+      isLlmAnswered: true,
+    });
   });
 });
 

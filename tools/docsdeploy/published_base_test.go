@@ -181,7 +181,7 @@ func showsSite(t *testing.T, dir, base string) bool {
 	t.Helper()
 	changed := g(t, dir, "diff", "--name-only", base+"..HEAD")
 	for _, path := range strings.Split(changed, "\n") {
-		for _, pattern := range siteFilter(t) {
+		for _, pattern := range siteFilter(t, "docs-site") {
 			dirPattern, isDir := strings.CutSuffix(pattern, "/**")
 			if path == pattern || (isDir && strings.HasPrefix(path, dirPattern+"/")) {
 				return true

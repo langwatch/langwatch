@@ -63,6 +63,28 @@ describe.each(backends)("given the $name coding-agent repositories", ({ create }
     });
   });
 
+  describe("when an erasure deletes a session that is stored again", () => {
+    it("deletes it once per erasure, so the rebuilt session stays", async () => {
+      const { sessions } = create();
+      const place = { tenantId: "project-1", sessionId: "session-1" };
+      const row = session(place);
+      await sessions.upsert(row, 30, ["event-1"]);
+
+      await sessions.deleteSession({ ...place, erasureId: "erasure-1" });
+      await expect(sessions.findBySessionIdWithApplied(place)).resolves.toBeNull();
+
+      await sessions.upsert(row, 30, ["event-2"]);
+      await sessions.deleteSession({ ...place, erasureId: "erasure-1" });
+      await expect(sessions.findBySessionIdWithApplied(place)).resolves.toEqual({
+        row,
+        appliedEventIds: ["event-2"],
+      });
+
+      await sessions.deleteSession({ ...place, erasureId: "erasure-2" });
+      await expect(sessions.findBySessionIdWithApplied(place)).resolves.toBeNull();
+    });
+  });
+
   describe("when asked what other session a project holds", () => {
     const kindOf = (repositories: ReturnType<typeof create>, excluded: string) =>
       repositories.sessions.findOtherSessionKind({

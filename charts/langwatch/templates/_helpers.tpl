@@ -832,8 +832,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 - name: BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
   value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
 
+{{- if include "langwatch.nlpServiceConfigured" . }}
 - name: LANGWATCH_NLP_SERVICE
   value: {{ include "langwatch.nlpServiceUrl" . }}
+{{- end }}
 
 {{/* Shared credential for the app -> NLP service hop. The app sends it on every
      NLP request and the NLP service refuses requests that do not carry it, so
@@ -1613,7 +1615,7 @@ LWQL_POSTGRES_READER_PASSWORD
   per node core: eight on an 8-vCPU node, sixty-four on a 64-vCPU one.
 
   That matters because the pool is not cheap. Each worker lazily loads its OWN
-  copy of every local model it serves (PII detection, language detection), so
+  copy of every local model it serves (PII detection), so
   resident memory grows by roughly 2.1Gi per worker as traffic round-robins
   across the pool, until every worker holds every model. Measured on a 1-CPU
   container on an 8-vCPU node: 11Gi and still climbing, having OOM-killed at
@@ -2310,7 +2312,7 @@ here, once, by name, so both consuming templates agree.
 {{- end }}
 {{- include "langwatch.langyCallbackUrlEnv" . | nindent 0 }}
 {{- end }}
-{{- /* Strict PII analysis goes to this model; unset, it stays on Presidio.
+{{- /* Strict PII analysis goes to this model; unset, it stays on the rule-based check.
        Only the app and workers call it, so it is not in sharedEnv. */}}
 {{- with (include "langwatch.piiRedactionModel.endpoint" .) }}
 - name: PII_REDACTION_MODEL_ENDPOINT
@@ -2602,6 +2604,74 @@ envFrom:
 {{- if eq $override "" -}}{{- $bytes = divf $bytes 2.0 -}}{{- end -}}
 {{- printf "%d" (int64 (floor $bytes)) -}}
 {{- end -}}
+{{- end }}
+
+{{/* "true" when an NLP service answers: this chart's own, or one app.upstreams.nlp points at.
+     Else no address is given to anyone, so the app sees that none is configured: LLM judges say
+     so in their error and topic clustering stays on langevals. */}}
+{{- define "langwatch.nlpServiceConfigured" -}}
+{{- $nlp := .Values.app.upstreams.nlp -}}
+{{- if or .Values.langwatch_nlp.enabled $nlp.name (ne (toString ($nlp.port | default 5561)) "5561") (ne ($nlp.scheme | default "http") "http") -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/* Whether the NLP service, where evaluators run, refuses private addresses:
+     its extraEnvs entry beats its security value. */}}
+{{- define "langwatch.nlp.blockLocalHTTPCalls" -}}
+{{- $block := toString .Values.langwatch_nlp.security.blockLocalHTTPCalls -}}
+{{- range .Values.langwatch_nlp.extraEnvs -}}
+{{- if eq .name "BLOCK_LOCAL_HTTP_CALLS" -}}{{- $block = ternary "false" "true" (eq (lower (toString .value)) "false") -}}{{- end -}}
+{{- end -}}
+{{- ternary "false" "true" (has $block (list "false" "" "<nil>")) -}}
+{{- end }}
+
+{{/* Private hosts the NLP service may reach while it blocks the rest, comma separated. */}}
+{{- define "langwatch.nlp.allowedProxyHosts" -}}
+{{- $hosts := .Values.langwatch_nlp.security.allowedProxyHosts | default list -}}
+{{- range .Values.langwatch_nlp.extraEnvs -}}
+{{- if and (eq .name "ALLOWED_PROXY_HOSTS") .value -}}{{- $hosts = splitList "," (toString .value) -}}{{- end -}}
+{{- end -}}
+{{- join "," $hosts -}}
+{{- end }}
+
+{{/* Whether langevals refuses private addresses. Its own setting wins; left
+     unset, it follows langwatch_nlp, and an app that blocks them itself
+     through app.extraEnvs. */}}
+{{- define "langwatch.langevals.blockLocalHTTPCalls" -}}
+{{- $own := .Values.langevals.security.blockLocalHTTPCalls -}}
+{{- $block := include "langwatch.nlp.blockLocalHTTPCalls" . -}}
+{{- if not (kindIs "invalid" $own) -}}
+{{- $block = toString $own -}}
+{{- else -}}
+{{- range .Values.app.extraEnvs -}}
+{{- if and (eq .name "BLOCK_LOCAL_HTTP_CALLS") (ne (lower (toString .value)) "false") -}}{{- $block = "true" -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- ternary "false" "true" (has $block (list "false" "" "<nil>")) -}}
+{{- end }}
+
+{{/* Private hosts langevals may reach while it blocks the rest: its own list
+     and langwatch_nlp's, or the entry in its extraEnvs, comma separated. */}}
+{{- define "langwatch.langevals.allowedProxyHosts" -}}
+{{- $nlp := include "langwatch.nlp.allowedProxyHosts" . | splitList "," | compact -}}
+{{- concat (.Values.langevals.security.allowedProxyHosts | default list) $nlp | uniq | join "," -}}
+{{- end }}
+
+{{/* Hosts langevals allows and the NLP service does not, comma separated: evaluators run on
+     the NLP service, so they lose these hosts while it blocks private addresses. */}}
+{{- define "langwatch.langevals.hostsMissingOnNlp" -}}
+{{- $own := .Values.langevals.security.allowedProxyHosts | default list -}}
+{{- range .Values.langevals.extraEnvs -}}
+{{- if and (eq .name "ALLOWED_PROXY_HOSTS") .value -}}{{- $own = splitList "," (toString .value) -}}{{- end -}}
+{{- end -}}
+{{- $nlp := include "langwatch.nlp.allowedProxyHosts" . | lower | nospace | splitList "," -}}
+{{- $missing := list -}}
+{{- range $own -}}
+{{- $host := trim (toString .) -}}
+{{- if and $host (not (has (lower $host) $nlp)) -}}{{- $missing = append $missing $host -}}{{- end -}}
+{{- end -}}
+{{- $missing | uniq | join ", " -}}
 {{- end }}
 
 {{/* The NLP service URL. The app calls it, and langevals derives the one engine
