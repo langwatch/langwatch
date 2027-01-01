@@ -150,6 +150,17 @@ describe("readTimeoutFetch", () => {
   });
 
   describe("given a write the API has not answered", () => {
+    /** @scenario "A read sent as a POST gives up as any read does" */
+    it("limits a POST that only carries a read", async () => {
+      const send = readTimeoutFetch({ fetch: silentFetch, isReadByPost: true });
+      const read = send("/api/trpc/evaluations.estimate", { method: "POST", body: "{}" });
+      const outcome = read.catch((error: unknown) => error);
+
+      await vi.advanceTimersByTimeAsync(45_000);
+
+      expect(await outcome).toBeInstanceOf(ReadTimeoutError);
+    });
+
     /** @scenario "A write is never given a time limit" */
     it("sends it untouched, with no time limit", async () => {
       const init = { method: "POST", body: "{}" };

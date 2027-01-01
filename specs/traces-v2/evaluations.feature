@@ -349,7 +349,7 @@ Rule: No evaluations state
 
   Scenario: Empty state includes a docs link
     When the Evals accordion is expanded
-    Then a "Learn more" button links to https://docs.langwatch.ai/evaluations/overview in a new tab
+    Then a "Learn more" button links to https://langwatch.ai/docs/evaluations/overview in a new tab
 
   Scenario: Accordion section is rendered but starts collapsed when empty
     When the Trace Summary tab is active

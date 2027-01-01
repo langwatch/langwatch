@@ -150,6 +150,14 @@ export const { publicBaseUrl } = Config.define((c) => ({
 }));
 
 /**
+ * The address this deployment's pages are served from (`NEXTAUTH_URL`): auth signs sessions for
+ * it and compares a request's origin with it; rum accepts browser telemetry from it alone.
+ */
+export const { sessionBaseUrl } = Config.define((c) => ({
+  sessionBaseUrl: c.env("NEXTAUTH_URL", z.string().optional()),
+}));
+
+/**
  * How this install was deployed (`helm`, `docker`), as the chart and compose file name it: ops
  * reports it, analytics leaves LangWatchQL's passwords to the chart on a Helm install.
  */

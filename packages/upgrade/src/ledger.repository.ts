@@ -435,6 +435,24 @@ export class UpgradeLedgerRepository {
     await this.query((t) => `DELETE FROM ${t.roster} WHERE "process_id" = $1`, [processId]);
   }
 
+  /** Backdates an entry so it is `staleAfterMs` old in `liveForMs`; never makes it younger. */
+  async lapseRosterEntry({
+    processId,
+    liveForMs,
+    staleAfterMs,
+  }: {
+    processId: string;
+    liveForMs: number;
+    staleAfterMs: number;
+  }): Promise<void> {
+    await this.query(
+      (t) => `UPDATE ${t.roster}
+          SET "heartbeat_at" = LEAST("heartbeat_at", ${NOW_UTC} - ($2::double precision * interval '1 millisecond'))
+        WHERE "process_id" = $1`,
+      [processId, Math.max(0, staleAfterMs - liveForMs)],
+    );
+  }
+
   async findSteps(): Promise<UpgradeStep[]> {
     const { rows } = await this.query<object>(
       (t) => `SELECT ${STEP_COLUMNS} FROM ${t.step} ORDER BY "id"`,

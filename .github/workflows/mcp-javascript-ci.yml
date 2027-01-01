@@ -65,32 +65,6 @@ jobs:
               - '.github/workflows/mcp-javascript-ci.yml'
               - '.github/actions/setup-pnpm-node/**'
 
-  typecheck:
-    needs: changes
-    if: >
-      needs.changes.outputs.relevant == 'true' && needs.changes.outputs.heavy == 'true'
-      && (github.event_name != 'pull_request_target'
-          || github.event.label.name == 'approved-ci')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-
-      - uses: ./.github/actions/setup-pnpm-node
-        with:
-          install: "@langwatch/mcp-server... @langwatch/prisma-client"
-
-      # Build mode: the referenced packages' declarations do not exist on a
-      # fresh checkout (TS6305). Their graph reaches eventing and observability,
-      # which import the built SDK and the generated Prisma client.
-      - name: Generate Prisma client and build the SDK
-        run: pnpm --filter @langwatch/prisma-client prisma:generate && pnpm exec nx run langwatch:build --outputStyle=static
-
-      - name: Run typecheck
-        run: pnpm -w exec tsc -b mcp/typescript
-
   build_and_test:
     needs: changes
     if: >
@@ -106,7 +80,7 @@ jobs:
 
       - uses: ./.github/actions/setup-pnpm-node
         with:
-          install: "@langwatch/mcp-server... @langwatch/workspace"
+          install: "@langwatch/mcp-server... @langwatch/prisma-client @langwatch/workspace"
 
       - uses: ./.github/actions/nx-cache
         with:
@@ -130,6 +104,12 @@ jobs:
       - name: Build the SDK
         run: pnpm exec nx run langwatch:build --outputStyle=static
 
+      # Build mode: the referenced packages' declarations do not exist on a
+      # fresh checkout (TS6305). Their graph reaches eventing and observability,
+      # which import the built SDK and the generated Prisma client.
+      - name: Typecheck
+        run: pnpm --filter @langwatch/prisma-client prisma:generate && pnpm -w exec tsc -b mcp/typescript
+
       - name: Run tests
         # Fork and Dependabot PRs don't receive repository secrets, so a
         # secret-backed run can only fail on a missing key. Skip it there;
@@ -146,11 +126,11 @@ jobs:
 
   mcp-javascript-complete:
     timeout-minutes: 5
-    needs: [changes, typecheck, build_and_test]
-    if: always() && (github.event_name != 'pull_request_target' || github.event.label.name == 'approved-ci')
+    needs: [changes, build_and_test]
+    if: ${{ !cancelled() && (github.event_name != 'pull_request_target' || github.event.label.name == 'approved-ci') }}
     runs-on: ubuntu-latest
     steps:
       - uses: re-actors/alls-green@05ac9388f0aebcb5727afa17fcccfecd6f8ec5fe # v1.2.2
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: typecheck, build_and_test
+          allowed-skips: build_and_test

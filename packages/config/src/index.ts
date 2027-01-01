@@ -61,6 +61,7 @@ export {
   signUpMode,
   slackApiBase,
   slackWebhookBase,
+  sessionBaseUrl,
   telemetryExporterEndpoint,
   trustedIdpOrigins,
 } from "./deployment-facts.ts";
@@ -87,4 +88,3 @@ export {
   SAAS_DOCS_ORIGIN,
 } from "./docs-origins.ts";
 export { zodErrorMessage } from "./zod-error-message.ts";
-export { mapZodIssuesToLogContext } from "./zod-issues.ts";

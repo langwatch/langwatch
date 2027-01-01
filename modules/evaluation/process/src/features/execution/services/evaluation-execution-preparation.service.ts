@@ -56,6 +56,8 @@ export type PreparedEvaluation = {
   /** How the resolved version judges (ADR-234); null when its legacy type is unknown. */
   engine: EvaluatorEngine | null;
   settings: Record<string, unknown> | null | undefined;
+  /** The settings of a retired id as they were saved: its run reads its judge from them again. */
+  savedSettings?: Record<string, unknown> | null | undefined;
   source: EvaluatorSettingsSource;
   /** The variables the micro-batch's statement selected; absent, the mappings build the data. */
   variables?: Readonly<Record<string, unknown>>;
@@ -124,6 +126,7 @@ export class EvaluationExecutionPreparationService {
     azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
     settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
     confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
+    retiredJudges: ExecuteEvaluationCommandDeps["retiredJudges"];
     queryMatch?: ExecuteEvaluationCommandDeps["queryMatch"];
   }): EvaluationExecutionPreparationService {
     return new EvaluationExecutionPreparationService(
@@ -141,6 +144,7 @@ export class EvaluationExecutionPreparationService {
       azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
       settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
       confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
+      retiredJudges: ExecuteEvaluationCommandDeps["retiredJudges"];
       queryMatch?: ExecuteEvaluationCommandDeps["queryMatch"];
     },
     private readonly traceChecks: EvaluationTracePreconditionCheckService,
@@ -198,7 +202,8 @@ export class EvaluationExecutionPreparationService {
     if (match.kind === "matched" && match.mappings)
       monitor = { ...monitor, mappings: match.mappings };
 
-    const spans = await this.traceChecks.spansOf(data);
+    const { preconditions } = monitor;
+    const spans = await this.traceChecks.spansFor({ data, evaluatorType, preconditions });
     if (!this.traceChecks.requiredFieldsArePresent({ data, evaluatorType, spans })) {
       return drop("Evaluator required fields not met");
     }
@@ -246,7 +251,11 @@ export class EvaluationExecutionPreparationService {
       appliesPreconditions({ data, monitor, match }) &&
       !isEmptyPreconditions(monitor.preconditions)
     ) {
-      const spans = await this.traceChecks.spansOf(data);
+      const spans = await this.traceChecks.spansFor({
+        data,
+        evaluatorType: resolvedVersion.evaluatorType,
+        preconditions: monitor.preconditions,
+      });
       const decision = await this.traceChecks.decide({ data, monitor, spans });
       if (decision.kind !== "met") return { ...decision, resolved: resolvedVersion };
     }
@@ -341,6 +350,23 @@ export class EvaluationExecutionPreparationService {
       recoveryDisabled: await this.deps.settingsRecovery.isDisabled(),
     });
     this.logRecovery(data, resolved.source, resolved.settings);
+    const [retired] = await this.deps.retiredJudges.judgesOf({
+      projectId: data.tenantId,
+      evaluatorType: resolvedVersion.evaluatorType,
+      settings: resolved.settings,
+    });
+    // Its budget, its variables and its failing answers are the ones of the judge it runs as.
+    if (retired) {
+      return {
+        monitor,
+        ...resolvedVersion,
+        engine: retired.engine,
+        settings: { ...resolved.settings, ...retired.settings },
+        savedSettings: resolved.settings,
+        source: resolved.source,
+        ...(isHistorical ? { isHistorical } : {}),
+      };
+    }
     const engine = resolvedVersion.engine
       ? judgeEngineOnSettings({
           engine: resolvedVersion.engine,

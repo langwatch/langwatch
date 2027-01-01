@@ -15,15 +15,16 @@ import {
 } from "@langwatch/design-system/primitives";
 import { Switch } from "@langwatch/design-system/switch";
 import { ToggleRow } from "@langwatch/design-system/toggle-row";
+import {
+  conditionLabel,
+  type EndRuleDraft,
+  type EndRuleIssues,
+  parseConditionWords,
+  type QueryCondition,
+} from "@langwatch/monitor-contract/draft";
 import { Plus, X } from "lucide-react";
 import { useId } from "react";
 
-import type { EndRuleDraft, EndRuleIssues } from "../../model/online-evaluation-end-rule.ts";
-import {
-  conditionLabel,
-  conditionWords,
-  type QueryCondition,
-} from "../../model/online-evaluation-query-words.ts";
 import { ConditionPopover } from "./condition-popover.tsx";
 
 function IssueText({ issue, testId }: { issue: string | undefined; testId: string }) {
@@ -90,7 +91,7 @@ function AlsoEndsWhen({
             size="xs"
             variant="ghost"
             fontWeight="normal"
-            title={conditionWords(condition) ? undefined : condition.text}
+            title={parseConditionWords(condition) ? undefined : condition.text}
           >
             {label}
           </Button>

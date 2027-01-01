@@ -223,12 +223,14 @@ export type GovernanceMcpSessionTools = {
   projectId: string;
   /** Captured at /api/mcp/authorize; absent for project-apiKey-only sessions. */
   callerUserId: string | undefined;
+  /** The session's API key, when opened with one: each tool asks what it holds in the project. */
+  callerApiKey?: string | undefined;
 };
 
 /** The ingestion-template operations the governance REST family calls. */
 export interface GovernanceRestApi {
   /** Installs the governance MCP tools on one hosted MCP session (Alex, 2026-09-27). */
-  registerMcpTools(input: GovernanceMcpSessionTools): void;
+  registerMcpTools(input: GovernanceMcpSessionTools): Promise<void>;
   cliBudgetStatus(input: GovernanceCliRequest): Promise<GovernanceCliBudgetStatusAnswer>;
   cliBootstrapRead(input: GovernanceCliRequest): Promise<GovernanceCliBootstrapAnswer>;
   cliBudgetOverview(input: GovernanceCliRequest): Promise<GovernanceCliBudgetOverviewAnswer>;

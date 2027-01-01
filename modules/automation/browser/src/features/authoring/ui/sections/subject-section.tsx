@@ -68,6 +68,7 @@ function subjectSummary(draft: AutomationDraft): string {
   if (draft.source === "report") return reportSummary(draft.report.sourceKind);
   if (filterQueryIsSet(draft.filterQuery)) return draft.filterQuery!.trim();
   if (filtersAreSet(draft.filters)) return "Structured filters";
+  if (draft.storedQuery) return "A query";
   return "No conditions yet";
 }
 
@@ -506,14 +507,41 @@ function TraceSubject() {
   }
 
   return (
-    <TraceQuerySubject
-      query={draft.filterQuery ?? ""}
-      onChange={(value) => dispatch({ type: "SET_FILTER_QUERY", value })}
-      cadence={draft.notificationCadence}
-      // Persist actions (dataset / annotation writes) fire per match; only
-      // notify actions batch on the digest cadence.
-      canBatch={isNotifyAction(draft)}
-    />
+    <VStack align="stretch" gap={3}>
+      {draft.storedQuery ? (
+        <StoredQueryNotice query={draft.storedQuery} action={draft.action} />
+      ) : null}
+      <TraceQuerySubject
+        query={draft.filterQuery ?? ""}
+        onChange={(value) => dispatch({ type: "SET_FILTER_QUERY", value })}
+        cadence={draft.notificationCadence}
+        // Persist actions (dataset / annotation writes) fire per match; only
+        // notify actions batch on the digest cadence.
+        canBatch={isNotifyAction(draft)}
+      />
+    </VStack>
+  );
+}
+
+/** The query a saved automation watches, and what adding conditions does to it. */
+function StoredQueryNotice({
+  query,
+  action,
+}: {
+  query: string;
+  action: AutomationDraft["action"];
+}) {
+  return (
+    <VStack align="stretch" gap={2}>
+      <Text textStyle="xs">
+        {action === "ADD_LABEL"
+          ? "This automation watches the query below. Adding a label needs a query, so leave the conditions empty."
+          : "This automation watches the query below. If you add conditions, they replace it."}
+      </Text>
+      <Text textStyle="xs" fontFamily="mono" whiteSpace="pre-wrap" overflowWrap="anywhere">
+        {query}
+      </Text>
+    </VStack>
   );
 }
 

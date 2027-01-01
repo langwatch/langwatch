@@ -1,4 +1,7 @@
-import { INSTANT_EVAL_CLASSIFIER_LIMITS } from "@langwatch/instant-eval-judge-contract";
+import {
+  estimateJudgedTextTokens,
+  INSTANT_EVAL_CLASSIFIER_LIMITS,
+} from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -102,6 +105,25 @@ describe("buildInstantEvalJudgeRequest", () => {
     });
   });
 
+  describe("given a mapped text cut to fit the room", () => {
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("names the text's size before and after the cut, in the judge's estimated tokens", () => {
+      const input = "x".repeat(500_000);
+      const { text, fitting } = askOf(boolean({ input, output: "the short answer" }));
+      expect(fitting).toEqual({
+        originalTokens: estimateJudgedTextTokens({
+          text: `# Input\n${input}\n\n# Output\nthe short answer`,
+        }),
+        fittedTokens: estimateJudgedTextTokens({ text }),
+      });
+    });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("names no cut when every section fits whole", () => {
+      expect(askOf(boolean({ input: "hello", output: "hi" }))).not.toHaveProperty("fitting");
+    });
+  });
+
   describe("given an output longer than the whole room", () => {
     /** @scenario "An output longer than the whole room is cut keeping both ends" */
     it("keeps its first and its last lines", () => {
@@ -121,6 +143,16 @@ describe("buildInstantEvalJudgeRequest", () => {
         "nothing_to_judge",
       );
       expect(boolean({}).kind).toBe("nothing_to_judge");
+    });
+
+    /** @scenario "A trace without an optional field is still evaluated" */
+    it.each([
+      ["only an empty list of contexts", {}, "nothing_to_judge"],
+      ["a named text that is blank", { named: [{ name: "note", text: "" }] }, "nothing_to_judge"],
+      ["an output that says []", { output: "[]" }, "ask"],
+      ["a conversation", { named: [{ name: "conversation", text: "Hi" }] }, "ask"],
+    ])("reads %s, with no contexts on the trace", (_holds, inputs, kind) => {
+      expect(boolean({ input: "", contexts: ["[]"], ...inputs }).kind).toBe(kind);
     });
   });
 

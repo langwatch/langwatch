@@ -2,12 +2,14 @@ import { SecretsChain } from "@langwatch/secrets";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveTasksConfig } from "../config.ts";
+import { answersInJson } from "../logger-setup.ts";
 import { runTasks } from "../main.ts";
+import type { LeasedRun } from "../migration-lock.ts";
 
 const calls = vi.hoisted(() => ({
   order: new Array<string>(),
   lwql: vi.fn<() => Promise<void>>(),
-  lock: vi.fn<(url: string | undefined, run: () => Promise<void>) => Promise<void>>(),
+  lock: vi.fn<(url: string | undefined, run: LeasedRun) => Promise<void>>(),
 }));
 
 vi.mock("../lwql-provision.ts", () => ({ lwqlProvision: calls.lwql }));
@@ -29,7 +31,7 @@ function input() {
       database: {
         client: undefined as never,
         sql: undefined as never,
-        hold: (run: () => Promise<void>) => calls.lock(void 0, run),
+        hold: (run: LeasedRun) => calls.lock(void 0, run),
         close: async () => void 0,
       },
       redis: null,
@@ -48,7 +50,7 @@ beforeEach(() => {
   calls.lock.mockReset().mockImplementation(async (_url, run) => {
     calls.order.push("lock");
     try {
-      await run();
+      await run({ signal: new AbortController().signal });
     } finally {
       calls.order.push("unlock");
     }
@@ -141,5 +143,16 @@ describe("given a migration sequence", () => {
       });
       expect(calls.order).toEqual(["lock", "unlock"]);
     });
+  });
+});
+
+describe("answersInJson", () => {
+  it.each(["status", "plan", "steps"])("is true for upgrade %s --json", (command) => {
+    expect(answersInJson(["upgrade", command, "--json"])).toBe(true);
+  });
+
+  it("is false for a command that prints text, and for the upgrade run", () => {
+    expect(answersInJson(["upgrade", "status"])).toBe(false);
+    expect(answersInJson(["upgrade"])).toBe(false);
   });
 });

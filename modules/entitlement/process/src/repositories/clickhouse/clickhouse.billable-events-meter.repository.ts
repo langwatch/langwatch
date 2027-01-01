@@ -8,6 +8,7 @@ import {
   type EventTypeFilter,
   type EventTypeMeterCount,
   type MeterWindow,
+  type ProjectDayMeterCount,
   type ProjectMeterCount,
 } from "../billable-events-meter.repository.ts";
 
@@ -17,6 +18,7 @@ type TotalRow = { total: string | number };
 type ProjectRow = { projectId: string; total: string | number };
 type DayRow = { day: string; total: string | number };
 type FirstRow = { firstAt: string | number | null; total: string | number };
+type ProjectDayRow = { projectId: string; eventType: string; day: string; total: string | number };
 type TypeRow = { eventType: string; total: string | number };
 
 /** ClickHouse twin of the meter, moved from billing under the same table and row shape. */
@@ -243,6 +245,44 @@ export class BillableEventsMeterClickHouseRepository extends BillableEventsMeter
       SKIP_TENANT_CHECK: true,
     });
     return result.rows.map((row) => ({ day: row.day, count: numberOf(row.total) }));
+  }
+
+  /** The whole kept window of each project at once, for a staff read; not for a customer's page. */
+  async countDaysByProject({
+    organizationId,
+    projectIds,
+    fromDay,
+  }: {
+    organizationId: string;
+    projectIds: readonly string[];
+    fromDay: string;
+  }): Promise<ProjectDayMeterCount[]> {
+    if (projectIds.length === 0) return [];
+    const result = await this.#clickhouse.query<ProjectDayRow>({
+      tenantId: "",
+      organizationId,
+      sql: `
+      SELECT
+        TenantId as projectId,
+        EventType as eventType,
+        toString(toDate(EventTimestamp, 'UTC')) as day,
+        uniq(DeduplicationKeyHash) as total
+      FROM ${TABLE_NAME}
+      WHERE OrganizationId = {organizationId:String}
+        AND TenantId IN {projectIds:Array(String)}
+        AND EventTimestamp >= {startDate:DateTime64(3, 'UTC')}
+      GROUP BY projectId, eventType, day
+      ORDER BY projectId, eventType, day
+    `,
+      params: {
+        organizationId,
+        projectIds: [...projectIds],
+        startDate: `${fromDay} 00:00:00.000`,
+      },
+      // The organization's meter counts every project the organization owns.
+      SKIP_TENANT_CHECK: true,
+    });
+    return result.rows.map(({ total, ...row }) => ({ ...row, count: numberOf(total) }));
   }
 
   /** Counted `uniq` per type, as `countByDay` counts per day, so the page's figures agree. */

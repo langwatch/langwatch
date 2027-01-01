@@ -10,6 +10,7 @@ import {
   createRestRuntime,
   type MountableRestApp,
 } from "@langwatch/api/rest";
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
   ModelProviderNotFoundError,
@@ -202,6 +203,9 @@ async function mountWebhook(): Promise<MountableRestApp> {
       "instant-eval-judge": peer("instant eval judge"),
       "data-privacy": peer("data privacy"),
       billing: peer("billing"),
+      "data-retention": createApiFixture<DataRetentionApi>({
+        getResolvedForProject: async () => ({ traces: 91, scenarios: 91, experiments: 91 }),
+      }),
     })
     .boot();
   // The runtime hands out the API reference; it forwards every method of the installed

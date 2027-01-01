@@ -14,6 +14,10 @@ logger.info({ userId, action: "login" }, "User logged in");
 logger.error({ error, requestId }, "Failed to process request");
 ```
 
+Pass the error itself, never `error.message` or `String(error)`. The logger keeps an error's type, code and
+position and withholds customer text. It cannot do that inside a string. The lint rule
+`langwatch/logged-error-is-the-object` refuses the string form.
+
 ### Logger Options
 
 ```typescript

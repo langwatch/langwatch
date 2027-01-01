@@ -9,6 +9,7 @@ export {
   findRedactionMarkers,
   formatPiiMarker,
   hasRedactionMarker,
+  NAMED_ID_MARKER_ENTITY,
   normalizePresidioMarkers,
   REDACTION_MARKER_ENTITIES,
   redactionMarkerRanges,

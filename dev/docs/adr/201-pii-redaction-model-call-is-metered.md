@@ -55,6 +55,9 @@ outbox, given 5 s to take it, and a worker sends it again for about 6 hours (ADR
 It is logged and lost only when the outbox does not take it either. Recording still never fails a
 batch, and holds one model call for about 7 s at most, however many spans the call carries.
 
+**Revised 2026-12-26:** PII checks (evaluators, guardrails, `/v1/pii`) have an acceptance and a
+monthly maximum of their own, apart from traces (decision 15).
+
 > One line: every strict batch the PII redaction model answers is priced in data-privacy at a
 > published rate per character and recorded as a priced fact; gateway writes it to
 > `gateway_spend` as request type `pii_redaction`; billing reports the month's dollars on a
@@ -214,6 +217,34 @@ batch, and holds one model call for about 7 s at most, however many spans the ca
     waiting for the price or the spend read, and kept as reported, even above the spend from the
     acceptance on. The replay is not bounded in time: that limit is the shared meter reporter's, as
     the trade-offs state. Self-hosted is unchanged: the licence decides and no call is priced.
+
+    **PII checks have an acceptance and a maximum of their own (revised 2026-12-27).** The price can
+    be accepted for checks alone (`Organization.piiChecksPriceAcceptedAt` and
+    `piiChecksPriceAcceptedByUserId`), through `DataPrivacyApi.acceptPiiChecksPrice`, which takes an
+    admin's user id and refuses an API key.
+    The acceptance above covers checks too, from its own date. Billing counts from the first of
+    the two: before the organization-wide one only checks are priced, so traces add nothing. On
+    Cloud an organization's checks share one maximum per UTC month at list price, 100 USD unless
+    staff set another, whoever pays. At it every check pauses until the next month and none is
+    charged; a guardrail is skipped and its text passes, marked as not checked. Traces neither
+    count nor pause. Use is summed about once a minute, so checks overshoot a little, and a use
+    that cannot be read pauses nothing. A process that dies loses at most its last minute of
+    counts: those checks are billed but not counted towards the maximum. Admins (through nurturing)
+    and operators hear once at 80 percent and once at the maximum, and again once the organization
+    starts to pay or its maximum changes. A second acceptance repeats nothing.
+    Staff can keep an organization's checks free up to an amount; an acceptance ends that. Staff can
+    also charge checks for an organization that agreed with LangWatch outside the product, with
+    `privacy.set_pii_check_terms` (ADR-202). That stores the date and no user, so billing counts
+    from it as from an acceptance and never earlier. It is refused on the free plan and when neither
+    the bill nor credits can be charged. Staff can take it away until an admin accepts either price:
+    what the meter already sent stays billed, a report under way may still arrive with use from
+    before, and nothing after that is billed. Prepaid credits are different: the balance is worked
+    out on every read and counts PII only from the stored date, so the credits used since the charge
+    come back when staff take it away. Charged again in the same month, new use is billed
+    once it passes what was already sent. For an organization on the free list the cost of free
+    checks counts towards the monthly cap on what LangWatch pays, which its traces share. A late trace refused at the maximum is not sent again. Self-hosted has
+    neither price nor maximum. Spec:
+    `modules/data-privacy/specs/pii-checks-monthly-maximum.feature`.
 
 ## Rationale / Trade-offs
 

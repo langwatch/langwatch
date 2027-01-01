@@ -6,6 +6,7 @@ import {
   type ErasureRequestList,
   type ErasureRequestRow,
   type ErasureRetryResult,
+  type FiledProject,
   NoMatchingTracesError,
   type TraceErasureFiled,
   TraceErasureRequestNotFoundError,
@@ -20,8 +21,15 @@ import type {
   TraceErasureRequestRecord,
   TraceErasureRequestReader,
 } from "../repositories/trace-erasure-request.repository.ts";
-import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
-import { erasureProgressPercent } from "../rules/trace-erasure-request.rules.ts";
+import type {
+  TraceRemovalRepository,
+  TraceUserCount,
+} from "../repositories/trace-removal.repository.ts";
+import {
+  SAME_PERSON_REQUEST_LIMIT,
+  samePersonRequestIds,
+} from "../rules/trace-erasure-marking.rules.ts";
+import { erasureProgressPercent, filedTraceCountOf } from "../rules/trace-erasure-request.rules.ts";
 import {
   chunkTraceIds,
   erasureFloorOf,
@@ -97,6 +105,7 @@ export class TraceErasureService {
       source,
       projectIds: [projectId],
       traceCount: unique.length,
+      filed: [{ projectId, traceCount: unique.length }],
       selected: chunks.map((chunk, index) => ({
         projectId,
         traceIds: chunk,
@@ -161,17 +170,28 @@ export class TraceErasureService {
       userId,
     });
     const holding = new Map(
-      counts.filter(({ count }) => count > 0).map((entry) => [entry.tenantId, entry.count]),
+      counts.filter(({ count }) => count > 0).map((entry) => [entry.tenantId, entry]),
     );
     if (holding.size === 0) throw new NoMatchingTracesError();
+    const held = kept.flatMap((project) => holding.get(project.id) ?? []);
+    const holdingIds = held.map((entry) => entry.tenantId);
+    const earlier = await this.deps.requests.findByOrganization({
+      organizationId,
+      limit: SAME_PERSON_REQUEST_LIMIT,
+    });
+    const samePerson = samePersonRequestIds({ requests: earlier, userId });
+    const filed = await Promise.all(
+      held.map((entry) => this.filedProject({ held: entry, samePerson })),
+    );
     return this.file({
       organizationId,
       requestedByUserId: callerUserId,
       reference: reference ?? null,
       subject: { kind: "user_id", userId },
       source: "settings",
-      projectIds: kept.map((project) => project.id).filter((id) => holding.has(id)),
-      traceCount: [...holding.values()].reduce((sum, count) => sum + count, 0),
+      projectIds: holdingIds,
+      traceCount: filed.reduce((sum, project) => sum + project.traceCount, 0),
+      filed,
       selected: [],
     });
   }
@@ -281,6 +301,24 @@ export class TraceErasureService {
     return permitted;
   }
 
+  /** What filing counted in one project, and what tells later whether missing traces left. */
+  private async filedProject({
+    held,
+    samePerson,
+  }: {
+    held: TraceUserCount;
+    samePerson: readonly string[];
+  }): Promise<FiledProject> {
+    const { tenantId: projectId, count: traceCount } = held;
+    const { firstOccurredAt: fromOccurredAt, lastOccurredAt: toOccurredAt } = held;
+    if (fromOccurredAt === null || toOccurredAt === null) return { projectId, traceCount };
+    const markedForPerson = await this.deps.removals.countMarkedBy({
+      tenantId: projectId,
+      requestIds: samePerson,
+    });
+    return { projectId, traceCount, window: { fromOccurredAt, toOccurredAt }, markedForPerson };
+  }
+
   /** One command, so the request and its selected traces' marks are recorded together. */
   private async file(filing: ErasureFiling): Promise<TraceErasureFiled> {
     const requestId = generate(TRACE_ERASURE_KSUID_RESOURCE).toString();
@@ -306,6 +344,7 @@ export class TraceErasureService {
     const names = new Map(projects.map((project) => [project.id, project.name]));
     return records.map((record) => {
       const person = people.get(record.requestedByUserId);
+      const filed = filedTraceCountOf(record);
       return {
         id: record.requestId,
         requestedAt: record.requestedAt,
@@ -317,6 +356,8 @@ export class TraceErasureService {
         subject: { kind: record.subjectKind, userId: record.subjectUserId, source: record.source },
         reference: record.reference,
         traceCount: record.traceCount,
+        filedTraceCount: filed.recorded ? filed.traceCount : null,
+        erasedTraceCount: record.erasedTraceCount,
         status: record.status,
         progressPercent: erasureProgressPercent(record),
         finishedAt: record.finishedAt,

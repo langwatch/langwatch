@@ -9,7 +9,10 @@ export type TopicDefaultEvaluationRow = Readonly<{
   monitorId: string | null;
   /** Whether the evaluation under `monitorId` was created; false while only its id is claimed. */
   monitorCreated: boolean;
-  /** The backfill's window and last sent trace (`backfillCheckpointOf`); null before it starts. */
+  /**
+   * The backfill's window and last sent trace (`backfillCheckpointOf`); null before it starts, or
+   * how far the removal of an unused evaluation got (`TOPIC_MOVE_REMOVING`, `TOPIC_MOVE_REMOVED`).
+   */
   backfillAfter: string | null;
   movedAtMs: number | null;
   version: number;
@@ -29,8 +32,10 @@ export interface TopicDefaultEvaluationRepository {
   /** Creates the project's row at version 0; false when a row already exists. */
   create(row: TopicDefaultEvaluationDraft): Promise<boolean>;
   /**
-   * Writes the row's fields except its evaluator only while the saved version is still
-   * `row.version`, the one this pass last read, and bumps it. Every write to the row goes here.
+   * Writes the row's fields only while the saved version is still `row.version`, the one this
+   * pass last read, and bumps it. Every write to the row goes here.
    */
   save(row: TopicDefaultEvaluationRow): Promise<TopicDefaultEvaluationSave>;
+  /** The projects with a row, ascending by id, after `afterId`. */
+  findProjectIdsPage(input: { afterId: string | null; take: number }): Promise<string[]>;
 }

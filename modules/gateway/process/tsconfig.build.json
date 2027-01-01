@@ -107,6 +107,9 @@
       "path": "../../model-provider/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/limiter/tsconfig.build.json"
+    },
+    {
       "path": "../../langy/contract/tsconfig.build.json"
     },
     {
@@ -143,6 +146,9 @@
       "path": "../../../packages/egress/tsconfig.build.json"
     },
     {
+      "path": "../../data-retention/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../data-privacy/contract/tsconfig.build.json"
     },
     {
@@ -176,7 +182,9 @@
       "ignoredDependencies": [
         "@langwatch/clickhouse-migrations",
         "@langwatch/evaluation-process",
+        "@langwatch/evaluator-process",
         "@langwatch/ksuid",
+        "@langwatch/monitor-process",
         "@langwatch/process-stores"
       ]
     }

@@ -23,6 +23,8 @@ export interface NightlyJob {
   title: string;
   /** The section file this job's report leaves, if it writes one. */
   section?: string;
+  /** Set for a job the schedule starts on Mondays only. */
+  weekly?: true;
   redWhen: string;
 }
 
@@ -44,7 +46,8 @@ export const JOBS: NightlyJob[] = [
     id: "flaky-report",
     title: "Flaky-test hunt",
     section: "flaky.md",
-    redWhen: "a test is flaky that was not flaky last night",
+    weekly: true,
+    redWhen: "a test is flaky that the last hunt did not list; runs on Mondays",
   },
   {
     id: "upgrade-lab",
@@ -60,6 +63,12 @@ export const JOBS: NightlyJob[] = [
       "typecheck or type-aware lint fails with no Nx cache, which means a cache key misses an input (skips from 2026-12-28)",
   },
   {
+    id: "published-lists",
+    title: "Published command and tool lists",
+    redWhen:
+      "npm has a newer langwatch or @langwatch/mcp-server than the lists the docs check reads",
+  },
+  {
     id: "migration-compat",
     title: "Migration compatibility",
     redWhen: "the last release's image does not boot on the schema head migrated",
@@ -73,6 +82,11 @@ export const JOBS: NightlyJob[] = [
     id: "gateway-matrix",
     title: "AI Gateway provider matrix",
     redWhen: "a provider scenario fails against the live providers",
+  },
+  {
+    id: "sdk-go-examples",
+    title: "Go SDK end-to-end examples",
+    redWhen: "an example does not finish against a live model",
   },
 ];
 
@@ -151,6 +165,15 @@ export const renderNightlyDashboard = ({
 export const failedJobs = ({ jobs }: { jobs: JobOutcome[] }): { metric: string }[] =>
   jobs.filter((job) => job.result === "failure").map((job) => ({ metric: job.title }));
 
+/** The Monday cron of nightly.yml, the one that also starts the weekly jobs. */
+const WEEKLY_SCHEDULE = "0 1 * * 1";
+
+/** The section for a job that left no report: a weekly one is not missing on another night. */
+export const missingSection = ({ job, schedule }: { job: NightlyJob; schedule: string }): string =>
+  job.weekly && schedule !== "" && schedule !== WEEKLY_SCHEDULE
+    ? `## ${job.title}\n\nRuns on Mondays; not tonight.\n`
+    : `## ${job.title}\n\nNo report tonight: the job did not leave one. Its log is in the run.\n`;
+
 const option = (args: string[], name: string): string | undefined => {
   const at = args.indexOf(`--${name}`);
   return at === -1 ? undefined : args[at + 1];
@@ -168,7 +191,7 @@ if (isEntrypoint()) {
   const sections = JOBS.filter((job) => job.section).map((job) =>
     job.section && files.includes(job.section)
       ? readFileSync(join(dir, job.section), "utf8")
-      : `## ${job.title}\n\nNo report tonight: the job did not leave one. Its log is in the run.\n`,
+      : missingSection({ job, schedule: process.env.SCHEDULE ?? "" }),
   );
   const date = new Date().toISOString().slice(0, 10);
   const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;

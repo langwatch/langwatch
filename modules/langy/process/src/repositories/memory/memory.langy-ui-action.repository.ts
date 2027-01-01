@@ -48,12 +48,17 @@ export class MemoryLangyUiActionRepository extends LangyUiActionRepository {
   async claim(input: {
     actionId: string;
     claimant: string;
+    attemptId?: string | undefined;
     ttlSeconds: number;
   }): Promise<{ isClaimed: boolean }> {
     const held = this.store.uiActionClaims.get(input.actionId);
-    if (held && held.expiresAt > now()) return { isClaimed: false };
+    if (held && held.expiresAt > now()) {
+      const isSameAttempt = input.attemptId !== undefined && held.attemptId === input.attemptId;
+      return { isClaimed: isSameAttempt && held.value === input.claimant };
+    }
     this.store.uiActionClaims.set(input.actionId, {
       value: input.claimant,
+      attemptId: input.attemptId,
       expiresAt: now() + input.ttlSeconds * 1000,
     });
     return { isClaimed: true };

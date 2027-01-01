@@ -9,6 +9,8 @@ const logger = createLogger("langwatch:api:raw-socket-door");
 /** The liveness path the door answers on its own port, so a probe needs no route. */
 export const RAW_SOCKET_LIVENESS_PATH = "/healthz";
 
+const RAW_SOCKET_BASE = "http://raw-socket.local";
+
 /** One upgrade handed on unopened: the handler owns the socket from here. */
 export type RawSocketUpgrade = Readonly<{
   request: IncomingMessage;
@@ -142,12 +144,25 @@ export class RawSocketHost {
     response.writeHead(404, { "Content-Type": "text/plain" }).end("not found");
   }
 
+  /** Logs no path: whoever sent it chose it, and any segment may be a token (ADR-225, point 5). */
   #upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
-    const pathname = new URL(request.url ?? "/", "http://raw-socket.local").pathname;
+    // Node drops its own error listener on an upgrade: a reset must not reach the process.
+    socket.on("error", () => socket.destroy());
+    const target = request.url ?? "/";
+    if (!URL.canParse(target, RAW_SOCKET_BASE)) {
+      socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n", () => socket.destroy());
+      return;
+    }
+    const pathname = new URL(target, RAW_SOCKET_BASE).pathname;
     for (const { protocol, app } of this.#mounted) {
       const params = protocol.match(pathname);
       if (params) {
-        protocol.handle(app(), { request, socket, head, params });
+        try {
+          protocol.handle(app(), { request, socket, head, params });
+        } catch (error) {
+          logger.error({ error }, "raw socket door handler failed");
+          socket.destroy();
+        }
         return;
       }
     }

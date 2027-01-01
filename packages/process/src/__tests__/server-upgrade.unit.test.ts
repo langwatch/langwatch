@@ -1,4 +1,5 @@
 import http from "node:http";
+import { connect } from "node:net";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -83,6 +84,44 @@ describe("Server upgrades", () => {
       const door = { upgrade: () => {}, close: async () => {} };
 
       expect(() => startServer().with(door).with(door)).toThrow(/already has an upgrade router/);
+    });
+  });
+
+  describe("given an upgrade router that holds the socket without answering", () => {
+    /** @scenario "A client that resets while the upgrade router holds its socket leaves the server answering" */
+    it("keeps answering the next upgrade after the client resets", async () => {
+      let holding = () => {};
+      const held = new Promise<void>((resolve) => {
+        holding = resolve;
+      });
+      const seen: string[] = [];
+      const server = startServer().with({
+        upgrade: (request, socket) => {
+          seen.push(request.url ?? "");
+          if (request.url === "/held") {
+            holding();
+            return;
+          }
+          socket.write(
+            "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+          );
+          socket.destroy();
+        },
+        close: async () => {},
+      });
+      await server.listen();
+
+      const client = connect({ port: portOf(server), host: "127.0.0.1" });
+      client.on("error", () => {});
+      client.write(
+        "GET /held HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+      );
+      await held;
+      client.resetAndDestroy();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      await expect(upgradeStatus(server, "/after")).resolves.toBe(101);
+      expect(seen).toEqual(["/held", "/after"]);
     });
   });
 

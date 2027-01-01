@@ -94,11 +94,12 @@ export const LANGWATCH_MODELS_PATH = "/api/gateway/v1/langwatch-models";
 
 /**
  * The LangWatch models this caller can call, with their prices: an API key asks the gateway's
- * `/v1/models`, a signed-in person's access token asks the platform, which checks their role.
+ * `/v1/models`, a signed-in person's access token asks the platform, which checks their role. A
+ * hosted session asks the platform too, so a key reaching several projects is asked in its own.
  */
 export async function listLangWatchModels(): Promise<LangWatchModel[]> {
   const key = requireApiKey();
-  if (key.startsWith(ACCESS_TOKEN_PREFIX)) {
+  if (key.startsWith(ACCESS_TOKEN_PREFIX) || getConfig().hosted === true) {
     const answer = (await makeRequest("GET", LANGWATCH_MODELS_PATH)) as { data?: unknown };
     if (Array.isArray(answer?.data)) return answer.data as LangWatchModel[];
     throw new LangWatchApiError(

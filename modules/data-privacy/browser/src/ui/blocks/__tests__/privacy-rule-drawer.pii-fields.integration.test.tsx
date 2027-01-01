@@ -13,6 +13,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { RULE_BASED_LIMIT } from "../../../model/pii-redaction-level-offer.ts";
 import { PII_FIELDS_CUSTOM_FLOOR_NOTE, PII_FIELDS_FLOOR_NOTE } from "../pii-model-field-list.tsx";
 import { PrivacyRuleDrawer } from "../privacy-rule-drawer.tsx";
 
@@ -237,6 +238,19 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
       renderDrawer(vi.fn(), strictRuleWith([]));
 
       expect(screen.queryByTestId("pii-read-around")).toBeNull();
+    });
+  });
+
+  describe("when the level is Custom", () => {
+    /** @scenario "Custom with names ticked says which names the rule-based detector leaves" */
+    it("says which scripts are not covered once names are ticked", async () => {
+      renderDrawer();
+      await choosePiiLevel("Custom");
+      expect(screen.queryByText(RULE_BASED_LIMIT)).toBeNull();
+
+      await userEvent.setup().click(screen.getByRole("checkbox", { name: "Person names" }));
+
+      expect(screen.getByText(RULE_BASED_LIMIT)).toBeDefined();
     });
   });
 
