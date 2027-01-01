@@ -100,6 +100,11 @@ function withExactFields(
   return fields;
 }
 
+function modelTextOf(judge: JudgeDraft): string {
+  if (judge.engine === "decision") return judge.decisionModel;
+  return judge.isOnProjectModel ? "The project's default model" : judge.llmModel;
+}
+
 /** The prompt as compared: a messages judge's messages each under its role. */
 function promptFieldText(judge: JudgeDraft): string {
   if (!isMessagesJudge(judge)) return judge.prompt;
@@ -141,7 +146,7 @@ function fieldsOf(
   fields.set("model", {
     label: "Model",
     kind: "value",
-    text: judge.engine === "decision" ? judge.decisionModel : judge.llmModel,
+    text: modelTextOf(judge),
   });
   fields.set("result", { label: "Result", kind: "value", text: RESULT_LABELS[judge.resultType] });
   fields.set("prompt", { label: "Prompt", kind: "text", text: promptFieldText(judge) });

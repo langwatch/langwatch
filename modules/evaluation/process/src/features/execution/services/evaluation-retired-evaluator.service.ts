@@ -5,17 +5,15 @@
  */
 import { AZURE_SAFETY_NOT_CONFIGURED_MESSAGE } from "@langwatch/evaluation-contract";
 import {
+  type EvaluatorApi,
   type EvaluatorEngine,
   isLlmJudgeEvaluator,
   isRetiredEvaluatorType,
-  promptVariablesOf,
   type RagasJudge,
   ragasJudgesOf,
   readRetiredEvaluator,
   retiredEvaluatorDefinitions,
   type RetiredEvaluatorJudge,
-  RIGHT_LANGUAGE_PROMPT,
-  SAME_MEANING_PROMPT,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import {
@@ -28,10 +26,11 @@ import { OPENAI_MODERATION_NOT_SET_UP } from "../../../rules/evaluation-guardrai
 import type { LangevalsAzureCheck } from "../../../rules/evaluation-langevals-azure.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
-  NO_CONVERSATION,
-  NO_LANGUAGE_TO_COMPARE_WITH,
+  NOTHING_BESIDE_ITS_QUESTION,
+  namedFieldsOf,
+  unaskedResultsOf,
 } from "../../../rules/evaluation-moved-judge.rules.ts";
-import { hasPromptValue } from "../../../rules/judge-prompt-conditions.rules.ts";
+import { judgeModelOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
@@ -39,28 +38,32 @@ import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.s
 import type { EvaluationProjectChatModelsService } from "./evaluation-project-chat-models.service.ts";
 
 /** The feature whose model is the project's normal evaluator model. */
-const PROJECT_JUDGE_FEATURE_KEY = "evaluator.create_default";
+export const PROJECT_JUDGE_FEATURE_KEY = "evaluator.create_default";
 
 export type EvaluationRetiredEvaluatorDeps = Readonly<{
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  /** Which judges the upgrade wrote: only those ask a model of the project's own provider. */
+  evaluators: Pick<EvaluatorApi, "findRetiredTypes">;
   /** The project's normal evaluator model. */
   projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
-  /**
-   * Whether the project has the new editor, and which models it can call. A process without it
-   * runs no LLM judge: it reads the editor as off and names the project's normal model.
-   */
+  /** Which models the project can call. A process without it runs no LLM judge. */
   llmJudge?:
-    | (Pick<EvaluationLlmJudgeService, "isOn" | "isLangevalsAzure"> &
+    | (Pick<EvaluationLlmJudgeService, "isLangevalsAzure"> &
         Readonly<{ chatModelsOf(input: { projectId: string }): ProjectChatModels }>)
     | undefined;
   /** Which keys a check that called Azure Content Safety or OpenAI's moderation API has. */
   modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
   /**
-   * The hosted product, where LangWatch Instant answers with the new editor on and no decision
-   * model of the project's own, and where moderation never had a key.
+   * The hosted product, where only a ready decision model of the project's own comes before its
+   * chat models, and where moderation never had a key.
    */
   isSaas: boolean;
 }>;
+
+/** What judges for a check that names no model: the project's normal model, or one of its own. */
+export type ProjectModelChoice =
+  | Readonly<{ kind: "normal" | "own"; model: string }>
+  | Readonly<{ kind: "none" }>;
 
 /** The project's chat models, its providers read once for the choice they are for. */
 type ProjectChatModels = Pick<EvaluationProjectChatModelsService, "canCall" | "findOwn">;
@@ -84,18 +87,13 @@ type SavedCheck = Readonly<{
   chatModels: ProjectChatModels | undefined;
 }>;
 
-const NO_EXPECTED_OUTPUT = "Skipped: there is no expected output to compare the output with.";
-const NO_MODEL_TO_ASK: SingleEvaluationResult = {
+export const NO_MODEL_TO_ASK: SingleEvaluationResult = {
   status: "error",
   error_type: "model_not_configured",
   details:
     "This check asks a model, and the project has none it can use. Add a model provider and set a default model in Settings > Model Providers.",
   traceback: [],
 };
-
-function isBlank(value: unknown): boolean {
-  return value === undefined || value === null || (typeof value === "string" && !value.trim());
-}
 
 export class EvaluationRetiredEvaluatorService {
   static create(deps: EvaluationRetiredEvaluatorDeps): EvaluationRetiredEvaluatorService {
@@ -122,12 +120,11 @@ export class EvaluationRetiredEvaluatorService {
     const { evaluatorType, settings, engine } = judge;
     const reading = this.readingOf({ judge, data: run.data.data });
     if (reading.kind === "unasked") return reading.result;
-    // Its question names all it reads, so the agent's own instructions are not sent beside it.
-    const context = { systemInstructions: "", variables: undefined };
     const monitor = run.monitor && { ...run.monitor, engine };
     const data = { ...run.data, data: reading.data };
     const isModelChecked = this.deps.llmJudge !== undefined;
-    const asked = { ...run, ...context, evaluatorType, settings, monitor, data, isModelChecked };
+    const judged = { evaluatorType, settings, monitor, data, isModelChecked };
+    const asked = { ...run, ...NOTHING_BESIDE_ITS_QUESTION, ...judged };
     return this.resultOf({ judge, result: await runEvaluator(asked) });
   }
 
@@ -204,6 +201,31 @@ export class EvaluationRetiredEvaluatorService {
     return model ? { ...check, settings: { ...settings, model } } : check;
   }
 
+  /**
+   * The model an online run asks, which its budgets are asked for: the one its settings name, else
+   * for an LLM judge the project's, and for one the upgrade wrote the one its check asks. None
+   * for a check whose model is not known.
+   */
+  async askedModelOf({
+    evaluatorId,
+    evaluatorVersion: version,
+    ...check
+  }: Pick<LangevalsRunCheck, "projectId" | "evaluatorType" | "settings"> &
+    Partial<Pick<RunEvaluationParams, "evaluatorId" | "evaluatorVersion">>): Promise<{
+    model?: string;
+  }> {
+    const { projectId } = check;
+    if (evaluatorId && !check.settings?.model && isLlmJudgeEvaluator(check.evaluatorType)) {
+      const choice = await this.projectModelOf(projectId);
+      if (choice.kind === "normal") return { model: choice.model };
+      const lineage = { projectId, evaluatorId, version };
+      const isMoved = (await this.deps.evaluators.findRetiredTypes(lineage)).length > 0;
+      if (isMoved) return choice.kind === "own" ? { model: choice.model } : {};
+    }
+    const { settings } = await this.#onProjectModel({ ...check, monitor: {} });
+    return judgeModelOf(settings);
+  }
+
   /** The judge a run is answered by; none for one that still answers itself, as on Azure. */
   async judgesOf(input: {
     projectId: string;
@@ -243,30 +265,30 @@ export class EvaluationRetiredEvaluatorService {
   async #findProjectModels({ projectId, settings, chatModels }: SavedCheck): Promise<string[]> {
     const saved = settings?.model;
     if (typeof saved === "string" && (await chatModels?.canCall(saved))) return [saved];
+    const choice = await this.projectModelOf(projectId, { chatModels });
+    return choice.kind === "none" ? [] : [choice.model];
+  }
+
+  /** The project's normal evaluator model where it can be called, else the small one of its own. */
+  async projectModelOf(
+    projectId: string,
+    { chatModels }: Pick<SavedCheck, "chatModels"> = this.chatModelsOf(projectId),
+  ): Promise<ProjectModelChoice> {
     const featureKey = PROJECT_JUDGE_FEATURE_KEY;
     const normal = await this.deps.projectModels.findModelToCall({ projectId, featureKey });
-    if (!chatModels) return normal ? [normal] : [];
-    if (normal && (await chatModels.canCall(normal))) return [normal];
-    for (const model of await chatModels.findOwn()) {
-      if (await chatModels.canCall(model)) return [model];
+    if (normal && (!chatModels || (await chatModels.canCall(normal)))) {
+      return { kind: "normal", model: normal };
     }
-    return [];
+    for (const model of (await chatModels?.findOwn()) ?? []) {
+      if (await chatModels?.canCall(model)) return { kind: "own", model };
+    }
+    return { kind: "none" };
   }
 
-  /** On the hosted product, a check runs on the project's own models until its editor is on. */
-  async #runsOnProjectModels(projectId: string): Promise<boolean> {
-    const { isSaas, llmJudge } = this.deps;
-    return isSaas && !(await llmJudge?.isOn({ projectId }));
-  }
-
-  /** The decision model that judges, LangWatch Instant only once the editor is on, or none. */
+  /** The decision model that judges, or none; on the hosted product never LangWatch Instant. */
   async #decisionChoiceOf(projectId: string): Promise<DefaultJudgeModel> {
     const { isSaas, decisionModels } = this.deps;
     const column = await decisionModels.resolveDecisionModel({ projectId });
-    if (await this.#runsOnProjectModels(projectId)) {
-      const isOwn = column.kind === "own";
-      return isOwn ? { kind: "decision", model: column.model } : { kind: "project_model" };
-    }
     const available = isSaas
       ? []
       : await decisionModels.listDecisionModelsForProject({ projectId });
@@ -286,20 +308,10 @@ export class EvaluationRetiredEvaluatorService {
   }):
     | { kind: "asked"; data: Record<string, unknown> }
     | { kind: "unasked"; result: SingleEvaluationResult } {
-    const named = new Set(promptVariablesOf(judge.settings.prompt));
-    const read = Object.fromEntries(Object.entries(data).filter(([field]) => named.has(field)));
-    if (judge.settings.prompt === RIGHT_LANGUAGE_PROMPT && isBlank(read.input)) {
-      return {
-        kind: "unasked",
-        result: { status: "skipped", details: NO_LANGUAGE_TO_COMPARE_WITH },
-      };
-    }
-    if (judge.settings.prompt === SAME_MEANING_PROMPT && isBlank(read.expected_output)) {
-      return { kind: "unasked", result: { status: "skipped", details: NO_EXPECTED_OUTPUT } };
-    }
-    if (named.has("conversation") && !hasPromptValue({ name: "conversation", data: read })) {
-      return { kind: "unasked", result: { status: "skipped", details: NO_CONVERSATION } };
-    }
+    const { prompt } = judge.settings;
+    const read = namedFieldsOf({ prompt, data });
+    const [result] = unaskedResultsOf({ prompt, data: read });
+    if (result) return { kind: "unasked", result };
     if (!judge.hasModel) return { kind: "unasked", result: NO_MODEL_TO_ASK };
     return { kind: "asked", data: read };
   }

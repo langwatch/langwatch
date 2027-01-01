@@ -111,10 +111,13 @@ export class EvaluatorVersionService {
     projectId,
     evaluatorId,
     version = null,
+    question,
   }: {
     projectId: string;
     evaluatorId: string;
     version?: number | null | undefined;
+    /** Counts only a move that wrote this question. */
+    question?: string | undefined;
   }): Promise<string[]> {
     const { repository } = this.#deps;
     const seen = new Set<string>();
@@ -124,7 +127,7 @@ export class EvaluatorVersionService {
       seen.add(evaluator.id);
       const scope = { projectId: evaluator.projectId, evaluatorId: evaluator.id };
       const versions = await repository.findVersions(scope);
-      const types = retiredTypesMovedFrom({ versions, upTo });
+      const types = retiredTypesMovedFrom({ versions, upTo, question });
       if (types.length > 0) return types;
       const sourceId: string | null | undefined = evaluator.copiedFromEvaluatorId;
       evaluator = sourceId ? await repository.findByIdAcrossProjects(sourceId) : undefined;

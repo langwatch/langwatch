@@ -24,6 +24,10 @@ export type ClickHouseTarget = Readonly<{ organizationId?: string }>;
  * resolves per tenant, so it is not part of the Postgres repository bundle.
  */
 export interface RetroactiveRetentionRepository {
+  /**
+   * Rewrites the category's rows to exactly `newRetentionDays`. Answers every table covered; one
+   * without a row to change gets no update. Refuses while a rewrite of the same rows is running.
+   */
   triggerUpdate(input: {
     projectId: string;
     category: RetentionCategory;
@@ -38,6 +42,8 @@ export interface RetroactiveRetentionRepository {
     category: RetentionCategory;
     newRetentionDays: number;
   }): Promise<{ tables: string[] }>;
+  /** The most rewrites of any one table that one target has not finished, over every project. */
+  countUnfinishedRewrites(input: ClickHouseTarget): Promise<number>;
   /**
    * The category's stored items older than `retentionDays` before `nowMs` that a rewrite to that
    * period would delete: rows kept forever or longer. `retentionDays` 0 counts none.

@@ -204,6 +204,21 @@ They are allowed for langevals only, and evaluators run in the NLP
 service now. Add them to langwatch_nlp.security.allowedProxyHosts.
 
 {{- end }}
+{{- $nlpProxied := false }}
+{{- range .Values.langwatch_nlp.extraEnvs }}
+{{- if has .name (list "HTTPS_PROXY" "https_proxy" "HTTP_PROXY" "http_proxy") }}{{ $nlpProxied = true }}{{ end }}
+{{- end }}
+{{- $proxyOnLangevals := list }}
+{{- range .Values.langevals.extraEnvs }}
+{{- if has .name (list "HTTPS_PROXY" "https_proxy" "HTTP_PROXY" "http_proxy") }}{{ $proxyOnLangevals = append $proxyOnLangevals .name }}{{ end }}
+{{- end }}
+{{- if and $proxyOnLangevals (not $nlpProxied) }}
+
+WARNING: evaluators do not use your outbound proxy. {{ join ", " $proxyOnLangevals }}
+is set in langevals.extraEnvs only, and evaluators run in the NLP
+service now. Set the proxy in langwatch_nlp.extraEnvs too.
+
+{{- end }}
 
 ──────────────────────────────────────────────────────────────────────
 6. Dataset object storage

@@ -183,6 +183,21 @@ export class MemoryRetroactiveRetentionRepository implements RetroactiveRetentio
     return { tables: rewritten };
   }
 
+  /** What {@link countUnfinishedRewrites} fails with, as an unreachable server; tests set it. */
+  countFailure: Error | undefined;
+
+  async countUnfinishedRewrites(input: ClickHouseTarget): Promise<number> {
+    if (this.countFailure) throw this.countFailure;
+    const unfinished = new Map<string, number>();
+    for (const [projectId, mutations] of this.#mutations) {
+      if (this.privateProjects.get(projectId) !== input.organizationId) continue;
+      for (const { table, isDone } of mutations) {
+        if (!isDone) unfinished.set(table, (unfinished.get(table) ?? 0) + 1);
+      }
+    }
+    return Math.max(0, ...unfinished.values());
+  }
+
   /** The unfinished mutations of one project, newest first. */
   async findMutationProgress(input: { projectId: string }): Promise<RetroactiveMutationProgress[]> {
     return (this.#mutations.get(input.projectId) ?? [])

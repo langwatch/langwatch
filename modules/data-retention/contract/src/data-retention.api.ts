@@ -49,6 +49,11 @@ export interface DataRetentionApi {
     category: RetentionCategory;
     retentionDays: number;
   }): Promise<RetentionPolicy>;
+  /**
+   * Gives an organization whose Growth plan starts without a payment the retention a paid start
+   * gives: the days Growth includes where no organization rule is set. Every rule it has stays.
+   */
+  applyGrowthRetention(input: { organizationId: string }): Promise<void>;
   pin(input: PinTraceInput): Promise<PinnedTrace>;
   unpin(input: UnpinTraceInput): Promise<void>;
   autoPin(input: UnpinTraceInput): Promise<PinnedTrace>;

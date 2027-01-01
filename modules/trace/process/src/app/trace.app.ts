@@ -232,6 +232,7 @@ import {
   type TraceTopicClusteringPageInput,
   type TraceTopicLabelCounts,
   type TraceTopicLabelCountsInput,
+  type TraceTopicPresence,
   type TraceConversationPresence,
   type TraceTopicAssignmentPage,
   type TraceTopicAssignmentPageInput,
@@ -3167,6 +3168,14 @@ export class TraceModule implements TraceApi, CollectorApp {
     input: TraceTopicAssignmentPageInput,
   ): Promise<TraceTopicAssignmentPage> {
     return this.#composed("topicClustering", "A topic assignment read").readAssignmentPage(input);
+  }
+
+  async readTopicPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+    occurredBeforeMs: number;
+  }): Promise<TraceTopicPresence> {
+    return this.#composed("topicClustering", "A topic presence read").readTopicPresence(input);
   }
 
   async readConversationPresence(input: {

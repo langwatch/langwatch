@@ -10000,7 +10000,8 @@ An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-bud
 
 - LangWatch checks the budgets before each evaluation. It reuses a reading of their spend for up to 10 seconds, or 1 second when that reading shows between half and all of the limit spent. If the spend cannot be read, the last reading decides, and with none the evaluation runs.
 - Evaluations already running when the limit is reached finish and are charged, and so are the ones that start before LangWatch reads that the limit is reached.
-- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider. It does not stop an evaluator left on the project's default model, workflows or code evaluators. Their calls to that provider still count toward it.
+- A budget with a **Provider** filter stops an evaluation only when the evaluator runs on a model of that provider: the one its settings name, or the project's default model for an LLM judge that names none. It does not stop workflows or code evaluators. Their calls to that provider still count toward it.
+- Where the project's default model cannot be called, a check the upgrade moved to a judge asks a model of a provider the project switched on with its own key. A budget for that provider stops it.
 - Topic clustering stops when a budget for the provider of the project's embeddings model or topic naming model is spent.
 
 The rows evaluations write are under **Online evaluations** on **AI Gateway > Billing events**.
@@ -13468,13 +13469,17 @@ Each call is charged to the project that owns the key. Prices are on [Models](/a
 
 LangWatch may ask a second model when the first does not answer in time. If the first one finishes later, its cost may be charged too, as a separate entry in Usage, and `usage.cost_usd` in the answer does not include it.
 
-On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
+On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill if the plan is [charged for Instant Evals](/pricing#instant-evals); otherwise it is not charged on the bill at the moment.
+
+Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`.
+
+The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
 
 ## Try them in the Playground
 
 On LangWatch Cloud, open **Models > Playground** to try a model without code. Pick a model and a mode, paste a message or a conversation, and select **Run** to see the answer, how long it took and what it cost. PII Redaction 1 shows its price for your text before you run it.
 
-Anyone whose role can call models runs it; a viewer can only look. Each run is a real model call, paid from your prepaid credits first, then your monthly bill on a usage plan. It never draws the free allowance.
+Anyone whose role can call models runs it; a viewer can only look. Each run is a real model call, paid from your prepaid credits first, then by your monthly usage plan as described in [Prices and credits](#prices-and-credits). It never draws the free allowance.
 
 Your budgets apply as they do to an API call: a spent blocking budget on the project, its team or your organization refuses the run with the budget named. If the budget check itself cannot run, the run goes ahead, as an API call does.
 
@@ -18506,7 +18511,7 @@ System One calls (`POST /v1/systemone`) never carry their state or answers in a 
 
 A virtual key can also call [LangWatch models](/ai-gateway/langwatch-models) on `/v1/systemone` and `/v1/decisions`. It is off on every key until you tick **Let this key call LangWatch models** in the key's edit drawer, or set `langwatchModels: true` in the `config` object on the API.
 
-- **Who pays:** your organisation, as for a LangWatch API key: prepaid credits first, then the monthly bill or your licence.
+- **Who pays:** your organisation, as for a LangWatch API key: prepaid credits first, then your monthly plan or your licence, as in [Prices and credits](/ai-gateway/langwatch-models#prices-and-credits).
 - **The key's budget is a limit:** each call's price counts against the key's budgets that are not limited to one provider, and once such a blocking budget is spent, calls answer `402 budget_exceeded` before any model runs. A budget limited to one provider does not count these calls. A `warn` budget never refuses.
 - **The limit is not instant:** the spend is recorded after each call and reaches the gateway's cached copy later, both in the background, so calls can pass the limit until the new spend reaches the gateway.
 - **Your organisation needs LangWatch models:** where it has none, the checkbox is not shown and a switched-on key's calls answer `400 model_not_allowed`.
@@ -39987,9 +39992,9 @@ The RAGAS checks that ask a model run on the LangWatch judge, with the model you
 
 `ragas/bleu_score` and `ragas/rouge_score` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? The `score` is 1 or 0. For new checks use an LLM judge with your own question, or `ragas/factual_correctness` for a score.
 
-A call that still names one of the two runs the same question on a [decision model](/features/instant-evals/overview). The API refuses a call without an expected output, and an online evaluation skips a trace without one.
+A call that still names one of the two runs the same question on the model described under [Checking the language of a reply](#checking-the-language-of-a-reply). The API refuses a call without an expected output, and an online evaluation skips a trace without one.
 
-Both were free and now cost money, because each run asks a model. On LangWatch Instant (preview), 10,000 checks of 500 tokens cost about 0.27 USD ([rates](/features/instant-evals/limits-and-cost#what-a-run-costs)). In a project with no model that can answer, the result is an error that says what to set up.
+Both were free and now cost money, because each run asks a model. A run costs what one question costs on that model. In a project with no model that can answer, the result is an error that says what to set up.
 
 With the online evaluations editor on, a guardrail that names one of them returns `passed: false` when it cannot be judged.
 
@@ -39997,9 +40002,16 @@ With the online evaluations editor on, a guardrail that names one of them return
 
 Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.
 
-`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. In a self-hosted project with no decision model, and no saved or default model it can call, a check is moved later, once there is one. After the move, the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
+`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade.
 
-- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model. A project on LangWatch Cloud without the new online evaluations editor does not use LangWatch Instant here.
+Two kinds of checks are moved later:
+
+- **No model to ask.** In a project with no decision model, and no saved or default model it can call, a check moves once there is one.
+- **Different models.** On LangWatch Cloud, in a project with no decision model of its own, a check whose online evaluations name different models moves once they name the same one.
+
+After the move, the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
+
+- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). On a self-hosted install without one, the project's first own decision model. These older checks never use LangWatch Instant on LangWatch Cloud. A check you create from the template asks the model you pick.
 - **Model when none of these answers:** the first one the project can call of the model saved in the check or sent as `model` in its settings, the project's default evaluator model, and the cheapest suitable model of a provider the project switched on with its own key. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
 - **Text sent:** the input and the output are sent to the model that answers. A check that reads only the output sends only the output.
 - **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read, which needs an `expected_language`. Otherwise the input and the output both have to be in it.
@@ -40031,7 +40043,7 @@ What changes in the results:
 - **Sentiment:** `label` is `positive`, `negative` or `neutral`, with no score and no pass or fail. A chart or an automation that reads the old score from -1 to 1 needs to read the label.
 - **Settings still read:** the categories, topics, competitors, company, reference texts and your own prompt go into the question. The `severity_threshold` of `azure/content_safety` becomes words: up to 2 counts mild cases too, 3 or 4 only moderate and severe ones, and 5 or more only severe ones.
 - **Settings with no effect:** the `model` of `openai/moderation`, `max_tokens`, `embeddings_model`, `normalization_factor`, `output_type` and the `threshold` of `langevals/similarity`.
-- **Azure and OpenAI keys:** the `azure/*` ids run only in a project with its Azure Safety keys, and `openai/moderation` only on a self-hosted install with an `OPENAI_API_KEY`. Without them the result is `skipped`, and a guardrail call returns `passed: true`, so the text goes through unchecked. The upgrade switches off online evaluations and guardrails that never had their keys.
+- **Azure and OpenAI keys:** the `azure/*` ids run only in a project with its Azure Safety keys, and `openai/moderation` only on a self-hosted install with an `OPENAI_API_KEY`. Without them the result is `skipped`, and a guardrail call returns `passed: true`, so the text goes through unchecked. The upgrade switches off online evaluations that never had their keys. A guardrail that is on stays on and keeps letting the text through, and one that is off stays off.
 
 ### PII Detection
 
@@ -47218,7 +47230,7 @@ An online evaluation that judges with LangWatch Instant is refused the same way 
 
 The judge of an online evaluation keeps a 1 USD limit on every plan that is not billed per use, paid tiered plans included. A free organization sees the words above. When an organization on a paid tiered plan reaches it, or its plan cannot be read at that moment, the list shows **Paused: Instant Evals limit reached** and the page says what helps: pick another model for the evaluator, or contact LangWatch. It never offers an upgrade.
 
-A plan billed per use has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. Runs and judged queries on a paid tiered plan have no 1 USD limit either.
+A plan billed per use has no free budget and no 1 USD limit; the row cap still applies. Growth bought through our checkout since December 2026 is charged for Instant Evals on its invoice; every other paid LangWatch Cloud plan is not charged on the invoice at the moment. See [Pricing](/pricing#instant-evals). Use through [Connect](/self-hosting/connect#how-hosted-usage-is-billed) follows your contract. Runs and judged queries on a paid tiered plan have no 1 USD limit either.
 
 On every plan, a gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
 
@@ -48805,7 +48817,7 @@ Topic clustering is moving to an [online evaluation](/evaluations/online-evaluat
 
 A single trace of the last 30 days with a conversation id is enough to pick conversations, and the evaluation's daily runs then read only traces that carry one: traces without a conversation id get no topic from those runs. That choice is made once, when the evaluation is created; traces that gain or lose a conversation id later do not change it.
 
-When the move reaches your project:
+Your project moves when topic clustering gave a topic to at least one of its traces in the last 30 days. When the move reaches your project:
 
 - The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
 - Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
@@ -48818,7 +48830,13 @@ Traces the evaluation does not label keep their topic and subtopic. Its first wi
 
 The daily clustering stops for your project at the same moment. The topic clustering settings page then links to the **Topics** online evaluation instead of offering **Run topic clustering**. If you delete or disable that evaluation, or turn the `release_online_evaluations_editor` flag off, the daily clustering starts again at its next scheduled run.
 
-Until the move reaches your project, the daily clustering keeps running as before. On self-hosted, projects move in the hours after the upgrade, once every process runs the new version. To keep the daily clustering for now, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` before you upgrade.
+Until the move reaches your project, the daily clustering keeps running as before. A project with no topics in the last 30 days gets no **Topics** evaluation from the move. It moves later, once its traces get topics, or you can add **Topics** from the templates yourself.
+
+An earlier version also created a **Topics** evaluation for projects that never used topics. LangWatch removes it when it never gave a result, was not changed, no automation or other online evaluation follows it, and the project's traces show that topics were not in use. It stays when the project has no traces of the last 30 days, or when older traces may have been deleted by its data retention.
+
+LangWatch does not remove it while the `release_online_evaluations_editor` flag is off for the project.
+
+On self-hosted, projects move in the hours after the upgrade, once every process runs the new version. To keep the daily clustering for now, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` before you upgrade.
 
 ---
 
@@ -76342,7 +76360,7 @@ Periods are whole weeks, because every retention-managed table is partitioned by
 
 The shortest period is 7 days. The longest is 1 year (371 days) on a paid cloud plan below Enterprise, and 65,534 days on Enterprise and on a licensed self-hosted deployment. Deletion runs in the background as the storage layer merges expired data, so data can stay on disk for a while after its period ends.
 
-On the Growth plan the 90 days option (91 stored days) is included. A longer period adds the extra storage to your bill, and setting one needs billing access.
+On the Growth plan the 90 days option (91 stored days) is included. A new Growth subscription starts on it, or on the period picked at checkout. Policies your organization already set are kept, unless you pick a longer period at checkout; one that keeps data forever always stays. A longer period adds the extra storage to your bill, and setting one needs billing access.
 
 ## Add a policy
 
@@ -78288,7 +78306,7 @@ For the exact arithmetic per family, what is never billed, and how retries are d
 
 ### What's included
 
-Each plan includes a base volume of events stored for a default window. For example, the **Growth** plan includes **200,000 events stored for 49 days.** Any paid plan can set a shorter or longer window, see [extending retention](#extending-retention).
+Each plan includes a base volume of events stored for a default window. For example, the **Growth** plan includes **200,000 events stored for 90 days.** Any paid plan can set a shorter or longer window, see [extending retention](#extending-retention).
 
 ## Instant Evals
 
@@ -78302,7 +78320,14 @@ Input tokens are the text the judge reads, the questions asked about it and a sm
 
 `POST /api/v1/instant-evals/estimate` returns the price of a run before it starts, from the rows the statement matches and a sample of their size. See [Running an Instant Eval](/api-reference/instant-evals/running-an-instant-eval).
 
-Organizations without a paid plan have a **$1 free budget** for Instant Evals in total, across all their projects. Past it, a new run or a judged query is refused until the organization upgrades. Paid plans have no such limit, and Instant Evals are not charged on their invoice yet.
+Organizations without a paid plan have a **$1 free budget** for Instant Evals in total, across all their projects. Past it, a new run or a judged query is refused until the organization upgrades. Paid plans have no such limit on runs and judged queries.
+
+Whether Instant Evals are charged on your invoice depends on your LangWatch Cloud plan:
+
+- **Growth bought through our checkout since December 2026**, monthly or annual: charged. The use is its own line on the subscription's invoice, at the prices above.
+- **Every other paid plan**, which is Growth bought before December 2026, tiered plans and Enterprise contracts: not charged on the invoice at the moment.
+
+The same line also covers LangWatch Evals, LangWatch Judge and API calls to [LangWatch models](/ai-gateway/langwatch-models), minus what [prepaid credits](/pricing/prepaid-credits) paid.
 
 Every judged query and run is one spend event on the [billing events](/ai-gateway/billing-events) ledger, so a [gateway budget](/ai-gateway/budgets) set on a project or an organization caps Instant Evals the same way it caps gateway traffic.
 
@@ -78316,13 +78341,13 @@ You can pay for Strict with prepaid credits, from $10 to $5,000 a time, valid fo
 
 ## Custom data retention
 
-Retention controls how long your events are kept before they're automatically removed. Every plan keeps events for 49 days by default. Paid plans change the window in **Settings → Data Retention**, per organization, team or project:
+Retention controls how long your events are kept before they're automatically removed. Plans keep events for 49 days by default. A new Growth subscription starts at 90 days, or at the period you pick at checkout. Periods your organization already set are kept, unless you pick a longer one at checkout. Subscriptions that started earlier keep their period. Paid plans change the window in **Settings → Data Retention**, per organization, team or project:
 
 | Plan | Default retention | Windows you can set |
 | --- | --- | --- |
 | Free | 49 days | None. Trace content older than 14 days is redacted until you upgrade |
 | Accelerate (legacy) | 49 days | Any whole number of weeks from 7 days up to 1 year |
-| Growth | 49 days | Any whole number of weeks from 7 days up to 1 year. Longer than the included 91 days, the extra storage is billed |
+| Growth | 90 days for new subscriptions (stored as 91) | Any whole number of weeks from 7 days up to 1 year. Longer than the included 91 days, the extra storage is billed |
 | Enterprise | 49 days | Any whole number of weeks from 7 days up to 65,534 days |
 
 Retention is set in whole weeks. 1 year is stored as 371 days.
@@ -78371,7 +78396,7 @@ Self-hosted deployments keep the same 49-day default. A license opens the same w
 </Accordion>
 
   <Accordion title="Can I customize how long my data is retained?">
-    On LangWatch Cloud every plan keeps events for 49 days by default. Every paid plan sets any whole number of weeks from 7 days up in **Settings → Data Retention**, per organization, team or project. Reach out to [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai) for a higher volume of stored events.
+    On LangWatch Cloud plans keep events for 49 days by default. A new Growth subscription starts at 90 days, unless you pick another period at checkout or your organization already has its own. Every paid plan sets any whole number of weeks from 7 days up in **Settings → Data Retention**, per organization, team or project. Reach out to [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai) for a higher volume of stored events.
 
     Self-hosted, the data is in your own database and keeps the same 49-day default. A license adds per-scope retention policies, covering traces, logs, metrics, scenarios and experiments. Logs and metrics follow the traces window.
   </Accordion>
@@ -78563,7 +78588,7 @@ When the balance reaches \$0, what happens depends on your plan and the use:
 
 | Your organisation | Strict PII checks | API calls to LangWatch models |
 | --- | --- | --- |
-| On a monthly usage plan (Growth) | Carry on with no gap, paid on the monthly bill, once Strict is a line on your bill. Without that line, they fall back to the free basic check | Carry on with no gap, paid on the monthly bill |
+| On a monthly usage plan (Growth) | Carry on with no gap, paid on the monthly bill, once Strict is a line on your bill. Without that line, they fall back to the free basic check | Carry on with no gap, paid on the monthly bill if your plan is [charged for Instant Evals](/pricing#instant-evals). Without that line, they carry on and are not charged on the bill at the moment |
 | Any other organisation, such as one on the Free plan | Fall back to the free basic check (rule-based detection). Organisation admins get one email saying no prepaid credits are left | Refused with `402 credits_exhausted` until you buy more credits |
 
 Traces are never stopped when credits run out. Strict goes back to the model shortly after you buy credits again.
@@ -78606,9 +78631,9 @@ The [`/v1/pii` endpoints](/platform/data-privacy#strict-with-the-langwatch-pii-r
 Organisations on a monthly usage plan (Growth) can buy credits too. Credits are spent first, and the monthly bill charges only what credits did not pay:
 
 - The Strict PII line on your invoice shows Strict use minus the part credits paid.
-- The Instant Evals line on your invoice shows Instant Evals use plus LangWatch models API calls, minus the part credits paid.
+- The Instant Evals line, on the invoice of a plan that is [charged for Instant Evals](/pricing#instant-evals), shows Instant Evals use plus LangWatch models API calls, minus the part credits paid.
 
-When credits run out, use carries on and is billed monthly as before. An amount already reported on your bill never goes down because of a later purchase: credits pay only for use after the purchase is recorded.
+When credits run out, use carries on as in [Running out](#running-out). An amount already reported on your bill never goes down because of a later purchase: credits pay only for use after the purchase is recorded.
 
 ## Refunds and disputes
 
@@ -83607,6 +83632,12 @@ Single sign-on, CLI sign-in, the second sign-in step, password reset and adding 
 With `BLOCK_LOCAL_HTTP_CALLS=true`, LangWatch resolves a user-configured hostname once, checks every address it resolves to, and connects only to an address it checked. The name cannot be repointed at a private address between the check and the connection.
 
 When `HTTPS_PROXY` (or `HTTP_PROXY`) is set and `NO_PROXY` does not name the host, the request goes to the proxy instead, and the proxy resolves the name again. That pinning is lost: LangWatch still refuses a name that resolves to a private address when it checks it, but the proxy connects to whatever the name resolves to when it asks.
+
+Model calls follow the same variables. Set them on the NLP service for evaluators, workflows and the playground, and on the AI Gateway (`gateway.extraEnvs` in the Helm chart) for calls through it. A name your own resolver does not know, or cannot look up, goes to the proxy.
+
+A model server on a private address is called directly when the address policy allows it, and refused otherwise.
+
+A Bedrock VPC endpoint set on the provider is called directly, also with local calls blocked. One with private DNS, which answers on `bedrock-runtime.<region>.amazonaws.com`, needs that host in `NO_PROXY` or has to be set on the provider. Set `HTTPS_PROXY` for Bedrock. Without it, some of its calls go through `HTTP_PROXY` and the others through no proxy.
 
 If your outbound calls leave through a proxy, have the proxy refuse private, loopback, link-local and cloud metadata addresses itself (for example `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `169.254.0.0/16`, `100.64.0.0/10`, `::1`, `fc00::/7` and `fe80::/10`), and allow the internal hosts you need by name.
 
@@ -91162,16 +91193,20 @@ After this upgrade, every project gets the online evaluations editor. Your saved
 - **Online evaluations get a query.** The new editor chooses traces with a query, so the upgrade gives one to every online evaluation it can move. Your "Only when" conditions still apply. Read [Before you roll back](#before-you-roll-back-turn-off-the-online-evaluations-editor) before you return to an older version.
 - **LLM judges run in LangWatch itself.** Their model calls go through the NLP service (`langwatch_nlp`), with the model and provider you already configured.
 - **Language detection becomes a question you can edit.** Each saved `lingua/language_detection` check becomes a yes or no question and keeps its language. A paused online evaluation stays paused. The check runs on LangWatch Instant or your decision model, at [the price of one question](/features/instant-evals/limits-and-cost). Without either, it runs on the project's own model at that model's price. See [Checking the language of a reply](/evaluations/evaluators/built-in-evaluators#checking-the-language-of-a-reply).
-- **Topics move to an online evaluation.** Each project with topics gets a daily **Topics** online evaluation in place of the daily clustering, with its topic names and the last 30 days of history. See [Topic clustering](/features/topic-clustering).
+- **Topics move to an online evaluation.** Each project whose traces got a topic in the last 30 days gets a daily **Topics** online evaluation in place of the daily clustering, with its topic names and the last 30 days of history. Any other project gets none, and moves once its traces get topics. See [Topic clustering](/features/topic-clustering).
+
+  If an earlier version gave a project a **Topics** evaluation that never had a result, the upgrade removes it. It stays when a member changed it, when an automation or another online evaluation follows it, when the project has no traces of the last 30 days, or when older traces may have been deleted by data retention. The upgrade does not remove it while the editor is off for the project.
 - **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
 - **A guardrail that could not judge blocks.** A guardrail call over the API or an SDK whose evaluator fails, times out or misses a variable now answers `passed: false`, within 30 seconds. Most evaluators answered `passed: true` before. If your application blocks on `passed: false`, it refuses every message while the model provider is down. Read `status` to tell a failure from a verdict. See [Guardrails on Your Own Evaluators](/evaluations/guardrails/code-integration#guardrails-on-your-own-evaluators).
+
+  A guardrail whose judge runs on a model address that LangWatch refuses blocks too, with the editor on or off. Its `hint` says that the address is not allowed. Correct the address, or [allow it](/self-hosting/configuration/environment-variables) in `ALLOWED_PROXY_HOSTS` if it is a private one. Link-local and cloud metadata addresses, such as `169.254.169.254`, cannot be allowed.
 - **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running. While the editor's flag is off, budgets and daily caps do not stop online evaluations.
 - **Older checks become a judge and cost one question.** Saved BLEU and ROUGE checks become a judge you can edit. So do Azure and OpenAI Moderation checks whose keys are set up. Each run costs what [one question](/features/instant-evals/limits-and-cost) costs, and its score is 1 or 0. Check the charts and automations that read the old scores. [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) lists every check that moves and its result.
 
   Without LangWatch Instant or a decision model, these checks and language detection run on their saved model, else the default evaluator model, else the cheapest suitable model of a provider switched on with the project's own key.
 
   A saved model that its vendor shuts down within 30 days is replaced by the default evaluator model, unless that one ends no later. So are two different models on two online evaluations of one evaluator. Where no default evaluator model can be called, the first keeps its saved model until the vendor shuts it down, and the second stays as it is until a later upgrade finds a model.
-- **Azure and OpenAI Moderation checks without their keys are switched off.** An Azure check in a project with no Azure Safety keys gives no verdict, and neither does an OpenAI Moderation check on an install with no `OPENAI_API_KEY`. The upgrade does not turn them into judges. It switches off the online evaluations and guardrails that run them.
+- **Online evaluations on Azure and OpenAI Moderation checks without their keys are switched off.** An Azure check in a project with no Azure Safety keys gives no verdict, and neither does an OpenAI Moderation check on an install with no `OPENAI_API_KEY`. The upgrade does not turn them into judges. It switches off the online evaluations that run them. A guardrail that is on stays on and keeps letting the text through, and one that is off stays off.
 - **RAGAS scores can change.** The RAGAS checks keep their name and settings, and the LangWatch judge answers them. A faithfulness score can go up, and a summarization verdict near its threshold can change. See [Checks on RAGAS](/evaluations/evaluators/built-in-evaluators#checks-on-ragas) before you compare results from before and after the upgrade.
 - **Conditions in judge prompts are read.** A saved judge prompt that holds `{% if name %}...{% endif %}` was sent as written. Now the text inside is sent only when the run has a value for that name.
 
@@ -91477,7 +91512,7 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **The PII model on Docker Compose.** Add a service that runs the image `langwatch/pii-redaction-model`, and set `PII_REDACTION_MODEL_ENDPOINT` to its address on the app and the workers.
 - **PII evaluations and guardrails after the upgrade.** The upgrade does not change whether your PII evaluations and guardrails are on or off. The ones that are on stay on, also without the model or the license. Until both are there they check no text and their page says why, so set them up first or switch off the ones you do not need.
 - **PII guardrails without the model.** A PII guardrail that is on and has no model answers `status: "skipped"` with `passed: true` and the reason. The text goes through unchecked until you set the model up, also on the AI Gateway. PII evaluations without the model or the license skip each trace with the reason. When the model is set up and a check fails, the API answers `passed: false`.
-- **AI Gateway guardrails on a retired check.** The upgrade turns Azure Content Safety, Azure Jailbreak Detection, Azure Prompt Shield, OpenAI Moderation and Semantic Similarity into judges. An Azure or OpenAI Moderation check without its keys stays as it is, and the guardrail's online evaluation is switched off. A guardrail you made with the online evaluations editor off keeps running through its online evaluation.
+- **AI Gateway guardrails on a retired check.** The upgrade turns Azure Content Safety, Azure Jailbreak Detection, Azure Prompt Shield, OpenAI Moderation and Semantic Similarity into judges. An Azure or OpenAI Moderation check without its keys stays as it is, and a guardrail on it that is on keeps letting the text through. A guardrail you made with the online evaluations editor off keeps running through its online evaluation.
 
   Its judge answers on your decision model, or on the project's own model when you have none. A check on the request or the response has 12 seconds to answer. When the judge takes longer, the guardrail blocks or allows the request by its failure mode.
 
@@ -91724,11 +91759,34 @@ langwatch_nlp:
 - Without `blockLocalHTTPCalls: true` there, evaluators can reach private addresses that LangEvals refused. The same goes for an app that sets `BLOCK_LOCAL_HTTP_CALLS` in `app.extraEnvs`: evaluators no longer follow it.
 - While the NLP service blocks, a judge on a host that only `langevals.security.allowedProxyHosts` names is refused. So is a judge on any private address if only `langevals.security.blockLocalHTTPCalls: false` allowed it.
 
-Both values also apply to workflows and HTTP agents. `helm install` and `helm upgrade` print a warning when evaluators lose the block or a host this way. If you run your own NLP service, set `BLOCK_LOCAL_HTTP_CALLS` and `ALLOWED_PROXY_HOSTS` on it.
+Both values also apply to workflows and HTTP agents. `helm install` and `helm upgrade` print a warning when your values still set the block or a host for LangEvals only. If you run your own NLP service, set `BLOCK_LOCAL_HTTP_CALLS` and `ALLOWED_PROXY_HOSTS` on it.
 
-Charts 3.35.0 to 3.37.0 turned the block on for evaluators by default. This chart does not. If you upgrade with `--reuse-values`, the old value stays under `langevals`, where evaluators do not read it, and the warning is printed.
+Charts 3.35.0 to 3.37.0 turned the block on for evaluators by default. This chart does not, and it prints no warning if your values never set the block. To keep it, set `langwatch_nlp.security.blockLocalHTTPCalls: true` yourself.
+
+To keep your earlier values, upgrade with your values file or with `--reset-then-reuse-values`. Do not use `--reuse-values`: it leaves out the new chart's defaults, and the upgrade from 3.37.0 stops with a template error before it changes anything.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
+
+### Evaluators behind an outbound proxy
+
+If LangWatch reaches your model provider only through a proxy, set the proxy on the NLP service before you upgrade. Evaluators call their models from there now, and it does not read what you set on LangEvals:
+
+```yaml
+langwatch_nlp:
+  extraEnvs:
+    - name: HTTPS_PROXY
+      value: http://proxy.internal.example.com:3128
+    - name: NO_PROXY
+      value: langwatch-app
+```
+
+In `NO_PROXY`, put the host the NLP service calls the app on. In the chart that is `<release>-app`, or the name in `langwatch_nlp.upstreams.langwatch.name`, or the host of `NLPGO_ENGINE_LANGWATCH_BASE_URL` when you set that variable. The proxy resolves host names again, so it must refuse private and cloud metadata addresses itself. See [Outbound proxy and the address policy](/self-hosting/configuration/environment-variables#outbound-proxy-and-the-address-policy).
+
+Model servers on private addresses are called directly and need no entry, and neither does a Bedrock VPC endpoint set on the provider. A Bedrock VPC endpoint with private DNS answers on `bedrock-runtime.<region>.amazonaws.com`: add that host to `NO_PROXY`, or set the endpoint on the provider.
+
+If applications call models through the AI Gateway, set the same variables in `gateway.extraEnvs`. With `gateway.networkPolicy.enabled`, also allow the address of the proxy, and of each private model server or Bedrock VPC endpoint, in `gateway.networkPolicy.egressToProviders` and their ports in `gateway.networkPolicy.providerPorts`. The default allows only public addresses on port 443.
+
+`helm install` and `helm upgrade` print a warning when only LangEvals has a proxy. On Docker Compose, set the variables on the `langwatch_nlp` service.
 
 ### Online evaluations with unmapped inputs
 

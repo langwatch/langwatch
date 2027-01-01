@@ -1,3 +1,4 @@
+import { AutomationApi } from "@langwatch/automation-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -22,6 +23,7 @@ function process(role: "api" | "worker") {
     config: { topic: { nlpServiceUrl: undefined } },
     stores: memoryStores(),
     peers: [
+      testPeer({ token: AutomationApi, instance: createApiFixture<AutomationApi>({}) }),
       testPeer({ token: DataRetentionApi, instance: createApiFixture<DataRetentionApi>({}) }),
       testPeer({ token: EvaluationApi, instance: createApiFixture<EvaluationApi>({}) }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>({}) }),
@@ -65,6 +67,26 @@ describe("topic app installation", () => {
         needsOldWritersGone: true,
         runsAutomaticallyOnSelfHosted: true,
         enrolledAutomatically: true,
+        migratedIsSteady: true,
+      });
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  /** @scenario "The clean-up waits until every process of the previous release is gone" */
+  it("declares the clean-up of unused topic evaluations as a step that waits for older workers", async () => {
+    const runtime = await process("worker");
+    try {
+      const step = runtime
+        .migrationSteps(isDeclaredMigrationStep)
+        .find(({ id }) => id === "topic:remove-unused-topic-evaluations");
+      expect(step).toMatchObject({
+        kind: "tenant",
+        needsOldWritersGone: true,
+        runsAutomaticallyOnSelfHosted: true,
+        enrolledAutomatically: true,
+        migratedIsSteady: true,
       });
     } finally {
       await runtime.stop();

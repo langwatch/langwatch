@@ -1128,6 +1128,12 @@ export class ExperimentModule implements ExperimentApi {
     return this.#workbenchRuns.executeWorkbenchRun(input, by);
   }
 
+  followWorkbenchRun(
+    input: Readonly<{ projectId: string; runId: string }>,
+  ): Promise<WorkbenchRunAnswer> {
+    return this.#workbenchRuns.followRun(input);
+  }
+
   listRunsPage(input: RunsPageRequest): Promise<RunsPageAnswer> {
     return this.#workbenchRuns.listRunsPage(input);
   }

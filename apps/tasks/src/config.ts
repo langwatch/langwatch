@@ -6,7 +6,6 @@ import {
   type ConfigOf,
 } from "@langwatch/config";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import { storesOwner } from "@langwatch/process-stores";
 import type { RedisConnection } from "@langwatch/redis-client";
 import type { SecretsChain } from "@langwatch/secrets";
 import type { UpgradePostgres } from "@langwatch/upgrade";
@@ -26,16 +25,6 @@ export const tasksConfig = Config.define((c) => ({
 }));
 
 export type TasksConfig = ConfigOf<typeof tasksConfig>;
-
-/**
- * The connections this runner opens, read from the handles the stores already declare so the
- * two cannot drift. Resolved at the boot seam and never handed to a task as a string.
- */
-export const tasksSecrets = {
-  databaseUrl: storesOwner.secrets.database,
-  redisUrl: storesOwner.secrets.redis,
-  redisClusterEndpoints: storesOwner.secrets.redisClusterEndpoints,
-} as const;
 
 export function resolveTasksConfig(source: Readonly<Record<string, unknown>>): TasksConfig {
   return parseProcessConfig({
