@@ -4,7 +4,7 @@ import { FlaskConical } from "lucide-react";
 
 import type { ExperimentRow } from "../../../model/experiment-api-map.ts";
 
-const EXPERIMENTS_DOCS = "https://docs.langwatch.ai/evaluations/experiments/overview";
+const EXPERIMENTS_DOCS = "https://langwatch.ai/docs/evaluations/experiments/overview";
 
 export const NoRunsEmptyState = ({
   experiment,

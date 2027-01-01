@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:89`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:103`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -114,6 +114,14 @@ Staff only (ADR-202): keeps LangWatch paying the PII model for the organization 
 setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree>;
 ```
 
+#### `setPiiCheckTerms`
+
+Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month, charges them from now with no admin's yes, sets their maximum, or takes any of it away.
+
+```typescript
+setPiiCheckTerms(input: PiiCheckTermsWrite): Promise<PiiCheckTerms>;
+```
+
 #### `getSnapshot`
 
 The privacy settings surface. Each operation authorizes the caller against the scope it acts on after anchoring that scope to the acting project's organization, never against the project id the input also carries.
@@ -166,6 +174,22 @@ Records an organization admin's acceptance of the PII Redaction Model's price, w
 acceptPiiRedactionModel(input: { organizationId: string } & DataPrivacyCallerInput): Promise<void>;
 ```
 
+#### `acceptPiiChecksPrice`
+
+An admin's acceptance of the price for PII checks alone; traces are left as they were. A second acceptance keeps the first. An API key has no `userId` and is always refused.
+
+```typescript
+acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<void>;
+```
+
+#### `getPiiCheckTerms`
+
+The terms of the project's organization's PII checks. Throws when they cannot be read.
+
+```typescript
+getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms>;
+```
+
 #### `detectPii`
 
 A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin accepted the price, and with `pii_credits_required` (402) when nobody pays (ADR-250); then priced per character once per `requestKey`.
@@ -190,6 +214,38 @@ True when this project's resolved policy drops any span content at all — the i
 dropsAnyContent(input: { projectId: string }): Promise<boolean>;
 ```
 
+#### `findOrganizationsDroppingContent`
+
+Which of the named organizations hold a rule that drops content, at any scope (ADR-202).
+
+```typescript
+findOrganizationsDroppingContent(input: { organizationIds: readonly string[]; }): Promise<string[]>;
+```
+
+#### `findProjectContentDrops`
+
+What each named project of one organization drops, with the rules behind it (ADR-202): a project that drops nothing is absent. Counts custom patterns and never answers one.
+
+```typescript
+findProjectContentDrops(input: { organizationId: string; projectIds: readonly string[]; }): Promise<ProjectContentDrop[]>;
+```
+
+#### `getDroppedFieldFilter`
+
+The field names under which stored logs and metrics can hold the named categories.
+
+```typescript
+getDroppedFieldFilter(input: { categories: readonly ContentCategory[]; }): Promise<DroppedFieldFilter>;
+```
+
+#### `judgeStoredFields`
+
+Whether each group holds a field the drop at ingest removes, in the order asked.
+
+```typescript
+judgeStoredFields(input: { categories: readonly ContentCategory[]; groups: readonly StoredFieldGroup[]; }): Promise<StoredFieldVerdict[]>;
+```
+
 #### `countPiiRedactionOutcomes`
 
 Every organization's tallied PII redaction model outcomes per UTC day over the range.
@@ -204,6 +260,22 @@ Every organization's tallied PII redaction model usage per UTC day, use and outc
 
 ```typescript
 findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
+```
+
+#### `dropLogContent`
+
+Strips the content the project's policy never stores from decoded OTLP `resourceLogs`, in place, before redaction. Throws when the policy cannot be read: store nothing then.
+
+```typescript
+dropLogContent(input: { resourceLogs: readonly unknown[]; projectId: string }): Promise<void>;
+```
+
+#### `dropMetricContent`
+
+As `dropLogContent`, for the attributes of decoded OTLP `resourceMetrics`.
+
+```typescript
+dropMetricContent(input: { resourceMetrics: readonly unknown[]; projectId: string; }): Promise<void>;
 ```
 
 #### `redactLog`
@@ -240,6 +312,14 @@ Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a p
 
 ```typescript
 evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
+```
+
+#### `evaluatePiiLocally`
+
+Checks one evaluator or guardrail text inside this process, for a project nobody pays the PII model for: never billed and not counted as model usage. Throws `PiiTextTooLongError` past the model's own limit.
+
+```typescript
+evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation>;
 ```
 
 #### `getPiiEvaluationAccess`
@@ -300,7 +380,7 @@ Answers at `/api/data-privacy/rules`, `/api/v1/data-privacy/rules`; also, undocu
 
 ```typescript
 type Body = z.infer<typeof dataPrivacyRestPutRuleSchema>; // ../contract/src/data-privacy.rest.ts:56
-type Response = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:274
+type Response = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:280
 ```
 
 #### `DELETE /rules` · `deleteDataPrivacyRule`
@@ -339,7 +419,7 @@ Answers at `/api/data-privacy/projects/:projectId/effective`, `/api/v1/data-priv
 interface Params {
   projectId: string;
 }
-type Response = z.infer<typeof resolvedDataPrivacySchema>; // ../contract/src/data-privacy.ts:215
+type Response = z.infer<typeof resolvedDataPrivacySchema>; // ../contract/src/data-privacy.ts:221
 ```
 
 ## tRPC transport
@@ -370,7 +450,7 @@ type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data
 
 // dataPrivacy.setForScope
 // Input: z .object({ ...dataPrivacyScopeTargetInputSchema.shape, ...acceptsPaidPii, config: dataPr… (inline, ../contract/src/data-privacy.trpc.ts:121)
-type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:274
+type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:280
 
 // dataPrivacy.removeForScope
 // Input: inline, ../contract/src/data-privacy.trpc.ts:135
@@ -393,7 +473,7 @@ type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data
 
 // dataPrivacy.setForOrganizationScope
 // Input: z .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, ...acceptsPaidPii, co… (inline, ../contract/src/data-privacy.trpc.ts:153)
-type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:274
+type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:280
 
 // dataPrivacy.removeForOrganizationScope
 // Input: inline, ../contract/src/data-privacy.trpc.ts:167
@@ -433,27 +513,29 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `data_privacy_pii_redaction_spend` (aggregate `pii_redaction_spend`)
 
-Declared at `src/eventing/pii-redaction-spend.pipeline.ts:58`. Events: `piiRedactionSpendPricedEventSchema`.
+Declared at `src/eventing/pii-redaction-spend.pipeline.ts:63`. Events: `piiRedactionSpendPricedEventSchema`, `piiChecksMaximumNoticedEventSchema`.
 
-| Kind            | Name                | Handles                                                                                                                                         | Declared at                                       |
-| --------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| command         | `recordSpendPriced` | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:63` |
-| process manager | `piiRedactionSpend` | every 1 d (`PII_REDACTION_SPEND_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prunePiiRedactionSpend`, `recordPiiRedactionSpend` (outbox) | `src/eventing/pii-redaction-spend.pipeline.ts:64` |
+| Kind            | Name                         | Handles                                                                                                                                         | Declared at                                       |
+| --------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| command         | `recordSpendPriced`          | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:68` |
+| command         | `recordChecksMaximumNoticed` | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:69` |
+| process manager | `piiRedactionSpend`          | every 1 d (`PII_REDACTION_SPEND_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prunePiiRedactionSpend`, `recordPiiRedactionSpend` (outbox) | `src/eventing/pii-redaction-spend.pipeline.ts:70` |
 
 ## Configuration
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:190`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:192`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:193`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:194`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:200`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:202`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:203`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:204`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |
 | config | `langevalsEndpoint`            | `LANGEVALS_ENDPOINT`                 | `../contract/src/data-privacy.config.ts:26` |
-| config | `piiRedactionModelEndpoint`    | `PII_REDACTION_MODEL_ENDPOINT`       | `../contract/src/data-privacy.config.ts:31` |
-| config | `isSaas`                       | `IS_SAAS`                            | `../contract/src/data-privacy.config.ts:33` |
-| config | `modelDataResidency`           | `MODEL_DATA_RESIDENCY`               | `../contract/src/data-privacy.config.ts:35` |
+| config | `enablePresidio`               | `LANGWATCH_ENABLE_PRESIDIO`          | `../contract/src/data-privacy.config.ts:28` |
+| config | `piiRedactionModelEndpoint`    | `PII_REDACTION_MODEL_ENDPOINT`       | `../contract/src/data-privacy.config.ts:33` |
+| config | `isSaas`                       | `IS_SAAS`                            | `../contract/src/data-privacy.config.ts:35` |
+| config | `modelDataResidency`           | `MODEL_DATA_RESIDENCY`               | `../contract/src/data-privacy.config.ts:37` |
 
 <!-- readme:generated:end -->

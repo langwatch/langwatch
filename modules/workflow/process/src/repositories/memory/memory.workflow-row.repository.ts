@@ -42,16 +42,19 @@ export class WorkflowRowMemoryRepository extends WorkflowRowRepository {
   async countByModel({
     models,
     pinnedVersionIds,
+    publishedOnly = false,
   }: {
     models: readonly string[];
     pinnedVersionIds: readonly string[];
+    publishedOnly?: boolean;
   }): Promise<WorkflowModelCount[]> {
     const pinned = new Set(pinnedVersionIds);
     const versions = [...this.store.versions.values()].flatMap(({ id, workflowId, dsl }) => {
       const workflow = this.store.workflows.get(workflowId);
       if (!workflow || workflow.archivedAt !== null) return [];
       const { latestVersionId, currentVersionId, publishedId, projectId } = workflow;
-      const runs = pinned.has(id) || [latestVersionId, currentVersionId, publishedId].includes(id);
+      const edited = publishedOnly ? [] : [latestVersionId, currentVersionId];
+      const runs = pinned.has(id) || [...edited, publishedId].includes(id);
       return runs ? [{ workflowId, projectId, dsl }] : [];
     });
     return countWorkflowsByModel({ versions, models });

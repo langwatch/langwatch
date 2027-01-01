@@ -77,7 +77,7 @@ You'll see two questions:
 1. **Where do you want to log in?**: LangWatch Cloud (`app.langwatch.ai`) or a self-hosted instance (custom URL).
 2. **How do you want to use it?**: three options:
    - **AI tools, agentic flows**: `claude`, `codex`, `copilot`, `code`, `cursor`, `gemini`, `opencode`. Mints an OAuth-style device session in `~/.langwatch/config.json` (user-scoped) so `langwatch claude` etc. wrap any tool through your gateway.
-   - **Project, SDK API key**: for `langwatch sync`, `langwatch eval`, and SDK auto-instrumentation. Writes the API key of the project you pick into `$CWD/.env` (project-scoped).
+   - **Project, SDK API key**: for `langwatch prompt sync`, `langwatch experiment run`, and SDK auto-instrumentation. Writes the API key of the project you pick into `$CWD/.env` (project-scoped).
    - **Both**: runs both flows in sequence.
 
 The browser shows an "Approve" or "Send API key" button (depending on the chosen mode); after you click, the credential is delivered back to the CLI over the same RFC 8628 device-code poll. **You never copy-paste a key.**
@@ -103,7 +103,7 @@ Data commands keep targeting your personal workspace by default. Pass `--project
 
 | Scope       | Path                                     | What lives there                                                                                                                                                                                                 |
 | ----------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project     | `$CWD/.env`                              | `LANGWATCH_API_KEY`, used by SDK consumers + `langwatch sync`, `eval`, `prompt`                                                                                                                                  |
+| Project     | `$CWD/.env`                              | `LANGWATCH_API_KEY`, used by SDK consumers + `langwatch prompt sync`, `experiment run`, `prompt`                                                                                                                                 |
 | User-global | `~/.langwatch/config.json` (mode `0600`) | Device session (`access_token` + `refresh_token`), control-plane URL, gateway URL, default org, used by `langwatch claude/codex/copilot/code/cursor/gemini/opencode`, `langwatch instrument`, `langwatch whoami` |
 
 The two stores serve different audiences and never leak into each other. Logging out of one (`langwatch logout` clears `~/.langwatch/config.json`) doesn't touch the other, the project API key in `.env` stays put.
@@ -159,7 +159,7 @@ When you're driving the CLI from automation and already have a credential, skip 
 
 The interactive `langwatch login` always shows these flags in a banner above the prompts, so a fake-TTY agent (`Claude Code`, certain Gemini CLI sandboxes) can detect the prompt and re-invoke with the right flag instead of getting stuck.
 
-When stdin is not a TTY (genuine CI or an agent's piped stdin), `langwatch login` with no flags defaults to **project login** (the same as `--project`): it mints a project key into `$CWD/.env`, which is what the SDK, `langwatch eval`, and `langwatch prompt` expect. AI-tools login stays explicit behind `--device`.
+When stdin is not a TTY (genuine CI or an agent's piped stdin), `langwatch login` with no flags defaults to **project login** (the same as `--project`): it mints a project key into `$CWD/.env`, which is what the SDK, `langwatch experiment run`, and `langwatch prompt` expect. AI-tools login stays explicit behind `--device`.
 
 ### Letting an agent do it
 
@@ -622,13 +622,21 @@ Run `langwatch <resource> --help` on any of these for subcommand-level options, 
 
 ### Online evaluations
 
+<Note>
+  `monitor list --results`, `monitor results`, `batches` and `topics` need `langwatch` 3.6.0 or later.
+</Note>
+
 ```bash
 langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
 langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
 langwatch monitor update <id> --daily-cap 5
+langwatch monitor list --results
+langwatch monitor results <id> --failed
 ```
 
-`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
+`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges.
+
+`results` shows the pass rate or score, the runs, the cost and the most frequent errors and skips. For the verdicts that failed, use `--failed`: it lists each failed result with its trace and the judge's explanation. `batches` and `topics` read a batch-level and a topic clustering evaluation. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ### Model provider credentials
 
@@ -963,7 +971,7 @@ The checks live on the install, behind `GET /api/checkup` and `POST /api/checkup
 Experiments batch-run an agent or prompt against a dataset and produce an evaluation report:
 
 ```bash
-langwatch evaluation --help
+langwatch experiment --help
 ```
 
 Typically you script this in CI: check out the branch, run the experiment, fail the build if the pass rate drops below your threshold. The CLI emits machine-readable results so this plumbing is straightforward.
@@ -1234,7 +1242,7 @@ langwatch daemon stop            # stop and remove the socket
 Opt out:
 
 ```bash
-LANGWATCH_NO_DAEMON=1 langwatch trace list   # per-invocation
+LANGWATCH_NO_DAEMON=1 langwatch trace search # per-invocation
 langwatch config set daemon off              # persistent, user-global (~/.langwatch/config.json)
 ```
 

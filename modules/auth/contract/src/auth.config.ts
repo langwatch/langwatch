@@ -8,6 +8,7 @@ import {
   passkeysEnabled,
   positiveSafeIntegerOrUndefined,
   publicBaseUrl,
+  sessionBaseUrl,
   signInProviders,
   signUpMode,
   trustedIdpOrigins,
@@ -46,7 +47,7 @@ export const socialProviderBases = Config.define((c) => ({
 export type SocialProviderBases = ConfigOf<typeof socialProviderBases>;
 
 export const authServerConfig = Config.define((c) => ({
-  sessionUrl: c.env("NEXTAUTH_URL", z.string().optional()),
+  sessionUrl: sessionBaseUrl,
   /** The shared capability switches identity and user read too (round 48, A1-a). */
   mfaEnrollmentOpen,
   passkeysEnabled,

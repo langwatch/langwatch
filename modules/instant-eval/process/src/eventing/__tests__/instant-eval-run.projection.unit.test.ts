@@ -11,6 +11,7 @@ import {
   instantEvalPageJudgedEventSchema,
   instantEvalPlannedEventSchema,
   instantEvalRequestedEventSchema,
+  instantEvalSpendBesideBilledEventSchema,
   type InstantEvalProcessingEvent,
 } from "@langwatch/instant-eval-contract";
 import { describe, expect, it } from "vitest";
@@ -115,6 +116,13 @@ const latePageBilled = (data: Record<string, unknown>): InstantEvalProcessingEve
       routedInputTokens: 0,
       ...data,
     },
+  });
+
+const besideBilled = (besideId = "beside-1"): InstantEvalProcessingEvent =>
+  instantEvalSpendBesideBilledEventSchema.parse({
+    ...envelope("lw.obs.instant_eval.spend_beside_billed", AT),
+    version: "2026-12-26",
+    data: { runId: RUN_ID, besideId, costUsd: 0.00001, priceUsd: 0.000013 },
   });
 
 function fold(events: readonly InstantEvalProcessingEvent[]): InstantEvalRunProjectionState {
@@ -344,5 +352,66 @@ describe("given a routed run that finished while a page was still judging", () =
     const state = fold([requested(), planned(1000), earlier, late, bill, delayedFinish]);
 
     expect(state).toMatchObject({ status: "FINISHED", costUsd: 0.000009, priceUsd: 0.0000117 });
+  });
+});
+
+describe("given a run with spend billed beside it", () => {
+  const judged = page({ rows: 4, costNanoUsd: 4_000 });
+  const finishedRun = finished({
+    outcome: "finished",
+    costNanoUsd: 4_000,
+    costUsd: 0.000004,
+    priceUsd: 0.0000052,
+  });
+  const failedRun = finished({
+    outcome: "failed",
+    errorCode: "instant_eval_classifier_unavailable",
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it("says what it was charged when its only page was billed and then failed", () => {
+    const state = fold([requested(), planned(10), besideBilled(), pageFailed(), failedRun]);
+
+    expect(state).toMatchObject({ status: "FAILED", costUsd: 0.00001, priceUsd: 0.000013 });
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it("says so on the running row too, before any finish", () => {
+    const state = fold([requested(), planned(10), judged, besideBilled()]);
+
+    expect(state).toMatchObject({ status: "RUNNING", costUsd: 0.000014, priceUsd: 0.000013 });
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it.each([
+    ["before the finish", [besideBilled(), finishedRun]],
+    ["after the finish", [finishedRun, besideBilled()]],
+  ])("adds it to the rows judged when it lands %s", (_when, ending) => {
+    const state = fold([requested(), planned(10), judged, ...ending]);
+
+    expect(state).toMatchObject({ status: "FINISHED", costUsd: 0.000014, priceUsd: 0.0000182 });
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it.each([
+    ["before the late page", ["beside", "late"]],
+    ["after the late page", ["late", "beside"]],
+  ])("counts a late page's cost once when it lands %s, both before the finish", (_when, order) => {
+    const late = page({ page: 3, rows: 4, costNanoUsd: 5000 });
+    const bill = latePageBilled({ costUsd: 0.000005, priceUsd: 0.0000065 });
+    const early = order.map((which) => (which === "late" ? late : besideBilled()));
+    const state = fold([requested(), planned(10), judged, ...early, finishedRun, bill]);
+
+    expect(state).toMatchObject({ costUsd: 0.000019, priceUsd: 0.0000247 });
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it("adds up with a second one and with a late page's bill", () => {
+    const late = page({ page: 3, rows: 4, costNanoUsd: 5000 });
+    const bill = latePageBilled({ costUsd: 0.000005, priceUsd: 0.0000065 });
+    const events = [judged, besideBilled(), finishedRun, late, bill, besideBilled("beside-2")];
+    const state = fold([requested(), planned(10), ...events]);
+
+    expect(state).toMatchObject({ costUsd: 0.000029, priceUsd: 0.0000377 });
   });
 });

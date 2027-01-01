@@ -134,7 +134,7 @@ func TestRawResponseFromBifrostError_StatusAndUsage(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			raw, ok := rawResponseFromBifrostError(tc.berr, domain.RequestTypeResponses)
+			raw, ok := rawResponseFromBifrostError(tc.berr, domain.RequestTypeResponses, webSearchSteps{})
 			require.Equal(t, tc.wantOK, ok)
 			if !ok {
 				return
@@ -216,7 +216,7 @@ func TestUsageFromRawJSON_CoversTheThreeOpenAIShapes(t *testing.T) {
 			if reqType == "" {
 				reqType = domain.RequestTypeResponses
 			}
-			assert.Equal(t, tc.want, usageFromRawJSON([]byte(tc.body), reqType))
+			assert.Equal(t, tc.want, usageFromRawJSON([]byte(tc.body), reqType, webSearchSteps{}))
 		})
 	}
 }

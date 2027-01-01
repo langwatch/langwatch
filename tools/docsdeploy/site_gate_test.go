@@ -133,16 +133,20 @@ func readRepoFile(t *testing.T, path string) string {
 	return string(raw)
 }
 
-// siteFilter is the docs-site filter's patterns in docs-site.yml's change detector.
-func siteFilter(t *testing.T) []string {
+// siteFilter is one filter's patterns in docs-site.yml's change detector.
+func siteFilter(t *testing.T, key string) []string {
 	t.Helper()
 	wf := readRepoFile(t, ".github/workflows/docs-site.yml")
-	_, block, found := strings.Cut(wf, "\n            docs-site:\n")
+	_, block, found := strings.Cut(wf, "\n            "+key+":\n")
 	if !found {
-		t.Fatal("docs-site.yml declares no docs-site filter")
+		t.Fatalf("docs-site.yml declares no %s filter", key)
 	}
 	var patterns []string
 	for line := range strings.SplitSeq(block, "\n") {
+		text := strings.TrimSpace(line)
+		if text == "" || strings.HasPrefix(text, "#") {
+			continue
+		}
 		item, ok := strings.CutPrefix(line, "              - ")
 		if !ok {
 			break
@@ -155,7 +159,7 @@ func siteFilter(t *testing.T) []string {
 
 // @scenario "The docs site builds, audits and deploys only when what it shows changed"
 func TestSiteFilterCoversEveryPackageTheBuildReads(t *testing.T) {
-	patterns := siteFilter(t)
+	patterns := siteFilter(t, "docs-site")
 	listed := map[string]bool{}
 	for _, p := range patterns {
 		listed[p] = true

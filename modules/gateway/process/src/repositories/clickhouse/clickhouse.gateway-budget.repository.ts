@@ -34,7 +34,26 @@ const TOTALS_TABLE = "gateway_budget_scope_totals" as const;
  */
 const RECENT_EVENTS_LOOKBACK_DAYS = 90;
 
+const DEBIT_INSERT_SETTINGS = { async_insert: 1, wait_for_async_insert: 1 } as const;
+
+/**
+ * Lets the server drop a debit another sender stored after this one looked. The token has to count
+ * for async inserts and for the view that adds the totals, which our server's defaults leave out.
+ */
+const COUNT_TOKEN_SETTINGS = {
+  async_insert_deduplicate: 1,
+  deduplicate_blocks_in_dependent_materialized_views: 1,
+} as const;
+
+/** How long a project's debits go without a token once its server refused one. */
+const TOKEN_REFUSAL_KEPT_MS = 60 * 60_000;
+
 const logger = createLogger("langwatch:gateway:budget-clickhouse-repository");
+
+/** ClickHouse's SUPPORT_IS_DISABLED, refused before a row is stored. */
+function isTokenRefusal(error: unknown): boolean {
+  return error instanceof Error && "code" in error && String(error.code) === "344";
+}
 
 type BudgetDebitRow = {
   tenantId: string;
@@ -220,12 +239,15 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
     return new GatewayBudgetClickHouseRepository(resolveClient);
   }
 
+  /** Projects on a server that refused a token, and until when that is taken as its answer. */
+  private readonly withoutTokenUntil = new Map<string, number>();
+
   constructor(private readonly resolveClient: GatewayClickHouseResolver) {}
 
   /**
    * Idempotent at the ledger level (ReplacingMergeTree dedups on merge), but the
-   * gateway_budget_scope_totals view aggregates at INSERT time and does not dedup — a replay
-   * without a pre-insert guard multiplies the rollup total until the next merge.
+   * gateway_budget_scope_totals view adds up at INSERT time: the look before the insert keeps a
+   * replay out, and the insert's token a second sender that looked at the same time.
    */
   async insertDebit(rows: BudgetDebitRow[]): Promise<void> {
     if (rows.length === 0) return;
@@ -273,10 +295,52 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
     return ((await probe.json()) as unknown[]).length > 0;
   }
 
-  /** Map + insert debit rows; shared by every probing insert path. */
+  /** The ledger's own key, so whoever sends the same debit again sends the same token. */
+  private static debitToken(rows: BudgetDebitRow[]): string {
+    const { tenantId, gatewayRequestId } = rows[0]!;
+    const budgetIds = [...new Set(rows.map((row) => row.budgetId))].toSorted();
+    return JSON.stringify(["gateway-budget-debit", tenantId, gatewayRequestId, ...budgetIds]);
+  }
+
+  /**
+   * Older servers (25.8 does) refuse a token that counts for a view on an async insert. A debit
+   * must not fail for it, so there it is stored without one, and the look before stays its guard.
+   */
+  private async insertWithToken({
+    tenantId,
+    token,
+    records,
+  }: {
+    tenantId: string;
+    token: string;
+    records: Record<string, unknown>[];
+  }): Promise<void> {
+    const client = await this.resolveClient(tenantId);
+    const insert = (settings: Record<string, string | number>) =>
+      client.insert({
+        table: EVENTS_TABLE,
+        values: records,
+        format: "JSONEachRow",
+        clickhouse_settings: { ...DEBIT_INSERT_SETTINGS, ...settings },
+      });
+    const now = nowInstant().epochMilliseconds;
+    if ((this.withoutTokenUntil.get(tenantId) ?? 0) > now) {
+      await insert({});
+      return;
+    }
+    try {
+      await insert({ ...COUNT_TOKEN_SETTINGS, insert_deduplication_token: token });
+    } catch (error) {
+      if (!isTokenRefusal(error)) throw error;
+      this.withoutTokenUntil.set(tenantId, now + TOKEN_REFUSAL_KEPT_MS);
+      logger.info({ tenantId }, "this ClickHouse takes no token on a budget debit, stored without");
+      await insert({});
+    }
+  }
+
+  /** Map + insert debit rows in one insert; shared by every probing insert path. */
   private async insertRows(rows: BudgetDebitRow[]): Promise<void> {
     const tenantId = rows[0]!.tenantId;
-    const client = await this.resolveClient(tenantId);
     const records = rows.map((r) => ({
       TenantId: r.tenantId,
       BudgetId: r.budgetId,
@@ -302,12 +366,8 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
     }));
 
     try {
-      await client.insert({
-        table: EVENTS_TABLE,
-        values: records,
-        format: "JSONEachRow",
-        clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
-      });
+      const token = GatewayBudgetClickHouseRepository.debitToken(rows);
+      await this.insertWithToken({ tenantId, token, records });
     } catch (error) {
       logger.warn(
         { tenantId, count: rows.length, error },
@@ -540,9 +600,9 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
   }
 
   /**
-   * One request resolves several budgets, each landing its own row, so the probe is per
-   * (BudgetId, GatewayRequestId) rather than the whole-request one `insertDebit` takes — a
-   * whole-request probe would silently skip every budget after the first it saw.
+   * One request charges several budgets, a row each, so the look is per budget: one for the whole
+   * request would skip every budget after the first. Each budget is an insert of its own, so a
+   * second sender that knows more budgets still sends the same tokens.
    */
   async insertDebitsForBudgets(rows: BudgetDebitRow[]): Promise<void> {
     if (rows.length === 0) return;
@@ -581,8 +641,13 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
       );
     }
     const fresh = rows.filter((r) => !existing.has(r.budgetId));
-    if (fresh.length === 0) return;
-    await this.insertRows(fresh);
+    const freshBudgetIds = [...new Set(fresh.map((row) => row.budgetId))];
+    // A job that ran again beside an insert still under way could send that one twice.
+    const ended = await Promise.allSettled(
+      freshBudgetIds.map((id) => this.insertRows(fresh.filter((row) => row.budgetId === id))),
+    );
+    const failed = ended.find((insert) => insert.status === "rejected");
+    if (failed !== undefined) throw failed.reason;
   }
 
   /**

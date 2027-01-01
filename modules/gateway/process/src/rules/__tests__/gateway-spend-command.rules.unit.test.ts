@@ -47,6 +47,7 @@ describe("pricedSpendCommandData", () => {
           "audio_ms": 0,
           "cache_creation_1h_tokens": 0,
           "cache_creation_input_tokens": 0,
+          "cache_read_audio_tokens": 0,
           "cache_read_input_tokens": 0,
           "image_count": 0,
           "input_audio_tokens": 0,

@@ -739,7 +739,7 @@ EOF`}
       <Text marginTop={4}>
         To access the API details and view more information, please refer to the official
         documentation{" "}
-        <Link href="https://docs.langwatch.ai" textDecoration="underline" isExternal>
+        <Link href="https://langwatch.ai/docs" textDecoration="underline" isExternal>
           here
         </Link>
         .

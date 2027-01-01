@@ -64,7 +64,7 @@ async function runMonitor({ label }: { label: string | null }) {
       buildMonitor({
         id: "monitor_modules",
         projectId: PROJECT_ID,
-        checkType: "openai/moderation",
+        checkType: "presidio/pii_detection",
         evaluatorId: latest.id,
         evaluatorLabel: label,
         evaluator: joined,
@@ -76,7 +76,7 @@ async function runMonitor({ label }: { label: string | null }) {
     buildExecuteCommand({
       tenantId: PROJECT_ID,
       evaluatorId: "monitor_modules",
-      evaluatorType: "openai/moderation",
+      evaluatorType: "presidio/pii_detection",
     }),
   );
   return { events, call: deps.evaluations.executeForTrace.mock.calls[0]?.[0] };

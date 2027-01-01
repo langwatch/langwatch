@@ -9,7 +9,7 @@ import {
   LangWatchQLProvisioningIncompleteError,
   LangWatchQLUnavailableError,
 } from "@langwatch/analytics-contract";
-import type { ProjectApi, ProjectLwqlKey } from "@langwatch/project-contract";
+import type { ProjectLwqlKey } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -21,7 +21,10 @@ import {
 } from "../../repositories/langwatch-ql-executor.repository.ts";
 import type { LwqlKeyMapModeResult } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import { LangWatchQLCapabilityService } from "../langwatch-ql-capability.service.ts";
-import { LangWatchQLPrivateAccessModelProbeService } from "../langwatch-ql-private-access-model-probe.service.ts";
+import {
+  LangWatchQLPrivateAccessModelProbeService,
+  type PrivateProbeDeps,
+} from "../langwatch-ql-private-access-model-probe.service.ts";
 
 class StubExecutor extends LangWatchQLExecutorRepository {
   readonly requests: LangWatchQLExecutionRequest[] = [];
@@ -69,8 +72,10 @@ function probeOver({
     probe: LangWatchQLPrivateAccessModelProbeService.create({
       router,
       keyMapModeOf: () => mode,
-      projects: createApiFixture<Pick<ProjectApi, "findLwqlKeysByOrganization">>({
+      projects: createApiFixture<PrivateProbeDeps["projects"]>({
         findLwqlKeysByOrganization: async () => keys,
+        findOrganizationIds: async ({ projectIds }) =>
+          projectIds.map((id) => ({ id, organizationId: ORGANIZATION })),
       }),
     }),
   };
@@ -151,7 +156,7 @@ describe("given a private server probed as the organisation's reader", () => {
     const probe = LangWatchQLPrivateAccessModelProbeService.create({
       router,
       keyMapModeOf: () => PUSHED_MODE,
-      projects: createApiFixture<Pick<ProjectApi, "findLwqlKeysByOrganization">>({}),
+      projects: createApiFixture<PrivateProbeDeps["projects"]>({}),
     });
 
     await expect(
@@ -219,5 +224,36 @@ describe("given a postgres-mode private organisation probed for its key row", ()
     await probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION });
 
     expect(executor.requests).toHaveLength(1);
+  });
+});
+
+describe("given a placement probed for its key row in postgres mode", () => {
+  /** @scenario "A placement is judged by the key of an organisation on it" */
+  it.each([
+    ["is provisioned when the reader sees that key's row", true, "provisioned"],
+    ["is not provisioned when it sees none", false, "not_provisioned"],
+  ])("%s, reading the keys of the run's own organisation", async (_name, isSeen, answer) => {
+    const askedFor: string[] = [];
+    const executor = new StubExecutor(async (request) =>
+      resultOf(isSeen && request.sql.includes("lwql_project_keys") ? [{ KeyHash: "seen" }] : []),
+    );
+    const probe = LangWatchQLPrivateAccessModelProbeService.create({
+      router: { resolveRoute: async () => ({ executor }), close: async () => undefined },
+      keyMapModeOf: () => POSTGRES_MODE,
+      projects: createApiFixture<PrivateProbeDeps["projects"]>({
+        findOrganizationIds: async ({ projectIds }) =>
+          projectIds.map((id) => ({ id, organizationId: "org-on-placement" })),
+        findLwqlKeysByOrganization: async ({ organizationId }) => {
+          askedFor.push(organizationId);
+          const isOwner = organizationId === "org-on-placement";
+          return isOwner ? [{ id: "project-a", lwqlKey: "lwql-a" }] : [];
+        },
+      }),
+    });
+
+    expect(
+      await probe.probe({ projectIds: ["project-a"], organizationId: "placement_probe" }),
+    ).toBe(answer);
+    expect(askedFor).toEqual(["placement_probe", "org-on-placement"]);
   });
 });

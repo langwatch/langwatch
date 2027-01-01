@@ -4,6 +4,7 @@ import {
   deriveTraceConversationId,
   RESERVED_CAUSALITY_DEPTH,
   type SpanInsertData,
+  type ThumbsDownTracesInput,
   type TraceCandidate,
   type TraceCandidatePageInput,
   type TraceCandidateRange,
@@ -74,6 +75,24 @@ export class MemoryTraceCandidateRepository extends TraceCandidateRepository {
       .filter(({ traceId }) => hashOf(traceId) % everyNth === 0)
       .toSorted((a, b) => hashOf(a.traceId) - hashOf(b.traceId))
       .slice(0, limit);
+  }
+
+  async findThumbsDown({ projectId, from, to, limit }: ThumbsDownTracesInput): Promise<string[]> {
+    const removed = this.removedIn(projectId);
+    const latest = new Map<string, { at: number; vote: number }>();
+    for (const span of this.deps.spans.findByTenants({ tenantIds: [projectId] })) {
+      if (span.name !== "langwatch.track_event" || removed.has(span.traceId)) continue;
+      const at = span.startTimeUnixMs;
+      if (at < from || at >= to || at < (latest.get(span.traceId)?.at ?? 0)) continue;
+      const event = span.events.find(({ name }) => name === "thumbs_up_down");
+      const vote = Number(event?.attributes["event.metrics.vote"] ?? Number.NaN);
+      if (Number.isFinite(vote)) latest.set(span.traceId, { at, vote });
+    }
+    return [...latest]
+      .filter(([, { vote }]) => vote === -1)
+      .toSorted(([, left], [, right]) => right.at - left.at)
+      .slice(0, limit)
+      .map(([traceId]) => traceId);
   }
 
   private inRange({ projectId, from, to }: TraceCandidateRange): TraceCandidate[] {

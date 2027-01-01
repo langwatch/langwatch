@@ -79,10 +79,7 @@ function loggedFieldsOf({
   return { organizationId, projectId, requestId, priceNanoUsd };
 }
 
-/**
- * The whole fact and both stores' errors, so it can be recorded by hand. The outbox's error goes
- * by name and message: the logger serialises an Error only under its registered keys.
- */
+/** The whole fact and both stores' errors, so it can be recorded by hand. */
 function lostFactFieldsOf({
   fact,
   error,
@@ -95,7 +92,7 @@ function lostFactFieldsOf({
   return {
     ...loggedFieldsOf(fact),
     error,
-    outboxError: { name: outboxError.name, message: outboxError.message },
+    outboxError,
     fact,
   };
 }

@@ -9,10 +9,14 @@ import { useState } from "react";
 
 import type { SaveVersionInput } from "../../behavior/use-online-evaluation-form.ts";
 
+const COMPARING = "Comparing with the latest version";
+
 export function SaveVersionDialog({
   open,
   onClose,
   nextVersion,
+  examplesWords,
+  isComparing,
   label,
   canMoveLabel,
   isSaving,
@@ -22,6 +26,10 @@ export function SaveVersionDialog({
   onClose: () => void;
   /** The number the new version gets; null while the versions are still loading. */
   nextVersion: number | null;
+  /** What the save changes of the judge's examples; empty when nothing. */
+  examplesWords: string;
+  /** Whether the latest version is still being read, so the change against it is not known yet. */
+  isComparing: boolean;
   /** The label the evaluation follows, if any. */
   label: string | undefined;
   /** Whether the member may move a label (`evaluators:deploy`); without it the label stays. */
@@ -47,15 +55,12 @@ export function SaveVersionDialog({
         type: "submit",
         label: "Save version",
         loading: isSaving,
+        ...(isComparing && !isSaving ? { disabledReason: COMPARING } : {}),
         "data-testid": "save-version",
       }}
       data-testid="save-version-dialog"
     >
       <VStack align="stretch" gap={4}>
-        <Text textStyle="sm" color="fg.muted">
-          How to judge changed, so this save keeps the old evaluator version and adds {versionName}.
-          The query and when it runs are saved on the evaluation, not the version.
-        </Text>
         <Field.Root>
           <Field.Label>What changed?</Field.Label>
           <Textarea
@@ -67,6 +72,11 @@ export function SaveVersionDialog({
             data-testid="version-message"
           />
         </Field.Root>
+        {(isComparing || examplesWords) && (
+          <Text textStyle="sm" data-testid="examples-change">
+            {isComparing ? COMPARING : examplesWords}
+          </Text>
+        )}
         {label && canMoveLabel && (
           <Checkbox
             checked={moveLabel}

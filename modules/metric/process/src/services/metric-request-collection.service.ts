@@ -19,6 +19,9 @@ interface MetricRequestCollectionDeps {
   recordDataPoints: (data: CanonicalMetricDataPoint[]) => Promise<void>;
 }
 
+/** Returned when the project's privacy policy could not be read, so nothing was stored. */
+const PREPARATION_ERROR_MESSAGE = "failed to prepare data points";
+
 /** Returned in place of a persistence exception, which may name internals. */
 const PERSISTENCE_ERROR_MESSAGE = "failed to record data point";
 
@@ -64,14 +67,16 @@ export class MetricRequestCollectionService {
       },
       async (span): Promise<MetricRequestCollectionResult> => {
         const acceptedAt = nowInstant().epochMilliseconds;
-        const preparation: MetricDataPointPreparation =
-          await this.deps.metrics.prepareMetricDataPoints({
-            tenantId,
-            organizationId,
-            request: metricRequest,
-            piiRedactionLevel,
-            acceptedAt,
-          });
+        const preparation = await this.prepareOrRefuse({
+          tenantId,
+          organizationId,
+          request: metricRequest,
+          piiRedactionLevel,
+          acceptedAt,
+        });
+        if (!preparation) {
+          return { outcome: "unavailable", errorMessage: PREPARATION_ERROR_MESSAGE };
+        }
 
         const acceptedDataPoints = preparation.accepted.length;
         const rejectedDataPoints = preparation.rejectedDataPoints;
@@ -98,6 +103,25 @@ export class MetricRequestCollectionService {
         };
       },
     );
+  }
+
+  /**
+   * The prepared points, or undefined when preparation failed as a whole: the project's drop
+   * rules could not be read, so storing would keep content they remove. The sender retries.
+   */
+  private async prepareOrRefuse(
+    input: Parameters<MetricApi["prepareMetricDataPoints"]>[0],
+  ): Promise<MetricDataPointPreparation | undefined> {
+    try {
+      return await this.deps.metrics.prepareMetricDataPoints(input);
+    } catch (error) {
+      this.logger.error(
+        { error, tenantId: input.tenantId },
+        "Metric request refused: its data points could not be prepared",
+      );
+
+      return undefined;
+    }
   }
 
   /**

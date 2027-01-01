@@ -195,6 +195,21 @@ Feature: Langy opens the resource it surfaced in the browser
       Then the user is taken to that resource
       And they land on the same page the product's own links open
 
+    # Langy's changes show live on the workbench only, so the results page would leave the
+    # user watching an empty table while Langy fills the columns.
+    @regression @unit
+    Scenario: A workbench experiment opens on its workbench
+      Given an experiment made in the workbench
+      When Langy asks to open it
+      Then the user is taken to its workbench
+      But an older experiment the workbench cannot read opens on its results
+
+    @unit
+    Scenario: A workbench experiment opens whatever id it was stored under
+      Given a workbench experiment stored under an id starting with "expdisambig_"
+      When Langy asks to open it
+      Then the user is taken to that experiment
+
     # The governance pages sit beside the project pages, not inside one. The
     # sources page name used to be built under the project slug like the
     # project pages, and that address only matches the project catch-all: a

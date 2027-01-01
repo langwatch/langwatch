@@ -1,5 +1,5 @@
 import { AnnotationNotFoundError } from "@langwatch/annotation-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MemoryAnnotationRepository } from "../memory.annotation.repository.ts";
 
@@ -49,6 +49,38 @@ describe("MemoryAnnotationRepository", () => {
     ).rejects.toThrow("annotation_1");
 
     expect(await repository.findAll({ projectId: "project_2", anchor: "all" })).toEqual([]);
+  });
+
+  it("lists the corrections alone, no more than asked", async () => {
+    const repository = MemoryAnnotationRepository.create();
+    await repository.create(annotationInput);
+    for (const id of ["correction_1", "correction_2"]) {
+      const anchor = { anchorKind: "evaluation" as const, anchorId: id };
+      await repository.create({ ...annotationInput, ...anchor, id, correction: { passed: false } });
+    }
+    const asked = { projectId: "project_1", anchor: "all", isCorrection: true } as const;
+
+    const corrections = await repository.findAll(asked);
+    expect(corrections.map(({ id }) => id)).toEqual(["correction_1", "correction_2"]);
+    expect(await repository.findAll({ ...asked, limit: 1 })).toHaveLength(1);
+    expect(await repository.findAll({ ...asked, anchor: "trace" })).toEqual([]);
+  });
+
+  it("cuts the list from the end the order asks for", async () => {
+    vi.useFakeTimers();
+    const repository = MemoryAnnotationRepository.create();
+    for (const [day, id] of ["oldest", "middle", "newest"].entries()) {
+      vi.setSystemTime(new Date(Date.UTC(2026, 11, day + 1)));
+      await repository.create({ ...annotationInput, id });
+    }
+    vi.useRealTimers();
+    const listed = async (order: "asc" | "desc") =>
+      (await repository.findAll({ projectId: "project_1", anchor: "all", order, limit: 2 })).map(
+        ({ id }) => id,
+      );
+
+    expect(await listed("desc")).toEqual(["newest", "middle"]);
+    expect(await listed("asc")).toEqual(["oldest", "middle"]);
   });
 
   it("does not update a row when its requested trace is different", async () => {

@@ -192,7 +192,8 @@ describe.skipIf(!clickHouseUrl)("a lookup of an evaluation's analytics row by id
       );
     });
 
-    it("keeps the caller's window, and its unbounded inner subquery, when the window finds the row", async () => {
+    /** @scenario "A fold's windowed read of a known evaluation starts its dedup at the window" */
+    it("keeps the caller's window and starts its inner subquery at the window's start", async () => {
       statements = [];
 
       const [found] = await repository.findLatest({
@@ -206,7 +207,43 @@ describe.skipIf(!clickHouseUrl)("a lookup of an evaluation's analytics row by id
         statement.sql.includes("SELECT * FROM evaluation_analytics"),
       );
       expect(reads).toHaveLength(1);
-      expect(reads[0]?.sql.match(/\{fromMs:Int64\}/g)).toHaveLength(1);
+      expect(reads[0]?.sql.match(/\{fromMs:Int64\}/g)).toHaveLength(2);
+      expect(reads[0]?.sql.match(/\{toMs:Int64\}/g)).toHaveLength(1);
+    });
+
+    /** @scenario "A fold's windowed read of a new evaluation asks by key alone" */
+    it("answers a window with no row from the key check, with no full read", async () => {
+      statements = [];
+
+      const found = await repository.findLatest({
+        tenantId,
+        evaluationId: `eval-new-${randomUUID()}`,
+        window: { fromMs: eightWeeksAgoMs - 1_000, toMs: eightWeeksAgoMs + 1_000 },
+      });
+
+      expect(found).toEqual([]);
+      expect(statements).toHaveLength(1);
+      expect(statements[0]?.sql).toContain("SELECT 1 AS held FROM evaluation_analytics");
+    });
+
+    /** @scenario "A fold's windowed read of a known evaluation starts its dedup at the window" */
+    it("answers nothing when the latest version lies past the window's end", async () => {
+      const evaluationId = `eval-moved-${randomUUID()}`;
+      await repository.upsertBatch(
+        [eightWeeksAgoMs, eightWeeksAgoMs + 2 * DAY_MS].map((occurredAtMs) => ({
+          row: evaluationRow({ evaluationId, occurredAtMs }),
+          retentionDays: 365,
+        })),
+      );
+      const window = { fromMs: eightWeeksAgoMs - 1_000, toMs: eightWeeksAgoMs + 1_000 };
+
+      expect(await repository.findLatest({ tenantId, evaluationId, window })).toEqual([]);
+      const [latest] = await repository.findLatest({
+        tenantId,
+        evaluationId,
+        window: { ...window, toMs: eightWeeksAgoMs + 3 * DAY_MS },
+      });
+      expect(latest?.row.occurredAtMs).toBe(eightWeeksAgoMs + 2 * DAY_MS);
     });
   });
 });

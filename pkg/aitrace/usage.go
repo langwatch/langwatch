@@ -14,6 +14,9 @@ type Usage struct {
 	TotalTokens         int
 	CacheReadTokens     int // tokens read from the prompt cache (priced at the cache-read rate)
 	CacheCreationTokens int // tokens written to the prompt cache (priced at the cache-write rate)
+	// CacheReadAudioTokens is the portion of CacheReadTokens that was audio.
+	// A realtime model reads cached audio at a rate of its own.
+	CacheReadAudioTokens int
 	// CacheCreation1hTokens is the portion of CacheCreationTokens that bought
 	// an hour-long cache entry rather than a five-minute one. Anthropic bills
 	// the hour at twice the input rate against the five minutes' 1.25x, so a

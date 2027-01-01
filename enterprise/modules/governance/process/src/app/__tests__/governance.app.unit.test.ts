@@ -166,7 +166,7 @@ describe("GovernanceModule ingestion templates", () => {
     it("answers a project-key MCP session's list and get without the rules", async () => {
       const { app, template } = await withTemplate();
       const { server, tools } = recordingServer();
-      app.registerMcpTools({ server, projectId: PROJECT_ID, callerUserId: undefined });
+      await app.registerMcpTools({ server, projectId: PROJECT_ID, callerUserId: undefined });
 
       const listed = await tools.get("governance_ingestion_templates_list")!({});
       const got = await tools.get("governance_ingestion_templates_get")!({ id: template.id });

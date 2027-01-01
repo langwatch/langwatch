@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { REDACTION_MARKER_ENTITIES, SECRET_MARKER_ENTITY } from "../markers.ts";
+import {
+  NAMED_ID_MARKER_ENTITY,
+  REDACTION_MARKER_ENTITIES,
+  SECRET_MARKER_ENTITY,
+} from "../markers.ts";
 import {
   ESSENTIAL_PII_ENTITIES,
   NATIONAL_ID_PII_ENTITIES,
@@ -156,10 +160,13 @@ describe("given a redaction marker naming an identifier", () => {
   });
 
   /** @scenario "The two identifier lists say the same thing in both processes" */
-  it("names nothing the engines cannot produce, apart from the secrets marker", () => {
+  it("names nothing the engines cannot produce, apart from the secrets and named-identifier markers", () => {
     const detectable = new Set<string>([...ESSENTIAL_PII_ENTITIES, ...PRESIDIO_STRICT_ENTITIES]);
     const unexplained = [...REDACTION_MARKER_ENTITIES].filter(
-      (entity) => entity !== SECRET_MARKER_ENTITY && !detectable.has(entity),
+      (entity) =>
+        entity !== SECRET_MARKER_ENTITY &&
+        entity !== NAMED_ID_MARKER_ENTITY &&
+        !detectable.has(entity),
     );
     expect(unexplained).toEqual([]);
   });

@@ -91,11 +91,16 @@ describe("a tenant step", () => {
       runsAutomaticallyOnSelfHosted: true,
       enrolledAutomatically: true,
       migratedIsSteady: true,
+      reopensForNewProject: true,
       pauseWhileQueuedAbove: 2_000,
       migrateTenant: async () => ({ status: "migrated", report: {} }),
     });
 
-    expect(step).toMatchObject({ migratedIsSteady: true, pauseWhileQueuedAbove: 2_000 });
+    expect(step).toMatchObject({
+      migratedIsSteady: true,
+      reopensForNewProject: true,
+      pauseWhileQueuedAbove: 2_000,
+    });
   });
 
   it("refuses tenant pacing on any other kind, by type", () => {

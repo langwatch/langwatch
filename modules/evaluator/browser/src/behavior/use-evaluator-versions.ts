@@ -1,4 +1,5 @@
 import { evaluatorClient } from "@langwatch/evaluator-client";
+import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 import { explainHandledError } from "@langwatch/handled-error/presentation";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { useCallback, useMemo, useState } from "react";
@@ -66,6 +67,12 @@ export function useEvaluatorVersions(input: { projectId: string; evaluatorId: st
     isError: query.isError,
     isSaving,
     saveError,
+    /** The labels that saving the edits moves to PII detection from another judge. */
+    piiLabels: labels.filter(
+      (label) =>
+        !detectsPii({ versions, at: stored[label] }) &&
+        detectsPii({ versions, at: selections[label] }),
+    ),
     select: (label: string, version: number | null) =>
       setEdits((current) => ({ ...current, [label]: version })),
     addLabel: (label: string) => setExtraLabels((current) => [...current, label]),
@@ -76,6 +83,18 @@ export function useEvaluatorVersions(input: { projectId: string; evaluatorId: st
     },
     save,
   };
+}
+
+/** By the version a label points at; one without a version runs the latest. */
+function detectsPii({
+  versions,
+  at,
+}: {
+  versions: readonly { version: number; type: string; config: Record<string, unknown> }[];
+  at: number | null | undefined;
+}): boolean {
+  const row = at ? versions.find(({ version }) => version === at) : versions[0];
+  return row?.type === "evaluator" && row.config.evaluatorType === PII_DETECTION_EVALUATOR;
 }
 
 /** Moves each label whose version changed and removes each one cleared. */

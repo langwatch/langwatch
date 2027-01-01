@@ -1,6 +1,7 @@
 import type {
   AnalyticsApi,
   LangWatchQLCatalogueAccess,
+  LangWatchQLProtections,
   LangWatchQLStatementDescription,
 } from "@langwatch/analytics-contract";
 
@@ -45,9 +46,15 @@ export function createLangWatchQLService(
 
 /**
  * `describeLangWatchQLStatement` as the analytics app answers it, by the real validator over the
- * real catalogue for a caller who reads everything, for a peer that derives a plan from it.
+ * real catalogue for a caller who reads everything, for a peer that derives a plan from it. A
+ * project view narrows that for every statement but LangWatch's own.
  */
-export function realStatementDescriber(): Pick<AnalyticsApi, "describeLangWatchQLStatement"> {
+export function realStatementDescriber({
+  projectView = {},
+}: { projectView?: Partial<LangWatchQLProtections> } = {}): Pick<
+  AnalyticsApi,
+  "describeLangWatchQLStatement"
+> {
   const langWatchQL = createLangWatchQLService({ executor: null, database: "analytics" });
   const descriptions = LangWatchQLStatementDescriptionService.create();
   const protections = {
@@ -57,11 +64,16 @@ export function realStatementDescriber(): Pick<AnalyticsApi, "describeLangWatchQ
     catalogue: EVERY_CATALOGUE_PERMISSION,
   };
   return {
-    describeLangWatchQLStatement: async ({ projectId, sql }) =>
+    describeLangWatchQLStatement: async ({ projectId, sql, isSystemStatement }) =>
       descriptions.describe({
         sql,
         validate: ({ timeWindow }) =>
-          langWatchQL.validate({ projectId, protections, sql, timeWindow }),
+          langWatchQL.validate({
+            projectId,
+            protections: isSystemStatement ? protections : { ...protections, ...projectView },
+            sql,
+            timeWindow,
+          }),
       }) satisfies LangWatchQLStatementDescription,
   };
 }

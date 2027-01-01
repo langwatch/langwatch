@@ -23,6 +23,8 @@ export interface LangyMessagesResult {
    * null in the brief window between a send and the turn being accepted.
    */
   inFlightTurnId: string | null;
+  /** The conversation this read's data is its own for; null while loading or on a placeholder. */
+  readConversationId: string | null;
   /**
    * The backend-driven feedback cadence: should the panel ask "How did Langy
    * do?" under the latest answer? Computed server-side (conversation depth +
@@ -90,6 +92,7 @@ export function useLangyMessages(conversationId: string | null): LangyMessagesRe
     lastError: data?.lastError ?? null,
     isTurnInFlight: data?.isTurnInFlight ?? false,
     inFlightTurnId: data?.inFlightTurnId ?? null,
+    readConversationId: data && !query.isPlaceholderData ? conversationId : null,
     shouldAskFeedback: data?.shouldAskFeedback ?? false,
     eventCursor: data?.eventCursor ?? null,
     currentTurnId: data?.currentTurnId ?? null,

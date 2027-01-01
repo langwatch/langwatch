@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-12
 
-**Status:** Accepted
+**Status:** Accepted. Amended by [ADR-292](./292-no-evaluator-falls-back-to-langevals.md): the flag no longer decides where a judge runs.
 
 > One line: while a project has `release_online_evaluations_editor` on, an `llm_judge` engine is
 > judged in the evaluation module, whether an online evaluation, a guardrail, an evaluate API or SDK
@@ -54,7 +54,10 @@
    the evaluator's own prompt (with the category list, or the score range, or the pass/fail
    polarity framing ported from langevals); the user turn
    holds the mapped input, output and contexts read exactly as the langevals request reads them,
-   then the task. `{{name}}` is filled only in the user turn's task; a content field the prompt
+   then the task. `{{name}}` is filled only in the user turn's task. The system turn reads it as
+   "the name below" and says first that the user turn repeats the instructions with the content
+   filled in, because a model can judge the bare braces as the content. That text is the same on
+   every trace, so the system turn stays a prefix a provider can cache. A content field the prompt
    names is filled with its fitted text and not repeated as a section, so it is sent and counted
    once. The verdict tool is `{reasoning, result}`, `{reasoning, score}` or
    `{reasoning, label: enum}`.

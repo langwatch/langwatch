@@ -1,7 +1,7 @@
 /**
- * The errors our client libraries throw, each made by the library's own class or by the library
- * itself against a local server. This package depends on none of them, so each class is loaded
- * from the package that does. Every error holds `text` where the library puts what it sent or read.
+ * The errors our client libraries throw, with `text` where the library puts what it sent or read.
+ * Each is made by the library's own class, loaded from the package that depends on it, or by the
+ * library against a local server. `shapedLike` builds the ones whose class is not exported.
  */
 import { createServer as createHttpServer } from "node:http";
 import { createRequire } from "node:module";
@@ -24,6 +24,11 @@ function under({ from, path }: { from: NodeJS.Require; path: string[] }): Loaded
 const notification = loaderOf("modules/notification/process");
 const prisma = loaderOf("packages/prisma-client");
 const scenarioChild = loaderOf("apps/scenario-child");
+
+/** An error built by hand, with the fields the library gives its own. */
+function shapedLike(message: string, fields: Loaded): Error {
+  return Object.assign(new Error(message), fields);
+}
 
 /** Whatever a call throws or rejects with. */
 async function thrownBy(call: () => unknown): Promise<Error> {
@@ -119,16 +124,35 @@ async function fetchErrors(text: string): Promise<[string, Error][]> {
   ];
 }
 
+/** What Prisma's driver throws for Postgres, with the code Postgres gave. */
+function driverError(cause: Loaded): Error {
+  const { DriverAdapterError } = under({
+    from: prisma,
+    path: ["@prisma/adapter-pg", "@prisma/driver-adapter-utils"],
+  });
+  return new DriverAdapterError(cause);
+}
+
+/** What Prisma throws around its driver's error. */
+export function refusedByPostgres({ code, cause }: { code: string; cause: Loaded }): Error {
+  const { PrismaClientKnownRequestError } = prisma("@prisma/client/runtime/client") as Loaded;
+  return new PrismaClientKnownRequestError(`The query failed: ${cause.originalMessage}`, {
+    code,
+    clientVersion: "7.10.0",
+    meta: {
+      modelName: "Project",
+      target: ["projectId", "slug"],
+      driverAdapterError: driverError(cause),
+    },
+  });
+}
+
 function storeErrors(text: string): [string, Error][] {
   const { ClickHouseError } = loaderOf("packages/clickhouse-client")(
     "@clickhouse/client",
   ) as Loaded;
   const runtime = prisma("@prisma/client/runtime/client") as Loaded;
   const { DatabaseError } = prisma("pg") as Loaded;
-  const { DriverAdapterError } = under({
-    from: prisma,
-    path: ["@prisma/adapter-pg", "@prisma/driver-adapter-utils"],
-  });
   const sentence = `invalid input syntax for type uuid: "${text}"`;
   const clientVersion = "7.10.0";
   return [
@@ -146,9 +170,18 @@ function storeErrors(text: string): [string, Error][] {
     ],
     ["Prisma, an argument", new runtime.PrismaClientValidationError(sentence, { clientVersion })],
     ["Prisma, unknown", new runtime.PrismaClientUnknownRequestError(sentence, { clientVersion })],
+    ["Prisma, a panic", new runtime.PrismaClientRustPanicError(sentence, clientVersion)],
+    [
+      "Prisma's driver, a value out of range",
+      driverError({
+        originalCode: "22003",
+        originalMessage: `value "${text}" is out of range for type integer`,
+        kind: "ValueOutOfRange",
+      }),
+    ],
     [
       "Prisma's driver",
-      new DriverAdapterError({
+      driverError({
         kind: "postgres",
         code: "22P02",
         severity: "ERROR",
@@ -196,17 +229,14 @@ async function modelErrors(text: string): Promise<[string, Error][]> {
     ],
     [
       "OpenAI and Anthropic, in a stream",
-      Object.assign(new Error(text), {
+      shapedLike(text, {
         status: undefined,
         headers: new Headers({ "x-echo": text }),
         error: { message: text },
         type: "invalid_request_error",
       }),
     ],
-    [
-      "Google",
-      Object.assign(new Error(JSON.stringify({ error: text })), { name: "ApiError", status: 400 }),
-    ],
+    ["Google", shapedLike(JSON.stringify({ error: text }), { name: "ApiError", status: 400 })],
   ];
 }
 
@@ -236,7 +266,7 @@ function serviceErrors(text: string): [string, Error][] {
     ],
     [
       "PostHog",
-      Object.assign(new Error("HTTP error while fetching PostHog: status=400"), {
+      shapedLike("HTTP error while fetching PostHog: status=400", {
         name: "PostHogFetchHttpError",
         response: new Response(text, { status: 400 }),
       }),
@@ -254,13 +284,13 @@ function serviceErrors(text: string): [string, Error][] {
     ],
     [
       "node-fetch",
-      Object.assign(new Error(`request to https://example.test/${text} failed`), {
+      shapedLike(`request to https://example.test/${text} failed`, {
         name: "FetchError",
         type: "system",
         code: "ECONNRESET",
       }),
     ],
-    ["an MCP server", Object.assign(new Error(text), { name: "McpError", code: -32_602 })],
+    ["an MCP server", shapedLike(text, { name: "McpError", code: -32_602 })],
   ];
 }
 
@@ -281,11 +311,7 @@ export async function libraryErrors(text: string): Promise<[string, Error][]> {
 export function libraryErrorsAboutTheServer(): Error[] {
   const { ReplyError } = loaderOf("packages/redis-client")("ioredis") as Loaded;
   const { PrismaClientKnownRequestError } = prisma("@prisma/client/runtime/client") as Loaded;
-  const { DriverAdapterError } = under({
-    from: prisma,
-    path: ["@prisma/adapter-pg", "@prisma/driver-adapter-utils"],
-  });
-  const driverAdapterError = new DriverAdapterError({
+  const driverAdapterError = driverError({
     kind: "UniqueConstraintViolation",
     constraint: { fields: ["slug"] },
   });

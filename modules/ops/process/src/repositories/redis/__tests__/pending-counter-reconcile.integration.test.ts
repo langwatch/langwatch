@@ -340,7 +340,8 @@ describe.skipIf(!hasRedis)("QueueRedisRepository.reconcileTotalPending", () => {
       it("finds it in the keyspace, counts it, and adopts it", async () => {
         const indexKey = `${queueName}:gq:pending-groups`;
 
-        await redis.del(markerKey, indexKey);
+        // A run minutes ago scheduled the next sweep of this queue name, which would skip it here.
+        await redis.del(markerKey, indexKey, `${queueName}:gq:stats:pending-recon-sweep-due`);
 
         // Holding jobs, in neither the pending index nor any lifecycle index —
         // the state a group passes through while it moves between them.

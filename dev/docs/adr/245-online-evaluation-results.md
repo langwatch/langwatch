@@ -25,9 +25,12 @@
   An `audit` result is also never stored where results are read: it writes no row in
   `evaluation_runs`, `evaluation_analytics` or its rollup, and no outcome on the trace. More than
   thirty reads take results from `evaluation_runs`, so the rule is on the write, not on each read.
-- Whoever writes `audit` results first has to keep four rules:
+- Whoever writes `audit` results first has to keep five rules:
   - It ships one release after these guards, because an older worker stores, bills and alerts on
     an audit.
+  - An audit gets an evaluation id of its own, never the id of the result it judges again: the id is
+    the event's aggregate, and everything about one evaluation is found and erased by it. Its report
+    also has an idempotency key of its own, so an audit that breaks this rule replaces no event.
   - An audit is sent as one `reported` event, with no scheduled, started or attempt-failed event.
     Those carry no origin, so each of them would store a run, and the stuck-run sweep would end it
     as an ordinary error.

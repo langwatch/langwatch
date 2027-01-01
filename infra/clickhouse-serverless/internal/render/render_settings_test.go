@@ -95,6 +95,26 @@ func TestRenderAll_SettingDefaults(t *testing.T) {
 	}
 }
 
+// @scenario "Small parts are merged together before a large part is rewritten with them"
+func TestRenderAll_SmallPartsStayInTheirMerge(t *testing.T) {
+	const setting = "merge_selector_enable_heuristic_to_remove_small_parts_at_right"
+	const envVar = "MERGE_SELECTOR_ENABLE_HEURISTIC_TO_REMOVE_SMALL_PARTS_AT_RIGHT"
+
+	// Setenv puts the developer's own value back once the test ends.
+	t.Setenv(envVar, "")
+	if err := os.Unsetenv(envVar); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	renderInto(t, testInput(), dir)
+	assertValue(t, "merge_tree", section(t, readYAML(t, dir, "config.d/limits.yaml"), "merge_tree"), setting, 0)
+
+	t.Setenv(envVar, "1")
+	dir = t.TempDir()
+	renderInto(t, testInput(), dir)
+	assertValue(t, "merge_tree", section(t, readYAML(t, dir, "config.d/limits.yaml"), "merge_tree"), setting, 1)
+}
+
 // @scenario "Each server and profile setting follows its env var"
 func TestRenderAll_SettingEnvOverrides(t *testing.T) {
 	t.Setenv("MERGE_MAX_BLOCK_SIZE_BYTES", "268435456")
@@ -114,6 +134,33 @@ func TestRenderAll_SettingEnvOverrides(t *testing.T) {
 	limits := readYAML(t, dir, "config.d/limits.yaml")
 	assertValue(t, "limits", limits, "max_concurrent_select_queries", 40)
 	assertValue(t, "merge_tree", section(t, limits, "merge_tree"), "merge_max_block_size_bytes", 268435456)
+}
+
+// @scenario "A write waits at most 200 ms for its batch unless told otherwise"
+func TestRenderAll_AsyncInsertWait(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  string
+		want int
+	}{
+		{name: "default", want: 200},
+		{name: "follows its env var", env: "1000", want: 1000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv("ASYNC_INSERT_BUSY_TIMEOUT_MS", tc.env)
+			}
+			dir := t.TempDir()
+			renderInto(t, testInput(), dir)
+
+			profile := defaultProfile(t, dir)
+			assertValue(t, "default profile", profile, "async_insert_busy_timeout_ms", tc.want)
+			assertValue(t, "default profile", profile, "wait_for_async_insert", 1)
+			if _, ok := profile["async_insert_use_adaptive_busy_timeout"]; ok {
+				t.Error("default profile: the adaptive wait must stay at the ClickHouse default (on)")
+			}
+		})
+	}
 }
 
 // @scenario "Pool-entry thresholds follow an overridden background pool size"

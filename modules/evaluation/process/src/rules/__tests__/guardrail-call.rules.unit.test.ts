@@ -1,4 +1,6 @@
 /** @see modules/evaluation/specs/guardrail-api.feature */
+import { hasNoVerdict } from "@langwatch/evaluation-contract";
+import { readRetiredEvaluator } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,6 +8,7 @@ import {
   findMissingGuardrailVariables,
   guardrailBodyOf,
   guardrailDataOf,
+  readsStoredConversation,
 } from "../guardrail-call.rules.ts";
 
 const JUDGE = "langevals/llm_boolean";
@@ -81,6 +84,69 @@ describe("findMissingGuardrailVariables", () => {
   });
 });
 
+describe("readsStoredConversation", () => {
+  it.each([
+    [{ checkType: JUDGE, sent: {}, requiredFields: [] }, true],
+    [{ checkType: "code/evaluator_2", sent: {}, requiredFields: ["conversation"] }, true],
+    [{ checkType: "code/evaluator_2", sent: {}, requiredFields: ["reply"] }, false],
+    [{ checkType: "langevals/competitor_blocklist", sent: {}, requiredFields: [] }, false],
+    [{ checkType: JUDGE, sent: { conversation: "hi" }, requiredFields: [] }, false],
+  ])("answers for %j", (input, expected) => {
+    expect(readsStoredConversation(input)).toBe(expected);
+  });
+});
+
+describe("hasNoVerdict", () => {
+  it.each([
+    [{ passed: true }, false],
+    [{ passed: false }, false],
+    [{ passed: null, score: 0 }, false],
+    [{ passed: null, score: null, label: "complaint" }, false],
+    [{ passed: null, score: null, label: " " }, true],
+    [{ passed: null, score: null, label: null }, true],
+    [{}, true],
+  ])("answers for %j", (verdict, expected) => {
+    expect(hasNoVerdict({ status: "processed", ...verdict })).toBe(expected);
+  });
+});
+
+describe("a check the upgrade moved to a judge", () => {
+  const missingOf = (evaluatorType: string, sent: Record<string, unknown>) => {
+    const read = readRetiredEvaluator({ evaluatorType, settings: {} });
+    if (read.kind !== "retired") throw new Error(`${evaluatorType} is not in the table`);
+    const judge = read.judgeOn({ model: "acme/decisions", kind: "decision" });
+    return findMissingGuardrailVariables({
+      checkType: judge.evaluatorType,
+      sent,
+      requiredFields: [],
+      settings: judge.settings,
+    });
+  };
+
+  /** @scenario "A moved check needs only the texts it needed before" */
+  it.each([
+    ["azure/content_safety", { input: "hi" }],
+    ["azure/content_safety", { output: "hi" }],
+    ["openai/moderation", { input: "hi", output: "" }],
+    ["langevals/competitor_llm", { output: "hi" }],
+    ["langevals/competitor_llm_function_call", { input: "hi" }],
+    ["azure/prompt_injection", { input: "hi" }],
+    ["azure/prompt_injection", { input: "hi", contexts: [] }],
+  ])("runs %s on %j", (evaluatorType, sent) => {
+    expect(missingOf(evaluatorType, sent)).toEqual([]);
+  });
+
+  /** @scenario "A moved check needs only the texts it needed before" */
+  it.each([
+    ["azure/content_safety", {}],
+    ["openai/moderation", { input: " ", output: "" }],
+    ["langevals/competitor_llm", { order: "a value its prompt does not name" }],
+    ["azure/prompt_injection", { contexts: ["a document"] }],
+  ])("refuses %s on %j", (evaluatorType, sent) => {
+    expect(missingOf(evaluatorType, sent)).toEqual(["input"]);
+  });
+});
+
 describe("a guardrail's conversation", () => {
   const settings = { prompt: "Judge {{conversation}}" };
   const missing = (sent: Record<string, unknown>, checkType = JUDGE, requiredFields = [""]) =>
@@ -103,9 +169,6 @@ describe("a guardrail's conversation", () => {
           requiredFields: [],
           settings: { prompt: "Is the user happy?" },
         }),
-      ).toEqual(["conversation"]);
-      expect(
-        missing({ input: "hi", conversation }, "langevals/query_resolution", ["conversation"]),
       ).toEqual(["conversation"]);
     },
   );

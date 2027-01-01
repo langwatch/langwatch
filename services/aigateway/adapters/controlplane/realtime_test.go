@@ -47,7 +47,7 @@ func TestReserveCarriesHowTheSessionIsMetered(t *testing.T) {
 	t.Parallel()
 
 	cp, got := registryClient(t, http.StatusOK, `{}`)
-	err := cp.Reserve(context.Background(), domain.RealtimeReservation{
+	unreported, err := cp.Reserve(context.Background(), domain.RealtimeReservation{
 		SessionID: "req_1", ProjectID: "proj_1", OrganizationID: "org_1", VirtualKeyID: "vk_1",
 		ModelProviderID: "mp_1", Vendor: domain.RealtimeVendorElevenLabs,
 		Model: "eleven_multilingual_v2", RequestedModel: "eleven_multilingual_v2",
@@ -56,6 +56,7 @@ func TestReserveCarriesHowTheSessionIsMetered(t *testing.T) {
 		CredentialExpiresAt: time.UnixMilli(1790000900000),
 	})
 	require.NoError(t, err)
+	assert.Zero(t, unreported)
 
 	assert.Equal(t, "/api/internal/gateway/realtime-sessions", got.path)
 	assert.JSONEq(t, `{
@@ -70,14 +71,26 @@ func TestReserveLeavesUnknownMeteringOffTheWire(t *testing.T) {
 	t.Parallel()
 
 	cp, got := registryClient(t, http.StatusOK, `{}`)
-	require.NoError(t, cp.Reserve(context.Background(), domain.RealtimeReservation{
+	_, err := cp.Reserve(context.Background(), domain.RealtimeReservation{
 		SessionID: "req_1", Vendor: domain.RealtimeVendorOpenAI, Model: "gpt-realtime-2.1",
 		Kind: domain.RealtimeKindRealtime, Metering: domain.RealtimeMeteringClient,
-	}))
+	})
+	require.NoError(t, err)
 	assert.NotContains(t, got.body, "credential_expires_at",
 		"a zero would fail the control plane's positive-integer check")
 	assert.NotContains(t, got.body, "transcription_model")
 	assert.NotContains(t, got.body, "end_user_id")
+}
+
+// @scenario "A mint warns of the sessions a blocking budget has no usage for"
+func TestReserveReadsTheKeysUnreportedSessions(t *testing.T) {
+	t.Parallel()
+
+	cp, _ := registryClient(t, http.StatusOK,
+		`{"session_id":"req_1","status":"OPEN","unreported_sessions":{"count":31}}`)
+	unreported, err := cp.Reserve(context.Background(), domain.RealtimeReservation{SessionID: "req_1"})
+	require.NoError(t, err)
+	assert.Equal(t, 31, unreported)
 }
 
 // @scenario "An OpenAI mint books what metering needs"
@@ -110,7 +123,7 @@ func TestReportUsageSendsAKeyedReportAndReadsTheReceipt(t *testing.T) {
 		SessionID: "req_1", ProjectID: "proj_1", VirtualKeyID: "vk_1",
 		ReportKey: "resp_1", Source: domain.RealtimeMeteringClient,
 		Usage: &domain.Usage{
-			PromptTokens: 119, CacheReadTokens: 64, CompletionTokens: 30,
+			PromptTokens: 119, CacheReadTokens: 64, CacheReadAudioTokens: 9, CompletionTokens: 30,
 			InputAudioTokens: 13, OutputAudioTokens: 91,
 		},
 	})
@@ -118,7 +131,7 @@ func TestReportUsageSendsAKeyedReportAndReadsTheReceipt(t *testing.T) {
 
 	assert.Equal(t, "/api/internal/gateway/realtime-sessions/req_1/usage", got.path)
 	assert.JSONEq(t, `{"project_id":"proj_1","virtual_key_id":"vk_1","report_key":"resp_1","source":"client",
-	  "usage":{"input_tokens":55,"output_tokens":30,"cache_read_input_tokens":64,
+	  "usage":{"input_tokens":55,"output_tokens":30,"cache_read_input_tokens":64,"cache_read_audio_tokens":9,
 	    "input_audio_tokens":13,"output_audio_tokens":91,"audio_ms":0,"input_chars":0}}`, got.body)
 
 	assert.Equal(t, domain.RealtimeReportRecorded, receipt.Status)
@@ -142,7 +155,7 @@ func TestReportUsageCarriesDurationCharactersAndThePricingHint(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"project_id":"proj_1","virtual_key_id":"vk_1","report_key":"item_1",
 	  "priced_as":"transcription","model":"openai/gpt-transcribe","final":true,"duration_ms":42000,"source":"gateway",
-	  "usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,
+	  "usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_read_audio_tokens":0,
 	    "input_audio_tokens":0,"output_audio_tokens":0,"audio_ms":3200,"input_chars":123}}`, got.body)
 }
 

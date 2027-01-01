@@ -1,8 +1,9 @@
 import { createClient } from "@clickhouse/client";
 import { createLogger } from "@langwatch/observability";
 
+import { type BusyWait, busyRetryingClient } from "./busy-retry.ts";
 import { parseConnectionUrl } from "./goose.migration-runner.ts";
-import { spaceTtlMerges } from "./managed-server.ttl-merges.ts";
+import { setManagedTableSettings } from "./managed-server.table-settings.ts";
 
 const logger = createLogger("langwatch:clickhouse:ttl-reconciler");
 
@@ -495,6 +496,8 @@ interface ReconcileOptions {
   /** A managed service runs the server, so what its configuration cannot say is set per table. */
   managed?: boolean;
   verbose?: boolean;
+  /** How long each statement is sent again to a server with every query slot taken. */
+  busy?: BusyWait;
 }
 
 interface TableEngineInfo {
@@ -712,7 +715,10 @@ export async function reconcileTTL(options: ReconcileOptions = {}): Promise<void
   const coldStorageEnabled = options.coldStorageEnabled ?? false;
 
   const config = parseConnectionUrl(options);
-  const client = createClient({ url: config.databaseUrl });
+  const client = busyRetryingClient({
+    client: createClient({ url: config.databaseUrl }),
+    ...options.busy,
+  });
 
   try {
     // Fetch current engine metadata + storage policy for all managed tables
@@ -756,7 +762,7 @@ export async function reconcileTTL(options: ReconcileOptions = {}): Promise<void
       if (plan.kind === "skip") skippedCount++;
     }
 
-    if (options.managed) await spaceTtlMerges({ client, database: config.database });
+    if (options.managed) await setManagedTableSettings({ client, database: config.database });
 
     logger.info({ updated: updatedCount, skipped: skippedCount }, "TTL reconciliation complete");
   } finally {

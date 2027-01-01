@@ -15,6 +15,7 @@ import {
   defineEventingModule,
   definePipeline,
   type EventingSetup,
+  type RetentionPolicyResolver,
   type StateProjectionStore,
 } from "@langwatch/eventing";
 import {
@@ -56,6 +57,8 @@ function digestActivity(deps: {
   userWeeks: StateProjectionStore<UserWeekState>;
   source: Source;
   erasure: Pick<DigestUserErasureService, "forgetUser">;
+  /** Each project's retention, stamped on its weekly facts. */
+  retention: RetentionPolicyResolver;
 }) {
   const appendOptions = {
     coalesceMaxBatch: DIGEST_ACTIVITY_COALESCE_MAX_BATCH,
@@ -73,6 +76,7 @@ function digestActivity(deps: {
       aggregate: defineAggregate({ type: DIGEST_WEEK_AGGREGATE_TYPE }),
     })
       .withEvents([projectActivityRecordedEventSchema, userActivityRecordedEventSchema])
+      .withRetention(deps.retention)
       .withPostgresProjection(projectWeekProjection({ store: deps.projectWeeks }))
       .withPostgresProjection(userWeekProjection({ store: deps.userWeeks }))
       .withPeerSubscriber(

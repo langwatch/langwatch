@@ -25,7 +25,7 @@ import (
 
 func codexTestRouter(backendURL string, refresher domain.CodexTokenRefresher) *BifrostRouter {
 	return &BifrostRouter{
-		codexClient:     newCodexClient(),
+		codexClient:     newCodexClient(customerEndpointPolicy{}),
 		codexRefresher:  refresher,
 		codexBackendURL: backendURL,
 	}

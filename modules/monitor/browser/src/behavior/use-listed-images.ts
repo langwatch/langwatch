@@ -3,8 +3,8 @@
  * trace list keeps each trace's media on these two attributes.
  */
 import type { OnlineEvaluationTestWindow } from "@langwatch/evaluation-contract";
+import { quoteLiteral } from "@langwatch/monitor-contract/draft";
 
-import { quoteLiteral } from "../model/online-evaluation-query-words.ts";
 import { useOnlineEvaluationPreview } from "./use-online-evaluation-preview.ts";
 
 const IMAGE_CONDITION = ["input", "output"]

@@ -101,6 +101,12 @@ Feature: An Azure API gateway is called with the provider's own key
       And with several api-key headers saved, the last one is both the key and the one header sent
 
     @unit
+    Scenario: A gateway saved without a version gets the default one
+      Given an Azure provider that saved a gateway URL and no version
+      When the model call parameters are prepared, or the AI gateway's credential is built
+      Then they carry the api-version 2024-05-01-preview
+
+    @unit
     Scenario: A gateway URL saved on the provider is never paired with a deployment key
       Given the deployment environment holds an Azure OpenAI key
       And an Azure provider that saved a gateway URL, no key and no api-key header

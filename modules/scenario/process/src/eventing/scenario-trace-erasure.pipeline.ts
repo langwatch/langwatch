@@ -10,6 +10,7 @@ import {
   EventUtils,
   type EventingSetup,
   type Projection,
+  type RetentionPolicyResolver,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
 /**
@@ -193,8 +194,10 @@ export type ScenarioTraceErasurePipeline = StaticPipelineDefinition<
 
 export function buildScenarioTraceErasurePipeline({
   eraseMarkedTraces,
+  retention,
 }: {
   eraseMarkedTraces: (input: ScenarioMarkedTraceErasure) => Promise<void>;
+  retention: RetentionPolicyResolver;
 }): ScenarioTraceErasurePipeline {
   return definePipeline({
     name: SCENARIO_TRACE_ERASURE_PIPELINE_NAME,
@@ -205,6 +208,7 @@ export function buildScenarioTraceErasurePipeline({
       scenarioTraceRowsErasedEventSchema,
       scenarioTraceRowsEraseFailedEventSchema,
     ])
+    .withRetention(retention)
     .withCommand("recordTraceRowsErased", RecordScenarioTraceRowsErasedCommand)
     .withCommand("recordTraceRowsEraseFailed", RecordScenarioTraceRowsEraseFailedCommand)
     .withPeerSubscriber("eraseTraceRows", {

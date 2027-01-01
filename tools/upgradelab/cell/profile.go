@@ -50,7 +50,7 @@ var Profiles = map[string]Profile{
 	"self-hosted-free": {Shape: "sh-free", StopStart: true}, // the ADMIN_EMAILS-unset variant sets NoAdminEmails on it
 }
 
-// cloudBilling: main's SaaS runtime refuses to boot without a Stripe key; this one never reaches Stripe.
+// cloudBilling: main's SaaS runtime refuses to boot without a Stripe key; Stripe refuses this made-up one.
 var cloudBilling = map[string]string{"STRIPE_SECRET_KEY": "sk_test_upgradelab_never_sent"}
 
 // Tiers and shapes a cell accepts today; L (the cloud long tail) runs from a produce snapshot only; XL waits for lane L4.

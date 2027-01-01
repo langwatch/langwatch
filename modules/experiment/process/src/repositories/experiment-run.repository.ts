@@ -23,6 +23,15 @@ export abstract class ExperimentRunRepository {
     tenantId: string;
     cells: readonly ExperimentRunCell[];
   }): Promise<void>;
+  /**
+   * Waits until the rows of these runs (`experimentId:runId`) that this erasure replaces are
+   * deleted. Throws a wait while a delete still runs; returns where none was asked for.
+   */
+  abstract settleStateDeletes(input: {
+    tenantId: string;
+    runKeys: readonly string[];
+    erasureId: string;
+  }): Promise<void>;
   /** Deletes the target results of these traces; their runs keep every other item (ADR-217). */
   abstract eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
 

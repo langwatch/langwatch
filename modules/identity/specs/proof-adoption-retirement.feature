@@ -87,6 +87,12 @@ Feature: Identity retires the ways in a proof's adoption removed
     And it serves the vouching link or the new password, a confirmed person keeps everything, and a second run changes nothing
 
   @integration
+  Scenario: On Postgres a person's sign-in methods are read oldest first
+    Given a person identity has taken on, with an address, a password and a provider link
+    When two ways in attached at one moment before all of them are written last
+    Then identity reads all of them in the order they were attached, and those two by id
+
+  @integration
   Scenario: On Postgres an interrupted retirement leaves the account unconfirmed, and the retry finishes it
     Given an unconfirmed person identity has taken on, through identity's own ledger and fold on Postgres
     And a proof's adoption removed their provider link from the account rows and the retirement stopped before detaching it

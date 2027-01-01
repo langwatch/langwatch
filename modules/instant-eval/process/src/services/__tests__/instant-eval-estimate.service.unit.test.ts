@@ -316,6 +316,36 @@ describe("given a routed run's estimate", () => {
     );
   });
 
+  /** @scenario "A routed run on long texts has room for every row an LLM reads in full" */
+  it("leaves room for every row of a long-text run an LLM reads in full", async () => {
+    const readTokens = 74_500;
+    const rates = { usdPerMillionTokens: 0.15, usdPerMillionQuestions: 300 };
+    const routedSearchCall: InstantEvalRoutingRead["routedSearchCall"] = async ({ text }) => ({
+      outcome: "routed",
+      ceilingNanoUsd: HEADROOM_NANO_USD,
+      runCeiling: rates,
+      ...(text.length > 100_000 ? { judgedTokens: readTokens } : {}),
+    });
+
+    const result = await harness({
+      total: 1_000,
+      bytesPerText: 200_000,
+      routing: { routedSearchCall },
+    }).estimates.estimateRun({
+      caller: CALLER,
+      protections: PROTECTIONS,
+      accepted: ACCEPTED,
+      rowLimit: 10_000,
+      isRouted: true,
+    });
+
+    // One row on a high-effort LLM: its text at 0.15 USD per million, 500 output tokens at 0.60.
+    const rowNanoUsd = (readTokens * 0.15 + 500 * 0.6) * 1_000;
+    expect(result.routedCeilingNanoUsd).toBeGreaterThanOrEqual(1_000 * rowNanoUsd);
+    // At the classifier's cut the same run had room for under half of its rows.
+    expect(result.totalTokens * 0.15 * 1_000 + 1_000 * 300_000).toBeLessThan(500 * rowNanoUsd);
+  });
+
   /** @scenario "A run that is not routed is created exactly as before" */
   it("is the unrouted estimate when the leaf no longer routes, or no row matches", async () => {
     const plain = await harness({ total: 200 }).estimates.estimateRun({

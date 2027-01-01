@@ -31,9 +31,16 @@ describe("readHandledError docs links", () => {
      * bought safety by breaking every real docs link in production.
      */
     it("keeps a link on the canonical docs origin", () => {
-      expect(docsLink("https://docs.langwatch.ai/platform/data-retention")).toBe(
-        "https://docs.langwatch.ai/platform/data-retention",
+      expect(docsLink("https://langwatch.ai/docs/platform/data-retention")).toBe(
+        "https://langwatch.ai/docs/platform/data-retention",
       );
+    });
+
+    /** The canonical docs live under a path, so the rest of the site is not a docs link. */
+    it("refuses a page on the canonical origin outside /docs", () => {
+      expect(docsLink("https://langwatch.ai/pricing")).toBeUndefined();
+      expect(docsLink("https://langwatch.ai/docsevil")).toBeUndefined();
+      expect(docsLink("https://langwatch.ai/docs")).toBe("https://langwatch.ai/docs");
     });
   });
 });

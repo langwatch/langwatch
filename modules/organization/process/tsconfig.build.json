@@ -114,6 +114,9 @@
       "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
     },
     {
+      "path": "../../data-retention/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/config/tsconfig.build.json"
     },
     {

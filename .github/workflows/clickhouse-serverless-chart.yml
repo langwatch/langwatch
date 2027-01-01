@@ -11,6 +11,7 @@ on:
     paths:
       - "charts/clickhouse-serverless/**"
       - "charts/lib/**"
+      - ".github/workflows/clickhouse-serverless-chart.yml"
 
 permissions:
   contents: read
