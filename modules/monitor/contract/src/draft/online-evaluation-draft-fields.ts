@@ -25,6 +25,7 @@ import {
   TEMPLATE_DAILY_CAP_USD,
 } from "../index.ts";
 import { batchBoundingOf } from "./online-evaluation-batch.ts";
+import { AGENT_JUDGE_START_SAMPLE } from "./online-evaluation-draft-edits.ts";
 import {
   openedWhatOf,
   UNCHANGED,
@@ -283,6 +284,12 @@ export function openedDraftOf({
 }): EditorDraft {
   const what = openedWhatOf(query);
   const { judge = DEFAULT_JUDGE, followsDefaults, dailyCapUsd = TEMPLATE_DAILY_CAP_USD } = form;
+  const startsOnShare =
+    form.sample === undefined &&
+    !what.isSaved &&
+    !what.isBatch &&
+    judgeRunOf(judge).engine === "agent";
+  const filledSample = startsOnShare ? AGENT_JUDGE_START_SAMPLE : undefined;
   return {
     ...UNCHANGED,
     what,
@@ -291,8 +298,8 @@ export function openedDraftOf({
       judge: judgeSourceOf({ judge, level: variablesLevelOf(what), followsDefaults }),
       fittedTo: undefined,
       filledModel: undefined,
-      sample: form.sample ?? 1,
-      filledSample: undefined,
+      sample: form.sample ?? filledSample ?? 1,
+      filledSample,
       dailyCap: dailyCapUsd ? String(dailyCapUsd) : "",
       label: form.label,
       conditions: form.conditions ?? NO_CONDITIONS,

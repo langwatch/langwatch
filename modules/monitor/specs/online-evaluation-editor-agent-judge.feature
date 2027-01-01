@@ -52,6 +52,12 @@ Feature: The agent judge in the online evaluation editor
     Then the evaluation judges 2% of its matches
 
   @unit
+  Scenario: A new evaluation opened on a saved agent judge starts on a share of its matches
+    When the member starts a new evaluation from a saved agent judge
+    Then it opens on 2% of its matches
+    And a saved evaluation opens on the share it was saved with
+
+  @unit
   Scenario: Leaving Agent judge gives a new evaluation its share back
     Given a new evaluation that Agent judge moved to 2% of its matches
     When the member picks another way to judge

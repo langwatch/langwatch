@@ -112,6 +112,17 @@ describe("given Agent judge is picked", () => {
     expect(editJudge({ draft, shown, next, selection: SELECTION }).form.sample).toBe(0.02);
   });
 
+  /** @scenario "A new evaluation opened on a saved agent judge starts on a share of its matches" */
+  it("opens at 2% on an agent judge, and at every match on a saved evaluation or a batch", () => {
+    const judge = AGENT;
+    const draft = opened({ judge });
+
+    expect(draft.form.sample).toBe(0.02);
+    expect(picked(draft, "llm_judge").form.sample).toBe(1);
+    expect(opened({ judge, isSaved: true }).form.sample).toBe(1);
+    expect(opened({ judge, sample: 1 }).form.sample).toBe(1);
+  });
+
   /** @scenario "Leaving Agent judge gives a new evaluation its share back" */
   it("judges every match again once another engine is picked, unless a member set the share", () => {
     const agent = picked(opened());
@@ -128,7 +139,10 @@ describe("given Agent judge is picked", () => {
 
 describe("given an agent judge on every match", () => {
   const issuesOf = (draft: EditorDraft) => monitorDraftOf({ draft, variables: VARIABLES }).issues;
-  const uncapped = setDailyCap({ draft: opened({ judge: AGENT }), dailyCap: "" });
+  const uncapped = setDailyCap({
+    draft: opened({ judge: AGENT, sample: 1 }),
+    dailyCap: "",
+  });
 
   /** @scenario "An agent judge on every match needs a daily cap" */
   it("cannot be written without a daily cap, and can with one or on a share", () => {
@@ -158,7 +172,7 @@ describe("given an agent judge on every match", () => {
     const { config } = judgeWriteOf({ judge: AGENT, variables: VARIABLES });
     const saved = { id: "evaluator_1", name: "Truth", type: "evaluator" as const, config };
     const judge = { ...DEFAULT_JUDGE, engine: "specialised" as const, saved };
-    const draft = setDailyCap({ draft: opened({ judge }), dailyCap: "" });
+    const draft = setDailyCap({ draft: opened({ judge, sample: 1 }), dailyCap: "" });
 
     expect(issuesOf(draft)).toMatchObject([{ field: "dailyCapUsd" }]);
     expect(issuesOf(setDailyCap({ draft, dailyCap: "2" }))).toEqual([]);

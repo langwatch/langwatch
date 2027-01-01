@@ -134,7 +134,13 @@ function withFormBefore({ draft, open }: Undoing<EditorDraft>): EditorDraft {
     const key = FORM_KEY_BY_FIELD[field];
     return form ? [[key, form[key]]] : [];
   });
-  return withForm({ draft, change: Object.fromEntries(before) as Partial<FormDraft> });
+  // Whether the page or the member set the share goes back with it.
+  const share = open.sample?.from.form;
+  const form = { ...draft.form, filledSample: share?.filledSample };
+  return withForm({
+    draft: share ? { ...draft, form } : draft,
+    change: Object.fromEntries(before) as Partial<FormDraft>,
+  });
 }
 
 /**

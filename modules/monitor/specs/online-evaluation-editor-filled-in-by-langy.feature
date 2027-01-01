@@ -132,6 +132,14 @@ Feature: Langy fills in the online evaluation editor
     Then the query and the judge are as they were
 
   @unit
+  Scenario: Undo of the share leaves it the page's own, as it was before Langy
+    Given Agent judge moved a new evaluation to 2% of its matches
+    And Langy then changed the share
+    When the member undoes the share
+    Then it is 2% again
+    And another way to judge gives the evaluation every match back
+
+  @unit
   Scenario: Undo leaves a field the member changed after Langy
     Given Langy wrote the prompt and the model
     And the member then changed the prompt
