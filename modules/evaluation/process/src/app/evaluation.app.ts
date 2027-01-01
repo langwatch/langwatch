@@ -409,7 +409,10 @@ function verdictOf(
 
 /** The batch level: its clock and pipeline, and the windows the Results tab reads (ADR-261). */
 /** The judge a retired check runs as, and the checks whose service was never set up. */
-type RetiredJudges = Pick<EvaluationRetiredEvaluatorService, "askedModelOf" | "findTypesNotSetUp">;
+type RetiredJudges = Pick<
+  EvaluationRetiredEvaluatorService,
+  "askedModelOf" | "findTypesNotSetUp" | "judgesOf"
+>;
 
 type EvaluationBatchLevel = Readonly<{
   clock: EvaluationBatchClockService;

@@ -87,7 +87,7 @@ type OnlineEvaluationResultsDeps = Readonly<{
   /** Whether a stopped evaluation's budgets have room again. */
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
-  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "askedModelOf">;
+  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "askedModelOf" | "judgesOf">;
   now?: () => Instant;
   skipReasonsTimeoutMs?: number;
   lateTracesTimeoutMs?: number;

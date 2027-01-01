@@ -24,7 +24,7 @@ type OnlineEvaluationOpenStopsDeps = Readonly<{
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
   /** The model a live run asks the budgets for, a retired or moved check's included. */
-  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "askedModelOf">;
+  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "askedModelOf" | "judgesOf">;
   timeoutMs?: number | undefined;
 }>;
 
@@ -93,13 +93,16 @@ export class OnlineEvaluationOpenStopsService {
         recoveryDisabled: await isRecoveryOff,
       });
       const { evaluatorType, evaluatorVersion } = resolvedVersionOf(monitor);
-      const { model } = await this.deps.retiredJudges.askedModelOf({
+      const { retiredJudges } = this.deps;
+      const [retired] = await retiredJudges.judgesOf({ projectId, evaluatorType, settings });
+      const { model } = await retiredJudges.askedModelOf({
         projectId,
         evaluatorType,
         evaluatorId: monitor.evaluatorId,
         evaluatorVersion,
-        settings,
+        settings: retired ? { ...settings, ...retired.settings } : settings,
       });
+      if (retired && model === undefined) return undefined;
       const check = await this.deps.budgets.checkOnlineEvaluationBudget({
         projectId,
         onlineEvaluationId: monitor.id,

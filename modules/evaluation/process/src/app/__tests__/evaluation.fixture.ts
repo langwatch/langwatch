@@ -248,6 +248,7 @@ export function createEvaluationTestApp(
     repositories,
     budgets: MemoryProviderSpendChannel.create(),
     retiredJudges: {
+      judgesOf: async () => [],
       askedModelOf: async () => ({ model: "openai/gpt-5-mini" }),
       findTypesNotSetUp: async () => [],
     },
