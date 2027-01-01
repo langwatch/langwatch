@@ -84,19 +84,16 @@ export function cloudBilling(asked: { organizations: string[]; ranges: [number, 
     findActiveGrowthPlans: async () => [
       {
         organizationId: "org_globex",
-        plan: "tiered",
         startedAt: null,
         createdAt: ms("2026-02-01T00:00:00Z"),
       },
       {
         organizationId: ACME,
-        plan: "seat",
         startedAt: ms("2026-11-01T00:05:00Z"),
         createdAt: ms("2026-11-01T00:00:00Z"),
       },
       {
         organizationId: "org_initech",
-        plan: "seat",
         startedAt: ms("2026-11-10T00:00:00Z"),
         createdAt: ms("2026-11-10T00:00:00Z"),
       },

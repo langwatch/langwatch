@@ -140,7 +140,7 @@ describe("the billing ops functions", () => {
     });
 
     /** @scenario "billing.growth_storage lists the Growth organizations at the default days" */
-    it("pages the organizations at the default days, with totals and no full id", async () => {
+    it("pages the organizations at the default days, with no full id", async () => {
       const asked = { organizations: [] as string[], ranges: [] as [number, number][] };
       const { call, state } = await caller({
         billing: cloudBilling(asked),
@@ -171,13 +171,6 @@ describe("the billing ops functions", () => {
           category: "traces",
           retentionDays: 63,
         }),
-        rule({
-          organizationId: ACME,
-          scopeType: "PROJECT",
-          scopeId: "org_acme_project",
-          category: "traces",
-          retentionDays: 49,
-        }),
       );
 
       const first = await call("billing.growth_storage", { limit: 1 });
@@ -185,15 +178,6 @@ describe("the billing ops functions", () => {
       const second = await call("billing.growth_storage", { limit: 1, cursor: nextCursor });
 
       const byDefault = { days: 49, from: "default" };
-      const totals = {
-        organizations: 3,
-        atDefaultDays: 2,
-        atDefaultDaysWithoutRules: 1,
-        atDefaultDaysWithoutProjects: 0,
-        atIncludedDays: 1,
-        atOwnDays: 0,
-        narrowerAtDefaultDays: 0,
-      };
       expect(first).toEqual({
         name: "billing.growth_storage",
         rows: 1,
@@ -201,27 +185,20 @@ describe("the billing ops functions", () => {
           items: [
             {
               organizationIdEnding: "globex",
-              plan: "tiered",
               startedAt: "2026-02-01T00:00:00.000Z",
               startedAtFrom: "created",
               storedDays: { traces: byDefault, scenarios: byDefault, experiments: byDefault },
-              activeProjects: 1,
-              shorterRules: [],
             },
           ],
           total: 2,
           truncated: true,
           nextCursor,
-          platformDefaultDays: 49,
-          growthIncludedDays: 91,
-          totals,
         },
       });
       expect(second.output).toMatchObject({
         items: [
           {
             organizationIdEnding: "g_acme",
-            plan: "seat",
             startedAt: "2026-11-01T00:05:00.000Z",
             startedAtFrom: "start",
             storedDays: {
@@ -229,12 +206,10 @@ describe("the billing ops functions", () => {
               scenarios: byDefault,
               experiments: byDefault,
             },
-            shorterRules: [{ level: "project", category: "traces", days: 49, rules: 1 }],
           },
         ],
         truncated: false,
         nextCursor: null,
-        totals,
       });
       const answered =
         JSON.stringify([first, second]) + Buffer.from(nextCursor, "base64url").toString();

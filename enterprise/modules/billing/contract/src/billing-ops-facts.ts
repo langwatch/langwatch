@@ -56,10 +56,9 @@ export type BillingSubscriptionCount = Readonly<{
   organizations: number;
 }>;
 
-/** An organization's active Growth plan: the seat plan where it holds one, else the retired tiered one. */
+/** An organization's active Growth plan, seat or retired tiered. */
 export type BillingGrowthPlanFact = Readonly<{
   organizationId: string;
-  plan: "seat" | "tiered";
   /** When the subscription became active; null when the row holds no start, as one set by hand can. */
   startedAt: number | null;
   createdAt: number;

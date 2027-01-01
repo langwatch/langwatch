@@ -1,127 +1,83 @@
 /** @see modules/staff-access/specs/staff-access-functions-billing.feature */
-import { retentionCategories, type RetentionPolicy } from "@langwatch/data-retention-contract";
-import type { BillingGrowthPlanFact } from "@langwatch/enterprise-billing-contract";
+import {
+  type DataRetentionApi,
+  retentionCategories,
+  type RetentionPolicy,
+} from "@langwatch/data-retention-contract";
+import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { StaffAccessBillingGrowthStorageReadsService } from "../staff-access-billing-growth-storage-reads.service.ts";
 
 const AT = Date.parse("2026-12-01T00:00:00Z");
 
-/** An organization's own days per category (null: no rule), its narrower rules and projects. */
-type Organization = {
-  own?: readonly (number | null)[];
-  narrower?: readonly Pick<RetentionPolicy, "scopeType" | "category" | "retentionDays">[];
-  projects?: number;
+type Rule = Pick<RetentionPolicy, "scopeType" | "category" | "retentionDays">;
+
+const everyCategory = (retentionDays: number): Rule[] =>
+  retentionCategories.map((category) => ({ scopeType: "ORGANIZATION", category, retentionDays }));
+
+/** Each organization's rules, in the order the organizations started. */
+const fleet: Record<string, Rule[]> = {
+  org_norule: [],
+  org_rule49: everyCategory(49),
+  org_partly: [
+    { scopeType: "ORGANIZATION", category: "traces", retentionDays: 63 },
+    { scopeType: "ORGANIZATION", category: "experiments", retentionDays: 91 },
+    { scopeType: "PROJECT", category: "scenarios", retentionDays: 91 },
+  ],
+  org_all091: everyCategory(91),
+  org_forevr: everyCategory(0),
+  org_narrow: [...everyCategory(91), { scopeType: "TEAM", category: "traces", retentionDays: 49 }],
 };
 
-function readsOver(organizations: Record<string, Organization>) {
-  const plans = Object.keys(organizations).map((organizationId, index): BillingGrowthPlanFact => ({
-    organizationId,
-    plan: "seat",
-    startedAt: AT + index,
-    createdAt: AT,
-  }));
-  const rulesOf = (organizationId: string): RetentionPolicy[] => {
-    const { own = [], narrower = [] } = organizations[organizationId] ?? {};
-    const rules = [
-      ...retentionCategories.flatMap((category, index) => {
-        const retentionDays = own[index] ?? null;
-        return retentionDays === null
-          ? []
-          : [{ scopeType: "ORGANIZATION" as const, category, retentionDays }];
-      }),
-      ...narrower,
-    ];
-    return rules.map((rule, index) => ({
-      ...rule,
-      id: `${organizationId}_${index}`,
-      organizationId,
-      scopeId: rule.scopeType === "ORGANIZATION" ? organizationId : `scope_${index}`,
-      createdAt: new Date(AT),
-      updatedAt: new Date(AT),
-    }));
-  };
-  return StaffAccessBillingGrowthStorageReadsService.create({
-    billing: { findActiveGrowthPlans: async () => plans },
-    dataRetention: {
-      getPlatformDefaultRetentionDays: () => 49,
-      listOrganizationRules: async ({ organizationId }) => rulesOf(organizationId),
-    },
-    projects: {
-      findLiveNonGovernanceIdsByOrganization: async ({ organizationId }) =>
-        Array.from({ length: organizations[organizationId]?.projects ?? 1 }, (_, n) => `p${n}`),
-    },
-  });
-}
+const service = StaffAccessBillingGrowthStorageReadsService.create({
+  billing: createApiFixture<BillingApi>({
+    findActiveGrowthPlans: async () =>
+      Object.keys(fleet).map((organizationId, index) => ({
+        organizationId,
+        startedAt: AT + index,
+        createdAt: AT,
+      })),
+  }),
+  dataRetention: createApiFixture<DataRetentionApi>({
+    getPlatformDefaultRetentionDays: () => 49,
+    listOrganizationRules: async ({ organizationId }) =>
+      (fleet[organizationId] ?? []).map((rule, index) => ({
+        ...rule,
+        id: `${organizationId}_${index}`,
+        organizationId,
+        scopeId: `scope_${index}`,
+        createdAt: new Date(AT),
+        updatedAt: new Date(AT),
+      })),
+  }),
+});
 
-const fleet = {
-  org_noproj: { projects: 0 },
-  org_rule49: { own: [49, 49, 49], projects: 2 },
-  org_partly: {
-    own: [63, null, 49],
-    narrower: [
-      { scopeType: "TEAM", category: "traces", retentionDays: 91 },
-      { scopeType: "TEAM", category: "scenarios", retentionDays: 0 },
-      { scopeType: "PROJECT", category: "traces", retentionDays: 49 },
-      { scopeType: "PROJECT", category: "traces", retentionDays: 49 },
-      { scopeType: "TEAM", category: "traces", retentionDays: 63 },
-    ],
-  },
-  org_all091: { own: [91, 91, 91] },
-  org_own063: { own: [63, 63, 63] },
-  org_forevr: { own: [0, 0, 0] },
-  org_narrow: {
-    own: [91, 91, 91],
-    narrower: [{ scopeType: "PROJECT", category: "traces", retentionDays: 49 }],
-  },
-} satisfies Record<string, Organization>;
+const endingsOf = (page: Awaited<ReturnType<typeof service.growthStorage>>) =>
+  page.items.map((row) => row.organizationIdEnding);
 
 describe("given Growth organizations on the default, the included and their own days", () => {
   describe("when the function is read", () => {
-    /** @scenario "billing.growth_storage counts every Growth organization in one group" */
-    it("lists those with a category at the default days and counts the rest", async () => {
-      const page = await readsOver(fleet).growthStorage({ input: {} });
+    /** @scenario "billing.growth_storage reads the organization's own rules only" */
+    it("lists those with a category at the default days, by rule or without one", async () => {
+      const page = await service.growthStorage({ input: {} });
 
-      expect(page.items.map((row) => row.organizationIdEnding)).toEqual([
-        "noproj",
-        "rule49",
-        "partly",
-      ]);
-      expect(page.totals).toEqual({
-        organizations: 7,
-        atDefaultDays: 3,
-        atDefaultDaysWithoutRules: 1,
-        atDefaultDaysWithoutProjects: 1,
-        atIncludedDays: 2,
-        atOwnDays: 2,
-        narrowerAtDefaultDays: 1,
-      });
-      expect(page.items[2]).toMatchObject({
-        storedDays: {
-          traces: { days: 63, from: "rule" },
-          scenarios: { days: 49, from: "default" },
-          experiments: { days: 49, from: "rule" },
-        },
-        shorterRules: [
-          { level: "project", category: "traces", days: 49, rules: 2 },
-          { level: "team", category: "traces", days: 63, rules: 1 },
-        ],
+      expect(endingsOf(page)).toEqual(["norule", "rule49", "partly"]);
+      expect(page.items[2]?.storedDays).toEqual({
+        traces: { days: 63, from: "rule" },
+        scenarios: { days: 49, from: "default" },
+        experiments: { days: 91, from: "rule" },
       });
     });
   });
 
   describe("when every organization is asked for", () => {
     /** @scenario "billing.growth_storage lists every Growth organization when asked" */
-    it("lists all of them with the same totals", async () => {
-      const service = readsOver(fleet);
+    it("lists all of them", async () => {
+      const page = await service.growthStorage({ input: { includeAll: true } });
 
-      const [listed, all] = await Promise.all([
-        service.growthStorage({ input: {} }),
-        service.growthStorage({ input: { includeAll: true } }),
-      ]);
-
-      expect(all.items).toHaveLength(7);
-      expect(all.totals).toEqual(listed.totals);
+      expect(endingsOf(page)).toEqual(["norule", "rule49", "partly", "all091", "forevr", "narrow"]);
     });
   });
 });

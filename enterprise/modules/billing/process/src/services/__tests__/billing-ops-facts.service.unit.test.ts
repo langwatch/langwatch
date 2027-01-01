@@ -169,10 +169,10 @@ describe("billing ops facts", () => {
 
   describe("given organizations with active Growth subscriptions", () => {
     /** @scenario "billing.growth_storage counts an organization with two active Growth subscriptions once" */
-    it("answers each once, on its seat plan with the earliest start", async () => {
+    it("answers each once, with its earliest start", async () => {
       const { store, service } = compose();
       store.subscriptions.push(
-        row({ id: "tiered", plan: "GROWTH", startDate: at("2026-02-01T00:00:00Z") }),
+        row({ id: "tiered", plan: "GROWTH", startDate: at("2026-12-01T00:00:00Z") }),
         row({ id: "seat-late", startDate: at("2026-12-09T00:00:00Z") }),
         row({ id: "seat", startDate: at("2026-11-02T00:00:00Z") }),
         row({ id: "old", status: "CANCELLED", startDate: at("2025-01-01T00:00:00Z") }),
@@ -183,13 +183,11 @@ describe("billing ops facts", () => {
       await expect(service.findActiveGrowthPlans()).resolves.toEqual([
         {
           organizationId: "org-globex",
-          plan: "tiered",
           startedAt: null,
           createdAt: at("2026-11-01T00:00:00Z").epochMilliseconds,
         },
         {
           organizationId: "org-acme",
-          plan: "seat",
           startedAt: at("2026-11-02T00:00:00Z").epochMilliseconds,
           createdAt: at("2026-11-01T00:00:00Z").epochMilliseconds,
         },

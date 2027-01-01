@@ -7,7 +7,6 @@
  */
 
 import {
-  isGrowthSeatEventPlan,
   PlanTypes,
   STRIPE_PRICE_NAMES,
   type BillingFactPlan,
@@ -66,26 +65,21 @@ export function billingOrderOf<Row extends { status: string }>(newestFirst: read
   return newestFirst.toSorted((a, b) => rank(a) - rank(b));
 }
 
-/**
- * One Growth plan per organization from its active Growth rows: a seat plan before the tiered one
- * it replaces, then the earliest start, so a second row never counts the organization twice.
- */
+/** One per organization, its earliest start, so a second active row never counts it twice. */
 export function growthPlansOf(rows: readonly BillingSubscriptionRecord[]): BillingGrowthPlanFact[] {
   const plans = new Map<string, BillingGrowthPlanFact>();
   for (const row of rows) {
     const plan: BillingGrowthPlanFact = {
       organizationId: row.organizationId,
-      plan: isGrowthSeatEventPlan(row.plan) ? "seat" : "tiered",
       startedAt: row.startDate?.epochMilliseconds ?? null,
       createdAt: row.createdAt.epochMilliseconds,
     };
     const held = plans.get(plan.organizationId);
-    if (held === undefined || precedes(plan, held)) plans.set(plan.organizationId, plan);
+    if (held === undefined || startOf(plan) < startOf(held)) plans.set(plan.organizationId, plan);
   }
   return [...plans.values()];
 }
 
-function precedes(plan: BillingGrowthPlanFact, held: BillingGrowthPlanFact): boolean {
-  if (plan.plan !== held.plan) return plan.plan === "seat";
-  return (plan.startedAt ?? plan.createdAt) < (held.startedAt ?? held.createdAt);
+function startOf({ startedAt, createdAt }: BillingGrowthPlanFact): number {
+  return startedAt ?? createdAt;
 }
