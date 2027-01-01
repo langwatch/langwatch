@@ -98,6 +98,21 @@ Feature: Analytics timeseries service
       Then the text of every detail reads as redacted, as it does in the trace
       And the vote is listed
 
+    @unit
+    Scenario: An aggregate's feedback follows the rules of its member projects
+      Given an aggregate project without a data-privacy rule
+      And one of its member projects restricts a detail of an event to a group
+      When a reader outside that group lists the aggregate's feedback
+      Then the restricted detail is left out
+
+    @unit
+    Scenario: The most used documents follow the reader's data-privacy rules
+      Given a data-privacy rule restricts captured input, tool calls or the retrieved documents
+      When a reader outside its audience opens the most used documents
+      Then the text of each document reads as redacted
+      And its id does too, unless only captured input is restricted
+      And the usage counts are listed as before
+
     @integration
     Scenario: The feedback table shows the written comment
       Given a thumbs down that was sent with a comment

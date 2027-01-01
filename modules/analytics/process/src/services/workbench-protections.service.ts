@@ -112,6 +112,7 @@ export class WorkbenchProtectionsService {
     projectId: string;
     /** The read's proof: the policy is the strictest across it and `projectId` (ADR-177 d9). */
     authorization?: Authorization;
+    permission?: "analytics:view" | "cost:view";
   }): Promise<LangWatchQLProtections> {
     return this.memberProtections({ ...input, loaded: undefined });
   }
@@ -121,14 +122,15 @@ export class WorkbenchProtectionsService {
     userId: string;
     projectId: string;
     authorization?: Authorization;
+    permission?: "analytics:view" | "cost:view";
     loaded: Project | undefined;
     /** False for an access token, whose run records its look and whose catalogue is none. */
     recordsLook?: boolean;
   }): Promise<LangWatchQLProtections> {
     const { authz } = this.dependencies;
-    const { userId, projectId } = input;
+    const { userId, projectId, permission = "analytics:view" } = input;
     const policyProjectIds = input.authorization
-      ? [...new Set([projectId, ...projectIdsReadBy(input.authorization, "analytics:view")])]
+      ? [...new Set([projectId, ...projectIdsReadBy(input.authorization, permission)])]
       : [projectId];
     const scope = await this.projectScope(projectId);
     const askAt = (at: string) =>

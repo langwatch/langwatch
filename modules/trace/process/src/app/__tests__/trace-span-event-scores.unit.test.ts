@@ -48,11 +48,13 @@ const storedEvents = SpanStorageClickHouseRepository.create({
 });
 
 /** The event's attributes in the step's details, for a viewer these rules hide values from. */
-async function readAttributes(...patterns: string[]) {
-  const protections: Protections = {
+const readAttributes = (...patterns: string[]) =>
+  readAttributesUnder({
     ...openProtections,
     hiddenAttributes: patterns.map((pattern) => ({ pattern, visibleTo: "Admins" })),
-  };
+  });
+
+async function readAttributesUnder(protections: Protections) {
   const app = createTraceAppHarness({
     protections: createApiFixture<TraceViewerProtectionService>(
       { resolve: async () => protections },
@@ -111,5 +113,13 @@ describe("given a step with an event that holds scores", () => {
     ["event.details.comment", { ...captured, "event.details.comment": PLACEHOLDER }],
   ])("applies a rule on %s", async (pattern, expected) => {
     expect(await readAttributes(pattern)).toEqual(expected);
+  });
+
+  /** @scenario "A step's details hide the text of its events with captured input" */
+  it("keeps the scores and hides the details when captured input is restricted", async () => {
+    expect(await readAttributesUnder({ ...openProtections, canSeeCapturedInput: false })).toEqual({
+      ...captured,
+      "event.details.comment": "[REDACTED]",
+    });
   });
 });

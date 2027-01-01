@@ -60,14 +60,22 @@ const restricting = (patterns: readonly string[]): ResolvedDataPrivacy => ({
   customAttributes: patterns.map((pattern) => ({ pattern, ...PEOPLE })),
 });
 
+/** The policy of `project-1` read with its member `project-2`, which alone holds the rule. */
+const AGGREGATE = analyticsProof({
+  projectId: "project-1",
+  userId: "user-1",
+  permission: "cost:view",
+  shared: [{ projectId: "project-2", from: 0 }],
+});
+
 const restrictingContent = (category: "input" | "tools"): ResolvedDataPrivacy => ({
   ...PLATFORM_DEFAULT_DATA_PRIVACY,
   categories: { ...PLATFORM_DEFAULT_DATA_PRIVACY.categories, [category]: PEOPLE },
 });
 
-async function appUnder(policy: ResolvedDataPrivacy) {
+async function appUnder(policy: ResolvedDataPrivacy, memberPolicy = policy, row: object = STORED) {
   const clickhouse = createApiFixture<ClickHouseQueryClient>({
-    query: async () => ({ rows: [STORED] as never[] }),
+    query: async () => ({ rows: [row] as never[] }),
   });
   return AnalyticsModule.create({
     dependencies: {
@@ -75,7 +83,8 @@ async function appUnder(policy: ResolvedDataPrivacy) {
       authz: authzGranting({ grants: () => true }).authz,
       dataPrivacy: createApiFixture<DataPrivacyApi>({
         getResolvedForProject: async () => policy,
-        getResolvedForProjects: async () => policy,
+        getResolvedForProjects: async ({ projectIds }) =>
+          projectIds.includes("project-2") ? memberPolicy : policy,
       }),
       projects: createApiFixture<ProjectApi>(),
       plans: createApiFixture<EntitlementApi>(),
@@ -109,15 +118,19 @@ async function appUnder(policy: ResolvedDataPrivacy) {
 }
 
 /** The one stored feedback as the read answers it under a policy. */
-type Listed = (policy: ResolvedDataPrivacy, authorization?: Authorization) => Promise<unknown>;
+type Listed = (
+  policy: ResolvedDataPrivacy,
+  authorization?: Authorization,
+  memberPolicy?: ResolvedDataPrivacy,
+) => Promise<unknown>;
 
-const listed: Listed = async (policy, authorization = MEMBER) => {
-  const app = await appUnder(policy);
+const listed: Listed = async (policy, authorization = MEMBER, memberPolicy = policy) => {
+  const app = await appUnder(policy, memberPolicy);
   return (await app.getFeedbacks(INPUT, { authorization })).events[0];
 };
 
-const paged: Listed = async (policy, authorization = MEMBER) => {
-  const app = await appUnder(policy);
+const paged: Listed = async (policy, authorization = MEMBER, memberPolicy = policy) => {
+  const app = await appUnder(policy, memberPolicy);
   return (await app.getFeedbacksPage(INPUT, { authorization })).events[0];
 };
 
@@ -165,6 +178,15 @@ describe.each([
     });
   });
 
+  /** @scenario "An aggregate's feedback follows the rules of its member projects" */
+  it("applies a member project's rule when the aggregate has none", async () => {
+    const memberRule = restricting(["event.details.feedback"]);
+
+    expect(await read(restricting([]), AGGREGATE, memberRule)).toMatchObject({
+      event_details: [TYPE, CHANNEL],
+    });
+  });
+
   /** @scenario "Feedback follows the reader's content rules" */
   it.each(["input", "tools"] as const)(
     "keeps the vote and hides the details when captured %s is restricted",
@@ -178,4 +200,44 @@ describe.each([
       });
     },
   );
+});
+
+const DOCUMENT = { documentId: "doc-1", count: "3", trace_id: "trace-1", content: "opening hours" };
+
+/** The one used document as the read answers it under a policy. */
+const topDocument = async (
+  policy: ResolvedDataPrivacy,
+  authorization = MEMBER,
+  memberPolicy = policy,
+) => {
+  const app = await appUnder(policy, memberPolicy, { ...DOCUMENT, total: "7" });
+  return app.getTopUsedDocuments(INPUT, { authorization });
+};
+
+describe("given the most used documents", () => {
+  const shown = { documentId: "doc-1", count: 3, traceId: "trace-1", content: "opening hours" };
+  const withoutText = { ...shown, content: "[REDACTED]" };
+  const hidden = { ...withoutText, documentId: "[REDACTED]" };
+  const only = (document: object) => ({ topDocuments: [document], totalUniqueDocuments: 7 });
+
+  /** @scenario "The most used documents follow the reader's data-privacy rules" */
+  it("lists the document as stored when no rule names it", async () => {
+    expect(await topDocument(restricting(["acme.*"]))).toEqual(only(shown));
+  });
+
+  /** @scenario "The most used documents follow the reader's data-privacy rules" */
+  it.each([
+    ["captured input", restrictingContent("input"), withoutText],
+    ["tool calls", restrictingContent("tools"), hidden],
+    ["the attribute that holds them", restricting(["langwatch.rag.*"]), hidden],
+  ])("keeps the usage count when %s is restricted", async (_name, policy, expected) => {
+    expect(await topDocument(policy)).toEqual(only(expected));
+  });
+
+  /** @scenario "The most used documents follow the reader's data-privacy rules" */
+  it("applies a member project's rule when the aggregate has none", async () => {
+    expect(await topDocument(restricting([]), AGGREGATE, restrictingContent("tools"))).toEqual(
+      only(hidden),
+    );
+  });
 });

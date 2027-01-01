@@ -61,8 +61,8 @@ export const DocumentsCountsTable = ({ params }: { params?: TopUsedDocumentsPara
             />
           )}
 
-          {documents.data?.topDocuments.map((doc) => (
-            <ListTable.Row key={doc.documentId}>
+          {documents.data?.topDocuments.map((doc, index) => (
+            <ListTable.Row key={index}>
               <ListTable.Cell>
                 <Tooltip content={doc.documentId}>
                   <Text lineClamp={1} wordBreak="break-all" display="block">

@@ -16,6 +16,9 @@ const EVALUATION_EVENT_NAMES: ReadonlySet<string> = new Set([
   OTEL_EVALUATION_RESULT_EVENT_NAME,
 ]);
 
+/** Whether an event of this name records an evaluation result. */
+export const isEvaluationEvent = (name: string): boolean => EVALUATION_EVENT_NAMES.has(name);
+
 const REDACTED = "[REDACTED]";
 
 /** Payload fields stating a fact about the result; any other field can quote content. */

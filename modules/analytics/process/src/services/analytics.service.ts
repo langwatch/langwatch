@@ -47,6 +47,7 @@ import type {
 } from "../repositories/analytics.repository.ts";
 import { type FeedbackProtections, feedbackVisibleTo } from "../rules/feedback-visibility.rules.ts";
 import { timeseriesReadsSpanType } from "../rules/span-type-reads.rules.ts";
+import { topDocumentsVisibleTo } from "../rules/top-document-visibility.rules.ts";
 import {
   AnalyticsAnswerCacheService,
   type AnalyticsAnswers,
@@ -90,6 +91,8 @@ function refuseForeignFeedbacksCursor(): never {
 type ProtectionsFor = (input: {
   projectId: string;
   authorization: Authorization;
+  /** What the read was let in by: it names the projects whose rules apply. */
+  permission: "cost:view";
 }) => Promise<FeedbackProtections>;
 
 type AnalyticsServiceDeps = {
@@ -327,7 +330,7 @@ export class AnalyticsService {
     return context.with(activeContext, async () => {
       try {
         const [protections, result] = await Promise.all([
-          this.protectionsFor(parsed),
+          this.protectionsFor({ ...parsed, permission: "cost:view" }),
           this.repository.findFeedbackEvents(parsed),
         ]);
         span.setAttribute("event.count", result.events.length);
@@ -369,7 +372,11 @@ export class AnalyticsService {
       try {
         const floorField = await this.floorFieldFor(filtersReadSpanType(input.filters));
         const [protections, read] = await Promise.all([
-          this.protectionsFor({ projectId: input.projectId, authorization }),
+          this.protectionsFor({
+            projectId: input.projectId,
+            authorization,
+            permission: "cost:view",
+          }),
           this.repository.findFeedbackEventsPage({
             authorization,
             projectId: input.projectId,
@@ -417,15 +424,18 @@ export class AnalyticsService {
 
     return context.with(activeContext, async () => {
       try {
-        const result = await this.tenantQueue.run({
-          authorization: parsed.authorization,
-          permission: "cost:view",
-          projectId: parsed.projectId,
-          task: () => this.repository.findTopDocuments(parsed),
-        });
+        const [protections, result] = await Promise.all([
+          this.protectionsFor({ ...parsed, permission: "cost:view" }),
+          this.tenantQueue.run({
+            authorization: parsed.authorization,
+            permission: "cost:view",
+            projectId: parsed.projectId,
+            task: () => this.repository.findTopDocuments(parsed),
+          }),
+        ]);
         span.setAttribute("document.count", result.topDocuments.length);
 
-        return result;
+        return topDocumentsVisibleTo({ result, protections });
       } catch (error) {
         span.recordException(error instanceof Error ? error : String(error));
         span.setStatus({ code: SpanStatusCode.ERROR });

@@ -735,9 +735,14 @@ export class AnalyticsModule
       repository: setup.repositories.analytics,
       evaluationRepository,
       authz: setup.dependencies.authz,
-      protectionsFor: ({ projectId, authorization }) =>
+      protectionsFor: ({ projectId, authorization, permission }) =>
         authorization.principal.type === "user"
-          ? app.resolveProtections({ userId: authorization.principal.id, projectId, authorization })
+          ? app.resolveProtections({
+              userId: authorization.principal.id,
+              projectId,
+              authorization,
+              permission,
+            })
           : app.resolveProjectProtections({ projectId }),
       tenantLimiter: new InProcessTenantStatementLimiter({
         maxConcurrent: setup.config.tenantAnalyticsConcurrency,
@@ -1721,11 +1726,13 @@ export class AnalyticsModule
     userId: string;
     projectId: string;
     authorization?: Authorization;
+    permission?: "analytics:view" | "cost:view";
   }): Promise<LangWatchQLProtections> {
     return this.#protections.resolveMemberProtections({
       userId: input.userId,
       projectId: input.projectId,
       ...(input.authorization ? { authorization: input.authorization } : {}),
+      ...(input.permission ? { permission: input.permission } : {}),
     });
   }
 
