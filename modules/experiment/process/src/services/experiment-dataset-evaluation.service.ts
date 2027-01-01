@@ -15,10 +15,11 @@ import {
   type EvaluationDispatchData,
   type EvaluatorIncludingCustom,
 } from "@langwatch/evaluation-contract";
-import type {
-  EvaluationResult,
-  EvaluatorTypes,
-  SingleEvaluationResult,
+import {
+  type EvaluationResult,
+  type EvaluatorTypes,
+  isLlmJudgeEvaluator,
+  type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type {
   DatasetEvaluationInput,
@@ -99,6 +100,9 @@ export class ExperimentDatasetEvaluationService {
         data,
         evaluatorType: checkType,
         settings: (monitor?.parameters as Record<string, unknown> | undefined) ?? {},
+        ...(monitor?.evaluatorId && isLlmJudgeEvaluator(checkType)
+          ? { evaluatorId: monitor.evaluatorId, evaluatorVersion: monitor.evaluatorVersion }
+          : {}),
         verdictEngine: monitor?.verdictEngine ?? null,
       }),
     );

@@ -6,6 +6,7 @@ import {
   type DecisionModelResolution,
   EvaluatorConfigError,
   type ModelProviderApi,
+  type ModelProviderExecution,
   ModelNotConfiguredError,
 } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -17,7 +18,7 @@ import { EvaluatorEngineMoveService } from "../evaluator-engine-move.service.ts"
 
 export const projectId = "project-1";
 export const organizationId = "organization-1";
-export const PROJECT_MODEL = "openai/gpt-5-mini";
+export const PROJECT_MODEL = "openai/gpt-6-luna";
 
 /** One move service over the memory twin, with the install answers a test may change. */
 export function setup({
@@ -31,6 +32,8 @@ export function setup({
   isOpenAiKeySet = false,
   projectModel = PROJECT_MODEL,
   projectModelRuns = true,
+  callable = [],
+  providers = {},
 }: {
   isSaas?: boolean;
   flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
@@ -48,6 +51,10 @@ export function setup({
   projectModel?: string | null;
   /** Whether a provider that is on can run that model. */
   projectModelRuns?: boolean;
+  /** The other models the project's providers run. */
+  callable?: string[];
+  /** The project's provider rows besides its Azure Safety one. */
+  providers?: Record<string, ModelProviderExecution>;
 } = {}) {
   const repository = MemoryEvaluatorRepository.create();
   const install: {
@@ -67,7 +74,7 @@ export function setup({
       resolveDecisionModel: async () => column,
       listDecisionModelsForProject: async () =>
         decisionModels.map((value) => ({ value, label: value })),
-      getExecutionProviders: async () => executionProviders({ azureSafety }),
+      getExecutionProviders: async () => ({ ...providers, ...executionProviders({ azureSafety }) }),
       resolveModelForFeature: async ({ projectId: askedFor, featureKey }) => {
         const role = "DEFAULT" as const;
         const displayName = "New evaluator model";
@@ -87,7 +94,8 @@ export function setup({
         };
       },
       assertEvaluatorModelEnabled: async ({ model }) => {
-        if (install.projectModelRuns) return;
+        const isNormalServed = model === install.projectModel && install.projectModelRuns;
+        if (isNormalServed || callable.includes(model)) return;
         throw new EvaluatorConfigError(`Provider ${model.split("/")[0]} is not enabled`);
       },
     }),

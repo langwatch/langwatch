@@ -228,7 +228,7 @@ export function JudgeTestPanel({
   ];
   const source = known.includes(picked) ? picked : TRACES_SOURCE;
   const rowEdits = held.rowsOf(source);
-  const draft = judgeTestDraftOf(write);
+  const draft = judgeTestDraftOf({ write, evaluatorId });
   const reading = verdictReadingOf(judge);
   const readsFiles = isLlmJudgeEvaluator(draft.evaluatorType);
   const isRunnable = (row: JudgeTestRow) => isRunnableRow({ row, variables, readsFiles });

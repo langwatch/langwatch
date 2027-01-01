@@ -320,6 +320,7 @@ function useEditorTest({
     mappings: form.ownInputs?.mappings,
     preconditions,
     workflowId: picked?.workflowId ?? undefined,
+    evaluatorId,
     examplesOf: evaluatorId && isTaught ? { evaluatorId, label: form.label } : undefined,
   };
   // Examples changed and not saved yet are the draft's own, so the test reads those.

@@ -3,21 +3,14 @@ Feature: Docs structure check
   I want CI to fail when a page becomes unreachable, a redirect dead-ends, or the docs name a release we no longer ship
   So that the published site cannot quietly drift away from the repository
 
-  # Why this exists rather than leaning on the Mintlify CLI.
-  #
-  # `mint validate` builds the site and `mint broken-links` follows links, but a
-  # page that no longer appears in any navigation group still builds, and
-  # Mintlify still serves it at its URL. An unreferenced page is therefore not a
-  # dead file — it is a live page nobody is maintaining, and nothing upstream
-  # reports one. Three internal engineering notes were published that way.
-  #
-  # `mint broken-links --check-redirects` checks that a redirect destination
-  # resolves, which leaves the case where the destination is itself another
-  # redirect's source. Mintlify does not follow two hops, so the reader stops on
-  # the intermediate path.
+  # The docs site build (docs-site.yml) fails on a link that reaches no page, a
+  # redirect chain and an invalid OpenAPI document (apps/docs/specs/links.feature).
+  # A page in no navigation group still builds and is still served at its URL: a
+  # live page that no one maintains. This check reports it from the sources alone,
+  # with no build.
   Background:
     Given docscheck reads docs.json, the pages on disk, and the chart's appVersion
-    And Mintlify serves every page file whether or not the navigation references it
+    And the site serves every page file whether or not the navigation references it
 
   @unit
   Scenario: Site implementation files are excluded from content scanning

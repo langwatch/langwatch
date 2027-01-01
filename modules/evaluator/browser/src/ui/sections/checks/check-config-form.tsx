@@ -62,7 +62,7 @@ import { PreconditionsField } from "../../elements/checks/preconditions-field.ts
 import DynamicZodForm from "./dynamic-zod-form.tsx";
 import { EvaluationManualIntegration } from "./evaluation-manual-integration.tsx";
 import { EvaluatorSelection } from "./evaluator-selection.tsx";
-import { TryItOut } from "./try-it-out.tsx";
+import { type SavedEvaluatorRun, TryItOut } from "./try-it-out.tsx";
 
 export interface CheckConfigFormData {
   name: string;
@@ -77,6 +77,7 @@ export interface CheckConfigFormData {
 
 interface CheckConfigFormProps {
   checkId?: string;
+  savedEvaluator?: SavedEvaluatorRun | undefined;
   defaultValues?: Partial<CheckConfigFormData>;
   onSubmit: (data: CheckConfigFormData) => Promise<void>;
   loading: boolean;
@@ -84,6 +85,7 @@ interface CheckConfigFormProps {
 
 export default function CheckConfigForm({
   checkId,
+  savedEvaluator,
   defaultValues,
   onSubmit,
   loading,
@@ -256,7 +258,7 @@ export default function CheckConfigForm({
             />
 
             <SaveBar storeSettingsOnCode={storeSettingsOnCode} loading={loading} />
-            <TryItOut form={form} />
+            <TryItOut form={form} savedEvaluator={savedEvaluator} />
           </VStack>
         )}
       </form>

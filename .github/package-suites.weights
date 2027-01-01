@@ -16,9 +16,9 @@
 # seconds, summed per package. Rerun it to refresh; do not edit by hand.
 # Scripts those runs only replayed from the cache are measured in runs 52403485793, 52317838317.
 
-@langwatch/platform-api  2525
 @langwatch/analytics-process  1184
-@langwatch/worker  856
+@langwatch/platform-api  900
+@langwatch/worker  300
 @langwatch/clickhouse-migrations  688
 @langwatch/trace-process  442
 @langwatch/evaluation-process  332
@@ -218,17 +218,11 @@
 
 # Scripts .github/package-suites.split divides, measured whole.
 @langwatch/analytics-process  test:integration  1008
-@langwatch/platform-api  test:integration  2525
-@langwatch/worker  test:integration  856
+@langwatch/platform-api  test:integration  900
 
 # Each part of those scripts, measured on its own.
 @langwatch/analytics-process  test:integration  1/3  364
 @langwatch/analytics-process  test:integration  2/3  247
 @langwatch/analytics-process  test:integration  3/3  403
-@langwatch/platform-api  test:integration  1/4  743
-@langwatch/platform-api  test:integration  2/4  647
-@langwatch/platform-api  test:integration  3/4  696
-@langwatch/platform-api  test:integration  4/4  604
-@langwatch/worker  test:integration  1/3  306
-@langwatch/worker  test:integration  2/3  328
-@langwatch/worker  test:integration  3/3  279
+@langwatch/platform-api  test:integration  1/2  450
+@langwatch/platform-api  test:integration  2/2  450

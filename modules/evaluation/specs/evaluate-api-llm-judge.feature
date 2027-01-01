@@ -124,7 +124,7 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     When a pass/fail, a score and a category judge are each called over the evaluate API
     Then each response holds the score, passed, label, details and cost, the empty ones as null
     And no token count reaches the caller
-    But with the flag on a category judge that answers only a label does not pass as a guardrail
+    And a category judge with no failing categories passes as a guardrail
 
   @unit
   Scenario: A judge call that names no model runs on the catalogue's model

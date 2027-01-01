@@ -88,9 +88,9 @@ forms then read `spans` itself. The test now runs both on `spans__floor`.
 
 In one local run, the gathered form was run 3 times per query (6 runs) and stopped at the memory
 limit every time; this form was run 5 times per query (10 runs) and answered every time. The test
-now runs both forms 5 times per query, and its printed table carries each run's numbers. The median
-ratio is 0.63, a run stopped at the memory limit
-counted at the cap. Each part run alone under the same cap, 3 runs each:
+runs this form 3 times per query and the gathered form once, since peaks repeat within a few percent,
+and its printed table carries each run's numbers. The median ratio is 0.63, a run stopped at the
+memory limit counted at the cap. Each part run alone under the same cap, 3 runs each:
 
 | Part                                       | Peak        |
 | ------------------------------------------ | ----------- |
@@ -113,7 +113,7 @@ production's 1 GB cap. At 256 MiB both spend forms stopped at the limit after 1.
 read, and the first-row grouping spills only at half the cap, so the part both forms share filled
 the cap before main's distinct states were built. Seed: 2.5M traces in each 30-day period, each
 sharing a conversation with its counterpart in the other but every tenth. Main's form, frozen in
-`stock-widget-queries.spend-checks-baseline.json`, and this form run 5 times each: see the test's
+`stock-widget-queries.spend-checks-baseline.json`, runs once and this form 3 times: see the test's
 printed table in CI for each run's peak and ending. It asserts this form answers every run and
 its median is at most 0.85 of main's, a run main stopped at the memory limit counted at the cap.
 `lwql-stock-widgets-spend-checks-row-equality.integration.test.ts` proves both forms return the

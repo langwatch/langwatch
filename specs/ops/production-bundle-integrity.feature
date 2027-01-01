@@ -10,7 +10,8 @@ Feature: Production bundle integrity
   # constructor" when a lazy chunk's top-level code runs (server-only code such
   # as `new AsyncLocalStorage()` leaking into a client chunk). The boot smoke
   # test (scripts/smoke-boot.mjs) loads the built bundle in a headless browser
-  # to catch both.
+  # to catch both. It runs on every push to main; on a pull request the
+  # end-to-end suite (e2e-ci.yml) builds the same bundle and loads the app in Chrome.
 
   Scenario: The built app mounts
     Given the production bundle is built and served

@@ -272,6 +272,9 @@ export class EvaluationDraftBacktestService {
           ...(draft.evaluatorVersion === undefined
             ? {}
             : { evaluatorVersion: draft.evaluatorVersion }),
+          ...(draft.evaluatorId !== undefined && isLlmJudgeEvaluator(draft.evaluatorType)
+            ? { evaluatorId: draft.evaluatorId }
+            : {}),
           ...(draft.code === undefined ? {} : { unsavedCode: draft.code }),
           ...(traceMedia === undefined ? {} : { traceMedia }),
           signal,
