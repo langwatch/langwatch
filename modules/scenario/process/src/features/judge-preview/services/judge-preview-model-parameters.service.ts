@@ -32,7 +32,7 @@ export class JudgePreviewModelParametersService {
     private readonly langwatchEndpoint: string,
   ) {}
 
-  /** Asked once per run, so a run that started keeps its answer. */
+  /** Asked once per run, so a run that started keeps the trace it sends. */
   isFullTraceOn(input: { projectId: string }): Promise<boolean> {
     return this.availability.isFullTraceOn(input);
   }

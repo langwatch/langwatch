@@ -138,7 +138,7 @@ Feature: LangWatch Judge (preview) as the scenario judge
     Given a verdict call that shows the list of spans, not what they hold
     When the endpoint answers it with the full trace flag on
     Then the verdict's reasoning says that only the list of spans was judged
-    And with the flag off or unreadable nothing is added
+    And with the flag off or unreadable at that moment nothing is added
 
   @integration @regression
   Scenario: A trace past what the endpoint takes is shown as its structure, and says so
@@ -159,7 +159,7 @@ Feature: LangWatch Judge (preview) as the scenario judge
     Given a run judged by LangWatch Judge (preview) and the full trace flag on
     When the run is prefetched
     Then the flag is read once, for the project and its organization
-    And the run carries the answer, so changing the flag reaches the next run and not this one
+    And the run carries the answer, so a change reaches the trace the next run sends and not this one's
     And a run on any other judge model does not read it
 
   @unit @regression
