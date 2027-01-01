@@ -577,7 +577,7 @@ function datasetIssueOf({
   datasets,
 }: {
   datasetId: string;
-  kept: FollowUpDataset["kept"];
+  kept?: FollowUpDataset["kept"];
   datasets: readonly NamedRef[] | undefined;
 }): string | undefined {
   if (!datasetId) return "Pick a dataset.";
