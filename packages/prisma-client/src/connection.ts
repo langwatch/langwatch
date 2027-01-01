@@ -40,9 +40,17 @@ function isLostSerializableRace(message: string): boolean {
   return LOST_SERIALIZABLE_RACE.test(message);
 }
 
+const UNIQUE_CONSTRAINT_RACE = /Unique constraint failed/i;
+/** P2002 wording: a unique-constraint race. The event cannot tell whether the caller retried it. */
+function isUniqueConstraintRace(message: string): boolean {
+  return UNIQUE_CONSTRAINT_RACE.test(message);
+}
+
 /** An error event the process expects and handles, so it lands at warn rather than paging. */
 function isExpectedError(message: string): boolean {
-  return isSchemaBehind(message) || isLostSerializableRace(message);
+  return (
+    isSchemaBehind(message) || isLostSerializableRace(message) || isUniqueConstraintRace(message)
+  );
 }
 
 /** A query event carries `query` where a log event carries `message`. */
@@ -65,7 +73,7 @@ export function forwardPrismaEvent({
     level === "error" && isExpectedError(message) ? "warn" : prismaLoggerLevel(level);
   logger[loggerLevel](
     { target: event.target, message, timestamp: event.timestamp },
-    PRISMA_EVENT_MESSAGE[level],
+    PRISMA_EVENT_MESSAGE[loggerLevel === "warn" ? "warn" : level],
   );
 }
 
