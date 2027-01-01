@@ -227,6 +227,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "data-retention:growth-included-storage-for-existing-plans",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "data-retention",
+    "description": "Gives organizations on a paid Growth subscription the 90 days of storage the plan includes, unless they chose their own storage time. Saves the setting and rewrites no stored data.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "dataset:move-content-to-object-storage",
     "kind": "data",
     "mode": "background",

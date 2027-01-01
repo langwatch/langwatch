@@ -145,6 +145,7 @@ describe("monitor app installation", () => {
             enrolledAutomatically: true,
             requiresOperatorConfirmation: false,
             needsOldWritersGone: true,
+            reopensForNewProject: true,
           }),
         ),
       );

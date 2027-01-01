@@ -30,6 +30,7 @@ export type CodeStepId =
   | "coding-agent:fill-id-indexes"
   | "dashboard:mark-my-dashboards"
   | "data-retention:keep-control-plane-events-forever"
+  | "data-retention:growth-included-storage-for-existing-plans"
   | "dataset:move-content-to-object-storage"
   | "dataset:fill-empty-slugs"
   | "dataset:create-first-versions"

@@ -3,15 +3,19 @@ import { type PromptResponse, type UpdatePromptBody } from "@/client-sdk/service
 import type { LocalPromptConfig, MaterializedPrompt, RuntimeParameters } from "../types";
 import {
   type CliOutput,
+  DEFAULT_TEXT_OUTPUT,
   type LocalResponseFormat,
   outputsToResponseFormat,
+  responseFormatToOutputs,
 } from "./responseFormat";
+
+type PromptOutputs = NonNullable<UpdatePromptBody["outputs"]>;
 
 type PromptYamlContent = {
   model: string;
   modelParameters?: {
     temperature?: number;
-    maxTokens?: number;
+    max_tokens?: number;
   };
   messages: {
     role: "system" | "user" | "assistant";
@@ -72,7 +76,7 @@ export class PromptConverter {
         result.modelParameters.temperature = prompt.temperature;
       }
       if (prompt.maxTokens !== undefined) {
-        result.modelParameters.maxTokens = prompt.maxTokens;
+        result.modelParameters.max_tokens = prompt.maxTokens;
       }
     }
 
@@ -91,6 +95,14 @@ export class PromptConverter {
   }
 
   /**
+   * The platform outputs of a local file: the exact inverse of the
+   * `response_format` a pull writes, or the plain text output without one.
+   */
+  static outputsFromLocal(responseFormat: unknown): PromptOutputs {
+    return (responseFormatToOutputs(responseFormat) ?? [DEFAULT_TEXT_OUTPUT]) as PromptOutputs;
+  }
+
+  /**
    * Converts a LocalPromptConfig (loaded from YAML) to the format
    * expected by the API service for upserting.
    */
@@ -102,6 +114,7 @@ export class PromptConverter {
       temperature: config.modelParameters?.temperature,
       maxTokens: config.modelParameters?.max_tokens,
       messages: config.messages,
+      outputs: PromptConverter.outputsFromLocal(config.response_format),
       parameters: config.parameters ?? {},
     };
   }

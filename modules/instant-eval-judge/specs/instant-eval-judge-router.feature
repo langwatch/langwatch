@@ -326,6 +326,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the request turns the prompt cache to explicit, so no cache write is billed for a prompt sent once
 
   @unit
+  Scenario: An LLM call pays for no cache write
+    Given an OpenAI model that charges for writing a prompt to its cache
+    When a question of any kind, a scenario verdict or a turn decision is sent to it, with or without a reasoning effort
+    Then the request turns the prompt cache to explicit, as a Decisions call does
+    And a model of another provider, or one that does not charge for cache writes, is sent no cache setting
+
+  @unit
   Scenario: A route of steps is estimated at the share of calls each step gets
     Given a route of steps whose later steps name the share of calls expected to reach them
     When the price of a call on it is estimated

@@ -50,6 +50,12 @@ Feature: Sockets are declared like routes and mounted by the process
       When a client upgrades
       Then the upgrade is answered 503 and never reaches the router
 
+    @unit
+    Scenario: A client that resets while the upgrade router holds its socket leaves the server answering
+      Given a server whose upgrade router holds the socket without answering
+      When a client upgrades and resets the connection
+      Then the server keeps answering the next upgrade
+
   Rule: The kernel mounts a declared socket only where the api opened a router
 
     @unit
@@ -91,6 +97,25 @@ Feature: Sockets are declared like routes and mounted by the process
     Scenario: An upgrade no pattern matches is refused 404 and the liveness path answers
       When a client upgrades "/elsewhere" and requests "/healthz"
       Then the upgrade is refused 404 and the liveness path answers 200
+
+    @integration
+    Scenario: An upgrade whose address cannot be read is answered 400 and the door keeps answering
+      When a client upgrades "//[", "//[/../twilio/abc" or "http://["
+      Then each upgrade is answered 400 and its socket closed
+      And the next upgrade to "/twilio/abc" still reaches the handler
+
+    @integration
+    Scenario: A door handler that throws has its socket closed and the door keeps answering
+      Given a raw-socket door whose handler throws
+      When a client upgrades to it
+      Then the socket is closed
+      And the next upgrade to "/twilio/abc" still reaches the handler
+
+    @integration
+    Scenario: A client that resets while a door holds its socket leaves the door answering
+      Given a raw-socket door whose handler holds the socket without answering
+      When a client upgrades to it and resets the connection
+      Then the next upgrade to "/twilio/abc" still reaches the handler
 
   Rule: A request answered over the raw Node request is a raw HTTP door the api answers first
 
@@ -171,3 +196,11 @@ Feature: Sockets are declared like routes and mounted by the process
       And the handler is handed the door's session, parsed by the protocol's schema
       And a refused key still opens the socket and is handed to the protocol's own refuse
       And an upgrade to a protocol whose module bound no session key door is answered 503
+
+  Rule: A socket behind the project door survives an address it cannot read
+
+    @integration
+    Scenario: An upgrade to a project-door socket whose address cannot be read opens for a refusal
+      When a client upgrades to a project-door socket at an address carrying credentials
+      Then the socket opens and is handed to the protocol's own refuse
+      And the next upgrade is still admitted

@@ -117,6 +117,7 @@ describe("evaluator installation", () => {
             enrolledAutomatically: true,
             requiresOperatorConfirmation: false,
             needsOldWritersGone: true,
+            reopensForNewProject: true,
           }),
         );
       } finally {
