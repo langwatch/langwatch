@@ -8,16 +8,38 @@ One plugin directory, installable by two ecosystems.
 
 ## What it does
 
-**Session context capture.** At the start of a session and at the end of every
-turn, the plugin records which repository, branch and worktree the session is
-working in, and posts it to LangWatch as a single log record. That is what lets
-a coding-agent session's traces be joined to the code it worked on.
+**Session context capture.** The plugin's hooks run at the start and end of a
+session, after each turn, on each prompt, and after a Bash call that runs
+`langwatch ingest context`. When there is something to report, they start the
+`langwatch` CLI installed on your machine, which posts log records. That is what
+lets a coding-agent session's traces be joined to the code it worked on.
 
-It reports repository identity only: origin remote host, owner and name, the
-current branch, and the worktree name. It does not read, send or index your
-code. It posts nothing when the CLI is not signed in, nothing outside a git
-repository, and nothing when the context has not changed since the last post. It
-never writes to the session's output and never fails a session.
+The records go to the LangWatch endpoint you signed in to (default
+`https://app.langwatch.ai`), to the one `langwatch instrument` set for Claude
+Code, or to the OTLP endpoint set in the hook's environment. With none of these,
+nothing is posted. A record can carry:
+
+- the `origin` remote's host, owner and name, the branch, and the worktree name
+- the session id and the session name, which may be one you typed, one Claude
+  Code generated, or one from the tool that started the session. A session with
+  no name sends Claude Code's placeholder, which contains the folder's name.
+- the parent session id, the subagent id, the current trace and span ids, and a
+  mark on a session that keeps no transcript
+- custom session attributes, from the attribute providers installed on your
+  machine. A provider reads the full prompt and decides what to return, so its
+  attributes can hold text from it, whatever `OTEL_LOG_USER_PROMPTS` says.
+- for a session with no name, the first line of your first prompt (up to 120
+  characters) as its title, only when `OTEL_LOG_USER_PROMPTS` is on. The
+  telemetry setup `langwatch` writes for Claude Code turns it on.
+
+Each record also names the agent and the CLI version. A repository context that
+has not changed is not posted again. If LangWatch rejects your personal ingest
+key, the CLI may ask LangWatch for a new one.
+
+Apart from the prompt text above, the hooks do not send your code or file
+contents, and they never fail a session. The telemetry Claude Code itself
+exports is separate from these hooks and can carry prompts, responses and tool
+content. Privacy policy: https://langwatch.ai/legal/privacy-policy
 
 **A skill.** `skills/langwatch` teaches the agent to read traces back with the
 `langwatch` CLI: search, fetch a trace, print a coding-agent transcript, list a
