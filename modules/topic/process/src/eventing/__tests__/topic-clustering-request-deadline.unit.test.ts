@@ -198,6 +198,15 @@ describe("topic clustering langevals requests", () => {
       });
     });
 
+    describe("when the provider does not offer the model to the key", () => {
+      /** @scenario "A model the provider no longer offers, named by the clustering service, is the customer's to fix" */
+      it("fails the page as an unavailable model the customer can fix", async () => {
+        expect(
+          classifyClusteringError(await refusedWith("model_provider_model_unavailable")),
+        ).toEqual({ code: CLUSTERING_ERROR_CODES.MODEL_UNAVAILABLE, isUserActionable: true });
+      });
+    });
+
     describe("when the refusal names no provider code, or a request the provider called malformed", () => {
       /** @scenario "A clustering service failure without a provider code stays ours" */
       it.each([undefined, "model_provider_bad_request" as const])(

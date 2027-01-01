@@ -18,7 +18,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { monitorWeb } from "../../../monitor.web.ts";
-import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
+import { FakeMonitorHost, MONITOR_TEST_LENDERS, renderWithMonitorHost } from "../../../testing.tsx";
 import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 
 const { state } = vi.hoisted(() => ({
@@ -33,7 +33,6 @@ const { state } = vi.hoisted(() => ({
     performance: [] as Record<string, unknown>[],
     performanceError: false,
     experiments: [] as Record<string, unknown>[],
-    providers: [] as Record<string, unknown>[],
   },
 }));
 
@@ -154,9 +153,6 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       experiments: {
         getAllByProjectId: { useQuery: () => ({ data: state.experiments }) },
       },
-      modelProvider: {
-        listAllForProjectForFrontend: { useQuery: () => ({ data: state.providers }) },
-      },
     },
   };
 });
@@ -178,7 +174,6 @@ beforeEach(() => {
   state.performance = [];
   state.performanceError = false;
   state.experiments = [];
-  state.providers = [{ provider: "openai", enabled: true, customModels: null }];
   calls.performanceQuery.mockReset();
   calls.toggle.mockReset();
   calls.accept.mockReset();
@@ -395,7 +390,7 @@ describe("given a project with online evaluations and a guardrail", () => {
   });
 });
 
-describe("given online evaluations on 10 March 2027", () => {
+describe("given online evaluations saved on a model", () => {
   const judgedBy = (model: string) => ({
     evaluatorId: "ev_1",
     evaluator: { config: { evaluatorType: "langevals/llm_boolean", settings: { model } } },
@@ -403,105 +398,39 @@ describe("given online evaluations on 10 March 2027", () => {
   });
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T10:00:00Z") });
+    declarations.current = uiDeclarations(MONITOR_TEST_LENDERS);
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  /** @scenario "An evaluation whose model shuts down within 30 days says so" */
-  it("says the day under the evaluation whose model shuts down, and only there", () => {
+  /** @scenario "An evaluation says it for the model of its saved evaluator" */
+  it("carries the notice for the evaluator's model, and none without a model", async () => {
     state.monitors = [
       monitor(judgedBy("openai/gpt-5.4-nano")),
-      monitor({ id: "mon_2", name: "Tone", ...judgedBy("openai/gpt-6-luna") }),
-      monitor({ id: "mon_3", name: "No model", evaluatorId: null, parameters: {} }),
+      monitor({ id: "mon_2", name: "No model", evaluatorId: null, parameters: {} }),
     ];
 
     renderWithMonitorHost(<OnlineEvaluationsScreen />);
 
-    const [notice, ...others] = screen.getAllByTestId("monitor-model-notice");
-    expect(others).toEqual([]);
-    expect(notice).toHaveTextContent(
-      "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
-    );
-    expect(screen.getByTestId("monitor-row-mon_1")).toContainElement(notice!);
+    const notice = await screen.findByText("Notice for openai/gpt-5.4-nano");
+    expect(screen.getByTestId("monitor-row-mon_1")).toContainElement(notice);
+    expect(screen.getAllByText(/^Notice for/)).toEqual([notice]);
   });
 
-  /** @scenario "An evaluation whose model was shut down says so" */
-  it("says the model is gone, read from the monitor's own settings", () => {
-    state.monitors = [monitor({ evaluatorId: null, parameters: { model: "openai/gpt-5" } })];
-
-    renderWithMonitorHost(<OnlineEvaluationsScreen />);
-
-    expect(screen.getByTestId("monitor-model-notice")).toHaveTextContent(
-      "GPT-5 shut down on 11 December 2026. Pick another model.",
-    );
-  });
-
-  /** @scenario "An evaluation whose model was shut down says so" */
-  it("reads the monitor's own settings when its saved evaluator holds none", () => {
-    state.monitors = [
-      monitor({
+  /** @scenario "An evaluation with no settings in a saved evaluator says it for its own model" */
+  it.each([
+    ["it has no saved evaluator", { evaluatorId: null }],
+    [
+      "its saved evaluator holds none",
+      {
         evaluatorId: "ev_1",
         evaluator: { type: "evaluator", config: { evaluatorType: "langevals/llm_boolean" } },
-        parameters: { model: "openai/gpt-5" },
-      }),
-    ];
-
-    renderWithMonitorHost(<OnlineEvaluationsScreen />);
-
-    expect(screen.getByTestId("monitor-model-notice")).toHaveTextContent("GPT-5 shut down");
-  });
-
-  /** @scenario "An evaluation on a custom model says nothing" */
-  it("still says it when the custom model's own provider is switched off", () => {
-    state.monitors = [monitor(judgedBy("openai/gpt-5.4-nano"))];
-    state.providers = [
-      { provider: "openai", enabled: true, customModels: null },
-      {
-        provider: "openai",
-        enabled: false,
-        customModels: [{ modelId: "gpt-5.4-nano", displayName: "gpt-5.4-nano", mode: "chat" }],
       },
-    ];
+    ],
+  ])("carries it for the monitor's own model when %s", async (_case, saved) => {
+    state.monitors = [monitor({ ...saved, parameters: { model: "openai/gpt-5" } })];
 
     renderWithMonitorHost(<OnlineEvaluationsScreen />);
 
-    expect(screen.getByTestId("monitor-model-notice")).toBeInTheDocument();
-  });
-
-  /** @scenario "An evaluation on a custom model says nothing" */
-  it("says nothing about a model an admin added as a custom one", () => {
-    state.monitors = [monitor(judgedBy("openai/gpt-5.4-nano"))];
-    state.providers = [
-      {
-        provider: "openai",
-        enabled: true,
-        customModels: [{ modelId: "gpt-5.4-nano", displayName: "gpt-5.4-nano", mode: "chat" }],
-      },
-    ];
-
-    renderWithMonitorHost(<OnlineEvaluationsScreen />);
-
-    expect(screen.queryByTestId("monitor-model-notice")).toBeNull();
-  });
-
-  /** @scenario "An evaluation on a vendor's regional address says the day" */
-  it("says it for a model OpenAI's EU address added as a custom one", () => {
-    state.monitors = [monitor(judgedBy("openai/gpt-5.4-nano"))];
-    state.providers = [
-      {
-        provider: "openai",
-        enabled: true,
-        customKeys: { OPENAI_BASE_URL: "https://eu.api.openai.com/v1" },
-        customModels: [{ modelId: "gpt-5.4-nano", displayName: "gpt-5.4-nano", mode: "chat" }],
-      },
-    ];
-
-    renderWithMonitorHost(<OnlineEvaluationsScreen />);
-
-    expect(screen.getByTestId("monitor-model-notice")).toBeInTheDocument();
+    expect(await screen.findByText("Notice for openai/gpt-5")).toBeInTheDocument();
   });
 });
 

@@ -9,6 +9,7 @@ import {
   EditModelProviderFormToken,
   ModelDisplayToken,
   ModelSelectorToken,
+  SavedModelNoticeToken,
 } from "@langwatch/model-provider-client";
 import { modelProviderTrpc, privateModelEndpointTrpc } from "@langwatch/model-provider-contract";
 
@@ -77,6 +78,11 @@ export const modelProviderWeb = defineBrowserModule("model-provider")
   .lends(ModelDisplayToken, {
     load: async () => ({
       default: (await import("./ui/elements/llm-model-display.tsx")).LLMModelDisplay,
+    }),
+  })
+  .lends(SavedModelNoticeToken, {
+    load: async () => ({
+      default: (await import("./ui/elements/saved-model-notice.tsx")).SavedModelNotice,
     }),
   })
   .lends(ModelSelectorToken, {

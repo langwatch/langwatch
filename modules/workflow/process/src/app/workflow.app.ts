@@ -16,7 +16,12 @@ import type { EventingCommands, StaticPipelineDefinition } from "@langwatch/even
 import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
 import { NotFoundError, ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
-import { ModelProviderApi, type PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
+import {
+  ModelProviderApi,
+  modelsShutDownWithin,
+  type PrivateEndpointsHeaders,
+  SHUTDOWN_NOTICE_DAYS,
+} from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
 import { SecretApi } from "@langwatch/secret-contract";
@@ -58,6 +63,7 @@ import {
   type WorkflowEvaluatorFields,
   type WorkflowLineageRow,
   type WorkflowListRow,
+  type WorkflowShuttingDownModels,
   type PublishedWorkflowAnswer,
   type WorkflowPublicationFlags,
   type WorkflowReference,
@@ -915,9 +921,9 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   /**
-   * Records that a workflow's place in its project changed (copied in, brought back, flagged
-   * as an evaluator or not), so the project's standalone-workflow read refreshes; never
-   * failing or delaying the write.
+   * Records that a workflow's place in its project changed (copied in, brought back, published,
+   * unpublished, flagged as an evaluator or not), so what the browser read of the project's
+   * workflows refreshes; never failing or delaying the write.
    */
   #recordChanged(input: WorkflowReference): void {
     void Promise.resolve()
@@ -1045,13 +1051,20 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   /** Publishes one version, attributed to the caller who asked for it. */
-  publish(input: Omit<PublishWorkflowCommand, "actorId">, by: WorkflowCaller): Promise<Workflow> {
-    return this.#publication.publish({ ...input, actorId: by.id });
+  async publish(
+    input: Omit<PublishWorkflowCommand, "actorId">,
+    by: WorkflowCaller,
+  ): Promise<Workflow> {
+    const published = await this.#publication.publish({ ...input, actorId: by.id });
+    this.#recordChanged({ workflowId: input.id, projectId: input.projectId });
+    return published;
   }
 
   /** Withdraws the published version. */
-  unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
-    return this.#publication.unpublish(input);
+  async unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
+    const unpublished = await this.#publication.unpublish(input);
+    this.#recordChanged({ workflowId: input.id, projectId: input.projectId });
+    return unpublished;
   }
 
   /** Archives one workflow, or restores it when `unarchive` is set. */
@@ -1524,6 +1537,17 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     publishedOnly?: boolean;
   }): Promise<WorkflowModelUse[]> {
     return this.#infrastructure.workflowRows.findOnModels(input);
+  }
+
+  findShuttingDownModels({
+    projectId,
+  }: {
+    projectId: string;
+  }): Promise<WorkflowShuttingDownModels[]> {
+    const models = modelsShutDownWithin({ days: SHUTDOWN_NOTICE_DAYS }).map(
+      ({ modelId }) => modelId,
+    );
+    return this.#infrastructure.workflowRows.findRunningModels({ projectId, models });
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

@@ -41,10 +41,10 @@ const scenarios: ScenarioListItem[] = [
   },
 ];
 
-function renderTable(onRowSelectionChange = vi.fn()) {
+function renderTable(onRowSelectionChange = vi.fn(), listed = scenarios) {
   return renderWithDesignSystem(
     <ScenarioTable
-      scenarios={scenarios}
+      scenarios={listed}
       columnFilters={[]}
       onColumnFiltersChange={vi.fn()}
       onRowClick={vi.fn()}
@@ -53,6 +53,7 @@ function renderTable(onRowSelectionChange = vi.fn()) {
       onArchive={vi.fn()}
       formatUpdatedAt={(updatedAt) => updatedAt.toString()}
       renderLabels={(labels) => labels.join(", ")}
+      renderModelNotice={(models) => models.length > 0 && <p>Notice for {models.join(", ")}</p>}
       renderRow={(_scenario, row) => row}
     />,
   );
@@ -61,6 +62,16 @@ function renderTable(onRowSelectionChange = vi.fn()) {
 describe("ScenarioTable", () => {
   afterEach(() => {
     cleanup();
+  });
+
+  /** @scenario "The scenarios list says it for the models a scenario overrides" */
+  it("says under the name what the models a scenario overrides ask for", () => {
+    const [first, second] = scenarios;
+    renderTable(vi.fn(), [{ ...first!, models: ["openai/gpt-5.4-nano"] }, second!]);
+
+    const row = screen.getByRole("row", { name: /Refund request/ });
+    expect(row).toHaveTextContent("Notice for openai/gpt-5.4-nano");
+    expect(screen.getAllByText(/^Notice for/)).toHaveLength(1);
   });
 
   it("keeps label rendering and select-all behaviour within the portable view", async () => {

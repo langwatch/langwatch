@@ -18,6 +18,14 @@ _MISSING_KEY = re.compile(
     r"|'NoneType' object has no attribute 'access_key'",
     re.IGNORECASE,
 )
+# The 403 of OpenAI and Azure, of Anthropic, of Bedrock without the IAM right, and of Vertex.
+_MODEL_ACCESS = re.compile(
+    r"access to (?:the |this )?model"
+    r"|model_not_found"
+    r"|not authorized to perform: bedrock:InvokeModel"
+    r"|permission '?aiplatform\.endpoints\.predict'? denied",
+    re.IGNORECASE,
+)
 _MISSING_KEY_TYPES = (
     litellm.exceptions.AuthenticationError,
     litellm.exceptions.InternalServerError,
@@ -53,6 +61,22 @@ def is_auth_refusal(error: BaseException) -> bool:
     )
 
 
+def is_model_unavailable(error: BaseException) -> bool:
+    """True when the provider shut the model down, or offers it to other keys than this one.
+
+    A retired model is a 404. One this key may not use is a 403 in the provider's own words,
+    and a 403 in other words is retried as any other failure.
+    """
+    return any(
+        isinstance(cause, litellm.exceptions.NotFoundError)
+        or (
+            isinstance(cause, litellm.exceptions.PermissionDeniedError)
+            and _MODEL_ACCESS.search(str(cause))
+        )
+        for cause in causes(error)
+    )
+
+
 def is_endpoint_refusal(error: BaseException) -> bool:
     """True when the outbound policy refused the model endpoint before anything was sent.
 
@@ -65,5 +89,5 @@ def is_endpoint_refusal(error: BaseException) -> bool:
 
 
 def is_refusal(error: BaseException) -> bool:
-    """True for a failure every retry with the same settings repeats: a key or endpoint refused."""
-    return is_auth_refusal(error) or is_endpoint_refusal(error)
+    """True for a failure every retry with the same settings repeats: a key, endpoint or model refused."""
+    return is_auth_refusal(error) or is_endpoint_refusal(error) or is_model_unavailable(error)

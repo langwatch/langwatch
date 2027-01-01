@@ -550,8 +550,3 @@ export function monitorPaidSettingsOf({
   const evaluatorType = saved?.evaluatorType ?? checkType;
   return evaluatorPaidSettingsOf({ type, config: { evaluatorType, settings } });
 }
-
-/** The model a monitor is saved on, read as its run reads it. Empty when it names none. */
-export function savedModelOfMonitor(monitor: MonitorModelSettings): string {
-  return monitorModelsOf(monitor).models[0] ?? "";
-}

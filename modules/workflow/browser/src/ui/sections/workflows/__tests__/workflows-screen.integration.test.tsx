@@ -1,5 +1,6 @@
 /**
  * @vitest-environment jsdom
+ * @see modules/model-provider/specs/saved-model-notice.feature
  */
 
 import { cleanup, screen, waitFor } from "@testing-library/react";
@@ -12,6 +13,7 @@ import WorkflowsScreen from "../workflows-screen.tsx";
 const { state } = vi.hoisted(() => ({
   state: {
     workflows: [] as Record<string, unknown>[],
+    shuttingDown: [] as { workflowId: string; models: string[] }[],
     isLoading: false,
     related: {
       agents: [] as { id: string; name: string }[],
@@ -53,6 +55,7 @@ vi.mock("../../../../behavior/workflow-api.ts", () => {
       useUtils: () => ({ workflow: { getAll: { invalidate: calls.invalidateAll } } }),
       workflow: {
         getAll: { useQuery: () => ({ data: state.workflows, isLoading: state.isLoading }) },
+        getShuttingDownModels: { useQuery: () => ({ data: state.shuttingDown }) },
         getRelatedEntities: {
           useQuery: () => ({ data: state.related, isLoading: state.relatedLoading }),
         },
@@ -91,6 +94,12 @@ vi.mock("@langwatch/monitor-client", () => ({
   },
 }));
 
+vi.mock("../../../../behavior/lent-model-provider.tsx", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  SavedModelNotice: ({ models }: { models: readonly string[] }) =>
+    models.length > 0 ? <p>Notice for {models.join(", ")}</p> : null,
+}));
+
 const workflowRow = (overrides: Record<string, unknown> = {}) => ({
   id: "wf_1",
   projectId: "project-1",
@@ -108,6 +117,7 @@ describe("given the workflows library", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     state.workflows = [];
+    state.shuttingDown = [];
     state.isLoading = false;
     state.related = { agents: [] };
     state.monitors = [];
@@ -126,6 +136,18 @@ describe("given the workflows library", () => {
   });
 
   describe("when the project has workflows", () => {
+    /** @scenario "The workflows list says it for the version that runs" */
+    it("says on a card that a model the workflow runs shuts down", () => {
+      state.workflows = [workflowRow(), workflowRow({ id: "wf_2", name: "Route" })];
+      state.shuttingDown = [{ workflowId: "wf_1", models: ["openai/gpt-5.4-nano"] }];
+
+      renderWithWorkflowHost(<WorkflowsScreen />);
+
+      const card = screen.getByTestId("workflow-card-Summarise support tickets");
+      expect(card.textContent).toContain("Notice for openai/gpt-5.4-nano");
+      expect(screen.getAllByText(/^Notice for/)).toHaveLength(1);
+    });
+
     it("lists them", () => {
       state.workflows = [
         workflowRow(),

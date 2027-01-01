@@ -26,6 +26,7 @@ import {
   type TestSuiteEntry,
 } from "../../../../model/agent-testing/cases/test-cases.ts";
 import type { Period } from "../../../../model/analytics/period.ts";
+import { scenarioModelsOf } from "../../../../model/scenario-models.ts";
 import type { CaseLastResult } from "./cases-table.tsx";
 
 type ScenarioRows = ScenarioOutputs["scenarios"]["getAll"];
@@ -109,6 +110,7 @@ function useCaseEntries(scenarios: ScenarioRows | undefined): TestCase[] {
         createdAt: Temporal.Instant.fromEpochMilliseconds(toEpochMs(scenario.createdAt)),
         lastUpdatedById: scenario.lastUpdatedById,
         version: scenario.version,
+        models: scenarioModelsOf(scenario),
       })),
     [scenarios],
   );

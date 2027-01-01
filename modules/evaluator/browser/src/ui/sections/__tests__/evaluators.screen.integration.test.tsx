@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  * Spec: specs/evaluations/evaluation-pages.feature
+ * @see modules/model-provider/specs/saved-model-notice.feature
  */
 
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -92,6 +93,12 @@ vi.mock("@langwatch/evaluator-client", () => ({
   },
 }));
 
+vi.mock("../../../behavior/lent-model-provider.tsx", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  SavedModelNotice: ({ models }: { models: readonly string[] }) =>
+    models.length > 0 ? <p>Notice for {models.join(", ")}</p> : null,
+}));
+
 const evaluator = (overrides: Record<string, unknown> = {}) => ({
   id: "eval_1",
   name: "Answer relevancy",
@@ -135,6 +142,25 @@ describe("given a project with no evaluators", () => {
 });
 
 describe("given a project with evaluators", () => {
+  describe("when an evaluator judges with a model that shuts down", () => {
+    /** @scenario "The evaluators list says it on the evaluator's card" */
+    it.each([false, true])("says it on its card, with the editor on: %s", (editorEnabled) => {
+      const config = {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "openai/gpt-5.4-nano" },
+      };
+      state.evaluators = [evaluator({ config }), evaluator({ id: "eval_2", name: "Plain" })];
+      renderWithEvaluatorHost(<EvaluatorsScreen />, new FakeEvaluatorHost({ editorEnabled }));
+
+      expect(screen.getAllByText(/^Notice for/).map((notice) => notice.textContent)).toEqual([
+        "Notice for openai/gpt-5.4-nano",
+      ]);
+      expect(screen.getByTestId("evaluator-card-eval_1")).toContainElement(
+        screen.getByText(/^Notice for/),
+      );
+    });
+  });
+
   describe("when the library is opened", () => {
     /** @scenario "Each evaluator is one card" */
     it("renders one card per evaluator", () => {

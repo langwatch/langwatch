@@ -154,11 +154,6 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         },
       },
       experiments: { getAllByProjectId: { useQuery: () => ({ data: [] }) } },
-      modelProvider: {
-        listAllForProjectForFrontend: {
-          useQuery: () => ({ data: [{ provider: "openai", enabled: true, customModels: null }] }),
-        },
-      },
     },
   };
 });
@@ -296,9 +291,8 @@ describe("given the online evaluations editor is on", () => {
       );
     });
 
-    /** @scenario "An evaluation whose model shuts down within 30 days says so" */
-    it("says under its model that it shuts down soon", () => {
-      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T10:00:00Z") });
+    /** @scenario "An evaluation says it for the model of its saved evaluator" */
+    it("carries the shutdown notice for its evaluator's model", async () => {
       const settings = { model: "openai/gpt-5.4-nano", prompt: "Is it polite?" };
       const config = { evaluatorType: "langevals/llm_boolean", settings };
       state.monitors = [
@@ -306,12 +300,10 @@ describe("given the online evaluations editor is on", () => {
         monitor({ id: "mon_plain", name: "Plain" }),
       ];
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
-      vi.useRealTimers();
 
-      expect(within(rowOf("mon_judge")).getByTestId("monitor-model-notice")).toHaveTextContent(
-        "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
-      );
-      expect(within(rowOf("mon_plain")).queryByTestId("monitor-model-notice")).toBeNull();
+      const notice = await screen.findByText("Notice for openai/gpt-5.4-nano");
+      expect(rowOf("mon_judge")).toContainElement(notice);
+      expect(within(rowOf("mon_plain")).queryByText(/^Notice for/)).toBeNull();
     });
 
     /** @scenario Each row names the model its evaluator calls beside the cost a day */

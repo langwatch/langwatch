@@ -6,6 +6,8 @@ import {
   ModelSelectorToken,
   type ModelDisplayProps,
   type ModelSelectorProps,
+  SavedModelNoticeToken,
+  type SavedModelNoticeProps,
 } from "@langwatch/model-provider-client";
 
 /** Model-provider's display of one chosen model, rendered as model-provider lends it. */
@@ -16,4 +18,9 @@ export function LLMModelDisplay(props: ModelDisplayProps) {
 /** Model-provider's model picker, rendered as model-provider lends it. */
 export function ModelSelector(props: ModelSelectorProps) {
   return <Lent of={ModelSelectorToken} props={props} />;
+}
+
+/** Says which of a row's saved models shut down, as model-provider words it. */
+export function SavedModelNotice(props: SavedModelNoticeProps) {
+  return <Lent of={SavedModelNoticeToken} props={props} />;
 }

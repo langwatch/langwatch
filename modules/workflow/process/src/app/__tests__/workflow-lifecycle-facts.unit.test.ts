@@ -89,7 +89,9 @@ async function setup() {
       secrets,
       bound: {
         spend: createApiFixture<GatewayApi>(),
-        evaluators: createApiFixture<EvaluatorApi>(),
+        evaluators: createApiFixture<EvaluatorApi>({
+          assertWorkflowUnpublishable: async () => void 0,
+        }),
       },
     }),
     repositories,
@@ -141,6 +143,21 @@ describe("workflow lifecycle facts", () => {
   });
 
   describe("when a workflow's place in its project changes", () => {
+    /** @scenario "Publishing or unpublishing a workflow records its changed fact" */
+    it("records the changed fact on a publish and on an unpublish", async () => {
+      const { app, changed } = await setup();
+      const id = { id: reference.workflowId, projectId: reference.projectId };
+
+      await app.publish({ ...id, versionId: "version_1" }, { id: "user_ada" });
+      await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+      await app.unpublish(id);
+      await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+
+      expect(changed).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ...reference, tenantId: reference.projectId }),
+      );
+    });
+
     /** @scenario "A copy, a restore or an evaluator flag change records the workflow's changed fact" */
     it("records the changed fact on a restore, and none on an archive", async () => {
       const { app, changed } = await setup();

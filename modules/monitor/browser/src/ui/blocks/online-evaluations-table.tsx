@@ -9,7 +9,6 @@ import { Badge, Box, HStack, IconButton, Text, VStack } from "@langwatch/design-
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import type { OnlineEvaluationPerformance } from "@langwatch/evaluation-contract";
 import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
-import type { SavedModelNotice } from "@langwatch/model-provider-contract";
 import {
   LuChartNoAxesCombined,
   LuCopy,
@@ -20,10 +19,10 @@ import {
   LuTrash,
 } from "react-icons/lu";
 
+import { SavedModelNotice } from "../../behavior/lent-model-provider.tsx";
 import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import type { PiiStatus } from "../../model/online-evaluation-results-words.ts";
 import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
-import { ModelNotice } from "../elements/model-notice.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { PerformancePreview } from "../elements/online-evaluation-performance-preview.tsx";
 import { PiiRowStatus } from "../elements/pii-row-status.tsx";
@@ -41,8 +40,8 @@ export type OnlineEvaluationRow = {
   piiStatus?: PiiStatus;
   /** Who created the monitor; null for monitors created before creators were recorded. */
   createdByName?: string | null;
-  /** What to say when its model shut down, or shuts down within 30 days. */
-  modelNotice?: SavedModelNotice | undefined;
+  /** The models it is saved on, which say so when they shut down. */
+  models: readonly string[];
   performance?: OnlineEvaluationPerformance;
   hasPerformanceError?: boolean;
 };
@@ -113,7 +112,7 @@ function NameAndModel({ row }: { row: OnlineEvaluationRow }) {
           .filter(Boolean)
           .join(" • ")}
       </Text>
-      <ModelNotice notice={row.modelNotice} />
+      <SavedModelNotice models={row.models} />
     </VStack>
   );
 }

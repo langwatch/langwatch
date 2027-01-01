@@ -18,6 +18,8 @@ export type TestCase = {
   lastUpdatedById: string | null;
   /** The stored version of the scenario; each save moves it up by one. */
   version?: number;
+  /** The models it uses in place of the project's own. */
+  models?: string[];
 };
 
 /** A test suite as the rail and the table read it. */

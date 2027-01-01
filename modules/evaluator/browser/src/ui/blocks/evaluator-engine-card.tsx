@@ -2,9 +2,10 @@ import type { WireOf } from "@langwatch/api/web";
 import { JudgeEngineMark } from "@langwatch/design-system/judge-engine-mark";
 import { Badge, HStack, Text } from "@langwatch/design-system/primitives";
 import { ResourceTile } from "@langwatch/design-system/resource-tile";
-import type { Evaluator } from "@langwatch/evaluator-contract";
+import { type Evaluator, evaluatorModelsOf } from "@langwatch/evaluator-contract";
 import { Activity, Shield } from "lucide-react";
 
+import { SavedModelNotice } from "../../behavior/lent-model-provider.tsx";
 import {
   cardEngineOf,
   type EvaluatorUseCount,
@@ -38,6 +39,7 @@ export function EvaluatorEngineCard({
   onClick?: () => void;
 }) {
   const judges = judgesWhatOf(evaluator);
+  const models = evaluatorModelsOf(evaluator);
   return (
     <ResourceTile
       opener={<button type="button" aria-label={evaluator.name} onClick={onClick} />}
@@ -52,7 +54,16 @@ export function EvaluatorEngineCard({
           </Badge>
         ) : undefined
       }
-      badges={uses.length > 0 ? uses.map((use) => <UseLabel key={use.kind} {...use} />) : undefined}
+      badges={
+        uses.length > 0 || models.length > 0 ? (
+          <>
+            {uses.map((use) => (
+              <UseLabel key={use.kind} {...use} />
+            ))}
+            <SavedModelNotice models={models} />
+          </>
+        ) : undefined
+      }
       menu={<EvaluatorCardMenu evaluator={evaluator} {...actions} />}
       data-testid={`evaluator-card-${evaluator.id}`}
     />

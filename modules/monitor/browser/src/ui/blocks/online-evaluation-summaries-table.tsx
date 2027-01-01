@@ -21,6 +21,7 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 import { nowEpochMs } from "@langwatch/time";
 import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 
+import { SavedModelNotice } from "../../behavior/lent-model-provider.tsx";
 import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import {
   idleWordsOf,
@@ -48,7 +49,6 @@ import {
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
 import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
-import { ModelNotice } from "../elements/model-notice.tsx";
 import {
   LabelDistribution,
   Sparkline,
@@ -417,7 +417,7 @@ function SummaryRow({
             models={evaluationModelsOf(row.evaluator)}
             testId={`monitor-model-${row.id}`}
           />
-          <ModelNotice notice={row.modelNotice} />
+          <SavedModelNotice models={row.models} />
           <PiiRowStatus row={row} canManage={canManage} onConfirmPrice={onConfirmPrice} />
         </VStack>
       </ListTable.Cell>

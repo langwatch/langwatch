@@ -1,8 +1,8 @@
 import { isLegacyOnlineEvaluationWorkbenchState } from "@langwatch/experiment-contract";
+import { monitorModelsOf } from "@langwatch/monitor-contract";
 
 import { piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
-import { useModelNotices } from "./use-model-notices.ts";
 import { usePiiStatusTerms } from "./use-pii-check-terms.ts";
 
 /** The project's online evaluations, their seven-day performance and the legacy workbenches. */
@@ -40,8 +40,6 @@ export function useOnlineEvaluations({
     },
   );
 
-  const modelNotices = useModelNotices({ projectId, monitors: monitors.data });
-
   const performanceByMonitor = new Map(
     performance.data?.map((item) => [item.monitorId, item] as const) ?? [],
   );
@@ -67,7 +65,7 @@ export function useOnlineEvaluations({
       executionMode: monitor.executionMode,
       piiStatus: piiStatusOf({ ...monitor, terms }),
       createdByName: monitor.createdBy?.name ?? null,
-      modelNotice: modelNotices.get(monitor.id),
+      models: monitorModelsOf(monitor).models,
       performance: performanceByMonitor.get(monitor.id),
       hasPerformanceError: performance.isError,
     })) ?? [];

@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  * @see specs/features/agent-testing/cases-table.feature
+ * @see modules/model-provider/specs/saved-model-notice.feature
  * @see specs/features/agent-testing/suites-rail.feature
  * @see specs/scenarios/scenario-test-suite-assignment.feature
  */
@@ -22,6 +23,12 @@ import { useSuiteRecentRuns } from "../../suite-rail/use-suite-recent-runs.ts";
 import { CasesPanel } from "../cases-panel.tsx";
 import type { CaseLastResult } from "../cases-table.tsx";
 import { useTestCasesView } from "../use-test-cases-view.ts";
+
+vi.mock("../../../../../behavior/lent-model-provider.tsx", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  SavedModelNotice: ({ models }: { models: readonly string[] }) =>
+    models.length > 0 ? <p>Notice for {models.join(", ")}</p> : null,
+}));
 
 const suiteRunDataQuery = vi.hoisted(() => vi.fn());
 const suitesGetAllQuery = vi.hoisted(() => vi.fn());
@@ -318,6 +325,20 @@ function renderView({
 }
 
 describe("the scenarios table", () => {
+  /** @scenario "The scenarios list says it for the models a scenario overrides" */
+  it("carries the shutdown notice of the models a scenario overrides, and none otherwise", () => {
+    renderPanel({
+      cases: [
+        makeCase({ models: ["openai/gpt-5.4-nano"] }),
+        makeCase({ id: "case_2", name: "Late refund", models: [] }),
+      ],
+    });
+
+    const notice = screen.getByText(/^Notice for/);
+    expect(notice).toHaveTextContent("Notice for openai/gpt-5.4-nano");
+    expect(screen.getByTestId("case-row-Double charge")).toContainElement(notice);
+  });
+
   afterEach(cleanup);
 
   beforeEach(() => {

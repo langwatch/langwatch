@@ -6,12 +6,12 @@ sidebarTitle: Model Aliases
 
 A model alias is an entry in a routing policy that maps a name to a model. The client sends the name in `model`, and the gateway serves the model the entry points at. Every virtual key that uses the policy gets the same mapping.
 
-For example, this policy sends `gpt-4o` to Azure and gives the Anthropic model a short name:
+For example, this policy sends `gpt-6.2-sol` to Azure and gives the Anthropic model a short name:
 
 ```json
 {
   "modelAliases": {
-    "gpt-4o": "azure/my-eastus-deployment",
+    "gpt-6.2-sol": "azure/my-eastus-deployment",
     "claude": "anthropic/claude-haiku-4-5-20251001",
     "coding-small": "openai/gpt-6-luna"
   }
@@ -42,11 +42,11 @@ The same fields are `modelAliases` on `trpc.routingPolicy.create` and `trpc.rout
 
 ## How a request resolves
 
-1. The gateway compares the whole `model` string with the alias names. The match is exact, so an alias named `gpt-4o` does not match `openai/gpt-4o`. A name that contains a `/` can be an alias too.
+1. The gateway compares the whole `model` string with the alias names. The match is exact, so an alias named `gpt-6.2-sol` does not match `openai/gpt-6.2-sol`. A name that contains a `/` can be an alias too.
 2. When a name matches, the target replaces it. The target is read with the same rules as a request, so `europe/claude-sonnet-5` pins the instance with the handle `europe` and `stealth/ox-alpha` reaches the custom provider that declares it.
 3. When no name matches, the gateway reads the string as a model name. See [Model Naming](/ai-gateway/model-naming).
 
-An explicit `provider/model` string that is not an alias name goes to that provider directly. This lets you keep `openai/gpt-4o` for tests while the alias `gpt-4o` sends production traffic to Azure.
+An explicit `provider/model` string that is not an alias name goes to that provider directly. This lets you keep `openai/gpt-6.2-sol` for tests while the alias `gpt-6.2-sol` sends production traffic to Azure.
 
 ## Aliases and allowlists
 

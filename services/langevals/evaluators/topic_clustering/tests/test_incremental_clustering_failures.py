@@ -3,6 +3,7 @@
 Spec: specs/nlp-go/topic-clustering.feature
 """
 
+import httpx
 import litellm
 import pytest
 from fastapi import FastAPI
@@ -39,6 +40,14 @@ def failing_embeddings(error):
 PROVIDER = {"llm_provider": "openai", "model": "gpt-5-mini"}
 
 
+def no_access_to_the_model():
+    return litellm.exceptions.PermissionDeniedError(
+        message="Project proj_1 does not have access to model gpt-5-mini",
+        response=httpx.Response(403, request=httpx.Request("POST", "https://api.openai.com/v1")),
+        **PROVIDER,
+    )
+
+
 # @scenario "A model provider refusal is answered as the customer's to fix"
 @pytest.mark.parametrize(
     "error,status,code",
@@ -46,6 +55,8 @@ PROVIDER = {"llm_provider": "openai", "model": "gpt-5-mini"}
         (litellm.exceptions.AuthenticationError(message="Incorrect API key provided: sk-abc", **PROVIDER), 422, "model_provider_auth_failed"),
         (litellm.exceptions.RateLimitError(message="quota sk-abc", **PROVIDER), 429, "model_provider_rate_limited"),
         (litellm.exceptions.BadRequestError(message="bad sk-abc", **PROVIDER), 422, "model_provider_bad_request"),
+        (litellm.exceptions.NotFoundError(message="The model gpt-4.1-mini has been deprecated", **PROVIDER), 422, "model_provider_model_unavailable"),
+        (no_access_to_the_model(), 422, "model_provider_model_unavailable"),
     ],
 )
 def test_a_provider_refusal_is_a_typed_4xx(client, monkeypatch, error, status, code):

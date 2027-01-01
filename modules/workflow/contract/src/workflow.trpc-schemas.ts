@@ -244,6 +244,17 @@ const workflowListRowSchemaDefinition = z.object({
 export interface WorkflowListRowSchema extends Named<typeof workflowListRowSchemaDefinition> {}
 export const workflowListRowSchema: WorkflowListRowSchema = workflowListRowSchemaDefinition;
 
+/** The models a workflow runs that shut down, or shut down within 30 days. */
+const workflowShuttingDownModelsSchemaDefinition = z.object({
+  workflowId: z.string(),
+  models: z.string().array(),
+});
+export interface WorkflowShuttingDownModelsSchema extends Named<
+  typeof workflowShuttingDownModelsSchemaDefinition
+> {}
+export const workflowShuttingDownModelsSchema: WorkflowShuttingDownModelsSchema =
+  workflowShuttingDownModelsSchemaDefinition;
+
 /** One copy the caller may push to, with the path it lives under. */
 const workflowCopyRowSchemaDefinition = z.object({
   id: z.string(),
@@ -318,6 +329,7 @@ export const workflowCascadeArchiveSchema: WorkflowCascadeArchiveSchema =
 
 export type WorkflowProjectPath = z.infer<typeof workflowProjectPathSchema>;
 export type WorkflowListRow = z.infer<typeof workflowListRowSchema>;
+export type WorkflowShuttingDownModels = z.infer<typeof workflowShuttingDownModelsSchema>;
 export type WorkflowCopyRow = z.infer<typeof workflowCopyRowSchema>;
 export type WorkflowRelatedEntities = z.infer<typeof workflowRelatedEntitiesSchema>;
 export type WorkflowCascadeArchive = z.infer<typeof workflowCascadeArchiveSchema>;

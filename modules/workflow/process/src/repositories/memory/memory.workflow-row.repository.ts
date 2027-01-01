@@ -8,10 +8,15 @@ import type {
   Workflow,
   WorkflowModelCount,
   WorkflowModelUse,
+  WorkflowShuttingDownModels,
   WorkflowUsageCount,
 } from "@langwatch/workflow-contract";
 
-import { countWorkflowsByModel, findWorkflowsOnModels } from "../../rules/workflow-models.rules.ts";
+import {
+  countWorkflowsByModel,
+  findWorkflowsOnModels,
+  runningModelsOf,
+} from "../../rules/workflow-models.rules.ts";
 import { WorkflowRowRepository, type WorkflowRowDraft } from "../workflow-row.repository.ts";
 import type { WorkflowMemoryStore } from "./workflow-memory.store.ts";
 
@@ -68,6 +73,24 @@ export class WorkflowRowMemoryRepository extends WorkflowRowRepository {
       return runs ? [{ versionId: id, workflowId, projectId, name, dsl }] : [];
     });
     return findWorkflowsOnModels({ versions, models, pinnedVersionIds });
+  }
+
+  async findRunningModels({
+    projectId,
+    models,
+  }: {
+    projectId: string;
+    models: readonly string[];
+  }): Promise<WorkflowShuttingDownModels[]> {
+    const versions = [...this.store.workflows.values()]
+      .filter((workflow) => workflow.projectId === projectId && workflow.archivedAt === null)
+      .flatMap(({ id, publishedId, latestVersionId, currentVersionId }) => {
+        const version = this.store.versions.get(
+          publishedId ?? latestVersionId ?? currentVersionId ?? "",
+        );
+        return version ? [{ workflowId: id, dsl: version.dsl }] : [];
+      });
+    return runningModelsOf({ versions, models });
   }
 
   create(input: WorkflowRowDraft): Promise<void> {

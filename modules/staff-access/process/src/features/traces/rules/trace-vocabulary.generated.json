@@ -6937,6 +6937,7 @@
     "workflow.getById",
     "workflow.getCopies",
     "workflow.getRelatedEntities",
+    "workflow.getShuttingDownModels",
     "workflow.getVersions",
     "workflow.hasStandalone",
     "workflow.publish",

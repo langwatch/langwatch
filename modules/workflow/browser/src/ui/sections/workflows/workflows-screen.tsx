@@ -41,6 +41,14 @@ export default function WorkflowsScreen() {
     { enabled: !!projectId },
   );
 
+  const shuttingDown = workflowApi.workflow.getShuttingDownModels.useQuery(
+    { projectId: projectId ?? "" },
+    { enabled: !!projectId },
+  );
+  const shuttingDownByWorkflow = new Map(
+    shuttingDown.data?.map(({ workflowId, models }) => [workflowId, models] as const),
+  );
+
   const hasWorkflows = workflows.data && workflows.data.length > 0;
   const showEmptyState = !workflows.isLoading && !hasWorkflows;
 
@@ -77,6 +85,7 @@ export default function WorkflowsScreen() {
               workflows={workflows.data}
               name={workflow.name}
               icon={workflow.icon}
+              shuttingDownModels={shuttingDownByWorkflow.get(workflow.id)}
               data-testid={`workflow-card-${workflow.name}`}
               onClick={(event: MouseEvent<HTMLElement>) => {
                 if (isInnerMenuClick(event)) {

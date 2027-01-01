@@ -2,6 +2,7 @@
 import type {
   WorkflowModelCount,
   WorkflowModelUse,
+  WorkflowShuttingDownModels,
   WorkflowUsageCount,
 } from "@langwatch/workflow-contract";
 
@@ -42,4 +43,13 @@ export abstract class WorkflowRowRepository {
     pinnedVersionIds: readonly string[];
     publishedOnly?: boolean;
   }): Promise<WorkflowModelUse[]>;
+
+  /**
+   * The project's unarchived workflows that run one of the models, with those models: read from
+   * the published version, or from the latest while none is published.
+   */
+  abstract findRunningModels(input: {
+    projectId: string;
+    models: readonly string[];
+  }): Promise<WorkflowShuttingDownModels[]>;
 }

@@ -16,6 +16,7 @@ import {
   WORKFLOW_ARCHIVED_EVENT_TYPE,
   WORKFLOW_CHANGED_EVENT_TYPE,
   WORKFLOW_CREATED_EVENT_TYPE,
+  WORKFLOW_VERSION_SAVED_EVENT_TYPE,
 } from "./studio-events.ts";
 import {
   workflowApiArchiveInputSchema,
@@ -38,6 +39,7 @@ import {
   workflowListRowSchema,
   workflowPushToCopiesSchema,
   workflowRelatedEntitiesSchema,
+  workflowShuttingDownModelsSchema,
   workflowWithNewVersionSchema,
 } from "./workflow.trpc-schemas.ts";
 import {
@@ -74,6 +76,18 @@ export const workflowTrpc = defineTrpcContract("workflow")
   .query("getAll")
   .withInput(workflowApiProjectInputSchema)
   .withOutput(workflowListRowSchema.array())
+
+  /** What the workflows list says about models that shut down; only workflows that run one. */
+  .query("getShuttingDownModels", {
+    invalidatedBy: [
+      { event: WORKFLOW_CREATED_EVENT_TYPE, scope: "projectId" },
+      { event: WORKFLOW_ARCHIVED_EVENT_TYPE, scope: "projectId" },
+      { event: WORKFLOW_CHANGED_EVENT_TYPE, scope: "projectId" },
+      { event: WORKFLOW_VERSION_SAVED_EVENT_TYPE, scope: "projectId" },
+    ],
+  })
+  .withInput(workflowApiProjectInputSchema)
+  .withOutput(workflowShuttingDownModelsSchema.array())
 
   /** Whether the project holds a workflow that is not only an agent's or an evaluator's graph. */
   .query("hasStandalone", {

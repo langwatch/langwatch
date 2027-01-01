@@ -1,6 +1,7 @@
 import {
   type WorkflowModelCount,
   type WorkflowModelUse,
+  type WorkflowShuttingDownModels,
   workflowModelsOf,
 } from "@langwatch/workflow-contract";
 
@@ -44,4 +45,19 @@ export function countWorkflowsByModel(uses: readonly WorkflowModelUse[]): Workfl
     counts.set(key, { model, projectId, workflows: (counts.get(key)?.workflows ?? 0) + 1 });
   }
   return [...counts.values()];
+}
+
+/** Which of the models each version runs, for the versions that run one. */
+export function runningModelsOf({
+  versions,
+  models,
+}: {
+  versions: readonly { workflowId: string; dsl: unknown }[];
+  models: readonly string[];
+}): WorkflowShuttingDownModels[] {
+  return versions.flatMap(({ workflowId, dsl }) => {
+    const named = workflowModelsOf(dsl);
+    const running = models.filter((model) => named.has(model));
+    return running.length > 0 ? [{ workflowId, models: running }] : [];
+  });
 }

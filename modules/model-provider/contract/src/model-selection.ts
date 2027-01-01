@@ -12,6 +12,7 @@ import {
   isChatSurfaceCatalogModel,
 } from "./catalog/model-catalog.ts";
 import {
+  formerCatalogueNameOf,
   isShutDownModel,
   modelShutdownOf,
   upcomingModelShutdownOf,
@@ -107,7 +108,7 @@ export function shutdownReasonOr({
 
 /** The model's catalogue name without the provider's, such as "GPT-4.1 Mini". */
 const catalogueNameOf = (modelId: string): string =>
-  findModelById(modelId)[0]?.name.replace(/^[^:]+: /, "") ?? modelId;
+  findModelById(modelId)[0]?.name.replace(/^[^:]+: /, "") ?? formerCatalogueNameOf(modelId);
 
 /** A shutdown as a sentence names it: the model, who runs it, and the day. */
 export function modelShutdownWordsOf({ modelId, date }: { modelId: string; date: string }): {

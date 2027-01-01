@@ -37,11 +37,10 @@ Examples showing integration with popular AI frameworks:
 
 Examples showing web application integration:
 
-| Example                                                                            | Framework | Features               |
-| ---------------------------------------------------------------------------------- | --------- | ---------------------- |
-| [`fastapi_app.py`](fastapi_app.py)                                                 | FastAPI   | Web API with tracing   |
-| [`prompt_management_fastapi.py`](prompt_management_fastapi.py)                     | FastAPI   | Prompt management API  |
-| [`streamlit_openai_assistants_api_bot.py`](streamlit_openai_assistants_api_bot.py) | Streamlit | UI with assistants API |
+| Example                                                        | Framework | Features              |
+| -------------------------------------------------------------- | --------- | --------------------- |
+| [`fastapi_app.py`](fastapi_app.py)                             | FastAPI   | Web API with tracing  |
+| [`prompt_management_fastapi.py`](prompt_management_fastapi.py) | FastAPI   | Prompt management API |
 
 ### 📊 Evaluation & Analysis
 

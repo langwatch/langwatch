@@ -18,7 +18,7 @@ const MODEL_PROVIDER_DEFAULT_MODELS: Readonly<Record<string, string>> = {
   openai_codex: "gpt-5.6-terra",
   anthropic: "claude-sonnet-5-5",
   gemini: "gemini-3.8-flash",
-  azure: "gpt-5",
+  azure: "gpt-6-luna",
   deepseek: "deepseek-r1",
   xai: "grok-4",
   mistral: "mistral-5-flash",

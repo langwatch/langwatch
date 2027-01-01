@@ -12,6 +12,7 @@ import { Button, chakra, HStack, Text } from "@langwatch/design-system/primitive
 import type { ScenarioLastResultSummary } from "@langwatch/scenario-contract";
 import { format } from "@langwatch/time";
 
+import { SavedModelNotice } from "../../../../behavior/lent-model-provider.tsx";
 import { type TestCase } from "../../../../model/agent-testing/cases/test-cases.ts";
 import type { Period } from "../../../../model/analytics/period.ts";
 import { RunCaseButton } from "../../../elements/agent-testing/cases/run-case-button.tsx";
@@ -209,6 +210,7 @@ function CaseRow({
           </chakra.button>
           <TagList labels={testCase.labels} tone="pastel" />
         </HStack>
+        <SavedModelNotice models={testCase.models ?? []} />
       </ListTable.Cell>
 
       <CaseRowActions
