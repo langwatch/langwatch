@@ -49,6 +49,7 @@ import {
   type GatewayAttachedGuardrail,
   type GatewayGuardrailCheckInput,
   type GatewayGuardrailCheckResult,
+  type GatewayGuardrailDirectionCount,
   type GatewayJwtClaimsInput,
   type GatewayRealtimeCorrelation,
   type GatewayRealtimeRelease,
@@ -327,6 +328,7 @@ import {
   GatewayGovernanceEventsService,
   type GatewayGovernanceSignals,
 } from "../services/gateway-governance-events.service.ts";
+import { GatewayGuardrailDirectionReadService } from "../services/gateway-guardrail-direction-read.service.ts";
 import { GatewayGuardrailEvaluationService } from "../services/gateway-guardrail-evaluation.service.ts";
 import { GatewayGuardrailEvaluatorService } from "../services/gateway-guardrail-evaluator.service.ts";
 import { GatewayGuardrailService } from "../services/gateway-guardrail.service.ts";
@@ -598,6 +600,7 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
    * copies of the same tables, so a rule written through one was invisible to the other.
    */
   budgetDecisions: GatewayService;
+  guardrailDirections: GatewayGuardrailDirectionReadService;
   budgetUnreportedSessions: GatewayBudgetUnreportedSessionsService;
   onlineEvaluationBudgets: GatewayOnlineEvaluationBudgetService;
   /** The A2A target registry the `/a2a/{name}` proxy reads through the config bundle. */
@@ -1008,6 +1011,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
   return {
     virtualKeys,
     budgetDecisions,
+    guardrailDirections: GatewayGuardrailDirectionReadService.create(repositories.guardrails),
     budgetUnreportedSessions: GatewayBudgetUnreportedSessionsService.create({
       sessions: repositories.realtimeSessions,
       scopes: budgetDecisions,
@@ -2466,6 +2470,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     evaluatorIds: readonly string[];
   }): Promise<GatewayAttachedGuardrail[]> {
     return this.#dependencies.budgetDecisions.findAttachedGuardrails(input.evaluatorIds);
+  }
+
+  findGuardrailDirectionCounts(): Promise<GatewayGuardrailDirectionCount[]> {
+    return this.#dependencies.guardrailDirections.findCounts();
   }
 
   findGuardrailsStoppedBy(input: {

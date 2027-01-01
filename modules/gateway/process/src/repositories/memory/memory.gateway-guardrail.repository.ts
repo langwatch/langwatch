@@ -4,6 +4,7 @@ import {
   type GatewayGuardrailBundleEntry,
   GatewayGuardrailChangedError,
   type GatewayGuardrailDirection,
+  type GatewayGuardrailDirectionCount,
   type GatewayGuardrailResource,
   parseVirtualKeyConfig,
 } from "@langwatch/gateway-contract";
@@ -51,17 +52,11 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     now: Instant;
   }): Promise<GatewayAttachedGuardrail[]> {
     const attached = new Set(
-      [...this.store.virtualKeys.values()]
-        .filter(
-          ({ status, expiresAt }) =>
-            status === "ACTIVE" &&
-            (!expiresAt || expiresAt.epochMilliseconds > input.now.epochMilliseconds),
-        )
-        .flatMap(({ config, traceProjectId }) =>
-          parseVirtualKeyConfig(config).guardrailAttachments.flatMap(({ guardrailIds }) =>
-            guardrailIds.map((id) => `${traceProjectId} ${id}`),
-          ),
+      this.#workingKeys(input.now).flatMap(({ config, traceProjectId }) =>
+        parseVirtualKeyConfig(config).guardrailAttachments.flatMap(({ guardrailIds }) =>
+          guardrailIds.map((id) => `${traceProjectId} ${id}`),
         ),
+      ),
     );
     return [...this.store.guardrails.values()]
       .filter(
@@ -76,6 +71,36 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
         evaluatorLabel,
         usesMonitor,
       }));
+  }
+
+  async findDirectionCounts({ now }: { now: Instant }): Promise<GatewayGuardrailDirectionCount[]> {
+    const counts = new Map<string, GatewayGuardrailDirectionCount>();
+    for (const { config, organizationId, traceProjectId } of this.#workingKeys(now)) {
+      const attachments = parseVirtualKeyConfig(config).guardrailAttachments;
+      const attached = [...this.store.guardrails.values()].filter(
+        ({ id, projectId, archivedAt }) =>
+          projectId === traceProjectId &&
+          archivedAt === null &&
+          attachments.some(({ guardrailIds }) => guardrailIds.includes(id)),
+      );
+      if (attached.length === 0) continue;
+      const differs = attached.some(
+        ({ id, direction }) =>
+          !attachments.some(
+            (stored) =>
+              stored.direction === wireDirectionOf(direction) && stored.guardrailIds.includes(id),
+          ),
+      );
+      const count = counts.get(organizationId);
+      counts.set(organizationId, {
+        organizationId,
+        keysWithGuardrail: (count?.keysWithGuardrail ?? 0) + 1,
+        keysThatDiffer: (count?.keysThatDiffer ?? 0) + (differs ? 1 : 0),
+      });
+    }
+    return [...counts.values()].toSorted((left, right) =>
+      byCodePoint(left.organizationId, right.organizationId),
+    );
   }
 
   async findById(input: {
@@ -154,6 +179,14 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
         usesMonitor: row.usesMonitor,
         failureMode: row.failureMode,
       }));
+  }
+
+  /** The keys that serve calls at `now`: active and not expired. */
+  #workingKeys(now: Instant) {
+    return [...this.store.virtualKeys.values()].filter(
+      ({ status, expiresAt }) =>
+        status === "ACTIVE" && (!expiresAt || expiresAt.epochMilliseconds > now.epochMilliseconds),
+    );
   }
 
   /** Live rows, by direction then name, as the catalogue is listed. */

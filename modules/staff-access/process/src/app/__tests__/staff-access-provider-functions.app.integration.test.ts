@@ -4,6 +4,7 @@
  * modules/gateway.
  * @see modules/staff-access/specs/staff-access-functions-providers.feature
  */
+import type { StaffAccessFunctionOutput } from "@langwatch/staff-access-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
@@ -396,3 +397,78 @@ describe("given ACME and Globex have budgets", () => {
     });
   });
 });
+
+describe("given keys that save a guardrail under another direction than its own", () => {
+  const NAME = "gateway.guardrail_direction_differences";
+  const DELETED = "org_deleted";
+
+  async function opsReadSession() {
+    const w = staffAccessWorld({ repositories: MemoryStaffAccessRepositories.create() });
+    w.state.providers.directionCounts = [
+      { organizationId: ACME.id, keysWithGuardrail: 3, keysThatDiffer: 2 },
+      { organizationId: DELETED, keysWithGuardrail: 1, keysThatDiffer: 1 },
+      { organizationId: GLOBEX.id, keysWithGuardrail: 1, keysThatDiffer: 1 },
+      { organizationId: "org_matching", keysWithGuardrail: 4, keysThatDiffer: 0 },
+    ];
+    const session = await redeemedSession({ world: w, scopes: ["ops:read"], functions: [NAME] });
+    return { w, call: (input: unknown) => w.app.callFunction({ session, name: NAME, input }) };
+  }
+
+  describe("when an ops session counts them", () => {
+    /** @scenario "gateway.guardrail_direction_differences counts the keys whose saved direction differs" */
+    it("answers both counts and each organization that has one, most keys first", async () => {
+      const { call } = await opsReadSession();
+
+      const { output } = await call({});
+
+      expect(output).toEqual({
+        keysWithGuardrail: 9,
+        keysThatDiffer: 4,
+        organizations: {
+          items: [
+            { organizationId: ACME.id, name: ACME.name, paid: true, keysThatDiffer: 2 },
+            { organizationId: DELETED, name: null, paid: null, keysThatDiffer: 1 },
+            { organizationId: GLOBEX.id, name: GLOBEX.name, paid: false, keysThatDiffer: 1 },
+          ],
+          total: 3,
+          truncated: false,
+          nextCursor: null,
+        },
+      });
+    });
+
+    /** @scenario "gateway.guardrail_direction_differences keeps its counts on every page" */
+    it("repeats the counts on each page and goes on with the next organization", async () => {
+      const { call } = await opsReadSession();
+
+      const first = (await call({ limit: 1 })).output as DifferencesPage;
+      const second = (await call({ limit: 1, cursor: first.organizations.nextCursor }))
+        .output as DifferencesPage;
+
+      for (const page of [first, second]) {
+        expect(page).toMatchObject({ keysWithGuardrail: 9, keysThatDiffer: 4 });
+      }
+      expect(first.organizations.items).toMatchObject([{ organizationId: ACME.id }]);
+      expect(second.organizations.items).toMatchObject([{ organizationId: DELETED }]);
+    });
+  });
+
+  describe("when an organization session names it", () => {
+    /** @scenario "gateway.guardrail_direction_differences is not reachable from an organization session" */
+    it("refuses it as a scope mismatch", async () => {
+      const { w } = await opsReadSession();
+      const agent = await w.enrol();
+
+      await expect(
+        codeOf(
+          w.app.createRequest({
+            session: agent.session,
+            body: requestBody({ scopes: ["org:metadata"], functions: [NAME] }),
+          }),
+        ),
+      ).resolves.toBe("staff_function_scope_mismatch");
+    });
+  });
+});
+
+type DifferencesPage = StaffAccessFunctionOutput<"gateway.guardrail_direction_differences">;

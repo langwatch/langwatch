@@ -5,6 +5,7 @@ import {
   type GatewayGuardrailResource,
   type GatewayGuardrailBundleEntry,
   type GatewayGuardrailDirection,
+  type GatewayGuardrailDirectionCount,
   type GatewayGuardrailVariables,
   gatewayGuardrailVariablesSchema,
 } from "@langwatch/gateway-contract";
@@ -113,6 +114,38 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
         )
       ${skipTenantCheck({
         // Staff read which projects run a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+  }
+
+  findDirectionCounts({ now }: { now: Instant }): Promise<GatewayGuardrailDirectionCount[]> {
+    return this.database.$queryRaw<GatewayGuardrailDirectionCount[]>`
+      WITH attached AS (
+        SELECT k."id" AS key_id,
+               k."organizationId" AS organization_id,
+               bool_or(stored.item ->> 'direction' = lower(g."direction"::text)) AS in_own_direction
+        FROM "VirtualKey" k
+        CROSS JOIN LATERAL jsonb_path_query(
+          k."config", '$.guardrailAttachments[*]'
+        ) AS stored(item)
+        CROSS JOIN LATERAL jsonb_path_query(stored.item, '$.guardrailIds[*]') AS listed("id")
+        JOIN "GatewayGuardrail" g
+          ON g."id" = listed."id" #>> '{}'
+         AND g."projectId" = k."traceProjectId"
+         AND g."archivedAt" IS NULL
+        WHERE k."status" = 'ACTIVE'
+          AND (k."expiresAt" IS NULL OR k."expiresAt" > ${toDate(now)})
+        GROUP BY k."id", k."organizationId", g."id"
+      )
+      SELECT organization_id AS "organizationId",
+             count(DISTINCT key_id)::int AS "keysWithGuardrail",
+             (count(DISTINCT key_id) FILTER (WHERE NOT in_own_direction))::int AS "keysThatDiffer"
+      FROM attached
+      GROUP BY organization_id
+      ORDER BY organization_id
+      ${skipTenantCheck({
+        // Staff count the keys whose stored direction differs, over every organization (ADR-202)
         SKIP_TENANT_CHECK: true,
       })}
     `;

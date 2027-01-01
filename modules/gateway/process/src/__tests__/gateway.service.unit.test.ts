@@ -120,6 +120,9 @@ class EmptyGuardrailRepository extends GatewayGuardrailRepository {
   findAttached(): never {
     throw new Error("not used");
   }
+  findDirectionCounts(): never {
+    throw new Error("not used");
+  }
   findAll(): never {
     throw new Error("not used");
   }

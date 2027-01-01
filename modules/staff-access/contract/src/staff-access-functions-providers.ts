@@ -125,4 +125,31 @@ export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
     input: z.object({ ...pageInput }).strict(),
     output: staffAccessPageSchema(z.object({ organizationId: z.string() }).strict()),
   }),
+  "gateway.guardrail_direction_differences": entry({
+    title: "Gateway keys whose saved guardrail direction differs from the guardrail's own",
+    scope: "platform",
+    answers:
+      "How many active keys have a guardrail of their trace project, and how many of them save " +
+      "one only under a direction that is not the guardrail's own. The two counts cover every " +
+      "organization on each page; the list names the organizations of the second, most keys " +
+      "first. Counts settings: never a key, a guardrail or a name of either.",
+    input: z.object({ ...pageInput }).strict(),
+    output: z
+      .object({
+        keysWithGuardrail: z.number().int(),
+        keysThatDiffer: z.number().int(),
+        organizations: staffAccessPageSchema(
+          z
+            .object({
+              organizationId: z.string(),
+              /** Null when the organization no longer exists, as is `paid`. */
+              name: z.string().nullable(),
+              paid: z.boolean().nullable(),
+              keysThatDiffer: z.number().int(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;

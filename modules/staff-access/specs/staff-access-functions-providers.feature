@@ -138,3 +138,35 @@ Feature: Model provider and gateway key chain ops functions
   Scenario: orgs.over_blocking_budget is not reachable from an organization session
     When the agent asks for "org:metadata" on ACME naming "orgs.over_blocking_budget"
     Then it is refused 422 with "staff_function_scope_mismatch"
+
+  @integration
+  Scenario: gateway.guardrail_direction_differences counts the keys whose saved direction differs
+    Given ACME has keys with a guardrail and two of them save one only under another direction
+    And Globex has one such key, and an organization deleted since has one
+    And a third organization's keys all save the guardrail's own direction
+    And a redeemed "ops:read" session naming "gateway.guardrail_direction_differences"
+    When the agent calls "gateway.guardrail_direction_differences"
+    Then it answers the keys with a guardrail and the keys that differ over all organizations
+    And each organization with such a key, most keys first, with its id, name, whether its plan is paid and the count
+    And the deleted organization answers no name and no plan
+    And no key, guardrail or name of either
+
+  @integration
+  Scenario: gateway.guardrail_direction_differences keeps its counts on every page
+    Given two organizations have keys whose saved direction differs
+    When the agent pages "gateway.guardrail_direction_differences" one organization at a time
+    Then each page answers the same two counts and the next organization
+
+  @integration
+  Scenario: gateway.guardrail_direction_differences is not reachable from an organization session
+    When the agent asks for "org:metadata" on ACME naming "gateway.guardrail_direction_differences"
+    Then it is refused 422 with "staff_function_scope_mismatch"
+
+  @integration
+  Scenario: The gateway counts keys by their saved guardrail direction across organizations
+    Given active keys that save a guardrail under its own direction, only under another, and under both
+    And keys that are revoked, expired, without a guardrail, or whose guardrail is archived or of another project
+    When the gateway counts them per organization
+    Then a key counts once however many guardrails it has
+    And a key differs only when one of its guardrails is not saved under that guardrail's own direction
+    And the revoked, expired and other keys count nowhere

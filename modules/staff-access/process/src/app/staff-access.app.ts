@@ -410,6 +410,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           gateway: dependencies.gateway,
           projects: dependencies.projects,
           organizations: dependencies.organizations,
+          entitlements: dependencies.entitlements,
         }),
         topics: StaffAccessTopicFunctionReadsService.create({
           projects: dependencies.projects,

@@ -6,6 +6,7 @@
 import type {
   GatewayApi,
   GatewayBudgetWithSeats,
+  GatewayGuardrailDirectionCount,
   GatewayKeyDispatchChain,
   GatewayVirtualKeyOpsFacts,
 } from "@langwatch/gateway-contract";
@@ -21,6 +22,8 @@ export type ProviderPeerState = {
   opsFactAsks: string[][];
   /** Each organization's budgets; none for one left out. */
   budgets: Map<string, GatewayBudgetWithSeats[]>;
+  /** Each organization's keys by the direction they store beside a guardrail. */
+  directionCounts: GatewayGuardrailDirectionCount[];
   /** The budget ledger is down: a limit is known, what is spent on it is not. */
   spendUnavailable: boolean;
 };
@@ -70,6 +73,7 @@ export function providerPeerState(): ProviderPeerState {
     chainAsks: [],
     opsFactAsks: [],
     budgets: new Map(),
+    directionCounts: [],
     spendUnavailable: false,
   };
 }
@@ -204,8 +208,10 @@ export const providerPeers = {
     | "findKeyDispatchChains"
     | "findVirtualKeysForProject"
     | "findVirtualKeyOpsFacts"
+    | "findGuardrailDirectionCounts"
     | "listBudgetsWithHealth"
   > => ({
+    findGuardrailDirectionCounts: async () => state.directionCounts,
     listBudgetsWithHealth: async (organizationId) => ({
       budgets: state.budgets.get(organizationId) ?? [],
       spendAvailable: !state.spendUnavailable,

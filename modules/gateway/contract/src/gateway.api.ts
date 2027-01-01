@@ -738,6 +738,16 @@ export type GatewayAttachedGuardrail = Readonly<{
   usesMonitor: boolean;
 }>;
 
+/**
+ * One organization's working keys by the direction each stores beside a guardrail, for staff reads
+ * (ADR-202). A key differs when one of its guardrails is stored only under other directions.
+ */
+export type GatewayGuardrailDirectionCount = Readonly<{
+  organizationId: string;
+  keysWithGuardrail: number;
+  keysThatDiffer: number;
+}>;
+
 /** A guardrail an evaluator's save would leave without a verdict, as its refusal names it. */
 export type GatewayStoppedGuardrail = Readonly<Pick<GatewayGuardrailResource, "id" | "name">>;
 
@@ -910,6 +920,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
   findAttachedGuardrails(input: {
     evaluatorIds: readonly string[];
   }): Promise<GatewayAttachedGuardrail[]>;
+  /** Each organization with a working key that attaches a live guardrail (staff reads). */
+  findGuardrailDirectionCounts(): Promise<GatewayGuardrailDirectionCount[]>;
   /**
    * The guardrails on this evaluator that check calls today and could not once it is as given:
    * those on its latest version, or those on the named label. Evaluator asks before it writes.
