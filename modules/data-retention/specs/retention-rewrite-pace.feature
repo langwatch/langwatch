@@ -12,10 +12,20 @@ Feature: Stored-retention changes start a few at a time on the shared ClickHouse
   tables. A change that cannot start waits on the queue, like one refused by a
   rewrite of its own rows still running, and is never dropped.
 
-  The limit is counted at the start of each change, and one change adds at most
-  one update to a table. So a table goes past 30 only when a change is still
-  starting five minutes on, a server does not list the last update yet, or a
-  project moves between servers while its change starts: by one each time. An operator's own updates are counted but not held back.
+  The limit is counted at the start of each change. A change sends one update per
+  table, and its next try sends it again only when the answer to the first was lost
+  and the update is not listed as unfinished. So a table goes past 30 only when
+  a change is still starting five minutes on, a server does not list the last
+  update yet, or a project moves between servers while its change starts: by one
+  each time. An operator's own updates are counted but not held back.
+
+  Where no cluster reads every replica, as on an installation whose replicas share
+  no cluster secret, the replica that is reached answers alone and a warning says
+  so once. It can miss updates that it finished and another replica did not.
+
+  Waiting changes end in any order. Of two applies of one project and category, the
+  one asked last decides: the older one ends without an update once the newer one
+  ran, or uses the period in force when that is longer.
 
   An organization on its own ClickHouse server never waits for another's changes.
 
@@ -57,8 +67,18 @@ Feature: Stored-retention changes start a few at a time on the shared ClickHouse
   @unit
   Scenario: Servers that cannot be asked together are counted on the one reached
     Given an installation of three replicas without a cluster that reads them all
+    Or one whose other replicas refuse this user, or share no cluster secret
     When the unfinished retention updates are counted
     Then the replica that is reached answers alone
+    And a warning says so once
+
+  @unit
+  Scenario: A server that cannot tell its replicas leaves the unfinished updates uncounted
+    Given a server that lists its replicated tables but lost the connection that names their replicas
+    When the unfinished retention updates are counted
+    Then the count fails, so a change waits
+    And a look for rows that fails for it still sends the update
+    And a server without a replicated table answers for itself
 
   @integration
   Scenario: Unfinished updates are counted over every project
@@ -76,6 +96,12 @@ Feature: Stored-retention changes start a few at a time on the shared ClickHouse
     And no stored row is rewritten and no applied fact is recorded
 
   @unit
+  Scenario: A change that waits for room is logged once
+    Given one table of the shared servers has the most unfinished retention updates allowed
+    When the same change asks several times
+    Then one line names the project, the category and the number of unfinished updates
+
+  @unit
   Scenario: A change waits when the unfinished updates cannot be counted
     Given the unfinished retention updates cannot be counted
     When the command to raise a project's traces runs
@@ -86,6 +112,32 @@ Feature: Stored-retention changes start a few at a time on the shared ClickHouse
     Given room for one more change
     When several projects' changes ask at the same moment
     Then one starts and the others wait
+
+  @unit
+  Scenario: Two waiting applies end on the period asked last
+    Given two applies of one project and category wait, each asked with its own period
+    When they run in either order
+    Then the stored rows have the period asked last
+    And both applies are recorded as applied
+
+  @integration
+  Scenario: An older apply that runs last sends no update
+    Given a newer apply of the same project and category already ran
+    When the older one runs on live ClickHouse
+    Then it sends no update and the rows keep the newer period
+
+  @unit
+  Scenario: An older apply never leaves the rows under the period in force
+    Given a newer apply of the same project and category already ran
+    And a longer period was saved since
+    When the older one runs
+    Then the stored rows are rewritten to the period in force
+
+  @unit
+  Scenario: A raise runs whatever apply ran before it
+    Given an apply asked later than a raise of the same project and category already ran
+    When the raise runs
+    Then the stored rows are raised to the period in force
 
   @unit
   Scenario: A change asks again within seconds while another is only being started

@@ -15,14 +15,17 @@ const unpaced = createApiFixture<Pick<StoredRetentionPaceService, "run">>({
   run: ({ rewrite }) => rewrite(),
 });
 
-function writer() {
+function writer({ isSuperseded = false }: { isSuperseded?: boolean } = {}) {
   const sent: RetentionAppliedToExistingDataEventData[] = [];
   const service = StoredRetentionWriteService.create({
     pace: unpaced,
     retention: {
       triggerRetroactiveUpdate: async () => ({ tables: ["stored_spans"] }),
       raiseStoredRetention: async () => ({ tables: ["stored_spans"], retentionDays: 90 }),
-      applyStoredRetention: async () => ({ tables: ["stored_spans"], retentionDays: 14 }),
+      applyStoredRetention: async () =>
+        isSuperseded
+          ? { tables: [], retentionDays: 14, isSuperseded }
+          : { tables: ["stored_spans"], retentionDays: 14 },
     },
   });
   service.connectFacts({
@@ -64,6 +67,17 @@ describe("StoredRetentionWriteService", () => {
       expect(sent).toEqual([
         expect.objectContaining({ projectId: "project-1", category: "traces", retentionDays: 14 }),
       ]);
+    });
+  });
+
+  describe("when an apply ends because a later one already ran", () => {
+    it("records nothing, as it rewrote nothing", async () => {
+      const { service, sent } = writer({ isSuperseded: true });
+
+      await expect(
+        service.applyStoredRetention({ projectId: "project-1", category: "traces" }),
+      ).resolves.toEqual({ tables: [], retentionDays: 14 });
+      expect(sent).toEqual([]);
     });
   });
 

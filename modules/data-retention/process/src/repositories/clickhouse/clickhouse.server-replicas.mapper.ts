@@ -2,10 +2,15 @@
 import { z } from "zod";
 
 const clusterRowsSchema = z.array(z.object({ cluster: z.string(), hosts: z.coerce.number() }));
-const replicaRowsSchema = z.array(z.object({ replicas: z.coerce.number() }));
+const replicaRowsSchema = z.array(
+  z.object({ tables: z.coerce.number(), replicas: z.coerce.number() }),
+);
 const uncoveredRowsSchema = z.array(z.object({ uncovered: z.coerce.number() }));
-/** ClickHouse's ACCESS_DENIED: this user has no grant to read over a cluster. */
-const accessDeniedSchema = z.object({ code: z.literal("497") });
+/**
+ * ClickHouse's ACCESS_DENIED (no grant to read over a cluster), AUTHENTICATION_FAILED (its
+ * replicas share no cluster secret) and UNKNOWN_USER (another replica does not know this user).
+ */
+const refusedSchema = z.object({ code: z.enum(["497", "516", "192"]) });
 
 /** `cluster` is null on a server of one replica, which answers for itself. */
 export type ServerReplicas = Readonly<{ cluster: string | null; count: number }>;
@@ -17,8 +22,8 @@ export const THIS_DATABASE = "(SELECT currentDatabase())";
 
 /** This installation has no cluster that reads every replica. One that is away is not this. */
 export class NoClusterOfReplicasError extends Error {
-  constructor({ replicas }: { replicas: number }) {
-    super(`No cluster reaches all ${replicas} replicas of this server`);
+  constructor({ replicas, ...options }: ErrorOptions & { replicas: number }) {
+    super(`No cluster reaches all ${replicas} replicas of this server`, options);
     this.name = "NoClusterOfReplicasError";
   }
 }
@@ -29,12 +34,15 @@ export async function findServerReplicas({ read }: { read: SystemRead }): Promis
     await read({
       table: "system.replicas",
       sql: `
-        SELECT toUInt32(greatest(max(total_replicas), 1)) AS replicas
+        SELECT toUInt32(count()) AS tables, toUInt32(max(total_replicas)) AS replicas
         FROM system.replicas WHERE database = currentDatabase()
       `,
     }),
   );
-  const replicas = held?.replicas ?? 1;
+  if (!held || held.tables === 0) return { cluster: null, count: 1 };
+  const { replicas } = held;
+  // A replica that lost its Keeper session lists its tables and knows no replica of them.
+  if (replicas === 0) throw new Error("This server cannot tell how many replicas it has");
   if (replicas === 1) return { cluster: null, count: 1 };
   const [widest] = clusterRowsSchema.parse(
     await read({
@@ -47,7 +55,7 @@ export async function findServerReplicas({ read }: { read: SystemRead }): Promis
     }),
   );
   if (!widest || widest.hosts < replicas) throw new NoClusterOfReplicasError({ replicas });
-  if (!(await coversEveryTable({ cluster: widest.cluster, read }))) {
+  if (!(await coversEveryTable({ cluster: widest.cluster, replicas, read }))) {
     throw new NoClusterOfReplicasError({ replicas });
   }
   return { cluster: widest.cluster, count: replicas };
@@ -56,9 +64,11 @@ export async function findServerReplicas({ read }: { read: SystemRead }): Promis
 /** Enough hosts can still be other servers: each table's replicas are looked for by name. */
 async function coversEveryTable({
   cluster,
+  replicas,
   read,
 }: {
   cluster: string;
+  replicas: number;
   read: SystemRead;
 }): Promise<boolean> {
   try {
@@ -78,8 +88,8 @@ async function coversEveryTable({
     );
     return found?.uncovered === 0;
   } catch (error) {
-    if (accessDeniedSchema.validate(error)) return false;
-    throw error;
+    if (!refusedSchema.validate(error)) throw error;
+    throw new NoClusterOfReplicasError({ replicas, cause: error });
   }
 }
 

@@ -49,13 +49,33 @@ describe("StoredRetentionPaceService", () => {
       const { pace, server } = pacer({ unfinished: MAX_UNFINISHED_REWRITES_PER_TABLE });
       const rewrite = vi.fn(async () => "started");
 
-      await expect(pace.run({ projectId: "project-1", rewrite })).rejects.toBeInstanceOf(
-        StoredRetentionRewriteDeferredError,
-      );
+      await expect(
+        pace.run({ projectId: "project-1", category: "traces", rewrite }),
+      ).rejects.toBeInstanceOf(StoredRetentionRewriteDeferredError);
       expect(rewrite).not.toHaveBeenCalled();
 
       server.unfinished -= 1;
-      await expect(pace.run({ projectId: "project-1", rewrite })).resolves.toBe("started");
+      await expect(pace.run({ projectId: "project-1", category: "traces", rewrite })).resolves.toBe(
+        "started",
+      );
+    });
+
+    /** @scenario "A change that waits for room is logged once" */
+    it("says so once per change, with the count", async () => {
+      const { pace, lines } = pacer({ unfinished: 34 });
+      const ask = (category: "traces" | "scenarios") =>
+        pace.run({ projectId: "project-1", category, rewrite: async () => {} }).catch(() => {});
+
+      await ask("traces");
+      await ask("traces");
+      await ask("scenarios");
+      await ask("traces");
+
+      const waits = lines.filter(({ msg }) => msg?.includes("waits for room"));
+      expect(waits).toEqual([
+        expect.objectContaining({ projectId: "project-1", category: "traces", unfinished: 34 }),
+        expect.objectContaining({ projectId: "project-1", category: "scenarios", unfinished: 34 }),
+      ]);
     });
   });
 
@@ -70,13 +90,15 @@ describe("StoredRetentionPaceService", () => {
 
       const asked = await Promise.allSettled(
         ["project-1", "project-2", "project-3", "project-4"].map((projectId) =>
-          pace.run({ projectId, rewrite }),
+          pace.run({ projectId, category: "traces", rewrite }),
         ),
       );
 
       expect(asked.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
       expect(rewrite).toHaveBeenCalledTimes(1);
-      await expect(pace.run({ projectId: "project-2", rewrite })).rejects.toMatchObject({
+      await expect(
+        pace.run({ projectId: "project-2", category: "traces", rewrite }),
+      ).rejects.toMatchObject({
         name: "StoredRetentionRewriteDeferredError",
         startsSoon: false,
       });
@@ -92,13 +114,14 @@ describe("StoredRetentionPaceService", () => {
       await expect(
         pace.run({
           projectId: "project-1",
+          category: "traces",
           rewrite: async () => {
             throw failure;
           },
         }),
       ).rejects.toBe(failure);
       await expect(
-        pace.run({ projectId: "project-2", rewrite: async () => "started" }),
+        pace.run({ projectId: "project-2", category: "traces", rewrite: async () => "started" }),
       ).resolves.toBe("started");
     });
   });
@@ -114,9 +137,9 @@ describe("StoredRetentionPaceService", () => {
       });
       const rewrite = vi.fn(async () => {});
 
-      await expect(pace.run({ projectId: "project-1", rewrite })).rejects.toBeInstanceOf(
-        StoredRetentionRewriteDeferredError,
-      );
+      await expect(
+        pace.run({ projectId: "project-1", category: "traces", rewrite }),
+      ).rejects.toBeInstanceOf(StoredRetentionRewriteDeferredError);
       expect(rewrite).not.toHaveBeenCalled();
       expect(lines.findLine("warn", "the lease cannot be read")).toBeDefined();
     });
@@ -132,7 +155,7 @@ describe("StoredRetentionPaceService", () => {
       });
 
       await expect(
-        pace.run({ projectId: "project-1", rewrite: async () => "started" }),
+        pace.run({ projectId: "project-1", category: "traces", rewrite: async () => "started" }),
       ).resolves.toBe("started");
       expect(lines.findLine("warn", "was not released")).toBeDefined();
     });

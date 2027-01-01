@@ -3,6 +3,7 @@
  * View all traces button appears only when a key is in focus and carries the selected period.
  * Spec: specs/ai-gateway/virtual-keys.feature
  */
+import { Temporal } from "@langwatch/time";
 import { cleanup, screen } from "@testing-library/react";
 import type React from "react";
 import "@testing-library/jest-dom/vitest";
@@ -153,8 +154,10 @@ describe("Usage page view-all-traces button", () => {
     /** @scenario "Periods the Trace Explorer has no preset for travel as exact bounds" */
     it("sends exact instants for the periods with no preset to name", () => {
       // Inside a month: in its first minute the month to date is empty.
-      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-15T12:00:00Z") });
-      onTestFinished(() => void vi.useRealTimers());
+      const now = vi
+        .spyOn(Temporal.Now, "instant")
+        .mockReturnValue(Temporal.Instant.from("2026-06-15T12:00:00Z"));
+      onTestFinished(() => now.mockRestore());
       for (const days of ["90", "mtd"]) {
         renderUsagePage(`/gateway/usage?vk=${VK_ID}&days=${days}`);
         const params = fragmentParams(hrefOfButton());

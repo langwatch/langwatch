@@ -39,7 +39,7 @@ type ProjectCategory = { projectId: string; category: RetentionCategory };
 
 /**
  * Every rewrite of a project's stored rows, each followed by the fact peers re-time their own
- * data from (stored-object ADR-002 §5). A refused or deferred rewrite records nothing.
+ * data from (stored-object ADR-002 §5). One refused, deferred or superseded records nothing.
  */
 export class StoredRetentionWriteService {
   #facts: DataRetentionFactSenders | undefined;
@@ -69,6 +69,7 @@ export class StoredRetentionWriteService {
     const facts = this.#requireFacts();
     const result = await this.pace.run({
       projectId: input.projectId,
+      category: input.category,
       rewrite: () => this.retention.triggerRetroactiveUpdate(input),
     });
     await this.#record({ facts, ...input, retentionDays: input.newRetentionDays });
@@ -82,6 +83,7 @@ export class StoredRetentionWriteService {
     const facts = this.#requireFacts();
     const result = await this.pace.run({
       projectId: input.projectId,
+      category: input.category,
       rewrite: () => this.retention.raiseStoredRetention(input),
     });
     await this.#record({
@@ -95,17 +97,19 @@ export class StoredRetentionWriteService {
   }
 
   async applyStoredRetention(
-    input: ProjectCategory & { askedRetentionDays?: number },
+    input: Parameters<StoredRetentionRewriter["applyStoredRetention"]>[0],
   ): Promise<{ tables: string[]; retentionDays: number }> {
     const facts = this.#requireFacts();
     const result = await this.pace.run({
       projectId: input.projectId,
+      category: input.category,
       rewrite: () => this.retention.applyStoredRetention(input),
     });
     const { projectId, category } = input;
-    await this.#record({ facts, projectId, category, retentionDays: result.retentionDays });
+    const { tables, retentionDays, isSuperseded } = result;
+    if (!isSuperseded) await this.#record({ facts, projectId, category, retentionDays });
 
-    return result;
+    return { tables, retentionDays };
   }
 
   #requireFacts(): DataRetentionFactSenders {

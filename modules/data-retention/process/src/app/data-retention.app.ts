@@ -30,7 +30,7 @@ import {
 } from "@langwatch/data-retention-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
-import type { EventingCommands } from "@langwatch/eventing";
+import type { EventingCommands, PriorEventsRead } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
@@ -348,6 +348,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
   retentionExtensionPipeline({
     rewriteWaitMs,
     heldWaitMs,
+    priorEvents,
     ...deps
   }: {
     applyRetryDelayMs?: (params: { attempt: number }) => number;
@@ -355,6 +356,8 @@ export class DataRetentionModule implements DataRetentionApiContract {
     rewriteWaitMs?: () => number;
     /** How long a raise waits to ask again whether rewrites are held; jittered by default. */
     heldWaitMs?: () => number;
+    /** The project's earlier events: an apply that waited asks whether a later one already ran. */
+    priorEvents?: PriorEventsRead;
   } = {}): RetentionExtensionPipelineDefinition {
     return buildRetentionExtensionPipeline({
       applyCommand: ApplyRetentionExtensionCommand.create({
@@ -362,6 +365,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
         hold: this.#rewriteHold,
         ...(rewriteWaitMs === undefined ? {} : { waitMs: rewriteWaitMs }),
         ...(heldWaitMs === undefined ? {} : { heldWaitMs }),
+        ...(priorEvents === undefined ? {} : { priorEvents }),
       }),
       extensions: this.#extensions,
       applyStatusStore: this.#applyStatus,

@@ -1,5 +1,5 @@
 import { RetroactiveMutationInProgressError } from "@langwatch/data-retention-contract";
-import type { Command, CommandHandler } from "@langwatch/eventing";
+import type { Command, CommandHandler, PriorEventsRead } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
 import { GroupQueueError } from "@langwatch/group-queue";
 
@@ -14,6 +14,7 @@ import {
   RECORD_RETENTION_EXTENSION_COMMAND_TYPE,
   recordRetentionExtensionCommandDataSchema,
   RETENTION_APPLIED_EVENT_TYPE,
+  retentionAppliedEventSchema,
   RETENTION_EXTENDED_EVENT_TYPE,
   RETENTION_EXTENSION_AGGREGATE_TYPE,
   RETENTION_EXTENSION_EVENT_VERSION,
@@ -257,9 +258,9 @@ export class StoredRetentionRewriteHeldError extends GroupQueueError {
 }
 
 /**
- * Raises (or, asked to apply, rewrites) one project's stored rows in one category to its resolved
- * retention and records it. While its server's rewrites are held or too many are unfinished, or
- * one of its own still runs, it waits, re-run without spending an attempt, until it applies.
+ * Raises (or, asked to apply, rewrites) one project's stored rows in one category and records it.
+ * It waits, without spending an attempt, while rewrites are held or unfinished. Waits end in any
+ * order, so an apply leaves alone what one asked after it already applied.
  */
 export class ApplyRetentionExtensionCommand implements CommandHandler<
   Command<ApplyRetentionExtensionCommandData>,
@@ -272,9 +273,13 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
   );
 
   private constructor(
-    private readonly retention: StoredRetentionWriter,
-    private readonly hold: Pick<StoredRetentionHoldService, "isHeld" | "noteHeld">,
-    private readonly waits: { rewriteMs: () => number; heldMs: () => number },
+    private readonly options: {
+      retention: StoredRetentionWriter;
+      hold: Pick<StoredRetentionHoldService, "isHeld" | "noteHeld">;
+      waitMs: () => number;
+      heldWaitMs: () => number;
+      priorEvents: PriorEventsRead | undefined;
+    },
   ) {}
 
   static create({
@@ -282,6 +287,7 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
     hold,
     waitMs = rewriteWaitMs,
     heldWaitMs = holdWaitMs,
+    priorEvents,
   }: {
     retention: StoredRetentionWriter;
     hold: Pick<StoredRetentionHoldService, "isHeld" | "noteHeld">;
@@ -289,11 +295,10 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
     waitMs?: () => number;
     /** How long a command waits before it asks again whether rewrites are held. */
     heldWaitMs?: () => number;
+    /** The project's earlier events; absent only in a hand-built test setup. */
+    priorEvents?: PriorEventsRead;
   }): ApplyRetentionExtensionCommand {
-    return new ApplyRetentionExtensionCommand(retention, hold, {
-      rewriteMs: waitMs,
-      heldMs: heldWaitMs,
-    });
+    return new ApplyRetentionExtensionCommand({ retention, hold, waitMs, heldWaitMs, priorEvents });
   }
 
   async handle(
@@ -302,15 +307,19 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
     const { organizationId, projectId, extensionId, category, occurredAt, scope } = command.data;
     const { askedRetentionDays } = command.data;
     const mode = command.data.mode ?? "raise";
-    if (await this.hold.isHeld({ projectId })) {
-      this.hold.noteHeld({ organizationId, projectId, category, mode, extensionId });
-      throw new StoredRetentionRewriteHeldError({ category, retryAfterMs: this.waits.heldMs() });
+    if (await this.options.hold.isHeld({ projectId })) {
+      this.options.hold.noteHeld({ organizationId, projectId, category, mode, extensionId });
+      throw new StoredRetentionRewriteHeldError({
+        category,
+        retryAfterMs: this.options.heldWaitMs(),
+      });
     }
     const { tables, retentionDays } = await this.rewrite({
       mode,
       projectId,
       category,
       askedRetentionDays,
+      findLaterAppliedDays: () => this.findLaterAppliedDays(command.data),
     });
     return [
       EventUtils.createEvent<RetentionAppliedEvent>({
@@ -337,31 +346,58 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
     ];
   }
 
+  /** The days of the last apply of the same category asked after this one, of those that ran. */
+  private async findLaterAppliedDays({
+    projectId,
+    category,
+    occurredAt,
+  }: ApplyRetentionExtensionCommandData): Promise<number | undefined> {
+    const applied = await this.options.priorEvents?.({
+      tenantId: projectId,
+      aggregateId: projectId,
+      accepts: (event): event is RetentionAppliedEvent =>
+        retentionAppliedEventSchema.validate(event),
+    });
+    const later = applied
+      ?.map(({ data }) => data)
+      .filter((data) => data.mode === "apply" && data.category === category)
+      .filter(({ appliedAt }) => appliedAt > occurredAt)
+      .toSorted((left, right) => right.appliedAt - left.appliedAt);
+    return later?.[0]?.retentionDays;
+  }
+
   private async rewrite({
     mode,
     projectId,
     category,
     askedRetentionDays,
+    findLaterAppliedDays,
   }: {
     mode: "raise" | "apply";
     projectId: string;
     category: ApplyRetentionExtensionCommandData["category"];
     askedRetentionDays: number | undefined;
+    findLaterAppliedDays: () => Promise<number | undefined>;
   }): ReturnType<StoredRetentionWriter["raiseStoredRetention"]> {
     try {
       return mode === "apply"
-        ? await this.retention.applyStoredRetention({ projectId, category, askedRetentionDays })
-        : await this.retention.raiseStoredRetention({ projectId, category });
+        ? await this.options.retention.applyStoredRetention({
+            projectId,
+            category,
+            askedRetentionDays,
+            findLaterAppliedDays,
+          })
+        : await this.options.retention.raiseStoredRetention({ projectId, category });
     } catch (error) {
       if (error instanceof StoredRetentionRewriteDeferredError) {
         // A tenth, three to six seconds, while another change is only being started.
-        const retryAfterMs = Math.ceil(this.waits.rewriteMs() / (error.startsSoon ? 10 : 1));
+        const retryAfterMs = Math.ceil(this.options.waitMs() / (error.startsSoon ? 10 : 1));
         throw new StoredRetentionRewritePacedError({ category, retryAfterMs, cause: error });
       }
       if (!(error instanceof RetroactiveMutationInProgressError)) throw error;
       throw new RetentionRewriteStillRunningError({
         category,
-        retryAfterMs: this.waits.rewriteMs(),
+        retryAfterMs: this.options.waitMs(),
         cause: error,
       });
     }

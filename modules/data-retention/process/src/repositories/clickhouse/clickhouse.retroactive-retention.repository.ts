@@ -19,6 +19,7 @@ import {
   type HoldsRowsToRewrite,
   RETENTION_RAISE_ONLY_ROW_FILTER,
 } from "@langwatch/eventing/server";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { z } from "zod";
 
 import { EVENT_LOG_RETENTION_CLASSIFICATION } from "../../rules/event-log-retention.rules.ts";
@@ -100,19 +101,27 @@ function tenantFilterParams(projectId: string): Record<string, string> {
  * per-tenant client — every call below names the project it acts for.
  */
 export class ClickHouseRetroactiveRetentionRepository implements RetroactiveRetentionRepository {
+  #saidCountsOneReplica = false;
+
   static create(options: {
     clickhouse: ClickHouseQueryClient;
+    logger?: Pick<Logger, "warn">;
   }): ClickHouseRetroactiveRetentionRepository {
     const eventLogRetention = EventLogRetention.create({
       client: options.clickhouse,
       classification: EVENT_LOG_RETENTION_CLASSIFICATION,
     });
-    return new ClickHouseRetroactiveRetentionRepository(options.clickhouse, eventLogRetention);
+    return new ClickHouseRetroactiveRetentionRepository(
+      options.clickhouse,
+      eventLogRetention,
+      options.logger ?? createLogger("langwatch:data-retention:retroactive-retention"),
+    );
   }
 
   private constructor(
     private readonly clickhouse: ClickHouseQueryClient,
     private readonly eventLogRetention: EventLogRetention,
+    private readonly logger: Pick<Logger, "warn">,
   ) {}
 
   /**
@@ -305,10 +314,21 @@ export class ClickHouseRetroactiveRetentionRepository implements RetroactiveRete
     const replicas = await findServerReplicas({
       read: (read) => this.readSystem({ ...route, ...read }),
     }).catch((error: unknown) => {
-      if (error instanceof NoClusterOfReplicasError) return { cluster: null, count: 1 };
-      throw error;
+      if (!(error instanceof NoClusterOfReplicasError)) throw error;
+      this.#sayCountsOneReplica({ error });
+      return { cluster: null, count: 1 };
     });
     return countOn(everyReplicaOf({ replicas, table: "system.mutations" }));
+  }
+
+  /** Once per process: every change counts, and the answer stays the same. */
+  #sayCountsOneReplica({ error }: { error: NoClusterOfReplicasError }): void {
+    if (this.#saidCountsOneReplica) return;
+    this.#saidCountsOneReplica = true;
+    this.logger.warn(
+      { error },
+      "Unfinished stored retention updates are counted on one replica: no cluster reads them all",
+    );
   }
 
   private async readSystem(input: {

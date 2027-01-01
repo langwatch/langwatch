@@ -1,3 +1,4 @@
+import type { RetentionCategory } from "@langwatch/data-retention-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger, type Logger } from "@langwatch/observability";
 
@@ -9,14 +10,19 @@ import type { RetroactiveRetentionRepository } from "../repositories/retroactive
  * a table with hundreds and works best under 100; the rest is left to deletions and other updates.
  */
 export const MAX_UNFINISHED_REWRITES_PER_TABLE = 30;
-/** Outlasts the slowest start of one change, so a crashed worker holds the others up this long. */
+/**
+ * How long a crashed worker holds the others up. A change can still be starting when it runs out:
+ * then a second one starts beside it, and a table can pass the limit by one.
+ */
 const LEASE_MS = 300_000;
+/** Bounds the record of what was logged; past it a change still waiting is logged again. */
+const MAX_LOGGED_CHANGES = 10_000;
 
 type Options = Readonly<{
   retroactive: Pick<RetroactiveRetentionRepository, "getProjectTarget" | "countUnfinishedRewrites">;
   lease: RetentionRewriteLeaseRepository;
   maxUnfinished?: number;
-  logger?: Pick<Logger, "warn">;
+  logger?: Pick<Logger, "info" | "warn">;
 }>;
 
 /** The change was not started and has to be asked again later. No stored row was touched. */
@@ -39,7 +45,8 @@ export class StoredRetentionRewriteDeferredError extends Error {
  * one at a time, so each one's count sees the last. Spec: specs/retention-rewrite-pace.feature
  */
 export class StoredRetentionPaceService {
-  readonly #logger: Pick<Logger, "warn">;
+  readonly #logged = new Set<string>();
+  readonly #logger: Pick<Logger, "info" | "warn">;
   readonly #maxUnfinished: number;
 
   static create(options: Options): StoredRetentionPaceService {
@@ -57,9 +64,11 @@ export class StoredRetentionPaceService {
    */
   async run<Result>({
     projectId,
+    category,
     rewrite,
   }: {
     projectId: string;
+    category: RetentionCategory;
     rewrite: () => Promise<Result>;
   }): Promise<Result> {
     const target = await this.options.retroactive.getProjectTarget({ projectId });
@@ -74,14 +83,37 @@ export class StoredRetentionPaceService {
     try {
       const unfinished = await this.#countUnfinished();
       if (unfinished >= this.#maxUnfinished) {
+        this.#sayWaits({ projectId, category, unfinished });
         throw new StoredRetentionRewriteDeferredError(
           `${unfinished} are unfinished on one table, of at most ${this.#maxUnfinished}`,
         );
       }
-      return await rewrite();
+      const result = await rewrite();
+      this.#logged.delete(`${projectId}/${category}`);
+      return result;
     } finally {
       await this.#release({ holder });
     }
+  }
+
+  /** The first time this process sees the change without room, however often it is asked again. */
+  #sayWaits({
+    projectId,
+    category,
+    unfinished,
+  }: {
+    projectId: string;
+    category: RetentionCategory;
+    unfinished: number;
+  }): void {
+    const key = `${projectId}/${category}`;
+    if (this.#logged.has(key)) return;
+    if (this.#logged.size >= MAX_LOGGED_CHANGES) this.#logged.clear();
+    this.#logged.add(key);
+    this.#logger.info(
+      { projectId, category, unfinished, maxUnfinished: this.#maxUnfinished },
+      "Stored retention rewrite waits for room on the shared ClickHouse servers",
+    );
   }
 
   async #acquire({ holder }: { holder: string }): Promise<boolean> {

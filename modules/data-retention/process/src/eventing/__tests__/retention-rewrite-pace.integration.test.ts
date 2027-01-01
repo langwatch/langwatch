@@ -11,6 +11,7 @@ import {
   createTenantId,
   EventSourcing,
   InMemoryProcessStore,
+  PipelineEventStore,
 } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import IORedis, { type Redis } from "ioredis";
@@ -35,6 +36,7 @@ import { MAX_UNFINISHED_REWRITES_PER_TABLE } from "../../services/stored-retenti
 import {
   RETENTION_APPLIED_EVENT_TYPE,
   RETENTION_EXTENSION_AGGREGATE_TYPE,
+  RETENTION_EXTENSION_PIPELINE_NAME,
 } from "../retention-extension.events.ts";
 
 const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;
@@ -143,6 +145,64 @@ describe.skipIf(!scratchClickHouseUrl)("stored-retention updates on live ClickHo
 
       expect(await updatedTables(projectId)).toEqual([]);
       expect(await daysOf("stored_spans", other)).toEqual([14]);
+    });
+  });
+
+  describe("when an older apply runs after a newer one", () => {
+    /** @scenario "An older apply that runs last sends no update" */
+    it("sends no update and keeps the newer period", async () => {
+      const projectId = newProject();
+      await store("stored_spans", [{ TenantId: projectId, days: 49 }]);
+      const graph = { ...retentionTestGraph, projectId };
+      const app = createDataRetentionTestApp({
+        repositories: {
+          ...MemoryDataRetentionRepositories.create(),
+          retroactive,
+          directory: MemoryRetentionDirectory.create(graph),
+          projectScopes: createDataRetentionTestProjectScopes(graph),
+        },
+      });
+      const eventStore = EventStoreMemory.createForTesting();
+      const own = PipelineEventStore.create({
+        pipeline: RETENTION_EXTENSION_PIPELINE_NAME,
+        log: () => eventStore,
+      });
+      own.bindTo({ aggregate: { type: RETENTION_EXTENSION_AGGREGATE_TYPE } });
+      const eventing = new EventSourcing({
+        eventStore,
+        processStore: InMemoryProcessStore.createForTesting(),
+      });
+      const { commands } = eventing.register(
+        app.retentionExtensionPipeline({ priorEvents: own.read }),
+      );
+      app.connectRetentionExtensionCommands(commands);
+      const apply = (ask: {
+        extensionId: string;
+        askedRetentionDays: number;
+        occurredAt: number;
+      }) =>
+        commands.applyRetentionExtension.send({
+          tenantId: projectId,
+          organizationId,
+          projectId,
+          category: "traces",
+          mode: "apply",
+          ...ask,
+        });
+      try {
+        await apply({ extensionId: "newer", askedRetentionDays: 90, occurredAt: 2_000 });
+        await vi.waitFor(
+          async () => expect(await daysOf("stored_spans", projectId)).toEqual([90]),
+          { timeout: 20_000, interval: 100 },
+        );
+
+        await apply({ extensionId: "older", askedRetentionDays: 365, occurredAt: 1_000 });
+
+        expect(await updatedTables(projectId)).toEqual(["stored_spans"]);
+        expect(await daysOf("stored_spans", projectId)).toEqual([90]);
+      } finally {
+        await eventing.close();
+      }
     });
   });
 
