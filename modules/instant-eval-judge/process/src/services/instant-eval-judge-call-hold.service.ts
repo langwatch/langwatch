@@ -81,7 +81,7 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     ...deps
   }: Pick<InstantEvalJudgeCallHoldDeps, "holds" | "organizationId" | "logger"> & {
     spentNanoUsd: bigint;
-    monthlyMaximumNanoUsd?: bigint | undefined;
+    monthlyMaximumNanoUsd: bigint | undefined;
     /** The posted total read before `spentNanoUsd`; absent counts no row landing later. */
     posted?: InstantEvalJudgePosted | undefined;
     /** Its own id source, so a hold never takes a spend request id. */

@@ -198,7 +198,7 @@ function refusalCopyFor(
     const maximum = `$${refusal.monthlyMaximumUsd.toFixed(2)}`;
     return {
       title: "Your Instant Evals maximum for this month is used up",
-      body: `${what} Your organization can use up to ${maximum} a month, and starts again on the 1st (UTC). ${skip}`,
+      body: `${what} Your organization can use up to ${maximum} a month, and the amount starts again on the 1st (UTC). ${skip}`,
       action: { label: "Contact us", href: CONTACT_US_HREF },
       ownModel: OWN_MODEL_LINK,
       dismiss: "Skip",

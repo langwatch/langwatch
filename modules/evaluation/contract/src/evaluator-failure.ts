@@ -322,11 +322,16 @@ function missingFieldHintOf({ message, hint }: { message: string; hint: string }
 const MONTHLY_MAXIMUM =
   /used its maximum of (\$\d+(?:\.\d+)?) of Instant Evals this month\. It resets on the 1st of next month \(UTC\)\./;
 
+/** Whether a stored error is a monthly maximum's refusal, which ends by itself on the 1st. */
+export function isInstantEvalMonthlyMaximumError(message: string | null | undefined): boolean {
+  return !!message && MONTHLY_MAXIMUM.test(message);
+}
+
 /** The limit's hint, with the amount and the reset where the refusal was a monthly maximum's. */
 function limitReachedHintOf({ message, hint }: { message: string; hint: string }): string {
   const amount = MONTHLY_MAXIMUM.exec(message)?.[1];
   if (!amount) return hint;
-  return `Your organization has used its maximum of ${amount} of Instant Evals this month. It resets on the 1st of next month (UTC). Pick another model for this evaluator, or contact LangWatch to keep judging until then.`;
+  return `Your organization has used its maximum of ${amount} of Instant Evals this month. It resets on the 1st of next month (UTC). New traces are judged again from then on, with nothing to turn on. Pick another model for this evaluator, or contact LangWatch, to keep judging until then.`;
 }
 
 /** Each rule matches its own hint first, so a stored hint reads back as its cause. */

@@ -90,6 +90,8 @@ The decision models on your own keys follow it, as in [Run Instant Evals on your
 - **What it costs on LangWatch's model.** Each judged call is one Instant Evals row on the [billing events](/ai-gateway/billing-events) ledger, and the result's cost is its price. A call that judged no text records no row and no cost.
 
     An organization not billed per use can spend 1 USD on Instant Evals in total, shared with runs and judged queries. Past it, the judge returns `instant_eval_free_budget_exhausted` instead of a verdict. An online evaluation stores that refusal as `instant_eval_limit_reached` for an organization on a paid plan, or when its plan cannot be read, so a paying organization is never told to upgrade.
+
+    A [monthly maximum](/features/instant-evals/limits-and-cost#the-free-budget) set by LangWatch replaces the 1 USD. Past it, an online evaluation stores `instant_eval_limit_reached` with the amount and the reset.
 - **What it costs on your own decision model.** Your provider bills the call and LangWatch does not, so the result's cost is zero. The billing events ledger still records its tokens, with **Own model** (an Instant Evals call on your own decision model) in the **Virtual key** column. These calls do not count toward the 1 USD.
 
 ## Calibrate the judge

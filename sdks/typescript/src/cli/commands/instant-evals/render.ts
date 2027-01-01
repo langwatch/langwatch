@@ -134,7 +134,12 @@ export function printEstimate(estimate: InstantEvalEstimate): void {
   );
   console.log(`    ${chalk.gray("Price:")}    ${chalk.cyan(priceOf(estimate))}`);
   if (estimate.freeBudgetRemainingUsd !== undefined) {
-    console.log(`    ${chalk.gray("Free budget:")} ${money(estimate.freeBudgetRemainingUsd)} left`);
+    const left = `${money(estimate.freeBudgetRemainingUsd)} left`;
+    console.log(
+      estimate.isFreeBudgetMonthly
+        ? `    ${chalk.gray("Monthly maximum:")} ${left}, starts again on the 1st (UTC)`
+        : `    ${chalk.gray("Free budget:")} ${left}`,
+    );
   }
   console.log();
   console.log(chalk.gray("  Nothing was judged and nothing was charged."));

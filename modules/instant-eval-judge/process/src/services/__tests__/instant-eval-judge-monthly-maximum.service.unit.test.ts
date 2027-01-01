@@ -6,6 +6,12 @@
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import {
+  call,
+  routed,
+  routedHoldHarness,
+  UNROUTED_HELD_NANO,
+} from "../../__tests__/support/instant-eval-judge-routed-hold.test-fakes.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeCallHoldService } from "../instant-eval-judge-call-hold.service.ts";
 import { InstantEvalJudgeFactsService } from "../instant-eval-judge-facts.service.ts";
@@ -71,6 +77,41 @@ describe("given a monthly maximum of $50", () => {
       code: "instant_eval_free_budget_exhausted",
       monthlyMaximumUsd,
       message: expect.stringMatching(/\$50 .*resets on the 1st of next month \(UTC\)/),
+    });
+  });
+
+  describe("when a judge call holds its worst case in what is left", () => {
+    const monthlyMaximumNanoUsd = 50_000_000_000n;
+
+    /** @scenario "A judge call is held against what is left of the monthly maximum" */
+    it.each([
+      ["routed", routed],
+      ["unrouted", call],
+    ])("judges a %s call with $30 spent, far past one dollar", async (_, asked) => {
+      const { service, seed, charged } = routedHoldHarness();
+      await seed({ spentNanoUsd: 30_000_000_000n, monthlyMaximumNanoUsd });
+
+      const answer = await service.judge(asked);
+
+      expect(answer).toMatchObject({ outcome: "judged" });
+      expect(answer).not.toHaveProperty("isRouteDropped");
+      expect(charged).toHaveLength(1);
+    });
+
+    /** @scenario "A judge call is held against what is left of the monthly maximum" */
+    it("sends nothing when the worst case is one nano-dollar over what is left", async () => {
+      const { service, seed, decisions, classifier, held } = routedHoldHarness();
+      const spentNanoUsd = monthlyMaximumNanoUsd - BigInt(UNROUTED_HELD_NANO) + 1n;
+      await seed({ spentNanoUsd, monthlyMaximumNanoUsd });
+
+      expect(await service.judge(call)).toMatchObject({
+        outcome: "refused",
+        code: "instant_eval_free_budget_exhausted",
+        monthlyMaximumUsd,
+      });
+      expect(decisions).not.toHaveBeenCalled();
+      expect(classifier).not.toHaveBeenCalled();
+      expect(await held()).toBe(0);
     });
   });
 

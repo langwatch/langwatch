@@ -77,6 +77,7 @@ export interface InstantEvalRunPeers extends InstantEvalRequestStatementPeers {
 /** An estimate, with what the free budget has left when one bounds the run. */
 interface InstantEvalRunEstimate extends InstantEvalEstimate {
   readonly freeBudgetRemainingUsd?: number;
+  readonly isFreeBudgetMonthly?: true;
 }
 
 /**
@@ -222,7 +223,11 @@ export class InstantEvalRunService {
 
     return standing.remainingUsd === null
       ? estimate
-      : { ...estimate, freeBudgetRemainingUsd: standing.remainingUsd };
+      : {
+          ...estimate,
+          freeBudgetRemainingUsd: standing.remainingUsd,
+          ...(standing.isMonthly ? { isFreeBudgetMonthly: true as const } : {}),
+        };
   }
 
   /** Asks a run to stop. Nothing here runs a statement, so nothing resolves one. */

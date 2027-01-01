@@ -98,7 +98,9 @@ function judgedOrThrow(
     throw new JudgePreviewUnavailableError();
   }
   if (answer.code === "instant_eval_free_budget_exhausted") {
-    throw new JudgePreviewBudgetExhaustedError(answer.message);
+    throw new JudgePreviewBudgetExhaustedError(answer.message, {
+      isMonthly: answer.monthlyMaximumUsd !== undefined,
+    });
   }
   throw new JudgePreviewNotAvailableError(NOT_AVAILABLE[answer.code]);
 }

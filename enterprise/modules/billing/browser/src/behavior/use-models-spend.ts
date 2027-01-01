@@ -58,7 +58,7 @@ function figureOf<Data, Value>({
 
 export function useModelsSpend({ organizationId }: { organizationId: string }): {
   spent: ModelsFigure<{ usd: number; isPartial: boolean }>;
-  allowance: ModelsFigure<{ budgetUsd: number; remainingUsd: number } | null>;
+  allowance: ModelsFigure<{ budgetUsd: number; remainingUsd: number; isMonthly?: boolean } | null>;
 } {
   // One clock read per mount, so the window does not move under the query key.
   const [window] = useState(() => modelsMonthWindow({ nowMs: nowEpochMs() }));

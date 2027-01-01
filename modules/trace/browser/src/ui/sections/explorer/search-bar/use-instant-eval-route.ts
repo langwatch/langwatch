@@ -196,6 +196,7 @@ function confirmationOf({
     priceUsd: number;
     isPriceMaximum?: boolean;
     freeBudgetRemainingUsd?: number;
+    isFreeBudgetMonthly?: boolean;
   };
 }): InstantEvalConfirmation {
   return {
@@ -208,6 +209,7 @@ function confirmationOf({
     ...(estimate.freeBudgetRemainingUsd === undefined
       ? {}
       : { freeBudgetRemainingUsd: estimate.freeBudgetRemainingUsd }),
+    ...(estimate.isFreeBudgetMonthly ? { isFreeBudgetMonthly: true } : {}),
   };
 }
 

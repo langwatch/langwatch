@@ -344,7 +344,8 @@ export const STAFF_ACCESS_INSTANT_EVAL_FUNCTIONS = {
     writes: true,
     answers:
       "Replaces the 1 USD the organization has in total with a fixed maximum per UTC month, for " +
-      "runs, judged queries, online evaluations, guardrails and API calls together. At the " +
+      "runs, judged queries, online evaluations and guardrails together. API calls to LangWatch " +
+      "models count too, except calls paid from prepaid credits or a monthly bill. At the " +
       "maximum they are refused until the 1st. Nothing is billed for it. Leave the amount out to " +
       "bring the 1 USD in total back. An organization billed by usage stays without a maximum: " +
       "isApplied is then false.",

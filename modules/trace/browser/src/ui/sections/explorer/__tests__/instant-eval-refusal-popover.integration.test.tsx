@@ -83,7 +83,9 @@ describe("given the organization has used its monthly maximum", () => {
     if ("lock" in copy) throw new Error("a monthly maximum is not the license lock");
 
     expect(copy.title).toBe("Your Instant Evals maximum for this month is used up");
-    expect(copy.body).toContain("up to $50.00 a month, and starts again on the 1st (UTC)");
+    expect(copy.body).toContain(
+      "up to $50.00 a month, and the amount starts again on the 1st (UTC)",
+    );
     expect(copy.action).toEqual({ label: "Contact us", href: CONTACT_US_HREF });
   });
 });

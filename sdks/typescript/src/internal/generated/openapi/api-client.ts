@@ -12036,8 +12036,10 @@ export interface operations {
                         priceUsd: number;
                         /** @description True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between. */
                         isPriceMaximum?: boolean;
-                        /** @description What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan. */
+                        /** @description What is left of the Instant Evals budget, in United States dollars: the free budget, or the monthly maximum when isFreeBudgetMonthly is true. Only present for an organization one of them bounds. */
                         freeBudgetRemainingUsd?: number;
+                        /** @description True when freeBudgetRemainingUsd is what is left of a monthly maximum, which starts again on the 1st of each month (UTC); left out otherwise. */
+                        isFreeBudgetMonthly?: boolean;
                     };
                 };
             };

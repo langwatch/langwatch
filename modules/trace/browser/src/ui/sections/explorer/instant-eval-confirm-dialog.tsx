@@ -20,6 +20,8 @@ export interface InstantEvalConfirmation {
   isPriceMaximum?: boolean;
   /** What is left of the free budget, for an organization without a paid plan. */
   freeBudgetRemainingUsd?: number;
+  /** Whether that is what is left of a monthly maximum. */
+  isFreeBudgetMonthly?: boolean;
 }
 
 interface InstantEvalConfirmDialogProps {
@@ -122,8 +124,11 @@ export function InstantEvalConfirmDialog({
           </HStack>
           {confirmation.freeBudgetRemainingUsd !== undefined && (
             <Text textStyle="xs" color="fg.muted">
-              {formatUsd(confirmation.freeBudgetRemainingUsd)} of the free Instant Evals budget is
-              left.
+              {formatUsd(confirmation.freeBudgetRemainingUsd)} of{" "}
+              {confirmation.isFreeBudgetMonthly
+                ? "this month's Instant Evals maximum"
+                : "the free Instant Evals budget"}{" "}
+              is left.
             </Text>
           )}
         </VStack>

@@ -36,6 +36,7 @@ describe("given a free organization", () => {
         spentUsd: 0.4,
         budgetUsd: 1,
         remainingUsd: 0.6,
+        isMonthly: false,
       });
     });
   });
@@ -58,6 +59,7 @@ describe("given anything the allowance does not bound", () => {
         spentUsd: 0,
         budgetUsd: 1,
         remainingUsd: null,
+        isMonthly: false,
       });
     });
   });

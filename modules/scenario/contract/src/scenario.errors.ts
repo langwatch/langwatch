@@ -361,12 +361,16 @@ export class JudgePreviewNotAvailableError extends HandledError {
   }
 }
 
-/** The organization's free budget is spent, so the judge answered nothing. */
+/** The organization's free budget, or its monthly maximum, is spent: the judge answered nothing. */
 export class JudgePreviewBudgetExhaustedError extends HandledError {
   declare readonly code: "judge_preview_budget_exhausted";
 
-  constructor(message: string) {
-    super("judge_preview_budget_exhausted", message, { httpStatus: 402, fault: "customer" });
+  constructor(message: string, { isMonthly = false }: { isMonthly?: boolean } = {}) {
+    super("judge_preview_budget_exhausted", message, {
+      httpStatus: 402,
+      fault: "customer",
+      ...(isMonthly ? { meta: { isMonthly } } : {}),
+    });
     this.name = "JudgePreviewBudgetExhaustedError";
   }
 }

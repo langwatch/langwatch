@@ -2941,8 +2941,14 @@ const presentations = {
   },
   judge_preview_budget_exhausted: {
     title: "Your free LangWatch Judge budget is used up",
-    describe: () =>
-      "This run was not judged. Upgrade your plan under Settings, Plan & billing, or pick another judge model.",
+    titleFor: (error) =>
+      error.meta.isMonthly === true
+        ? "Your Instant Evals maximum for this month is used up"
+        : undefined,
+    describe: (error) =>
+      error.meta.isMonthly === true
+        ? "This run was not judged. The maximum starts again on the 1st of next month (UTC). Pick another judge model until then."
+        : "This run was not judged. Upgrade your plan under Settings, Plan & billing, or pick another judge model.",
   },
   judge_preview_not_available: {
     title: "LangWatch Judge (preview) isn't available for this project",

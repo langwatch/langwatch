@@ -6,15 +6,30 @@
 import { Card } from "@langwatch/design-system/card";
 import { Button, Text } from "@langwatch/design-system/primitives";
 import { SettingList, SettingRow } from "@langwatch/design-system/settings-card";
-import { FREE_ALLOWANCE_LABEL, freeAllowanceText } from "@langwatch/instant-eval-client";
+import { allowanceLabelOf, freeAllowanceText } from "@langwatch/instant-eval-client";
 
 import type { ModelsFigure } from "../../behavior/use-models-spend.ts";
 import { modelsSpendText } from "../../model/usage-models-spend.ts";
 
 export type UsageModelsCardProps = {
   spent: ModelsFigure<{ usd: number; isPartial: boolean }>;
-  allowance: ModelsFigure<{ budgetUsd: number; remainingUsd: number } | null>;
+  allowance: ModelsFigure<{ budgetUsd: number; remainingUsd: number; isMonthly?: boolean } | null>;
 };
+
+/** What is said of each allowance: the free one is spent once, a monthly maximum starts again. */
+function allowanceWordsOf({ isMonthly }: { isMonthly?: boolean }) {
+  return isMonthly
+    ? {
+        label: "Monthly maximum",
+        renewal: "Starts again on the 1st of next month (UTC).",
+        covered: "the monthly maximum",
+      }
+    : {
+        label: "One-off free allowance",
+        renewal: "Not renewed each month.",
+        covered: "the free allowance",
+      };
+}
 
 function Value({ children, testId }: { children: string; testId: string }) {
   return (
@@ -59,11 +74,12 @@ export function UsageModelsCard({ spent, allowance }: UsageModelsCardProps) {
   const hasAllowanceRow =
     allowance.state === "unavailable" || (allowance.state === "read" && allowance.value !== null);
   if (spent.state === "forbidden" && !hasAllowanceRow) return null;
-  // Only an organisation known to be on the free allowance is told its spend is not money owed.
-  const isOnFreeAllowance = allowance.state === "read" && allowance.value !== null;
+  // Only an organisation known to be on an allowance is told its spend is not money owed.
+  const readAllowance = allowance.state === "read" ? allowance.value : null;
+  const words = allowanceWordsOf({ isMonthly: readAllowance?.isMonthly });
   const spendHint = (isPartial: boolean) =>
     `Strict checks, Instant Evals and model calls${isPartial ? ", for the projects you can access" : ""}.${
-      isOnFreeAllowance ? " Includes what the free allowance covered, not money owed." : ""
+      readAllowance ? ` Includes what ${words.covered} covered, not money owed.` : ""
     }`;
   return (
     <Card data-testid="usage-models-card" title="LangWatch models">
@@ -83,12 +99,12 @@ export function UsageModelsCard({ spent, allowance }: UsageModelsCardProps) {
         {spent.state === "unavailable" && (
           <UnavailableRow label="Spent this month" what="Spend this month" retry={spent.retry} />
         )}
-        {allowance.state === "read" && allowance.value !== null && (
+        {readAllowance && (
           <SettingRow
-            label="One-off free allowance"
-            hint={`${FREE_ALLOWANCE_LABEL}. Not renewed each month.`}
+            label={words.label}
+            hint={`${allowanceLabelOf(readAllowance)}. ${words.renewal}`}
           >
-            <Value testId="usage-models-allowance">{freeAllowanceText(allowance.value)}</Value>
+            <Value testId="usage-models-allowance">{freeAllowanceText(readAllowance)}</Value>
           </SettingRow>
         )}
         {allowance.state === "unavailable" && (

@@ -51,7 +51,7 @@ export function instantEvalJudgeHoldLimitNanoUsd({
   monthlyMaximumNanoUsd,
 }: {
   spentNanoUsd: bigint;
-  monthlyMaximumNanoUsd?: bigint | undefined;
+  monthlyMaximumNanoUsd: bigint | undefined;
 }): number {
   const room = instantEvalJudgeLimitNanoUsdOf({ monthlyMaximumNanoUsd }) - spentNanoUsd;
   return room > 0n ? Number(room) : 0;

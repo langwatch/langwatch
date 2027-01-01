@@ -61,6 +61,7 @@ const FREE: InstantEvalFreeBudgetStanding = {
   spentUsd: 0.2,
   budgetUsd: 1,
   remainingUsd: 0.8,
+  isMonthly: false,
 };
 
 const PAID: InstantEvalFreeBudgetStanding = {
@@ -68,6 +69,7 @@ const PAID: InstantEvalFreeBudgetStanding = {
   spentUsd: 0,
   budgetUsd: 1,
   remainingUsd: null,
+  isMonthly: false,
 };
 
 /** The statement unit, recording every statement it was asked to accept. */
@@ -630,6 +632,14 @@ describe("estimating a run", () => {
     await expect(
       service.estimateRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } }),
     ).resolves.toMatchObject({ priceUsd: 0.04, freeBudgetRemainingUsd: 0.8 });
+  });
+
+  it("says when what is left is a monthly maximum's", async () => {
+    const { service } = harness({ standing: { ...FREE, isMonthly: true } });
+
+    await expect(
+      service.estimateRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } }),
+    ).resolves.toMatchObject({ freeBudgetRemainingUsd: 0.8, isFreeBudgetMonthly: true });
   });
 
   it("carries no remainder for an organization the budget does not bound", async () => {

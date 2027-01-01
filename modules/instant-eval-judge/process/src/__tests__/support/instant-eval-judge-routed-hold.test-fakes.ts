@@ -207,7 +207,16 @@ export function routedHoldHarness({
     now,
     logger,
   });
-  const seed = async ({ spentNanoUsd = SPENT_NANO }: { spentNanoUsd?: bigint } = {}) => {
+  const seed = async ({
+    spentNanoUsd = SPENT_NANO,
+    monthlyMaximumNanoUsd,
+  }: { spentNanoUsd?: bigint; monthlyMaximumNanoUsd?: bigint } = {}) => {
+    if (monthlyMaximumNanoUsd !== undefined) {
+      await repositories.usageBilling.setMonthlyMaximum({
+        organizationId: ORGANIZATION_ID,
+        monthlyMaximumNanoUsd,
+      });
+    }
     if (usageBilled !== undefined) {
       await repositories.usageBilling.upsert({
         organizationId: ORGANIZATION_ID,

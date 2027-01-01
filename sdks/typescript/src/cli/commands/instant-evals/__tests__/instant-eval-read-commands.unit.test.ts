@@ -87,6 +87,25 @@ describe("instant-eval estimate, given the same inputs a run takes", () => {
 
       expect(printed()).toContain("Free budget: $0.60 left");
     });
+
+    /** @scenario "estimate prints what is left of the monthly maximum" */
+    it("prints a monthly maximum as one that starts again", async () => {
+      estimateSpy.mockResolvedValue({
+        ...ESTIMATE,
+        freeBudgetRemainingUsd: 20,
+        isFreeBudgetMonthly: true,
+      });
+
+      const result = await estimateInstantEvalCommand(
+        "annoyed",
+        { target: "threads", last: "30d" },
+        [],
+      );
+      result?.table?.();
+
+      expect(printed()).toContain("Monthly maximum: $20.00 left, starts again on the 1st (UTC)");
+      expect(printed()).not.toContain("Free budget");
+    });
   });
 
   describe("when the estimate is a routed run's maximum", () => {

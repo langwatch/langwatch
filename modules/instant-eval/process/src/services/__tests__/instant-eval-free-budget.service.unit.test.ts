@@ -134,6 +134,7 @@ describe("given an organization with no paid plan", () => {
         spentUsd: 0.4,
         budgetUsd: 1,
         remainingUsd: 0.6,
+        isMonthly: false,
       });
     });
   });
@@ -294,6 +295,7 @@ describe("given an api and a worker that share the holds but each cache the spen
         InstantEvalFreeBudgetService.create({
           peers: {
             findOrganizationId: async () => "org_1",
+            getMonthlyMaximum: async () => ({ monthlyMaximumUsd: null }),
             isFreePlan: async () => true,
             getSpendTotal: async () => ({ spendNanoUsd: spend.nanoUsd }),
           },
@@ -510,6 +512,7 @@ describe("given a single judge call's charge the judge's spend counts and the ga
     const service = InstantEvalFreeBudgetService.create({
       peers: {
         findOrganizationId: async () => "org_1",
+        getMonthlyMaximum: async () => ({ monthlyMaximumUsd: null }),
         isFreePlan: async () => true,
         getSpendTotal: async () => ({ spendNanoUsd: 0.99 * NANO }),
       },
@@ -700,7 +703,7 @@ describe("given an organization at $49 of a $50 monthly maximum", () => {
     });
     await expect(service.reserve({ ...run, priceUsd: 0.5 })).resolves.toBeUndefined();
     await expect(service.standingOfOrganization({ organizationId: "org_1" })).resolves.toEqual({
-      allowance: { budgetUsd: 50, remainingUsd: 0.5 },
+      allowance: { budgetUsd: 50, remainingUsd: 0.5, isMonthly: true },
     });
   });
 

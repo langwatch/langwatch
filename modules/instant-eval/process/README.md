@@ -238,7 +238,7 @@ Answers at `/api/v1/instant-evals/estimate`.
 
 ```typescript
 type Body = z.infer<typeof instantEvalRunInputSchema>; // ../contract/src/instant-eval.schemas.ts:245
-// Response: instantEvalEstimateSchema, ../contract/src/instant-eval.schemas.ts:465
+// Response: instantEvalEstimateSchema, ../contract/src/instant-eval.schemas.ts:471
 interface Response {
   rows: number;
   isRowsCapped: boolean;
@@ -248,6 +248,7 @@ interface Response {
   priceUsd: number;
   isPriceMaximum?: boolean;
   freeBudgetRemainingUsd?: number;
+  isFreeBudgetMonthly?: boolean;
 }
 ```
 
@@ -266,7 +267,7 @@ interface Query {
   before?: string;
   beforeId?: string;
 }
-type Response = z.infer<typeof instantEvalRunListSchema>; // ../contract/src/instant-eval.schemas.ts:518
+type Response = z.infer<typeof instantEvalRunListSchema>; // ../contract/src/instant-eval.schemas.ts:528
 ```
 
 #### `GET /:id` · `getInstantEvalRun`
@@ -318,7 +319,7 @@ interface Query {
   limit?: number;
   cursor?: string;
 }
-type Response = z.infer<typeof instantEvalResultsSchema>; // ../contract/src/instant-eval.schemas.ts:531
+type Response = z.infer<typeof instantEvalResultsSchema>; // ../contract/src/instant-eval.schemas.ts:541
 ```
 
 #### `GET /:id/sample` · `sampleInstantEvalRun`
@@ -335,7 +336,7 @@ type Params = z.infer<typeof instantEvalIdParamsSchema>; // ../contract/src/inst
 interface Query {
   n?: number;
 }
-type Response = z.infer<typeof instantEvalSampleSchema>; // ../contract/src/instant-eval.schemas.ts:542
+type Response = z.infer<typeof instantEvalSampleSchema>; // ../contract/src/instant-eval.schemas.ts:552
 ```
 
 ## tRPC transport
@@ -358,7 +359,7 @@ Contract `../contract/src/instant-eval.trpc.ts:26`, router `src/transport/instan
 ```typescript
 // instantEval.estimate
 type Input = z.infer<typeof explorerInstantEvalRunSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:41
-type Output = z.infer<typeof instantEvalEstimateSchema>; // ../contract/src/instant-eval.schemas.ts:465
+type Output = z.infer<typeof instantEvalEstimateSchema>; // ../contract/src/instant-eval.schemas.ts:471
 
 // instantEval.start
 type Input = z.infer<typeof explorerInstantEvalRunSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:41
@@ -393,24 +394,25 @@ type Output = z.infer<typeof explorerInstantEvalProgressSchema>; // ../contract/
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:663
+type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:673
 
 // instantEval.freeAllowance
 // Input: inline, ../contract/src/instant-eval.trpc.ts:59
 interface Input {
   organizationId: string;
 }
-// Output: instantEvalFreeAllowanceSchema, ../contract/src/instant-eval.schemas.ts:480
+// Output: instantEvalFreeAllowanceSchema, ../contract/src/instant-eval.schemas.ts:490
 interface Output {
   allowance: {
     budgetUsd: number;
     remainingUsd: number;
+    isMonthly?: boolean;
   } | null;
 }
 
 // instantEval.enable
 type Input = z.infer<typeof explorerInstantEvalProjectSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:51
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:663
+type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:673
 
 // instantEval.classifySearch
 // Input: explorerSearchClassificationInputSchema, ../contract/src/instant-eval-explorer.schemas.ts:109

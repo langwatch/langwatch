@@ -40,7 +40,7 @@ export interface InstantEvalBudgetPeers {
     organizationId: string;
   }): Promise<{ spendNanoUsd: number; monthlyMaximumUsd?: number }>;
   /** The judge's monthly maximum for the organization, which binds a paid plan too. */
-  getMonthlyMaximum?(input: {
+  getMonthlyMaximum(input: {
     organizationId: string;
   }): Promise<{ monthlyMaximumUsd: number | null }>;
   /** Whether the project runs on its own decision model, which the budget never binds (ADR-182). */
@@ -132,7 +132,11 @@ export class InstantEvalFreeBudgetService {
       spentNanoUsd: use.spentNanoUsd + heldNanoUsd,
     });
     return {
-      allowance: { budgetUsd: standing.budgetUsd, remainingUsd: standing.remainingUsd ?? 0 },
+      allowance: {
+        budgetUsd: standing.budgetUsd,
+        remainingUsd: standing.remainingUsd ?? 0,
+        ...(standing.isMonthly ? { isMonthly: true } : {}),
+      },
     };
   }
 
@@ -287,8 +291,8 @@ export class InstantEvalFreeBudgetService {
 
   async #isBound(organizationId: string): Promise<boolean> {
     if (await this.peers.isFreePlan({ organizationId })) return true;
-    const maximum = await this.peers.getMonthlyMaximum?.({ organizationId });
-    return typeof maximum?.monthlyMaximumUsd === "number";
+    const maximum = await this.peers.getMonthlyMaximum({ organizationId });
+    return maximum.monthlyMaximumUsd !== null;
   }
 
   async #use(organizationId: string): Promise<BudgetUse> {

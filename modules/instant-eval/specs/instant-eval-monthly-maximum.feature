@@ -4,7 +4,7 @@ Feature: Staff give one organization a fixed monthly maximum for Instant Evals
   I want to give one organization a fixed amount of Instant Evals per month
   So that it can keep judging without usage billing, and never past that amount
 
-  ADR-174 decision 8. The maximum replaces the 1 USD an organization has in total. It counts the
+  ADR-174 decision 12. The maximum replaces the 1 USD an organization has in total. It counts the
   judge's spend from the 1st of the month (UTC). Without one, nothing changes.
 
   Rule: The maximum bounds single checks, runs and judged queries alike
@@ -22,6 +22,13 @@ Feature: Staff give one organization a fixed monthly maximum for Instant Evals
       When a judge call arrives
       Then it is refused with the free budget exhausted code
       And the message names $50 and that it resets on the 1st of next month (UTC)
+
+    @unit
+    Scenario: A judge call is held against what is left of the monthly maximum
+      Given an organization with a monthly maximum of $50.00 and $30.00 spent this month
+      When a judge call arrives
+      Then its worst case is held and it is judged
+      And a call whose worst case is more than what is left sends nothing and is refused
 
     @unit
     Scenario: The monthly maximum starts again on the 1st
@@ -78,7 +85,40 @@ Feature: Staff give one organization a fixed monthly maximum for Instant Evals
       Then each call is refused with "staff_function_bad_input"
       And the judge is asked nothing
 
+  Rule: An online evaluation refused at the maximum starts again by itself
+
+    @unit
+    Scenario: A monthly maximum's refusals never pause an online evaluation
+      Given an online evaluation whose runs are all refused at the monthly maximum
+      When far more runs are refused in an hour than pause any other evaluation
+      Then the evaluation stays on
+      And the first run after the 1st is judged, with nothing to turn on
+
   Rule: Every surface says it is a monthly maximum
+
+    @unit
+    Scenario: What is left is labelled as this month's, not as free
+      Given an allowance that is a monthly maximum
+      When a page labels it
+      Then the label says this month, and a one-off free allowance keeps its own label
+
+    @integration
+    Scenario: The Usage page shows a monthly maximum as one that starts again
+      Given an organization with $20.00 left of a monthly maximum of $50.00
+      When the Usage page opens
+      Then the row is "Monthly maximum", says it starts again on the 1st and names no free allowance
+
+    @unit
+    Scenario: estimate prints what is left of the monthly maximum
+      Given an estimate for an organization with a monthly maximum
+      When the CLI prints it
+      Then it says what is left of the monthly maximum and that it starts again on the 1st
+
+    @unit
+    Scenario: A scenario run refused at the monthly maximum is not told to upgrade
+      Given LangWatch Judge (preview) refused at a monthly maximum
+      When the error is shown
+      Then it names the month's maximum and the reset, and offers no upgrade
 
     @unit
     Scenario: A judge refused at its monthly maximum is not told to upgrade

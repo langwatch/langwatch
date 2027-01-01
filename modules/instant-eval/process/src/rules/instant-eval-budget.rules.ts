@@ -25,6 +25,8 @@ export interface InstantEvalFreeBudgetStanding {
   readonly budgetUsd: number;
   /** What is left, or null for a paid organization, which has no budget. */
   readonly remainingUsd: number | null;
+  /** Whether the budget is a monthly maximum, which starts again on the 1st (UTC). */
+  readonly isMonthly: boolean;
 }
 
 /** The standing of anything the free budget does not bound. */
@@ -34,6 +36,7 @@ export function paidInstantEvalStanding(): InstantEvalFreeBudgetStanding {
     spentUsd: 0,
     budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD,
     remainingUsd: null,
+    isMonthly: false,
   };
 }
 
@@ -41,15 +44,18 @@ export function paidInstantEvalStanding(): InstantEvalFreeBudgetStanding {
 export function freeInstantEvalStanding({
   spentNanoUsd,
   budgetUsd = INSTANT_EVAL_FREE_BUDGET_USD,
+  isMonthly = false,
 }: {
   spentNanoUsd: number;
   budgetUsd?: number;
+  isMonthly?: boolean;
 }): InstantEvalFreeBudgetStanding {
   return {
     isFree: true,
     spentUsd: spentNanoUsd / NANO_USD_PER_USD,
     budgetUsd,
     remainingUsd: instantEvalBudgetRoomNanoUsd({ spentNanoUsd, budgetUsd }) / NANO_USD_PER_USD,
+    isMonthly,
   };
 }
 
