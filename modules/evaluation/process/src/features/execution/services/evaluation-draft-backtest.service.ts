@@ -28,7 +28,7 @@ import {
   isCategoryDraft,
 } from "../../../rules/evaluation-backtest.rules.ts";
 import { callFreeDraftResultOf } from "../../../rules/evaluation-call-free.rules.ts";
-import { evaluatorDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
+import { draftDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
 import {
   DRAFT_TEST_CONCURRENCY,
   DRAFT_TEST_DEADLINE_MS,
@@ -269,7 +269,7 @@ export class EvaluationDraftBacktestService {
         this.deps.runner.runDraft({
           projectId,
           evaluatorType: draft.evaluatorType,
-          data: evaluatorDataOfVariables({ evaluatorType: draft.evaluatorType, variables }),
+          data: draftDataOfVariables({ evaluatorType: draft.evaluatorType, variables }),
           settings: draft.settings,
           engine: draft.engine,
           ...(draft.workflowId === undefined ? {} : { workflowId: draft.workflowId }),

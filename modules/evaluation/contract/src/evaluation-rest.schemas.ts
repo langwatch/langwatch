@@ -68,6 +68,8 @@ export type RunEvaluatorInput = Readonly<{
   evaluatorType: string;
   data: EvaluationDispatchData;
   settings: Record<string, unknown>;
+  /** The settings' model is a default filled in, not one the evaluator or the call names. */
+  isDefaultModel?: boolean | undefined;
   workflowId?: string | null;
   /** The saved evaluator being run, so a workflow evaluator runs the version it pinned. */
   evaluatorId?: string | null;

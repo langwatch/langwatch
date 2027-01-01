@@ -157,6 +157,18 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
     ]);
   });
 
+  /** @scenario "The word null in a row's cell is judged as text" */
+  it("reads the word null in a cell as text, and an empty cell as no value", async () => {
+    const { service, runs } = harness({
+      rows: { "row-1": { question: "Hi", answer: "null" }, "row-2": { question: "Hi" } },
+    });
+    await service.backtest({ input: inputOf(), by: USER });
+
+    const [said, empty] = runs.map((run) => run.data);
+    expect(said).toMatchObject({ data: { output: "null" }, isNullText: true });
+    expect(empty).not.toHaveProperty("isNullText");
+  });
+
   /** @scenario "A moved evaluation is backtested on the fields its own mappings read" */
   it.each([
     { evaluatorType: "langevals/llm_boolean", settings: { prompt: "Is {{input}} a refund?" } },

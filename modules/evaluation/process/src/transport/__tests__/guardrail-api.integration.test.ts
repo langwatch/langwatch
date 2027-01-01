@@ -104,6 +104,7 @@ function door({
         findModelForFeature: async () => null,
         resolveSavedEvaluator: async () => JUDGE,
         guardrailCallsFailClosed: async () => isOn,
+        getGuardrailEvaluatorType: async ({ evaluatorType }) => evaluatorType,
         ...overrides,
         runEvaluator,
         reportEvaluation,

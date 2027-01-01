@@ -182,6 +182,8 @@ const monitorWithEvaluatorSchemaDefinition = monitorSchema.safeExtend({
   evaluator: evaluatorSchema.nullable(),
   /** Set by a reader's read of PII detection: it is older than the price (ADR-213). */
   ranPiiBeforePrice: z.boolean().optional(),
+  /** Read for one shown on its own: its judge still asks the question the upgrade wrote. */
+  asksMovedQuestion: z.literal(true).optional(),
 });
 export interface MonitorWithEvaluatorSchema extends Named<
   typeof monitorWithEvaluatorSchemaDefinition

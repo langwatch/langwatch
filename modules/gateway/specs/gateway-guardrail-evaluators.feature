@@ -307,6 +307,13 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then a fail-closed guardrail blocks and a fail-open one allows
 
     @unit
+    Scenario: A guardrail made on a monitor keeps letting calls through when its check never judged
+      Given a fail-closed guardrail made on a monitor of an Azure or OpenAI moderation check
+      And the keys of that check were never set up
+      When the upgrade moves the project's retired evaluators and the gateway checks a call
+      Then the check is asked as before, and the call goes through
+
+    @unit
     Scenario: A code evaluator reads the variables the guardrail maps
       Given a guardrail on a code evaluator that maps "question" to the input
       When the gateway checks a request whose content is "hello"

@@ -78,13 +78,10 @@ import {
   EvaluationPiiModelService,
 } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
+import { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationRetiredEvaluatorDeps } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
-
-// ---------------------------------------------------------------------------
-// Dependency interfaces (colocated — not shared)
-// ---------------------------------------------------------------------------
 
 export interface EvaluationExecutionDeps {
   traces: Pick<TraceApi, "readTracesWithSpans" | "readThreadsTraces">;
@@ -116,7 +113,10 @@ export interface EvaluationExecutionDeps {
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs every LLM judge in TypeScript, whatever the editor flag says (ADR-292). */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge" | "assertModelEnabled"> &
+  llmJudge?: Pick<
+    EvaluationLlmJudgeService,
+    "judgeHere" | "judge" | "assertModelEnabled" | "isOn"
+  > &
     NonNullable<EvaluationRetiredEvaluatorDeps["llmJudge"]>;
   /** Picks the best of several candidate answers (ADR-291). */
   comparisons: Pick<EvaluationComparisonService, "run">;
@@ -126,10 +126,6 @@ export interface EvaluationExecutionDeps {
   /** Reads the images and audio a judge is asked about. */
   media: Pick<EvaluationJudgeMediaService, "read">;
 }
-
-// ---------------------------------------------------------------------------
-// Internal types
-// ---------------------------------------------------------------------------
 
 /** A queued command, and the monitor it runs for when a monitor queued it (ADR-189 section 5). */
 export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
@@ -182,15 +178,13 @@ type ScoredTrace =
       inputs: Record<string, unknown>;
     };
 
-// ---------------------------------------------------------------------------
-// Service
-// ---------------------------------------------------------------------------
-
 export type RunEvaluationParams = Pick<EvaluationMonitorReference, "piiDatedAt"> & {
   projectId: string;
   evaluatorType: string;
   data: DataForEvaluation;
   settings?: Record<string, unknown>;
+  /** The settings' model is a default filled in, not one the evaluator or the call names. */
+  isDefaultModel?: boolean | undefined;
   trace?: Trace;
   /** What the trace lost at ingestion, for a caller that holds its data and not the trace. */
   droppedCategories?: string[] | undefined;
@@ -240,7 +234,10 @@ export class EvaluationExecutionService {
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
-    this.movedJudges = EvaluationMovedJudgeService.create(deps);
+    this.movedJudges = EvaluationMovedJudgeService.create({
+      ...deps,
+      retired: EvaluationRetiredEvaluatorService.create(deps),
+    });
     this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     this.modelJudges = EvaluationModelJudgeService.create(deps);
@@ -374,6 +371,7 @@ export class EvaluationExecutionService {
       isThreadLevel && trace.metadata?.thread_id ? trace.metadata.thread_id : undefined;
 
     const normalizedSettings = settings && typeof settings === "object" ? settings : undefined;
+    const defaults = await this.movedJudges.mappingDefaultsOf(params);
 
     const read = await this.readerAccess.readInputs({
       trace,
@@ -390,6 +388,7 @@ export class EvaluationExecutionService {
           projectId,
           renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
           prompt: judgeTextOf(normalizedSettings),
+          ...defaults,
         }),
     });
     if (read.kind === "hidden") {

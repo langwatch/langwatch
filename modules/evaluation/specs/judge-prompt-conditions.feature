@@ -21,6 +21,21 @@ Feature: A judge's prompt can hold a section only when its variable has a value
     And 0 and false count as values
 
   @unit
+  Scenario: The word null in a trace's output is a value
+    Given a project with the new editor on
+    And an online evaluation whose prompt holds {% if output %} and {% else %}
+    When a trace's output is the word null
+    Then the judge reads the first side
+    And a mapped source that is null is read as empty, so it takes the other side
+
+  @unit
+  Scenario: The word null in a trace's output is no value with the new editor off
+    Given a project with release_online_evaluations_editor off
+    And an online evaluation whose prompt holds {% if output %} and {% else %}
+    When a trace's output is the word null
+    Then the judge reads the other side
+
+  @unit
   Scenario: A condition is settled on every value the judge is given
     Given a prompt with {% if policy %} Follow {{policy}}. {% endif %}
     When a call sends a policy, a variable no evaluator declares, to an LLM judge

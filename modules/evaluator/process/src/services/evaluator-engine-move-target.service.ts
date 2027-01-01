@@ -45,8 +45,7 @@ type Deps = Readonly<{
     | "getExecutionProviders"
   >;
   /**
-   * The hosted product, where LangWatch Instant answers when the project has no model of its own
-   * for Instant Evals.
+   * The hosted product, where a moved check keeps the model that answers it today.
    */
   isSaas: boolean;
   /** Whether the install has the OpenAI key its moderation checks ran on. */
@@ -186,14 +185,20 @@ export class EvaluatorEngineMoveTargetService {
   }): Promise<MoveTarget> {
     const normal = await reads.judgeModel();
     const { providers } = reads;
-    const saved = plan.savedModel;
+    const { savedModel: saved, hasOtherModels } = plan;
+    // A customer's model is never changed for them, nor two of them made one (ADR-286).
+    const keepsModel = this.deps.isSaas && normal.kind !== "decision";
+    if (keepsModel && hasOtherModels) return { kind: "left", reason: "monitor_settings_differ" };
     const asked = await this.#savedModelOver({ projectId, saved, normal, providers });
     if (asked.kind === "none") return { kind: "left", reason: "judge_model_unavailable" };
     const { evaluatorType, settings, engine } = plan.judgeOn(asked);
+    // Saved without a model, a judge asks the project's normal one, whatever that is later.
+    const { model: _projectModel, ...onProjectModel } = settings;
+    const isPinned = !keepsModel || asked.model === saved;
     return {
       kind: "write",
       evaluatorType,
-      config: { evaluatorType, settings },
+      config: { evaluatorType, settings: isPinned ? settings : onProjectModel },
       engine,
       commitMessage: engineMoveCommitMessageOf({ kind: "retired", engine }),
     };
@@ -201,7 +206,8 @@ export class EvaluatorEngineMoveTargetService {
 
   /**
    * The chat model a check was saved with, where the project can call it; else the other one. A
-   * moved judge has no other model to fall back to, so of two the one that ends later is kept.
+   * moved judge has no other model to fall back to, so off cloud the one of two that ends later is
+   * kept.
    */
   async #savedModelOver({
     projectId,
@@ -217,6 +223,7 @@ export class EvaluatorEngineMoveTargetService {
     if (!model || normal.kind === "decision") return normal;
     if (!(await this.#canCall({ projectId, model, providers: read }))) return normal;
     const asked = { kind: "llm_judge", model } as const;
+    if (this.deps.isSaas) return asked;
     const providers = await read();
     const ends = upcomingShutdownFor({ model, providers });
     if (!ends.isUpcoming || normal.kind === "none") return asked;

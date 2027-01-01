@@ -132,6 +132,7 @@ export function project({
   } as Trace;
   const service = EvaluationExecutionService.create({
     comparisons: createApiFixture(),
+    editorFlag: { isOn: async () => isMediaOn },
     isSaas: true,
     media,
     traces: { readTracesWithSpans: async () => [judgedTrace], readThreadsTraces: unused },
@@ -204,17 +205,19 @@ export function project({
   const judgeOnline = ({
     engine = PASS_FAIL,
     model = MODEL,
+    prompt = "Is it fine?",
     contexts,
   }: {
     engine?: EvaluatorEngine;
     model?: string;
+    prompt?: string;
     contexts?: MappingState["mapping"][string];
   } = {}) =>
     service.execute({
       projectId: PROJECT,
       traceId: "trace-1",
       evaluatorType: "langevals/llm_boolean",
-      settings: { model, prompt: "Is it fine?" },
+      settings: { model, prompt },
       mappings: {
         mapping: {
           input: { source: "input" },

@@ -109,6 +109,7 @@ export type CodeStepId =
   | "topic:seed-topic-model-history"
   | "topic:seed-clustering-schedules"
   | "topic:move-daily-to-evaluation"
+  | "topic:remove-unused-topic-evaluations"
   | "trace:link-unowned-trace-media"
   | "trace:track-updated-at-index-materialisation"
   | "trace:track-analytics-metadata-columns-materialisation"

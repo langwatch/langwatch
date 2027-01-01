@@ -5,11 +5,13 @@
  */
 import { createHash } from "node:crypto";
 
+import type { Trigger } from "@langwatch/automation-contract";
 import {
   SYSTEM_EVALUATOR_SLUGS,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { derive } from "@langwatch/ksuid";
+import { type Monitor, monitorRunsAfterOf } from "@langwatch/monitor-contract";
 import { TOPIC_CONVERSATION_STATEMENT, TOPIC_TRACE_STATEMENT } from "@langwatch/topic-contract";
 
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
@@ -72,6 +74,76 @@ export const TOPIC_MOVE_TAKEN_OVER = {
   heldReason: "pending",
   report: { reason: "move_taken_over" },
 } as const;
+
+/**
+ * What the row's `backfillAfter` holds while its unused evaluation is being removed, and after; a
+ * removed row gets a new evaluation once the project's traces get topics (ADR-266, decision 12).
+ */
+export const TOPIC_MOVE_REMOVING = "removing";
+export const TOPIC_MOVE_REMOVED = "removed";
+
+/** How far apart the two times of a monitor's first write can be. */
+const FIRST_WRITE_MS = 1_000;
+
+type WrittenMonitor = Pick<
+  Monitor,
+  "systemCreated" | "enabled" | "createdById" | "updatedById" | "createdAt" | "updatedAt"
+>;
+
+/**
+ * Whether no write reached the monitor since the system created it enabled. A toggle and a key's
+ * edit name no member, so the write time answers for them; a cap stop keeps that time.
+ */
+export function isUntouchedSystemMonitor(monitor: WrittenMonitor): boolean {
+  return (
+    monitor.systemCreated === true &&
+    monitor.enabled &&
+    !monitor.createdById &&
+    !monitor.updatedById &&
+    monitor.updatedAt.getTime() - monitor.createdAt.getTime() <= FIRST_WRITE_MS
+  );
+}
+
+type AutomationConditions = Pick<Trigger, "monitorId" | "filters" | "filterQuery" | "query">;
+
+/** The evaluation's name as a whole word, in any case, as a query may compare it lowered. */
+const EVALUATION_NAME = new RegExp(String.raw`\b${TOPIC_MOVE_EVALUATION_NAME}\b`, "i");
+
+/**
+ * Whether an automation follows the move's online evaluation, or its filters or query name it: by
+ * its id, its evaluator's id or its name.
+ */
+export function doesAutomationNameEvaluation({
+  automation: { monitorId: followed, filters, filterQuery, query },
+  monitorId,
+  evaluatorId,
+}: {
+  automation: AutomationConditions;
+  monitorId: string;
+  evaluatorId: string;
+}): boolean {
+  if (followed === monitorId) return true;
+  const conditions = [JSON.stringify(filters ?? null), filterQuery ?? "", query ?? ""].join("\n");
+  return (
+    conditions.includes(monitorId) ||
+    conditions.includes(evaluatorId) ||
+    EVALUATION_NAME.test(conditions)
+  );
+}
+
+/** Whether a monitor, paused or not, reads the results of `monitorId` in its query. */
+export function doesMonitorRunAfter({
+  monitor,
+  monitorId,
+}: {
+  monitor: Pick<Monitor, "query" | "matchPlan">;
+  monitorId: string;
+}): boolean {
+  return (
+    monitorRunsAfterOf(monitor.matchPlan).includes(monitorId) ||
+    (monitor.query?.includes(monitorId) ?? false)
+  );
+}
 
 export type TopicMoveLevel = "trace" | "conversation";
 
