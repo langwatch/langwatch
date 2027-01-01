@@ -22,7 +22,7 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                                                                                                              | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
 | Stores required                |                                                                                                                                                                                                                                                                                                                                                           | `process/src/channels/http/http.data-privacy.channels.ts:24`                     |
 | Stores required                | prisma, redis                                                                                                                                                                                                                                                                                                                                             | `process/src/repositories/live/live.data-privacy.repositories.ts:17`             |
-| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                                                               | `process/src/app/data-privacy.app.ts:200`                                        |
+| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                                                               | `process/src/app/data-privacy.app.ts:201`                                        |
 | Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `enablePresidio` (LANGWATCH_ENABLE_PRESIDIO), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS), `modelDataResidency` (MODEL_DATA_RESIDENCY) | `contract/src/data-privacy.config.ts:17`                                         |
 
 Anything else data-privacy needs belongs to another module and is reached through its `*Api`.
@@ -100,8 +100,11 @@ Presidio, then Google DLP, instead: read "goes to Presidio" below as that check 
   it exactly when it sets the endpoint. Self-hosted, the model needs an Enterprise license as well:
   licensed with the flag, the page offers it as included with the license, as the ledger records
   it; licensed without the flag, the drawer says to ask for it to be turned on; unlicensed, the
-  server keeps Strict on the check in this process and the drawer advertises the license
-  (`specs/pii-redaction-level-picker.feature`, `specs/span-pii-redaction.feature`).
+  server keeps Strict on the check in this process, which finds fewer names than the model, and
+  the drawer advertises the license
+  (`specs/pii-redaction-level-picker.feature`, `specs/span-pii-redaction.feature`). Unlicensed,
+  the organization's first rule that hides names, at Strict or Custom, is refused
+  (`specs/pii-names-need-price.feature`).
 
 - **Strict only.** Only a batch whose effective PII level is `strict` can reach the model: the
   project's policy is `strict`, or it is `essential` and the request asks for `STRICT`. A custom

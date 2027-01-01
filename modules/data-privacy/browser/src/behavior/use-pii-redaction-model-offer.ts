@@ -17,9 +17,12 @@ import {
 
 export function usePiiRedactionModelOffer({
   financing,
+  rulesHidingNames,
 }: {
   /** Once ended, an admin accepted paying: the free list no longer prices the model at nothing. */
   financing: PiiModelFinancing | undefined;
+  /** At 0, self-hosted without a license, no rule can start hiding names. */
+  rulesHidingNames: number | undefined;
 }): PiiRedactionModelOffer {
   const flags = useUiFlags();
   const { isSaaS } = useUiDeployment();
@@ -27,6 +30,7 @@ export function usePiiRedactionModelOffer({
   return piiRedactionModelOfferOf({
     licence: host.licence(),
     mayManageLicence: host.mayManageLicence(),
+    rulesHidingNames,
     isSaaS,
     modelFlag: flags.flag(FrontendFlags.release_pii_redaction_model_enabled),
     freeFlag:

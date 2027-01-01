@@ -33,7 +33,7 @@ type RuleWriteDependencies = {
   permissions: DataPrivacyPermissionsService;
   scopes: Pick<DataPrivacyProjectScopeService, "getScopeFacts">;
   financing: Pick<PiiModelFinancingService, "writeRule" | "assertWritableUnasked">;
-  /** Asked first: a rule that starts hiding names needs the accepted price on Cloud. */
+  /** Asked first: a rule that starts hiding names needs the accepted price, or a license. */
   namesPrice: Pick<PiiNamesPriceService, "assertWritable">;
   /** On Cloud, only staff add or change the patterns the PII model reads around (ADR-278). */
   isReadAroundStaffOnly: boolean;

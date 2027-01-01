@@ -136,7 +136,15 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **After removing a project rule:** a new project rule that hides names needs no accepted price, credits or plan either while the project inherits a team rule that hides names.
 - **Switching to the model:** the page shows Strict as "Currently on rule-based, no charge", also when only a team or project rule sets it. An organization admin can press **Switch to the PII Redaction Model** and accept the price; billing starts from that moment.
 
+### Names and places on a self-hosted deployment
+
 On a self-hosted deployment the model is part of the Enterprise license and is not priced; see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
+
+- **Starting to hide names:** in an organization where no privacy rule hides names or places, the first rule that does, at Strict or at Custom with names or locations ticked, needs an [Enterprise license](/self-hosting/licensing), also where the rule-based check answers it. Without one the save is refused, in the app and with `402 pii_names_license_required` in the API. Off, Essential and a Custom rule without names or locations need no license.
+- **Organizations that already hide names:** while any rule hides names, on the organization, a department, a team or a project, it keeps hiding them, can be edited, and you can add more rules that hide names, all without a license. A rule left on an archived project does not count, and one on an archived team or department counts only while a live project follows it.
+- **What Strict runs without a license:** the rule-based check inside LangWatch, which finds fewer names than the model. An operator can turn on the [Presidio](/self-hosting/security#pii-redaction) fallback, which gets the text instead.
+- **Turning it off:** once the last rule that hides names is set to Essential or removed, hiding names again needs the license. Without one, the page warns first.
+- **When a license ends:** no rule stops hiding names.
 
 **Exceptions** are regular expressions that must not be redacted, for example an internal id format like `00[0-9]{12}`. A rule holds up to 50. LangWatch refuses a pattern that would also match ordinary data such as a card number, an email or a phone number.
 

@@ -55364,7 +55364,7 @@ export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="span_only"
 
 Once the content reaches LangWatch, your [Data Privacy](/platform/data-privacy) rules apply: PII and secrets are redacted before storage, and you can drop or restrict input and output per organization, team or project.
 
-The default Essential PII redaction does not catch everything (names and locations, for example, need the Strict level), and captured content is readable by everyone with access to the project. Check your privacy settings before turning capture on. A common setup is to capture at the proxy, restrict input and output in LangWatch, and decide there who can read what.
+The default Essential PII redaction does not catch everything (names and locations, for example, need the Strict level, which on a self-hosted deployment can need an [Enterprise license](/platform/data-privacy#names-and-places-on-a-self-hosted-deployment)), and captured content is readable by everyone with access to the project. Check your privacy settings before turning capture on. A common setup is to capture at the proxy, restrict input and output in LangWatch, and decide there who can read what.
 
 ## Linking proxy calls to your application traces
 
@@ -76216,7 +76216,15 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **After removing a project rule:** a new project rule that hides names needs no accepted price, credits or plan either while the project inherits a team rule that hides names.
 - **Switching to the model:** the page shows Strict as "Currently on rule-based, no charge", also when only a team or project rule sets it. An organization admin can press **Switch to the PII Redaction Model** and accept the price; billing starts from that moment.
 
+### Names and places on a self-hosted deployment
+
 On a self-hosted deployment the model is part of the Enterprise license and is not priced; see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
+
+- **Starting to hide names:** in an organization where no privacy rule hides names or places, the first rule that does, at Strict or at Custom with names or locations ticked, needs an [Enterprise license](/self-hosting/licensing), also where the rule-based check answers it. Without one the save is refused, in the app and with `402 pii_names_license_required` in the API. Off, Essential and a Custom rule without names or locations need no license.
+- **Organizations that already hide names:** while any rule hides names, on the organization, a department, a team or a project, it keeps hiding them, can be edited, and you can add more rules that hide names, all without a license. A rule left on an archived project does not count, and one on an archived team or department counts only while a live project follows it.
+- **What Strict runs without a license:** the rule-based check inside LangWatch, which finds fewer names than the model. An operator can turn on the [Presidio](/self-hosting/security#pii-redaction) fallback, which gets the text instead.
+- **Turning it off:** once the last rule that hides names is set to Essential or removed, hiding names again needs the license. Without one, the page warns first.
+- **When a license ends:** no rule stops hiding names.
 
 **Exceptions** are regular expressions that must not be redacted, for example an internal id format like `00[0-9]{12}`. A rule holds up to 50. LangWatch refuses a pattern that would also match ordinary data such as a card number, an email or a phone number.
 
@@ -82340,6 +82348,7 @@ deployment plan.
 | Per-project tenancy + RBAC catalog (5 default roles) | ✅ | ✅ |
 | Custom roles via `CustomRolePermissions` | ❌ | ✅ |
 | PII redaction at trace ingest | ✅ | ✅ |
+| Hiding names and places in traces (organizations that already do keep it) | ❌ | ✅ |
 | Personal IDE keys + CLI device-flow login | ✅ | ✅ |
 | AI Tools Portal at `/coding-agents` (3-tile types, admin catalog) | ✅ | ✅ |
 | Routing policies for the AI Gateway | ✅ | ✅ |
@@ -84437,7 +84446,7 @@ It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas 
 - At that rate a 1,000-character span takes 3 to 4 seconds, so one replica handles roughly 15 such spans a minute. Add replicas for more Strict traffic.
 - A batch over 8,000 characters, or one the model does not answer within 50 s, goes to the rule-based check inside LangWatch instead.
 - After three timeouts in a row, the batch of the third tries the model once more. If the model answers, Strict batches go to it again at once. Otherwise, for 1 minute, that process sends every Strict batch of up to 8,000 characters with lines still to send to the rule-based check inside LangWatch. A batch whose lines all have kept answers is cleared from them, with no call.
-- The model needs an Enterprise license: an organization without one stays on the rule-based check inside LangWatch, whatever the chart sets. It is not priced per character here; the price on LangWatch Cloud does not apply to a self-hosted deployment.
+- The model needs an Enterprise license: an organization without one stays on the rule-based check inside LangWatch, whatever the chart sets, and only if it [already hides names](/platform/data-privacy#names-and-places-on-a-self-hosted-deployment). It is not priced per character here; the price on LangWatch Cloud does not apply to a self-hosted deployment.
 - With neither `piiRedactionModel.enabled` nor `piiRedactionModel.externalEndpoint` set, Strict stays on the rule-based check inside LangWatch. An `externalEndpoint` sends a licensed organization's Strict analysis to that model even when `enabled` is `false`.
 - If the model is down, Strict falls back to the rule-based check inside LangWatch, so turning it off or losing a pod does not stop redaction.
 
@@ -88671,6 +88680,7 @@ The third, a **Developer seat**, is for somebody who works in a project of their
 | **Gateway webhooks**                                    | Signed delivery of spend and budget events from the AI Gateway to your own systems, with retries, replay and a delivery log. This is what platforms build their own usage-based pricing and agent budget controls on. |
 | **AI Governance**                                       | Multi-source ingestion, anomaly rules, OCSF and SIEM export, [no-spy mode](/ai-governance/no-spy-mode).                                                                                                               |
 | **Extended retention**                                  | Multi-class retention policies configured per category.                                                                                                                                                               |
+| **Names and places in privacy rules**                   | Strict, or Custom with names or locations ticked. Organizations that [already hide names](/platform/data-privacy#names-and-places-on-a-self-hosted-deployment) keep it without a license. |
 | **Support and SLA**                                     | Named contact, response targets, upgrade guidance.                                                                                                                                                                    |
 
 A licensed install can also call LangWatch-hosted services, the Instant Evals judge and managed models, over one outbound connection. The license decides which of them this install may call, an organization admin can switch off the ones they do not want, and what you spend is metered and capped on the LangWatch side against your contract. See [Connect](/self-hosting/connect).
@@ -90074,6 +90084,7 @@ LangWatch includes a built-in PII redaction pipeline step that automatically det
   - A place no list holds can stay, even in such a field, and so can a place in small letters, such as "reading". A listed place of several words, such as "Buenos Aires" or "Czech Republic", can stay wholly or in part in a sentence; as the whole value of such a field it is hidden. A place of several words no list holds, such as "Great Britain", can stay even there
   - In text written in capitals, such as a system prompt line, an error message or SQL, ordinary words such as TO, IN and FROM stay
   - In text written in capitals, a surname no list holds, such as HOLLISTER, and a surname that is also an everyday word, such as DOE, SNOW or DO, can stay, even after a first name; in "JOHN SNOW CALLED" the whole name stays. A word that can also be a name or a place, such as GRACE, WILL, HALL, MARK, GREEN or US, can be hidden
+- Hiding names and places needs an [Enterprise license](/self-hosting/licensing), also with the rule-based check. An organization that already has a rule hiding them keeps it, and can add more, without one. [How this works](/platform/data-privacy#names-and-places-on-a-self-hosted-deployment)
 - Presidio fallback: the `ops_pii_presidio_fallback_enabled` flag, off by default, sends that text to Presidio in your LangEvals over HTTP instead, where Presidio is set up. If Presidio fails and Google credentials are set, the text goes to Google DLP. Without them, or with `LANGWATCH_DISABLE_GOOGLE_DLP=true`, the batch fails; it does not go back to the rule-based check
 - `app.features.disableStrictPiiRedaction: true` skips only that strict pass. Secrets and essential PII redaction still run (not recommended)
 - Runs as part of the event sourcing pipeline in workers
@@ -91509,6 +91520,13 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **One run at a time.** The upgrade holds a lease in its ledger, renews it every 15 seconds and loses it after 60 seconds without a renewal. A second run waits up to 10 minutes for a live holder, saying so every 30 seconds, then exits `3`.
 - **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend its cap a second time in that UTC day, plus the [usual overshoot](/evaluations/online-evaluation/overview#daily-cap-and-budgets). Organization, team and project budgets keep the spend they already counted.
 - **PII detection needs the PII model and an Enterprise license.** Without them, PII evaluators and guardrails check no text. Trace redaction keeps working with the built-in rules. Set both up before you upgrade: the license, `piiRedactionModel.enabled=true`, the image `langwatch/pii-redaction-model` in your registry if you mirror images, and room for one pod with 2 to 4 CPU and 7 GiB of memory.
+- **Hiding names in traces needs an Enterprise license, unless your organization already does it.** An organization with any rule that hides names or places when you upgrade, at Strict or at Custom with names or locations ticked, keeps it without a license: existing rules can be edited and new ones added. A rule left on an archived project does not count, and one on an archived team or department counts only while a live project follows it.
+
+  In an organization with no such rule the first one needs the license: the page refuses the save, and `PUT /api/data-privacy/rules` and setting `piiRedactionLevel` to `STRICT` on a project answer `402 pii_names_license_required`.
+
+  The API reads a project at Custom as `STRICT`, also when its rule hides no names. Leave `piiRedactionLevel` out of an update that is not meant to change it.
+
+  Do not switch off the last such rule to test it: turning it on again needs the license.
 - **The PII model on Docker Compose.** Add a service that runs the image `langwatch/pii-redaction-model`, and set `PII_REDACTION_MODEL_ENDPOINT` to its address on the app and the workers.
 - **PII evaluations and guardrails after the upgrade.** The upgrade does not change whether your PII evaluations and guardrails are on or off. The ones that are on stay on, also without the model or the license. Until both are there they check no text and their page says why, so set them up first or switch off the ones you do not need.
 - **PII guardrails without the model.** A PII guardrail that is on and has no model answers `status: "skipped"` with `passed: true` and the reason. The text goes through unchecked until you set the model up, also on the AI Gateway. PII evaluations without the model or the license skip each trace with the reason. When the model is set up and a check fails, the API answers `passed: false`.

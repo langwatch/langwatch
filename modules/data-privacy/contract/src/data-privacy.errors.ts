@@ -271,6 +271,23 @@ export class PiiNamesPaymentRequiredError extends HandledError {
   }
 }
 
+/**
+ * The same write self-hosted, where an Enterprise license takes the place of the price. Never
+ * thrown while a rule of the organization hides names, and nothing was changed.
+ */
+export class PiiNamesLicenseRequiredError extends HandledError {
+  declare readonly code: "pii_names_license_required";
+
+  constructor() {
+    super(
+      "pii_names_license_required",
+      "Hiding names and places needs an Enterprise license. The PII rule was not changed.",
+      { httpStatus: 402, fault: "customer", ...remediation("pii_names_license_required") },
+    );
+    this.name = "PiiNamesLicenseRequiredError";
+  }
+}
+
 /** The PII model gave no usable answer, failed or is off; nothing was charged, so a retry may. */
 export class PiiModelUnansweredError extends HandledError {
   declare readonly code: "hosted_service_unavailable";

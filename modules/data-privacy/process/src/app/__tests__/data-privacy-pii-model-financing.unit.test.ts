@@ -128,7 +128,14 @@ async function organization({
         organizationName: "Acme",
         departments: [],
         teams: [],
-        projects: [{ id: projectId, name: "Support bot", teamId: dataPrivacyTestGraph.teamId }],
+        projects: [
+          {
+            id: projectId,
+            name: "Support bot",
+            teamId: dataPrivacyTestGraph.teamId,
+            archived: false,
+          },
+        ],
         groups: [],
       },
       scopeOrganizationId: organizationId,

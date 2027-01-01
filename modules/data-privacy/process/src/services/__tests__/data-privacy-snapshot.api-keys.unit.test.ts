@@ -80,7 +80,7 @@ function snapshots({
       directory: {
         departments: [],
         teams: [],
-        projects: [{ id: "project-1", name: "web-app", teamId: "team-1" }],
+        projects: [{ id: "project-1", name: "web-app", teamId: "team-1", archived: false }],
         groups: [],
       },
     }),
@@ -91,6 +91,7 @@ function snapshots({
     apiKeys: { listAll },
     acceptance: { isAccepted: async () => true },
     financing: { describe: async () => ({ kind: "none" }) },
+    namesRules: { listInUse: async () => [] },
     clock: () => fromDate(NOW),
   });
 }

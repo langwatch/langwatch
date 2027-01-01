@@ -33,7 +33,10 @@ import {
 import { PatternListField } from "../elements/pattern-list-field.tsx";
 import { PiiEntityToggleGroup } from "../elements/pii-entity-toggle-group.tsx";
 import { PiiReadAroundNote } from "../elements/pii-read-around-note.tsx";
-import { StrictRuleBasedNote } from "../elements/strict-rule-based-note.tsx";
+import {
+  CustomNamesLicenseNote,
+  StrictRuleBasedNote,
+} from "../elements/strict-rule-based-note.tsx";
 import { PiiModelScopeFields } from "./pii-model-scope-fields.tsx";
 import { PiiRedactionLevelDetail } from "./pii-redaction-level-detail.tsx";
 
@@ -193,11 +196,10 @@ export function PiiRedactionFields({
             onToggle={toggleEntity}
           />
           {NAME_ENTITIES.some((entity) => form.piiEntities.includes(entity)) && (
-            <Text fontSize="xs" color="fg.muted">
-              {piiRedactionModelOffer?.kind === "model" && piiRedactionModelAwaitsAcceptance
-                ? `${NAMES_AWAIT_ADMIN_NOTE} ${RULE_BASED_LIMIT}`
-                : RULE_BASED_LIMIT}
-            </Text>
+            <CustomNamesNote
+              offer={piiRedactionModelOffer}
+              awaitsAcceptance={piiRedactionModelAwaitsAcceptance}
+            />
           )}
         </VStack>
       )}
@@ -219,6 +221,26 @@ export function PiiRedactionFields({
         />
       )}
     </VStack>
+  );
+}
+
+/** What a Custom rule that ticks names finds, and what hiding them needs first. */
+function CustomNamesNote({
+  offer,
+  awaitsAcceptance,
+}: {
+  offer: PiiRedactionModelOffer;
+  awaitsAcceptance: boolean;
+}) {
+  if (offer?.kind === "rule-based" && offer.note === "licence" && offer.namesLocked) {
+    return <CustomNamesLicenseNote activate={offer.activate} />;
+  }
+  return (
+    <Text fontSize="xs" color="fg.muted">
+      {offer?.kind === "model" && awaitsAcceptance
+        ? `${NAMES_AWAIT_ADMIN_NOTE} ${RULE_BASED_LIMIT}`
+        : RULE_BASED_LIMIT}
+    </Text>
   );
 }
 

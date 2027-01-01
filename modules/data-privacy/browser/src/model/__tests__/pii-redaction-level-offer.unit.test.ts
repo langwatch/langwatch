@@ -35,10 +35,12 @@ describe("given the deployment and the PII redaction model flags", () => {
       licence,
       modelFlag,
       mayManageLicence = true,
+      rulesHidingNames,
     }: {
       licence: Licence;
       modelFlag: boolean | undefined;
       mayManageLicence?: boolean;
+      rulesHidingNames?: number | undefined;
     }) =>
       piiRedactionModelOfferOf({
         isSaaS: false,
@@ -47,6 +49,7 @@ describe("given the deployment and the PII redaction model flags", () => {
         splitFlag: true,
         licence,
         mayManageLicence,
+        rulesHidingNames,
         currency: "USD",
         readPrice,
       });
@@ -73,12 +76,29 @@ describe("given the deployment and the PII redaction model flags", () => {
         kind: "rule-based",
         note: "licence",
         activate: true,
+        namesLocked: false,
       });
       expect(selfHosted({ licence: "none", modelFlag: false })).toEqual({
         kind: "rule-based",
         note: "licence",
         activate: true,
+        namesLocked: false,
       });
+    });
+
+    /** @scenario "The self-hosted rule drawer asks for no license once a rule hides names" */
+    it.each([
+      { rulesHidingNames: undefined, namesLocked: false },
+      { rulesHidingNames: 0, namesLocked: true },
+      { rulesHidingNames: 1, namesLocked: false },
+    ])("locks names: $namesLocked, at $rulesHidingNames rules hiding them", (at) => {
+      const offer = selfHosted({
+        licence: "none",
+        modelFlag: false,
+        rulesHidingNames: at.rulesHidingNames,
+      });
+
+      expect(offer).toMatchObject({ note: "licence", namesLocked: at.namesLocked });
     });
 
     it("links the advert to activating a licence only for a reader who may manage it", () => {
@@ -86,6 +106,7 @@ describe("given the deployment and the PII redaction model flags", () => {
         kind: "rule-based",
         note: "licence",
         activate: false,
+        namesLocked: false,
       });
     });
 
@@ -600,7 +621,7 @@ describe("given a rule saved from the drawer", () => {
     ).toEqual(save);
     expect(
       ruleSaveStep({
-        offer: { kind: "rule-based", note: "licence", activate: true },
+        offer: { kind: "rule-based", note: "licence", activate: true, namesLocked: true },
         acceptance: "not-needed",
         before: undefined,
         after: strict,

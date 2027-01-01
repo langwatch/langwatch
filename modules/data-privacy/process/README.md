@@ -387,7 +387,7 @@ type Response = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data
 
 Remove the rule with this scope and personalOnly value. The policy is then resolved again from the remaining rules: removing an organization's personal-only rule leaves its shared rule in force on personal projects. Asks the same permission as writing that rule.
 
-Gate ≈ `WRITE_ON_SCOPE`. Declared at `src/transport/data-privacy.rest.ts:68`.
+Gate ≈ `WRITE_ON_SCOPE`. Declared at `src/transport/data-privacy.rest.ts:75`.
 
 Answers at `/api/data-privacy/rules`, `/api/v1/data-privacy/rules`; also, undocumented, `/api/data-privacy/2026-08-07/rules`, `/api/v1/data-privacy/2026-08-07/rules`, `/api/data-privacy/latest/rules`, `/api/v1/data-privacy/latest/rules`.
 
@@ -410,7 +410,7 @@ interface Response {
 
 The policy in force on one project after the cascade: project, department, team, organization, then the platform default, each control resolved on its own.
 
-Permission `project:view`. Declared at `src/transport/data-privacy.rest.ts:90`.
+Permission `project:view`. Declared at `src/transport/data-privacy.rest.ts:97`.
 
 Answers at `/api/data-privacy/projects/:projectId/effective`, `/api/v1/data-privacy/projects/:projectId/effective`; also, undocumented, `/api/data-privacy/2026-08-07/projects/:projectId/effective`, `/api/v1/data-privacy/2026-08-07/projects/:projectId/effective`, `/api/data-privacy/latest/projects/:projectId/effective`, `/api/v1/data-privacy/latest/projects/:projectId/effective`.
 
@@ -446,7 +446,7 @@ Contract `../contract/src/data-privacy.trpc.ts:104`, router `src/transport/data-
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:135
+type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:145
 
 // dataPrivacy.setForScope
 // Input: z .object({ ...dataPrivacyScopeTargetInputSchema.shape, ...acceptsPaidPii, config: dataPr… (inline, ../contract/src/data-privacy.trpc.ts:121)
@@ -469,7 +469,7 @@ interface Input {
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:135
+type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:145
 
 // dataPrivacy.setForOrganizationScope
 // Input: z .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, ...acceptsPaidPii, co… (inline, ../contract/src/data-privacy.trpc.ts:153)
@@ -525,10 +525,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:63`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:200`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:202`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:203`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:204`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:201`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:203`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:204`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:205`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |

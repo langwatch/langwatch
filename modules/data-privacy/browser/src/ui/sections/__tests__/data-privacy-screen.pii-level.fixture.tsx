@@ -16,6 +16,7 @@ import {
   type PiiLevel,
   PLATFORM_DEFAULT_DATA_PRIVACY,
   type ResolvedDataPrivacy,
+  hidesNames,
 } from "@langwatch/data-privacy-contract";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -127,6 +128,7 @@ export function snapshotWith({
   accepted = true,
   organizationId = "org-1",
   financing,
+  rulesHidingNames = rules.filter(({ config }) => hidesNames(config.pii)).length,
 }: {
   level?: PiiLevel;
   entities?: string[];
@@ -138,6 +140,8 @@ export function snapshotWith({
   organizationId?: string;
   /** Whether LangWatch pays the model for the organization, and what it would pay. */
   financing?: DataPrivacySnapshot["piiModelFinancing"];
+  /** More than `rules` holds when the reader may not see the others. */
+  rulesHidingNames?: number;
 } = {}): DataPrivacySnapshot {
   return {
     projectId: "proj-1",
@@ -156,6 +160,7 @@ export function snapshotWith({
     rules,
     piiRedactionModelAccepted: accepted,
     piiModelFinancing: financing,
+    rulesHidingNames,
   };
 }
 

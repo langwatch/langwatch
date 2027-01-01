@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 import httpx
 
@@ -30,11 +30,15 @@ def _get_kwargs(
 
 def _parse_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> PutDataPrivacyRuleResponse200 | None:
+) -> Any | PutDataPrivacyRuleResponse200 | None:
     if response.status_code == 200:
         response_200 = PutDataPrivacyRuleResponse200.from_dict(response.json())
 
         return response_200
+
+    if response.status_code == 402:
+        response_402 = cast(Any, None)
+        return response_402
 
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
@@ -44,7 +48,7 @@ def _parse_response(
 
 def _build_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> Response[PutDataPrivacyRuleResponse200]:
+) -> Response[Any | PutDataPrivacyRuleResponse200]:
     # LangWatch override: use safe_http_status to tolerate non-IANA status codes
     # (Cloudflare 520-527, AWS WAF 561, etc). Upstream still crashes here.
     # Tracked upstream: https://github.com/openapi-generators/openapi-python-client/pull/1407
@@ -60,7 +64,7 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
     body: PutDataPrivacyRuleBody,
-) -> Response[PutDataPrivacyRuleResponse200]:
+) -> Response[Any | PutDataPrivacyRuleResponse200]:
     """Write the rule at one target of the organization. A target is a scope plus personalOnly: an
     organization or department holds a shared rule and a separate personal-only rule for personal
     projects, and the write replaces only the rule with the same scope and personalOnly value. An
@@ -76,7 +80,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PutDataPrivacyRuleResponse200]
+        Response[Any | PutDataPrivacyRuleResponse200]
     """
 
     kwargs = _get_kwargs(
@@ -94,7 +98,7 @@ def sync(
     *,
     client: AuthenticatedClient,
     body: PutDataPrivacyRuleBody,
-) -> PutDataPrivacyRuleResponse200 | None:
+) -> Any | PutDataPrivacyRuleResponse200 | None:
     """Write the rule at one target of the organization. A target is a scope plus personalOnly: an
     organization or department holds a shared rule and a separate personal-only rule for personal
     projects, and the write replaces only the rule with the same scope and personalOnly value. An
@@ -110,7 +114,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PutDataPrivacyRuleResponse200
+        Any | PutDataPrivacyRuleResponse200
     """
 
     return sync_detailed(
@@ -123,7 +127,7 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
     body: PutDataPrivacyRuleBody,
-) -> Response[PutDataPrivacyRuleResponse200]:
+) -> Response[Any | PutDataPrivacyRuleResponse200]:
     """Write the rule at one target of the organization. A target is a scope plus personalOnly: an
     organization or department holds a shared rule and a separate personal-only rule for personal
     projects, and the write replaces only the rule with the same scope and personalOnly value. An
@@ -139,7 +143,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PutDataPrivacyRuleResponse200]
+        Response[Any | PutDataPrivacyRuleResponse200]
     """
 
     kwargs = _get_kwargs(
@@ -155,7 +159,7 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
     body: PutDataPrivacyRuleBody,
-) -> PutDataPrivacyRuleResponse200 | None:
+) -> Any | PutDataPrivacyRuleResponse200 | None:
     """Write the rule at one target of the organization. A target is a scope plus personalOnly: an
     organization or department holds a shared rule and a separate personal-only rule for personal
     projects, and the write replaces only the rule with the same scope and personalOnly value. An
@@ -171,7 +175,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PutDataPrivacyRuleResponse200
+        Any | PutDataPrivacyRuleResponse200
     """
 
     return (

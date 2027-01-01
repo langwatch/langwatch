@@ -30,6 +30,11 @@ const dataPrivacyRuleSchemaDefinition = z
     name: z.string(),
     personalOnly: z.boolean(),
     config: readConfigSchema,
+    /**
+     * Set when the rule hides names but sits on something archived that no live project follows,
+     * so `rulesHidingNames` leaves it out.
+     */
+    hidesNamesNowhere: z.literal(true).optional(),
   })
   .strict();
 export interface DataPrivacyRuleSchema extends Named<typeof dataPrivacyRuleSchemaDefinition> {}
@@ -126,6 +131,11 @@ const dataPrivacySnapshotSchemaDefinition = z
     piiRedactionModelAccepted: z.boolean(),
     /** Whether LangWatch pays for the organization's PII model; absent reads as `none`. */
     piiModelFinancing: piiModelFinancingSchema.optional(),
+    /**
+     * How many rules of the organization hide names in a live project, also ones the caller cannot
+     * read. Self-hosted without a license, none may start at 0. Absent with no organization.
+     */
+    rulesHidingNames: z.number().int().nonnegative().optional(),
   })
   .strict();
 export interface DataPrivacySnapshotSchema extends Named<

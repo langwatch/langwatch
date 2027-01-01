@@ -1,18 +1,22 @@
 /**
- * On LangWatch Cloud a rule starts hiding names or places only once the organization can pay and
- * an admin accepted the price; one that already did is left alone.
+ * A rule starts hiding names or places only once the organization can pay and an admin accepted
+ * the price. Self-hosted it needs a license, only while no rule of the organization hides names.
  * Spec: modules/data-privacy/specs/pii-names-need-price.feature
  */
 import {
   type DataPrivacyPolicy,
   hidesNames,
   PiiModelUnansweredError,
+  PiiNamesLicenseRequiredError,
   PiiNamesPaymentRequiredError,
   PiiNamesPriceNotAcceptedError,
 } from "@langwatch/data-privacy-contract";
 import { type BillingApi, STRICT_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
+import { type EntitlementApi, isEnterpriseTier } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { createLogger } from "@langwatch/observability";
 
+import type { DataPrivacyDirectoryReader } from "../app/data-privacy.app.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
 import { isPayingForStrict } from "../rules/pii-redaction-payer.rules.ts";
 import type { DataPrivacyService } from "./data-privacy.service.ts";
@@ -21,15 +25,21 @@ import type {
   PiiModelFinancingService,
   RuleTarget,
 } from "./pii-model-financing.service.ts";
+import type { PiiNamesRuleCountService } from "./pii-names-rule-count.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
+
+const logger = createLogger("langwatch:data-privacy:pii-names-price");
 
 type NamesPriceDependencies = {
   rules: Pick<DataPrivacyService, "listOrganizationRules" | "readResolvedForProject">;
+  directory: Pick<DataPrivacyDirectoryReader, "findOrganizationDirectory">;
+  namesRules: Pick<PiiNamesRuleCountService, "count">;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
   financing: Pick<PiiModelFinancingService, "stateOf" | "isOnFreePlan">;
   billing: Pick<BillingApi, "getCreditPayer">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-  /** Self-hosted there is no price to accept. */
+  entitlements: Pick<EntitlementApi, "getActivePlan">;
+  /** Self-hosted there is no price to accept, only the license to have. */
   selfHosted: boolean;
 };
 
@@ -40,7 +50,7 @@ export class PiiNamesPriceService {
 
   private constructor(private readonly deps: NamesPriceDependencies) {}
 
-  /** @throws a 409 when the write starts hiding names with no way to pay or no accepted price. */
+  /** @throws when the write starts hiding names without the license, a way to pay or the price. */
   async assertWritable({
     target,
     piiAfter,
@@ -48,11 +58,15 @@ export class PiiNamesPriceService {
     target: RuleTarget;
     piiAfter: PiiAfter;
   }): Promise<void> {
-    if (this.deps.selfHosted) return;
     const { organizationId } = target;
     const rules = await this.deps.rules.listOrganizationRules({ organizationId });
     const stored = rules.find((rule) => isRuleAt({ rule, target }));
     if (!hidesNames(piiAfter(stored?.config))) return;
+    if (this.deps.selfHosted) {
+      const directory = await this.deps.directory.findOrganizationDirectory({ organizationId });
+      if ((await this.deps.namesRules.count({ rules, directory })) > 0) return;
+      return this.#assertLicensed({ organizationId });
+    }
     if (await this.#hidNamesBefore({ target, rules, stored })) return;
     await this.#assertPaid({ organizationId });
   }
@@ -74,6 +88,18 @@ export class PiiNamesPriceService {
     if (target.scope.scopeType !== "PROJECT") return false;
     const projectId = target.scope.scopeId;
     return hidesNames((await this.deps.rules.readResolvedForProject({ projectId })).pii);
+  }
+
+  /** A plan that cannot be read refuses nothing: hiding too much is the safe side. */
+  async #assertLicensed({ organizationId }: { organizationId: string }): Promise<void> {
+    const type = await this.deps.entitlements.getActivePlan({ organizationId }).then(
+      (plan) => plan.type,
+      (error: unknown) => {
+        logger.warn({ error, organizationId }, "names saved without reading the license");
+        return undefined;
+      },
+    );
+    if (type !== undefined && !isEnterpriseTier(type)) throw new PiiNamesLicenseRequiredError();
   }
 
   /** Nothing to pay while LangWatch does. Where the model is not offered, a paid plan covers it. */

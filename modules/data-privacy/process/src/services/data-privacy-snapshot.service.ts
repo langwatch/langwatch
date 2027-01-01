@@ -2,6 +2,7 @@
  * Everything one render of the data-privacy settings page is built from.
  */
 import {
+  hidesNames,
   namedApiKeyIds,
   resolveDataPrivacy,
   type DataPrivacyPolicy,
@@ -20,6 +21,7 @@ import { offerableApiKeys } from "../rules/audience-api-keys.rules.ts";
 import type { DataPrivacyPermissionsService } from "./data-privacy-permissions.service.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
+import type { PiiNamesRuleCountService } from "./pii-names-rule-count.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:snapshot");
@@ -53,6 +55,7 @@ type DataPrivacySnapshotDependencies = {
   apiKeys: OrganizationApiKeys;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
   financing: Pick<PiiModelFinancingService, "describe">;
+  namesRules: Pick<PiiNamesRuleCountService, "listInUse">;
   clock?: () => Instant;
 };
 
@@ -68,6 +71,7 @@ export class DataPrivacySnapshotService {
   private readonly apiKeys: OrganizationApiKeys;
   private readonly acceptance: DataPrivacySnapshotDependencies["acceptance"];
   private readonly financing: DataPrivacySnapshotDependencies["financing"];
+  private readonly namesRules: DataPrivacySnapshotDependencies["namesRules"];
   private readonly clock: () => Instant;
 
   private constructor(options: DataPrivacySnapshotDependencies & { clock: () => Instant }) {
@@ -78,6 +82,7 @@ export class DataPrivacySnapshotService {
     this.apiKeys = options.apiKeys;
     this.acceptance = options.acceptance;
     this.financing = options.financing;
+    this.namesRules = options.namesRules;
     this.clock = options.clock;
   }
 
@@ -166,7 +171,8 @@ export class DataPrivacySnapshotService {
       teamManage,
       projectManage,
     });
-    const rules = this.visibleRules({ rows, lens });
+    const hidingNames = await this.namesRules.listInUse({ rules: rows, directory });
+    const rules = this.visibleRules({ rows, lens, hidingNames });
     const baselines = this.baselineCascades({
       rows,
       organizationId,
@@ -197,6 +203,7 @@ export class DataPrivacySnapshotService {
       },
       piiRedactionModelAccepted,
       piiModelFinancing,
+      rulesHidingNames: hidingNames.length,
     };
   }
 
@@ -347,7 +354,11 @@ export class DataPrivacySnapshotService {
   }
 
   /** The rules this reader may see, named for the scope each sits at. */
-  private visibleRules(input: { rows: DataPrivacyRow[]; lens: ScopeLens }): DataPrivacyRule[] {
+  private visibleRules(input: {
+    rows: DataPrivacyRow[];
+    lens: ScopeLens;
+    hidingNames: readonly DataPrivacyRow[];
+  }): DataPrivacyRule[] {
     return input.rows
       .filter((row) => input.lens.canRead(row.scopeType, row.scopeId))
       .map((row) => ({
@@ -356,6 +367,9 @@ export class DataPrivacySnapshotService {
         name: input.lens.nameOf(row.scopeType, row.scopeId),
         personalOnly: row.personalOnly,
         config: row.config,
+        ...(hidesNames(row.config.pii) && !input.hidingNames.includes(row)
+          ? { hidesNamesNowhere: true as const }
+          : {}),
       }));
   }
 

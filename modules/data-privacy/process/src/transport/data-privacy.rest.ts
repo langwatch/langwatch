@@ -53,6 +53,13 @@ export const dataPrivacyRest = defineRestRouter(DataPrivacyApi)
     tags: ["Data Privacy"],
     description:
       "Write the rule at one target of the organization. A target is a scope plus personalOnly: an organization or department holds a shared rule and a separate personal-only rule for personal projects, and the write replaces only the rule with the same scope and personalOnly value. An organization or department rule needs organization:manage, a team rule team:manage on that team, a project rule project:manage on that project. A control the rule leaves out is inherited from the next rule in the cascade. A key cannot add an API key to an audience.",
+    errors: [
+      {
+        status: 402,
+        description:
+          "Self-hosted, the organization has no rule that hides names or places yet, and the first one needs an Enterprise license (`pii_names_license_required`)",
+      },
+    ],
   })
   .withAudit("management.data-privacy.put-rule")
   .handle(async ({ app, input, scope }) =>

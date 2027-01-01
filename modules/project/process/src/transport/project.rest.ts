@@ -151,6 +151,11 @@ export const projectRest = defineRestRouter(ProjectManagementApi)
       "Update project fields. Only provided fields are changed. Requires project:update permission.",
     errors: [
       PROJECT_INVALID_TOKEN,
+      {
+        status: 402,
+        description:
+          "Self-hosted, `piiRedactionLevel` `STRICT` would be the organization's first rule that hides names or places, which needs an Enterprise license (`pii_names_license_required`)",
+      },
       { status: 403, description: "Insufficient permissions (requires project:update)" },
       PROJECT_NOT_FOUND,
     ],

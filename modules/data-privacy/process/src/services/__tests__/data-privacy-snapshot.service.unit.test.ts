@@ -21,6 +21,7 @@ import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memo
 import { DataPrivacyPermissionsService } from "../data-privacy-permissions.service.ts";
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { DataPrivacySnapshotService } from "../data-privacy-snapshot.service.ts";
+import { PiiNamesRuleCountService } from "../pii-names-rule-count.service.ts";
 
 /** The policy reads the snapshot stands on, as `create` names them. */
 type SnapshotPolicies = Parameters<typeof DataPrivacySnapshotService.create>[0]["policies"];
@@ -36,8 +37,11 @@ const directory = createApiFixture<DataPrivacyDirectoryReader>(
     }),
     findOrganizationDirectory: async () => ({
       departments: [],
-      teams: [{ id: "team-1", name: "Platform" }],
-      projects: [{ id: "web-app", name: "Web app", teamId: "team-1" }],
+      teams: [
+        { id: "team-1", name: "Platform", archived: false },
+        { id: "team-old", name: "Old", archived: true },
+      ],
+      projects: [{ id: "web-app", name: "Web app", teamId: "team-1", archived: false }],
       groups: [],
     }),
   },
@@ -79,6 +83,9 @@ function snapshotAs(role: "admin" | "member", rule = adminsOnlyProjectRule) {
       organizationRole: null,
     }),
   });
+  const scopes = DataPrivacyProjectScopeService.create({
+    repository: MemoryDataPrivacyProjectScopeRepository.create(),
+  });
   return DataPrivacySnapshotService.create({
     policies: createApiFixture<SnapshotPolicies>(
       {
@@ -88,13 +95,12 @@ function snapshotAs(role: "admin" | "member", rule = adminsOnlyProjectRule) {
       "snapshot policies",
     ),
     directory,
-    scopes: DataPrivacyProjectScopeService.create({
-      repository: MemoryDataPrivacyProjectScopeRepository.create(),
-    }),
+    scopes,
     permissions: DataPrivacyPermissionsService.create({ authz }),
     apiKeys: { listAll: async () => [] },
     acceptance: { isAccepted: async () => true },
     financing: { describe: async () => ({ kind: "none" }) },
+    namesRules: PiiNamesRuleCountService.create({ scopes }),
   }).getSnapshot({ userId: "user-1", projectId: "web-app" });
 }
 
@@ -128,6 +134,35 @@ describe("given an Admins-only rule on project web-app", () => {
       ]);
       expect(snapshot.available.projects.map((project) => project.id)).toEqual(["web-app"]);
     });
+  });
+});
+
+describe("given a project rule that hides names", () => {
+  /** @scenario "The self-hosted rule drawer asks for no license once a rule hides names" */
+  it.each(["admin", "member"] as const)("counts it for a project %s", async (role) => {
+    const config = { pii: { level: "strict" as const } };
+
+    const snapshot = await snapshotAs(role, { ...adminsOnlyProjectRule, config });
+
+    expect(dataPrivacySnapshotSchema.parse(snapshot).rulesHidingNames).toBe(1);
+    expect(snapshot.rules).toHaveLength(role === "admin" ? 1 : 0);
+  });
+
+  /** @scenario "A rule left on something archived changes no warning" */
+  it.each([
+    { scopeType: "PROJECT", scopeId: "web-app", counted: 1 },
+    { scopeType: "TEAM", scopeId: "team-old", counted: 0 },
+  ] as const)("marks a rule on $scopeId when it does not count", async ({ counted, ...scope }) => {
+    const config = { pii: { level: "strict" as const } };
+    const read = await snapshotAs("admin", { ...adminsOnlyProjectRule, ...scope, config });
+
+    const snapshot = dataPrivacySnapshotSchema.parse(read);
+    expect(snapshot.rulesHidingNames).toBe(counted);
+    expect(snapshot.rules[0]?.hidesNamesNowhere).toBe(counted ? undefined : true);
+  });
+
+  it("does not count a rule that hides no names", async () => {
+    expect((await snapshotAs("admin")).rulesHidingNames).toBe(0);
   });
 });
 

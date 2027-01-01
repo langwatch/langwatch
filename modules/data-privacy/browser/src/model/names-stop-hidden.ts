@@ -1,5 +1,6 @@
 /**
- * The warning before a rule stops hiding names while hiding them again needs the price or credits.
+ * The warning before a rule stops hiding names while hiding them again needs a price, credits, a
+ * plan or a license.
  * Spec: modules/data-privacy/specs/pii-names-need-price.feature
  */
 import {
@@ -9,6 +10,7 @@ import {
   hidesNames,
 } from "@langwatch/data-privacy-contract";
 
+import type { PrivacyLicence } from "./data-privacy-host.ts";
 import { inheritedBaselineForScope, teamBaselineForProject } from "./data-privacy-rule-config.ts";
 import {
   awaitsAcceptance,
@@ -21,19 +23,27 @@ const NAMES_STOP_HIDDEN = "Names and places in new traces will no longer be hidd
 export const NAMES_BACK_NEEDS_PRICE = `${NAMES_STOP_HIDDEN} To hide them again, an organization admin has to accept the model's price first.`;
 export const NAMES_BACK_NEEDS_CREDITS = `${NAMES_STOP_HIDDEN} To hide them again, your organization needs credits or a paid plan first.`;
 export const NAMES_BACK_NEEDS_PLAN = `${NAMES_STOP_HIDDEN} To hide them again, your organization needs a paid plan first.`;
+export const NAMES_BACK_NEEDS_LICENSE = `${NAMES_STOP_HIDDEN} To hide them again, your organization needs an Enterprise license first.`;
 
 /** What hiding names again would need; null where the way back is open. */
 export function namesBackNote({
   offer,
+  licence,
   acceptance,
   credits,
   isOnFreePlan,
 }: {
   offer: PiiRedactionModelOffer;
+  /**
+   * Null where no license is asked, as on Cloud. While it is not read the note shows too: that
+   * the way back needs one is true with or without it.
+   */
+  licence: PrivacyLicence | null;
   acceptance: ModelAcceptance;
   credits: PrivacyStrictCredits;
   isOnFreePlan: boolean;
 }): string | null {
+  if (licence !== null) return licence === "enterprise" ? null : NAMES_BACK_NEEDS_LICENSE;
   if (awaitsAcceptance(acceptance)) return NAMES_BACK_NEEDS_PRICE;
   // On Cloud without the model, names are part of a paid plan and credits do not buy them.
   if (offer?.kind === "rule-based" && offer.note === "cloud") {
@@ -71,6 +81,24 @@ export function stopsHidingNames({
   if (!hidesNames(before) || hidesNames(after ?? inherited)) return false;
   const isOrganizationRule = scope.scopeType === "ORGANIZATION" && !scope.personalOnly;
   return isOrganizationRule || !hidesNames(snapshot.effectiveOrganization?.pii);
+}
+
+/**
+ * Whether no rule of the organization hides names once those at `scopes` stop, which is when
+ * self-hosted the way back needs the license. The count covers rules the reader cannot see.
+ */
+export function isEndOfHidingNames({
+  scopes,
+  snapshot: { rules, rulesHidingNames },
+}: {
+  scopes: readonly RuleScope[];
+  snapshot: Pick<DataPrivacySnapshot, "rules" | "rulesHidingNames">;
+}): boolean {
+  const stopping = scopes.filter((scope) => {
+    const rule = ruleAtScope({ scope, rules });
+    return hidesNames(rule?.config.pii) && !rule?.hidesNamesNowhere;
+  });
+  return stopping.length > 0 && rulesHidingNames === stopping.length;
 }
 
 type RuleScope = Readonly<{

@@ -82,6 +82,9 @@ export const RULE_BASED_LIMIT =
 /** The same where the page knows Strict runs on it and the model could take over. */
 export const RULE_BASED_LIMIT_NOTE = `${RULE_BASED_LIMIT} The ${PII_REDACTION_MODEL_NAME} finds more.`;
 const STRICT_RULE_BASED = `Strict here uses the rule-based detector. ${RULE_BASED_LIMIT_NOTE}`;
+/** Self-hosted without a license, while no rule of the organization hides names. */
+export const NAMES_NEED_LICENSE_NOTE =
+  "Hiding names and places needs an Enterprise license, which your organization does not have.";
 
 /** Self-hosted Strict without the model: why, and what to do. Never names LangWatch Cloud. */
 export const STRICT_RULE_BASED_NOTES = {
@@ -140,8 +143,11 @@ export function stoppedUntilOf(model: PiiRedactionModel): string | undefined {
 export type PiiRedactionModelOffer =
   | PiiRedactionModel
   | { kind: "rule-based"; note: Exclude<StrictRuleBasedNote, "licence"> }
-  /** `activate`: this reader may activate a license, so the advert links there. */
-  | { kind: "rule-based"; note: "licence"; activate: boolean }
+  /**
+   * `activate`: this reader may activate a license, so the advert links there. `namesLocked`: no
+   * rule of the organization hides names, so without the license none can start.
+   */
+  | { kind: "rule-based"; note: "licence"; activate: boolean; namesLocked: boolean }
   | null;
 
 type OfferInput = Parameters<typeof piiRedactionModelOfferOf>[0];
@@ -180,6 +186,7 @@ export function piiRedactionModelOfferOf({
   splitFlag,
   licence,
   mayManageLicence,
+  rulesHidingNames,
   currency,
   readPrice,
 }: {
@@ -192,6 +199,8 @@ export function piiRedactionModelOfferOf({
   splitFlag: boolean;
   licence: PrivacyLicence;
   mayManageLicence: boolean;
+  /** The snapshot's count; `undefined` until it is read, and then nothing is locked. */
+  rulesHidingNames?: number | undefined;
   /** The subscription's currency, which a priced Cloud offer quotes in. */
   currency: PrivacyBillingCurrencyReading;
   /** Reads the subscription's plan again, for a price not read yet. */
@@ -201,8 +210,10 @@ export function piiRedactionModelOfferOf({
     return cloudOfferOf({ modelFlag, freeFlag, stoppedUntil, splitFlag, currency, readPrice });
   }
   if (licence === "loading" || licence === "unknown" || modelFlag === undefined) return null;
-  if (licence === "none")
-    return { kind: "rule-based", note: "licence", activate: mayManageLicence };
+  if (licence === "none") {
+    const namesLocked = rulesHidingNames === 0;
+    return { kind: "rule-based", note: "licence", activate: mayManageLicence, namesLocked };
+  }
   return modelFlag
     ? { kind: "model", free: true, split: false, licensed: true }
     : { kind: "rule-based", note: "turn-on" };

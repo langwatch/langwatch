@@ -2,7 +2,7 @@
 import { PLATFORM_DEFAULT_DATA_PRIVACY } from "@langwatch/data-privacy-contract";
 import { describe, expect, it } from "vitest";
 
-import { stopsHidingNames, widerPiiOf } from "../names-stop-hidden.ts";
+import { isEndOfHidingNames, stopsHidingNames, widerPiiOf } from "../names-stop-hidden.ts";
 
 type Level = "essential" | "strict" | "custom";
 
@@ -65,6 +65,47 @@ describe("stopsHidingNames", () => {
           },
         }),
       ).toBe(stops);
+    },
+  );
+});
+
+describe("isEndOfHidingNames", () => {
+  const scopes = ["project-1", "project-2"].map(
+    (scopeId) => ({ scopeType: "PROJECT", scopeId }) as const,
+  );
+  const rules = scopes.map((scope) => ({
+    ...scope,
+    name: scope.scopeId,
+    personalOnly: false,
+    config: withLevel("strict"),
+  }));
+
+  /** @scenario "Self-hosted without a license the page warns before the last rule stops hiding names" */
+  it.each<{ what: string; picked: number; rulesHidingNames?: number; ends: boolean }>([
+    { what: "one of two rules", picked: 1, rulesHidingNames: 2, ends: false },
+    { what: "both rules in one save", picked: 2, rulesHidingNames: 2, ends: true },
+    { what: "both while a third is out of sight", picked: 2, rulesHidingNames: 3, ends: false },
+    { what: "both while the count is unknown", picked: 2, ends: false },
+  ])("is $ends for $what", ({ picked, rulesHidingNames, ends }) => {
+    const snapshot = { rules, rulesHidingNames };
+    expect(isEndOfHidingNames({ scopes: scopes.slice(0, picked), snapshot })).toBe(ends);
+  });
+
+  /** @scenario "A rule left on something archived changes no warning" */
+  it.each([
+    { what: "it and the last rule in use", picked: [0, 1], rulesHidingNames: 1, ends: true },
+    { what: "it alone while another is in use", picked: [1], rulesHidingNames: 1, ends: false },
+    { what: "it alone while none is in use", picked: [1], rulesHidingNames: 0, ends: false },
+  ])(
+    "with a rule on something archived is $ends for $what",
+    ({ picked, rulesHidingNames, ends }) => {
+      const [inUse, left] = rules;
+      const snapshot = {
+        rules: [inUse!, { ...left!, hidesNamesNowhere: true as const }],
+        rulesHidingNames,
+      };
+      const stopping = picked.map((index) => scopes[index]!);
+      expect(isEndOfHidingNames({ scopes: stopping, snapshot })).toBe(ends);
     },
   );
 });
