@@ -67,6 +67,9 @@ export {
   type RestConfirmationGate,
   type RestConfirmationReceipt,
   type RestConfirmationRequest,
+  type RestConfirmationTarget,
+  type RestSpendingConfirmation,
+  type RestSpendingStart,
 } from "./confirmation.ts";
 export {
   bindStaffAccessGate,
@@ -198,6 +201,7 @@ export {
   projectRequestContextOf,
   projectOf,
   type ProjectScopedContext,
+  recordAuditedPerson,
   recordBrowserCaller,
   keyPrincipalOfApiKey,
   recordKeyCredential,
@@ -334,7 +338,12 @@ export {
   undeclaredRoutes,
 } from "./security.ts";
 
-export { BrowserSessionIdentity, BrowserOriginRefusedError } from "./browser-session.ts";
+export {
+  BrowserSessionIdentity,
+  BrowserOriginRefusedError,
+  parseOrigin,
+} from "./browser-session.ts";
+export { callerAddressBucket } from "./caller-address-bucket.ts";
 
 export { bindRestCredential, type RestCredentialBinding, type RestDoor } from "./request.ts";
 export {
@@ -369,6 +378,7 @@ export {
 export type { RestDeclaredResult, RestSharedPath } from "./declaration.ts";
 
 // Named by every declaration's inferred type, so a module's declaration emit can name them.
+export type { AskFieldPermission } from "./declaration.ts";
 export type {
   ApiEntitlement,
   EntitlementOptions,

@@ -1,6 +1,6 @@
 ---
 title: Governance MCP server
-description: Governance tools on LangWatch's MCP server under the governance_ namespace. Ingestion template reads for a project API key, a person's own ingestion keys for a signed-in session, with the same RBAC and audit emission as the REST API and CLI.
+description: Governance tools on LangWatch's MCP server under the governance_ namespace. Ingestion template reads for an API key session, a person's own ingestion keys for a signed-in session, with the same RBAC and audit emission as the REST API and CLI.
 sidebarTitle: MCP server
 ---
 
@@ -15,11 +15,13 @@ sidebarTitle: MCP server
 <Note>**Architecture: in-process service calls (not HTTP-shell over REST).** Governance MCP tools register in `platform/app/src/mcp/handler.ts` via `registerGovernanceMcpTools(server, prisma)` and call the governance services (`IngestionTemplateService`, `IngestionKeyService`, etc.) directly with `surface: "mcp"`. They do NOT route through `/api/governance/*` over HTTP. Reason: it avoids the project-API-key vs PAT auth mismatch and matches the explicit `GovernanceCallSurface` contract at `fc6d54100` without needing Hono middleware changes. Cross-path uniformity (audit, RBAC, multitenancy) still holds by construction, the service layer is the single source of truth, and `metadata.surface` distinguishes the entrypoint.</Note>
 
 <Note>
-  **Each tool is offered only to the session that can use it.** A session opened with a project
-  API key is offered the ingestion template `list` and `get` reads. A session opened by signing in
-  is offered the person's own ingestion key tools, checked against the person's own organization
-  role (`FORBIDDEN` when it lacks the permission). Creating, editing, cloning and archiving
-  templates is not offered over MCP at all: use the dashboard or the REST API.
+  **Each tool is offered only to the session that can use it.** A session opened with an API key
+  from Settings, or with a project's own key, is offered the ingestion template `list` and `get`
+  reads. A session opened by signing in is offered the person's own ingestion key tools, checked
+  against the person's own organization role (`FORBIDDEN` when it lacks the permission).
+
+  Creating, editing, cloning and archiving templates is not offered over MCP at all: use the
+  dashboard or the REST API.
 
   No tool can bypass the
   service-layer or the multitenancy middleware, the same defense-in-depth that protects the REST API
@@ -40,7 +42,7 @@ The MCP server is the most agent-native of the three governance surfaces. For se
 
 Every governance MCP tool's name starts with `governance_`. Which ones a session is offered depends on how it signed in:
 
-| Tool | Project API key session | Signed-in session |
+| Tool | API key session | Signed-in session |
 | --- | --- | --- |
 | `governance_ingestion_templates_list` | offered | not offered |
 | `governance_ingestion_templates_get` | offered | not offered |
@@ -50,7 +52,7 @@ Every governance MCP tool's name starts with `governance_`. Which ones a session
 
 The pattern is `governance_<resource_with_underscores>_<verb_with_underscores>`: MCP tool names use snake_case while the REST API uses kebab-case.
 
-Templates are organization configuration, and a signed-in MCP session is capped at the one project it was approved for, so it is not offered template tools. A project API key session has no person behind it, so it is not offered the person's own ingestion keys.
+Templates are organization configuration, and a signed-in MCP session is capped at the one project it was approved for, so it is not offered template tools. An API key session (a key from Settings or a project's own key) is not offered the person's own ingestion keys: those tools need a signed-in session, even when a person owns the key.
 
 The template writes (admin list with the OTTL rules, create, update OTTL rules, clone from platform, archive) need both a person and the organization, which no MCP session has, so no session is offered them. Author templates in the dashboard or through the [Governance REST API](/ai-governance/api).
 
@@ -58,7 +60,8 @@ The template writes (admin list with the OTTL rules, create, update OTTL rules, 
 
 Governance MCP tools register inside LangWatch's MCP server, served on the same host as the dashboard at `/mcp` over the Streamable HTTP transport. A client connects with one of:
 
-- **Project API key as Bearer** (`Authorization: Bearer <projectApiKey>`), for a shared project whose key still has full access: the ingestion template `list` and `get` reads, which never include the OTTL source. A personal project's key, and a key limited to ingestion, is refused with a `403`: sign in instead.
+- **API key as Bearer** (`Authorization: Bearer <api-key>`, made in Settings → API Keys): the ingestion template `list` and `get` reads, which never include the OTTL source. Each asks what its REST route asks of the key in its project and otherwise answers `FORBIDDEN:`. Listing needs `aiTools:view`. Getting one by id needs `aiTools:manage` and a key that belongs to a person, as the REST route does: a service key can list but not get. A multi-project key adds `X-Project-Id: <project-id>`.
+- **A project's own key as Bearer**, for a shared project whose key still has full access: the same two reads. A personal project's own key, and a key limited to ingestion, is refused with a `403`: send an API key or sign in instead.
 - **Signing in** (the OAuth PKCE flow at `/mcp/authorize`, then `/oauth/token`): the person's own ingestion key tools. The flow records who signed in and which project they approved; each call asks that person's organization role again.
 
 ```jsonc
@@ -68,7 +71,7 @@ Governance MCP tools register inside LangWatch's MCP server, served on the same 
   "mcpServers": {
     "langwatch-governance": {
       "url": "https://app.langwatch.ai/mcp",
-      // Template reads: add Authorization: Bearer <projectApiKey> (shared projects only).
+      // Template reads: add Authorization: Bearer <api-key> (aiTools:view to list).
       // Your own ingestion keys: sign in through /mcp/authorize.
     },
   },
@@ -115,7 +118,7 @@ The contract is asserted at the application layer by `enterprise/modules/governa
 
 ## Agent setup
 
-Setting up governance (cloning a template, editing its OTTL rules, roles, anomaly rules) happens in the dashboard, the [Governance REST API](/ai-governance/api) or the [Governance CLI](/ai-governance/cli). Over MCP, an agent with a project API key can read which ingestion templates exist, and an agent a person signed in can mint, list and revoke that person's own ingestion keys.
+Setting up governance (cloning a template, editing its OTTL rules, roles, anomaly rules) happens in the dashboard, the [Governance REST API](/ai-governance/api) or the [Governance CLI](/ai-governance/cli). Over MCP, an agent with an API key can read which ingestion templates exist, and an agent a person signed in can mint, list and revoke that person's own ingestion keys.
 
 ## Cross-references
 

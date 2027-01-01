@@ -94,7 +94,7 @@ describe.skipIf(!testClickHouseConfigured())("the stored trace listing (real Cli
   }, 280_000);
 
   afterAll(async () => {
-    for (const table of ["trace_analytics", "trace_summaries"]) {
+    for (const table of ["trace_analytics", "trace_summaries", "stored_spans"]) {
       await ch?.command({
         query: `ALTER TABLE ${table} DELETE WHERE endsWith(TenantId, {run:String})`,
         query_params: { run },
@@ -265,6 +265,88 @@ describe.skipIf(!testClickHouseConfigured())("the stored trace listing (real Cli
       expect(listed.map((row) => row.traceId)).toEqual(["kept"]);
       expect(sampled.map((row) => row.traceId)).toEqual(["kept"]);
       expect(await repo.count(range)).toBe(1);
+    });
+  });
+
+  describe("given traces people voted on", () => {
+    const projectId = `candidates-thumbs-${run}`;
+    const range = { projectId, from: now - DAY_MS, to: now };
+
+    /** The span a tracked event is stored as. */
+    const vote = ({ traceId, at, value }: { traceId: string; at: number; value: string }) => ({
+      ProjectionId: `projection-${nanoid()}`,
+      TenantId: projectId,
+      TraceId: traceId,
+      SpanId: nanoid(),
+      ParentSpanId: null,
+      ParentTraceId: null,
+      ParentIsRemote: null,
+      Sampled: 1,
+      StartTime: clock(at),
+      EndTime: clock(at),
+      DurationMs: 0,
+      SpanName: "langwatch.track_event",
+      SpanKind: 1,
+      ServiceName: "",
+      ResourceAttributes: {},
+      SpanAttributes: {},
+      StatusCode: 1,
+      StatusMessage: null,
+      ScopeName: "test",
+      ScopeVersion: null,
+      "Events.Timestamp": [clock(at)],
+      "Events.Name": ["thumbs_up_down"],
+      "Events.Attributes": [{ "event.metrics.vote": value }],
+      "Links.TraceId": [],
+      "Links.SpanId": [],
+      "Links.Attributes": [],
+      DroppedAttributesCount: 0,
+      DroppedEventsCount: 0,
+      DroppedLinksCount: 0,
+      CreatedAt: clock(at),
+      UpdatedAt: clock(at),
+    });
+
+    /** @scenario "The traces with a thumbs down are listed by their latest vote" */
+    it("lists only the traces whose latest vote is a thumbs down", async () => {
+      await ch.insert({
+        table: "stored_spans",
+        values: [
+          vote({ traceId: "down", at: now - 2 * HOUR_MS, value: "-1" }),
+          vote({ traceId: "again", at: now - 9 * HOUR_MS, value: "1" }),
+          vote({ traceId: "again", at: now - HOUR_MS, value: "-1" }),
+          vote({ traceId: "up", at: now - HOUR_MS, value: "1" }),
+          vote({ traceId: "changed", at: now - 3 * HOUR_MS, value: "-1" }),
+          vote({ traceId: "changed", at: now - HOUR_MS, value: "1" }),
+          vote({ traceId: "softened", at: now - 3 * HOUR_MS, value: "-1" }),
+          vote({ traceId: "softened", at: now - HOUR_MS, value: "0.5" }),
+          vote({ traceId: "older", at: now - 30 * HOUR_MS, value: "-1" }),
+          vote({ traceId: "gone", at: now - HOUR_MS, value: "-1" }),
+        ],
+        format: "JSONEachRow",
+        clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+      });
+      await ch.insert({
+        table: "trace_removals",
+        values: [
+          {
+            TenantId: projectId,
+            TraceId: "gone",
+            State: "archived",
+            OccurredAt: clock(now - HOUR_MS),
+            RemovedAt: clock(now),
+            RemovedByUserId: "user-ana",
+            EraseAt: clock(now + 90 * DAY_MS),
+            RequestId: "",
+            UpdatedAt: clock(now),
+          },
+        ],
+        format: "JSONEachRow",
+        clickhouse_settings: { date_time_input_format: "best_effort" },
+      });
+
+      expect(await repo.findThumbsDown({ ...range, limit: 10 })).toEqual(["again", "down"]);
+      expect(await repo.findThumbsDown({ ...range, limit: 1 })).toEqual(["again"]);
     });
   });
 

@@ -119,6 +119,30 @@ function contractCases(backend: Backend): void {
       ]);
     });
 
+    it("lists the rules of every named organization and of no other", async () => {
+      const repository = backend.repository();
+      const inAcme = await repository.upsertForScope({
+        organizationId: acme(),
+        scope: team(),
+        personalOnly: false,
+        config: DROP_INPUT,
+      });
+      const inOther = await repository.upsertForScope({
+        organizationId: other(),
+        scope: project(),
+        personalOnly: false,
+        config: DROP_INPUT,
+      });
+
+      const both = await repository.findAllInOrganizations({ organizationIds: [acme(), other()] });
+      expect(both).toHaveLength(2);
+      expect(both).toEqual(expect.arrayContaining([inAcme, inOther]));
+      await expect(
+        repository.findAllInOrganizations({ organizationIds: [other()] }),
+      ).resolves.toEqual([inOther]);
+      await expect(repository.findAllInOrganizations({ organizationIds: [] })).resolves.toEqual([]);
+    });
+
     it("rewrites the same rule rather than adding a second one", async () => {
       const repository = backend.repository();
 

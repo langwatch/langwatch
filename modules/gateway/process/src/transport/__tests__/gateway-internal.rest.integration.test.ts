@@ -15,6 +15,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi, type Mock } from "vitest";
 
+import { guardrailEvaluatorsWith } from "../../__tests__/support/guardrail-evaluators.fixture.ts";
 import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import { gatewayProcessModule } from "../../gateway.module.ts";
 import type { GatewayChangeEventsRepository } from "../../repositories/gateway-change-event.repository.ts";
@@ -86,6 +87,9 @@ class TestGuardrailRepository extends GatewayGuardrailRepository {
   override findAll(): Promise<GatewayGuardrailResource[]> {
     return Promise.reject(new Error("not used by this test"));
   }
+  override findAttached(): Promise<never[]> {
+    return Promise.reject(new Error("not used by this test"));
+  }
   override findBundleEntries(): Promise<GatewayGuardrailBundleEntry[]> {
     return Promise.reject(new Error("not used by this test"));
   }
@@ -118,6 +122,7 @@ function testGuardrails(options?: {
     monitors: createApiFixture<MonitorApi>({
       listEnabledGuardrailMonitors: vi.fn(async () => options?.monitors ?? []),
     }),
+    guardrailEvaluators: guardrailEvaluatorsWith(),
     evaluations: {
       checkGuardrail: async () => ({
         status: "evaluated",
@@ -125,6 +130,7 @@ function testGuardrails(options?: {
           ? await options.runEvaluator()
           : { status: "processed", passed: true },
       }),
+      isPiiGuardrailSwitchedOff: async () => false,
     },
   });
 }
@@ -374,7 +380,15 @@ describe("the gateway internal control plane", () => {
       const app = mountGatewayInternalRest({
         guardrails: testGuardrails({
           guardrails: [
-            { id: "gr_1", name: "PII", evaluatorId: "eval_1", failureMode: "FAIL_CLOSED" },
+            {
+              id: "gr_1",
+              name: "PII",
+              evaluatorId: "eval_1",
+              evaluatorLabel: null,
+              variables: null,
+              usesMonitor: true,
+              failureMode: "FAIL_CLOSED",
+            },
           ],
           monitors: [
             { id: "mon_1", evaluatorId: "eval_1", checkType: "langevals/basic", parameters: {} },
@@ -405,6 +419,7 @@ describe("the gateway internal control plane", () => {
       expect(body.decision).toBe("block");
       expect(body).toHaveProperty("reason");
       expect(body).toHaveProperty("policies_triggered");
+      expect(body).toHaveProperty("failed_open");
       // The Go client used to read "action". If it ever comes back, the two
       // sides have drifted apart again and every verdict silently allows.
       expect(body).not.toHaveProperty("action");

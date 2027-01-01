@@ -1,5 +1,5 @@
 /**
- * The observability ops function (ADR-202, amendments 2026-12-04, -09 and -24): an allowlisted
+ * The observability ops function (ADR-202, amendments 2026-12-04, -09, -24 and -27): an allowlisted
  * Prometheus counter's rate, or an allowlisted histogram's figures, by its fixed labels.
  * Spec: modules/staff-access/specs/staff-access-functions-observability.feature
  */
@@ -44,6 +44,8 @@ export const STAFF_ACCESS_METRICS = {
   pii_redaction_model_fallbacks_total: { kind: "counter", labels: ["reason"] },
   pii_redaction_model_pressure_total: { kind: "counter", labels: ["kind"] },
   pii_evaluation_model_failures_total: { kind: "counter", labels: ["reason"] },
+  pii_presidio_calls_total: { kind: "counter", labels: ["level"] },
+  langevals_requests_total: { kind: "counter", labels: ["kind", "evaluator"] },
   es_handoff_total: {
     kind: "counter",
     labels: ["pipeline_name", "lane_name", "reason", "outcome"],
@@ -228,7 +230,10 @@ export const STAFF_ACCESS_OBSERVABILITY_FUNCTIONS = {
       "lane, reason and outcome (recorded: kept for re-drive; unrecorded: not kept; redriven: a " +
       "kept one handled, or skipped as its lane is now off); how many rebuilds of an aggregate " +
       "from its event history started, by projection and reason (one for all the missed events a " +
-      "rebuild covers; a retry counts again, and a start does not mean it finished); over 5 minutes to 7 days. Platform-wide; no organization or project label.",
+      "rebuild covers; a retry counts again, and a start does not mean it finished); whether " +
+      "anything still calls langevals, by kind of request and evaluator, and how many batches " +
+      "Presidio analysed, by PII level; over 5 minutes to 7 days. Platform-wide; no organization " +
+      "or project label.",
     input: metricRateInput,
     output: z.discriminatedUnion("kind", [counterOutput, histogramOutput]),
   }),

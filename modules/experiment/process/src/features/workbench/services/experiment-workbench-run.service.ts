@@ -30,6 +30,7 @@ import type {
   ExperimentRunStartRecord,
 } from "../../../repositories/experiment-run-fold.repository.ts";
 import type { ExperimentRunRefusal } from "../../../rules/experiment-run-availability.rules.ts";
+import { foldedRunStatusOf } from "../../../rules/experiment-run-status.rules.ts";
 import { getRunUrl } from "../../../rules/experiment-run-url.rules.ts";
 import { workbenchActorFrom } from "../../../rules/experiment-workbench-actor.rules.ts";
 import { workbenchRunState } from "../../../rules/experiment-workbench-run-state.rules.ts";
@@ -92,7 +93,11 @@ export class ExperimentWorkbenchRunService {
     });
     const savedRun = (options: { persistResults: boolean; runUrl?: string }): PipelineRunStart => {
       const plan = ExperimentRunPlanService.create().buildPlan({
-        request: { state: saved.state, scope: saved.scope },
+        request: {
+          state: saved.state,
+          scope: saved.scope,
+          ...(saved.seedTargetOutputs ? { seedTargetOutputs: saved.seedTargetOutputs } : {}),
+        },
         data: saved.data,
         concurrency,
         ...(saved.repeat ? { repeat: saved.repeat } : {}),
@@ -295,13 +300,7 @@ export class ExperimentWorkbenchRunService {
     if (!run || run.projectId !== input.projectId) throw new RunNotFoundError(runId);
 
     // A run whose owning experiment was archived must not keep serving status from the cache.
-    if (run.experimentId) {
-      const stillLive = await this.experiments.isActive({
-        projectId: input.projectId,
-        id: run.experimentId,
-      });
-      if (!stillLive) throw new RunNotFoundError(runId);
-    }
+    await this.#refuseArchived(run);
 
     // Started, not yet folded by the worker: main's just-registered run (spec section 7).
     // The concurrency the run's plan fixed; a run started without a plan answers none.
@@ -319,50 +318,7 @@ export class ExperimentWorkbenchRunService {
 
     logger.debug({ runId, status: runState.status }, "Run status queried");
 
-    const { status, progress, total, startedAt } = runState;
-    if (status === "running" || status === "pending") {
-      return { runId: runState.runId, status, progress, total, ...concurrency, startedAt };
-    }
-
-    const { finishedAt } = runState;
-    if (status === "completed") {
-      return {
-        runId: runState.runId,
-        status,
-        progress,
-        total,
-        ...concurrency,
-        startedAt,
-        finishedAt,
-        summary: runState.summary,
-      };
-    }
-
-    if (status === "failed") {
-      return {
-        runId: runState.runId,
-        status,
-        progress,
-        total,
-        ...concurrency,
-        startedAt,
-        finishedAt,
-        // The code, never the thrown message (ADR-045).
-        error: runState.error,
-        ...(runState.domainError ? { domainError: runState.domainError } : {}),
-        ...(runState.traceId ? { traceId: runState.traceId } : {}),
-      };
-    }
-
-    return {
-      runId: runState.runId,
-      status,
-      progress,
-      total,
-      ...concurrency,
-      startedAt,
-      finishedAt,
-    };
+    return foldedRunStatusOf(runState);
   }
 
   /** `GET /runs/:runId/results`: every row of a run, found through the cache or the slug. */
@@ -422,6 +378,32 @@ export class ExperimentWorkbenchRunService {
     });
 
     return { success: true, runId, message: "Abort requested" };
+  }
+
+  /** `POST /execute/follow`: a page that lost its stream gets the run's results and next frames. */
+  async followRun({
+    projectId,
+    runId,
+  }: Readonly<{ projectId: string; runId: string }>): Promise<WorkbenchRunAnswer> {
+    const run = (await this.#progressOf(runId)) ?? (await this.#startOf(runId));
+    if (!run || run.projectId !== projectId) throw new RunNotFoundError(runId);
+    await this.#refuseArchived(run);
+
+    return {
+      kind: "streaming",
+      events: this.#runsOn().followRun({ runId, total: run.total }),
+    };
+  }
+
+  /** A run whose experiment was archived reads as a run that does not exist. */
+  async #refuseArchived(
+    run: Readonly<{ projectId: string; runId: string; experimentId: string }>,
+  ): Promise<void> {
+    if (!run.experimentId) return;
+    const { projectId, experimentId: id } = run;
+    if (!(await this.experiments.isActive({ projectId, id }))) {
+      throw new RunNotFoundError(run.runId);
+    }
   }
 
   /** The run's progress fold, by runId alone as main's poller keyed it. */

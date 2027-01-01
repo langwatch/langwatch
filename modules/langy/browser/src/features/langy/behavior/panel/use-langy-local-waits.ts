@@ -1,14 +1,13 @@
 import { showErrorToast } from "@langwatch/browser-host/errors";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
+import { generate } from "@langwatch/ksuid";
 import {
-  LANGY_CHOICE_SELECTION_PART_TYPE,
   type LangyChoiceSelection,
   type LangyDerivedChoicesCard,
   type LangyEventCursor,
   renderLangyChoiceSelectionText,
 } from "@langwatch/langy-contract";
-import type { UIMessage } from "ai";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 
 import { api } from "../../../../behavior/langy-api.ts";
 import { useLangyLocalControlStore } from "../../../../behavior/langy-local-control.store.ts";
@@ -22,10 +21,13 @@ import {
   routeLangyQuestionRefusal,
 } from "../../../../model/langy-local-waits.ts";
 import { parseLangyLocalWorkspace } from "../../../../model/langy-local-workspace.ts";
-import { toEngineParts } from "../../model/langy-engine-parts.ts";
+import {
+  type LangyQueuedMessage,
+  useLangyMessageQueue,
+} from "../../../composer/behavior/langy-message-queue.store.ts";
 import { useLangyLocalRecord } from "../data/use-langy-local-record.ts";
-import { useLangyDevLog } from "../stores/langy-dev-log.ts";
 import { presentReadError } from "./use-langy-panel-errors.ts";
+import type { LangyPanelSend } from "./use-langy-panel-send.ts";
 
 const RECORD_UNAVAILABLE = {
   kind: "langy_record_unavailable",
@@ -83,10 +85,11 @@ export function useLangyLocalWaits({
     [questionCards],
   );
 
-  // A card holding the turn changes what the waiting line and the composer say.
+  // A card holding the turn changes what the waiting line and the composer say. Read off the
+  // cards: they keep an answer given here that names no tool call, which `questionWaits` drops.
   const awaitingAnswer =
     permissionCards.some((card) => card.status === "pending") ||
-    [...questionWaits.values()].some((wait) => wait.status === "pending");
+    questionCards.some((card) => card.toolCallId !== null && card.status === "pending");
 
   // The live entries belong to one conversation; opening another drops them.
   useEffect(() => {
@@ -129,7 +132,71 @@ function selectedLabels({ selection, card }: ChoiceAnswer): string[] {
   });
 }
 
-/** An answer the wait took; one that has nobody waiting on it also starts the next turn. */
+/** A click as the message it is sent as, kept whole so a refused send can give it back. */
+function clickMessage(
+  click: Pick<LangyQueuedMessage, "conversationId" | "text"> & { selection: LangyChoiceSelection },
+): LangyQueuedMessage {
+  return { ...click, id: generate("langy").toString(), images: [] };
+}
+
+/**
+ * A click made while a turn runs waits in the conversation's queue, with the card it was on, and
+ * goes as the follow-up turn. A card is queued once, and Stop holds it like anything queued.
+ */
+function queueSelection({
+  conversationId,
+  text,
+  selection,
+  isStopped,
+}: {
+  conversationId: string | null;
+  text: string;
+  selection: LangyChoiceSelection;
+  /** The person pressed Stop on the turn the click was made in. */
+  isStopped: boolean;
+}) {
+  const queue = useLangyMessageQueue.getState();
+  const isQueued = queue.messages.some(
+    (queued) =>
+      queued.conversationId === conversationId && queued.selection?.blockId === selection.blockId,
+  );
+  if (isQueued) return;
+  queue.enqueue(clickMessage({ conversationId, text, selection }));
+  if (isStopped) queue.hold(conversationId);
+}
+
+/** The turn a click was made in, followed until the click is recorded. */
+interface ClickedTurn {
+  conversationId: string | null;
+  /** A turn ran when the person clicked, so the click is that turn's follow-up. */
+  wasRunning: boolean;
+  isStopped: boolean;
+}
+
+function clickedTurnNow({ isBusy }: { isBusy: boolean }): ClickedTurn {
+  const { activeConversationId: conversationId, turnPhase } = useLangyStore.getState();
+  return {
+    conversationId,
+    wasRunning: isBusy || turnPhase !== "idle",
+    isStopped: turnPhase === "stopping",
+  };
+}
+
+/** Marks a click still being recorded when Stop is pressed on the turn it was made in. */
+function useStopReachesClicks(clicks: RefObject<ReadonlyMap<string, ClickedTurn>>) {
+  useEffect(
+    () =>
+      useLangyStore.subscribe((state, previous) => {
+        if (state.turnPhase !== "stopping" || previous.turnPhase === "stopping") return;
+        for (const click of clicks.current.values()) {
+          if (click.conversationId === state.activeConversationId) click.isStopped = true;
+        }
+      }),
+    [clicks],
+  );
+}
+
+/** An answer the wait took; one no tool call is waiting on also starts the next turn. */
 function settleAnswered({
   settle,
   startsNextTurn,
@@ -178,45 +245,49 @@ export function useLangyChoiceAnswer({
   projectId,
   isBusy,
   questionWaits,
-  resetRecovery,
-  sendMessage,
+  send,
 }: {
   projectId: string | undefined;
   isBusy: boolean;
   questionWaits: ReturnType<typeof langyQuestionWaitsByToolCall>;
-  resetRecovery: () => void;
-  sendMessage: (message: Pick<UIMessage, "role" | "parts">) => Promise<void>;
+  /** The panel's own send, which gives the click back when it is refused. */
+  send: LangyPanelSend;
 }) {
   const answerQuestion = api.langy.answerQuestion.useMutation();
   const implementationRef = useRef<(answer: ChoiceAnswer) => void>(() => undefined);
-  const answeringWaits = useRef(new Set<string>());
+  const answeringWaits = useRef(new Map<string, ClickedTurn>());
+  useStopReachesClicks(answeringWaits);
 
-  const sendAsMessage = ({ selection, card }: ChoiceAnswer) => {
-    if (isBusy) return;
+  const sendAsMessage = ({
+    clicked: { conversationId, wasRunning, isStopped },
+    answer: { selection, card },
+  }: {
+    clicked: ClickedTurn;
+    answer: ChoiceAnswer;
+  }) => {
     const text = renderLangyChoiceSelectionText({
       selection,
       optionLabelById: new Map(card.options.map((option) => [option.id, option.label])),
     });
-    resetRecovery();
-    useLangyDevLog.getState().recordOutbound("send", `choice: ${text}`, {
-      text,
-      conversationId: useLangyStore.getState().activeConversationId,
-    });
-    void sendMessage({
-      role: "user",
-      // The selection part rides beside its text rendering.
-      parts: toEngineParts([
-        { type: LANGY_CHOICE_SELECTION_PART_TYPE, ...selection },
-        { type: "text", text },
-      ]),
+    // Read now: since the click another turn may have started, or another conversation been opened.
+    const now = clickedTurnNow({ isBusy });
+    if (wasRunning || now.wasRunning || now.conversationId !== conversationId) {
+      queueSelection({ conversationId, text, selection, isStopped });
+      return;
+    }
+    void send(text, {
+      queued: [clickMessage({ conversationId, text, selection })],
+      keepDraft: true,
     });
   };
 
   const answerWait = ({
+    clicked,
     conversationId,
     waitId,
     answer,
   }: {
+    clicked: ClickedTurn;
     conversationId: string;
     waitId: string;
     answer: ChoiceAnswer;
@@ -225,48 +296,52 @@ export function useLangyChoiceAnswer({
     // The card stays open until the answer lands, so a second click must not answer twice.
     if (answeringWaits.current.has(waitId)) return;
     const followUp = langyAnswerStartsNextTurn({
-      turnRunning: isBusy,
       blockId: answer.selection.blockId,
       waitId,
     });
-    answeringWaits.current.add(waitId);
+    answeringWaits.current.set(waitId, clicked);
     const settle = (status: "answered" | "expired") =>
       useLangyLocalControlStore.getState().settleWait({ waitId, kind: "question", status });
     const { selection, card } = answer;
     const other = selection.otherText !== undefined ? { other: selection.otherText } : {};
-    answerQuestion.mutate(
-      {
+    // Each click settles on its own promise: callbacks given to `mutate` run for the last one only.
+    void answerQuestion
+      .mutateAsync({
         projectId,
         conversationId,
         waitId,
         answers: [{ question: card.question, selected: selectedLabels(answer), ...other }],
-      },
-      {
-        onSuccess: () =>
-          settleAnswered({ settle, startsNextTurn: followUp, send: () => sendAsMessage(answer) }),
-        onError: (error) =>
+      })
+      .then(
+        () =>
+          settleAnswered({
+            settle,
+            startsNextTurn: followUp,
+            send: () => sendAsMessage({ clicked, answer }),
+          }),
+        (error: unknown) =>
           settleRefusedAnswer({
             error,
             settle,
             retry: () => answeringWaits.current.delete(waitId),
-            sendAsMessage: () => implementationRef.current(answer),
+            sendAsMessage: () => sendAsMessage({ clicked, answer }),
           }),
-      },
-    );
+      );
   };
 
   implementationRef.current = (answer) => {
     if (!projectId) return;
-    const conversationId = useLangyStore.getState().activeConversationId;
+    const clicked = clickedTurnNow({ isBusy });
+    const { conversationId } = clicked;
     const route = routeLangyChoiceAnswer({
       blockId: answer.selection.blockId,
       waits: questionWaits,
     });
     if (conversationId && route.kind === "wait") {
-      answerWait({ conversationId, waitId: route.waitId, answer });
+      answerWait({ clicked, conversationId, waitId: route.waitId, answer });
       return;
     }
-    sendAsMessage(answer);
+    sendAsMessage({ clicked, answer });
   };
 
   return useCallback((answer: ChoiceAnswer) => implementationRef.current(answer), []);

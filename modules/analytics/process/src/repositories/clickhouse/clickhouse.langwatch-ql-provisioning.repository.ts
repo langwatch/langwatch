@@ -1,7 +1,18 @@
 import { createClient } from "@clickhouse/client";
-import { THREAD_CAP_QUERY, threadCapOf } from "@langwatch/clickhouse-client";
+import {
+  FINAL_PRUNING_QUERY,
+  FINAL_PRUNING_SETTING,
+  opensEveryPartition,
+  THREAD_CAP_QUERY,
+  threadCapOf,
+} from "@langwatch/clickhouse-client";
+import { type BusyWait, busyRetryingClient } from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
 
+import {
+  LWQL_PROJECT_KEYS_VIEW,
+  LWQL_SCOPED_SCHEMA,
+} from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
 import {
   classifyLwqlAccessModelOwner,
   clickHouseErrorCodeFields,
@@ -24,12 +35,15 @@ import {
   type LwqlCollectionState,
   type LwqlKeyMapInsertRow,
   type LwqlPostgresCredentials,
+  type LwqlPostgresLoginReading,
+  type LwqlPostgresLoginSource,
   type LwqlRowPolicy,
   type ProvisioningFailureLevel,
   type RunClickHouseStatementsResult,
   type SkippedProvisioningStatement,
 } from "../langwatch-ql-provisioning.repository.ts";
 import { LWQL_KEY_MAP_INSERT_SETTINGS } from "./clickhouse.langwatch-ql-key-map.repository.ts";
+import { isClickHousePostgresConnectionLimitError } from "./clickhouse.query-error-translation.mapper.ts";
 
 const logger = createLogger("langwatch:analytics:lwql:clickhouseRunner");
 
@@ -214,6 +228,87 @@ async function readThroughPostgres({
   );
 }
 
+/** The arguments of `postgresql(...)` for one relation: all values are query parameters. */
+function postgresSource({
+  login,
+  relation,
+  schema,
+}: {
+  login: LwqlPostgresLoginSource;
+  relation: string;
+  schema: string;
+}): { source: string; params: Readonly<Record<string, unknown>> } {
+  if ("collection" in login) {
+    return {
+      source: `${login.collection}, table = {relation:String}, schema = {schema:String}`,
+      params: { relation, schema },
+    };
+  }
+  const { host, port, database, user, password } = login.credentials;
+  return {
+    source:
+      "{address:String}, {database:String}, {relation:String}, {user:String}, {password:String}, {schema:String}",
+    params: { address: `${host}:${port}`, database, relation, user, password, schema },
+  };
+}
+
+/**
+ * `information_schema.applicable_roles` holds a direct membership as grantee and role, which is
+ * what the scoped views ask. A login sees its own there, so another login's answer has no row. A
+ * login whose name is not known is the holder that is no role of its own: a role between is one.
+ */
+async function readLoginOnEveryReplica({
+  client,
+  source: login,
+  role,
+  member,
+  cluster,
+}: {
+  client: ClickHouseAdminStatements;
+  source: LwqlPostgresLoginSource;
+  role: string;
+  member: string | undefined;
+  cluster: string | undefined;
+}): Promise<{ replicas: number; members: number }> {
+  const from = (source: string) =>
+    cluster === undefined
+      ? `FROM postgresql(${source})`
+      : `FROM clusterAllReplicas({cluster:String}, postgresql(${source}))`;
+  const scope = cluster === undefined ? {} : { cluster };
+  const keys = postgresSource({
+    login,
+    relation: LWQL_PROJECT_KEYS_VIEW,
+    schema: LWQL_SCOPED_SCHEMA,
+  });
+  await client.rows(`SELECT count() ${from(keys.source)} WHERE TenantId = ''`, {
+    ...keys.params,
+    ...scope,
+  });
+  const roles = postgresSource({
+    login,
+    relation: "applicable_roles",
+    schema: "information_schema",
+  });
+  const replica = cluster === undefined ? "1" : "_shard_num";
+  const isDirect =
+    member === undefined
+      ? "arrayExists(holder -> NOT has(roles, holder), holders)"
+      : "has(holders, {member:String})";
+  const [held] = await client.rows(
+    `SELECT count() AS n FROM (SELECT ${replica} AS replica, groupUniqArray(role_name) AS roles, ` +
+      `groupUniqArrayIf(grantee, role_name = {role:String}) AS holders ` +
+      `${from(roles.source)} GROUP BY replica) WHERE ${isDirect}`,
+    { ...roles.params, ...scope, role, ...(member === undefined ? {} : { member }) },
+  );
+  const members = Number(held?.n);
+  if (cluster === undefined) return { replicas: 1, members };
+  const [reached] = await client.rows(
+    "SELECT count() AS n FROM clusterAllReplicas({cluster:String}, system.one)",
+    scope,
+  );
+  return { replicas: Number(reached?.n), members };
+}
+
 /** An unreadable inventory degrades to "none owned", so the statements then fail loudly. */
 async function inventoryConfigStoreLwqlEntities({
   client,
@@ -280,15 +375,19 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
   static openStatements({
     url,
     requestTimeoutMs,
+    busy,
   }: {
     url: string | undefined;
     /** Bounds every request, so one unresponsive server cannot hold the caller. */
     requestTimeoutMs?: number;
+    /** Resends a statement while the server has no free query slot; absent sends it once. */
+    busy?: BusyWait;
   }): { statements: ClickHouseAdminStatements; close: () => Promise<void> } {
-    const client = createClient({
+    const connection = createClient({
       url,
       ...(requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs }),
     });
+    const client = busy ? busyRetryingClient({ client: connection, ...busy }) : connection;
     return {
       statements: {
         async command(statement) {
@@ -325,18 +424,24 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     return new ClickHouseLangWatchQLProvisioningRepository(statements, () => Promise.resolve());
   }
 
-  /** The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. */
+  /**
+   * The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. The old release
+   * still queries the server then, so each statement waits for a query slot.
+   */
   static open({
     url,
     requestTimeoutMs,
+    busy = {},
   }: {
     url: string | undefined;
     /** Bounds every request, so one unresponsive server cannot hold a deploy. */
     requestTimeoutMs?: number;
+    busy?: BusyWait;
   }): ClickHouseLangWatchQLProvisioningRepository {
     const { statements, close } = ClickHouseLangWatchQLProvisioningRepository.openStatements({
       url,
       requestTimeoutMs,
+      busy,
     });
     return new ClickHouseLangWatchQLProvisioningRepository(statements, close);
   }
@@ -378,8 +483,7 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
   }): Promise<void> {
     return readThroughPostgres({
       client: this.client,
-      source: `${collection}, table = {relation:String}, schema = {schema:String}`,
-      params: { relation, schema },
+      ...postgresSource({ login: { collection }, relation, schema }),
       cluster,
     });
   }
@@ -397,18 +501,27 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
   }): Promise<void> {
     return readThroughPostgres({
       client: this.client,
+      ...postgresSource({ login: { credentials }, relation, schema }),
       cluster,
-      source:
-        "{address:String}, {database:String}, {relation:String}, {user:String}, {password:String}, {schema:String}",
-      params: {
-        address: `${credentials.host}:${credentials.port}`,
-        database: credentials.database,
-        relation,
-        user: credentials.user,
-        password: credentials.password,
-        schema,
-      },
     });
+  }
+
+  /** @param source A collection's name is an identifier the caller built. */
+  async readPostgresLogin(input: {
+    source: LwqlPostgresLoginSource;
+    role: string;
+    member: string | undefined;
+    cluster: string | undefined;
+  }): Promise<LwqlPostgresLoginReading> {
+    try {
+      return {
+        kind: "read",
+        ...(await readLoginOnEveryReplica({ client: this.client, ...input })),
+      };
+    } catch (cause) {
+      if (isClickHousePostgresConnectionLimitError(cause)) return { kind: "busy", cause };
+      throw cause;
+    }
   }
 
   inventoryConfigStore({
@@ -430,6 +543,41 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
   async getThreadCap({ wanted }: { wanted: number }): Promise<number> {
     const cap = threadCapOf(await this.client.rows(THREAD_CAP_QUERY));
     return Math.min(wanted, cap ?? wanted);
+  }
+
+  async holdsFinalPruning({ profile }: { profile: string }): Promise<boolean> {
+    const rows = await this.client.rows(
+      "SELECT setting_name FROM system.settings_profile_elements " +
+        "WHERE profile_name = {profile:String} AND setting_name = {setting:String}",
+      { profile, setting: FINAL_PRUNING_SETTING },
+    );
+    return rows.length > 0;
+  }
+
+  async opensEveryPartition({
+    cluster,
+    hosts,
+  }: {
+    cluster: string | undefined;
+    hosts: number;
+  }): Promise<boolean> {
+    if (cluster === undefined) {
+      return opensEveryPartition(await this.client.rows(FINAL_PRUNING_QUERY));
+    }
+    const rows = await this.client.rows(
+      "SELECT toString(max(value)) AS value, toString(uniqExact(hostName())) AS hosts " +
+        "FROM clusterAllReplicas({cluster:String}, system.settings) " +
+        "WHERE name = {setting:String} AND readonly = 0",
+      { cluster, setting: FINAL_PRUNING_SETTING },
+    );
+    return opensEveryPartition(rows) && Number(rows[0]?.hosts) >= hosts;
+  }
+
+  /** The servers that know the setting (26.3 on) all know `ADD SETTINGS`. */
+  addFinalPruning({ profile }: { profile: string }): Promise<void> {
+    return this.client.command(
+      `ALTER SETTINGS PROFILE ${profile} ADD SETTINGS ${FINAL_PRUNING_SETTING} = 0 CONST`,
+    );
   }
 
   async findRowPolicies({ tables }: { tables: readonly string[] }): Promise<LwqlRowPolicy[]> {

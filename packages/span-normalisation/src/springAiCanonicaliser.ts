@@ -7,10 +7,44 @@ import type {
 } from "./canonicalAttributes.ts";
 import { isAnthropicProviderSpan, markInputAsFresh } from "./canonicalExtraction.ts";
 
-export const SPRING_AI_SCOPE_NAMES: ReadonlySet<string> = new Set([
-  "org.springframework.ai.chat.observation.ChatModelCompletionObservationHandler",
-  "org.springframework.ai.chat.observation.ChatModelPromptContentObservationHandler",
-]);
+/** What a Spring AI content log line holds: the prompt, its system message, or the answer. */
+export type SpringAiContentPart = "input" | "system" | "output";
+
+const PROMPT: readonly SpringAiContentPart[] = ["input", "system"];
+
+/** Spring AI's content loggers, by logger name, with what each one writes. */
+export const SPRING_AI_CONTENT_LOGGERS: ReadonlyMap<string, readonly SpringAiContentPart[]> =
+  new Map([
+    ["org.springframework.ai.chat.observation.ChatModelPromptContentObservationHandler", PROMPT],
+    ["org.springframework.ai.chat.observation.ChatModelCompletionObservationHandler", ["output"]],
+    [
+      "org.springframework.ai.chat.client.observation.ChatClientPromptContentObservationHandler",
+      PROMPT,
+    ],
+    [
+      "org.springframework.ai.chat.client.observation.ChatClientCompletionObservationHandler",
+      ["output"],
+    ],
+    // The documents a search returned, which the application puts into the prompt.
+    [
+      "org.springframework.ai.vectorstore.observation.VectorStoreQueryResponseObservationHandler",
+      ["input"],
+    ],
+    [
+      "org.springframework.ai.image.observation.ImageModelPromptContentObservationHandler",
+      ["input"],
+    ],
+    [
+      "org.springframework.ai.audio.transcription.observation.TranscriptionModelTranscriptObservationHandler",
+      ["output"],
+    ],
+    [
+      "org.springframework.ai.audio.tts.observation.TextToSpeechModelTextContentObservationHandler",
+      ["input"],
+    ],
+  ]);
+
+export const SPRING_AI_SCOPE_NAMES: ReadonlySet<string> = new Set(SPRING_AI_CONTENT_LOGGERS.keys());
 
 const SPRING_AI_KIND = "spring.ai.kind";
 

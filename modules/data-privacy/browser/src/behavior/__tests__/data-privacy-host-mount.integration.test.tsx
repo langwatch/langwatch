@@ -30,12 +30,17 @@ vi.mock("../data-privacy-api.ts", async () => {
 });
 
 const credits = vi.hoisted(() => ({ summary: vi.fn() }));
-const billed = vi.hoisted(() => ({ currency: vi.fn() }));
+const billed = vi.hoisted(() => ({ currency: vi.fn(), detected: vi.fn() }));
 
 vi.mock("@langwatch/enterprise-billing-client", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   creditsClient: { credits: { summary: { useQuery: credits.summary } } },
-  currencyClient: { currency: { billedCurrency: { useQuery: billed.currency } } },
+  currencyClient: {
+    currency: {
+      billedCurrency: { useQuery: billed.currency },
+      detectCurrency: { useQuery: billed.detected },
+    },
+  },
 }));
 
 const noRefetch = async () => ({});
@@ -43,6 +48,12 @@ const noRefetch = async () => ({});
 beforeEach(() => {
   billed.currency.mockReset();
   billed.currency.mockReturnValue({ isLoading: false, data: undefined, refetch: noRefetch });
+  billed.detected.mockReset();
+  billed.detected.mockReturnValue({
+    isLoading: false,
+    data: { currency: "USD", country: "US" },
+    refetch: noRefetch,
+  });
 });
 
 class TestScope extends UiScope {
@@ -92,6 +103,10 @@ function CurrencyReader() {
       </button>
     </>
   );
+}
+
+function FreePlanReader() {
+  return <span data-testid="free-plan">{String(useDataPrivacyHost().isOnFreePlan())}</span>;
 }
 
 function CreditsReader() {
@@ -166,7 +181,7 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
       api.activePlan.mockReturnValue({
         isLoading: false,
         isError: false,
-        data: { type: "GROWTH_SEAT_EUR_MONTHLY" },
+        data: { type: "GROWTH_SEAT_EUR_MONTHLY", free: false },
         refetch: noRefetch,
       });
 
@@ -176,13 +191,34 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
     });
   });
 
+  describe("when no subscription names a currency", () => {
+    /** @scenario "The price currency is the subscription's, else the one detected for the reader" */
+    it.each(["EUR", "USD"] as const)("reads the detected %s", (currency) => {
+      api.activePlan.mockReturnValue({
+        isLoading: false,
+        isError: false,
+        data: { type: "FREE", free: false },
+        refetch: noRefetch,
+      });
+      billed.detected.mockReturnValue({
+        isLoading: false,
+        data: { currency, country: "NL" },
+        refetch: noRefetch,
+      });
+
+      renderOnCloud();
+
+      expect(screen.getByTestId("currency")).toHaveTextContent(currency);
+    });
+  });
+
   describe("when the organization is billed in euros on a plan that names no currency", () => {
     /** @scenario "The price currency of a legacy or Enterprise plan is the one it is billed in" */
     it.each(["ACCELERATE", "ENTERPRISE"])("asks billing and reads euros on %s", (type) => {
       api.activePlan.mockReturnValue({
         isLoading: false,
         isError: false,
-        data: { type },
+        data: { type, free: false },
         refetch: noRefetch,
       });
       billed.currency.mockReturnValue({ data: { currency: "EUR" }, refetch: noRefetch });
@@ -203,7 +239,7 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
       api.activePlan.mockReturnValue({
         isLoading: false,
         isError: false,
-        data: { type: "ENTERPRISE" },
+        data: { type: "ENTERPRISE", free: false },
         refetch: noRefetch,
       });
       const refetch = vi.fn(async () => ({}));
@@ -234,7 +270,7 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
       api.activePlan.mockReturnValue({
         isLoading: false,
         isError: true,
-        data: { type: "GROWTH_SEAT_EUR_MONTHLY" },
+        data: { type: "GROWTH_SEAT_EUR_MONTHLY", free: false },
         refetch: noRefetch,
       });
 
@@ -255,6 +291,40 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
 
       await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
     });
+  });
+});
+
+describe("given the Data Privacy host asked whether the organization is on a free plan", () => {
+  /** @scenario "A free organization without the model is told the way back needs a paid plan" */
+  it.each([
+    { plan: "a free plan", isError: false, data: { type: "FREE", free: true }, answer: "true" },
+    { plan: "a paid plan", isError: false, data: { type: "LAUNCH", free: false }, answer: "false" },
+    { plan: "a plan that could not be read", isError: true, data: undefined, answer: "false" },
+    {
+      plan: "a free plan read before, and not now",
+      isError: true,
+      data: { type: "FREE", free: true },
+      answer: "false",
+    },
+  ])("answers $answer for $plan, credits released or not", ({ isError, data, answer }) => {
+    api.activePlan.mockReturnValue({ isLoading: false, isError, data, refetch: noRefetch });
+
+    renderOnCloud({ reader: <FreePlanReader /> });
+
+    expect(screen.getByTestId("free-plan")).toHaveTextContent(answer);
+  });
+
+  it("answers no for a self-hosted install", () => {
+    api.activePlan.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { type: "FREE", free: true },
+      refetch: noRefetch,
+    });
+
+    renderOnCloud({ reader: <FreePlanReader />, isSaaS: false });
+
+    expect(screen.getByTestId("free-plan")).toHaveTextContent("false");
   });
 });
 

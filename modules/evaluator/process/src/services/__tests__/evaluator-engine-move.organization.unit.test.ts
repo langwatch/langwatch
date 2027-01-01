@@ -97,6 +97,23 @@ describe("EvaluatorEngineMoveService", () => {
       },
     );
 
+    /** @scenario "An organization without a project says so in the evaluator step's report" */
+    it("finishes an organization with no project counting none, then holds its first", async () => {
+      const projectIds: string[] = [];
+      const { service } = setup({ isSaas: true, flag: "off", projectIds });
+
+      const before = await service.migrateOrganization({ tenantId: organizationId });
+      projectIds.push(projectId);
+      const after = await service.migrateOrganization({ tenantId: organizationId });
+
+      expect(before).toMatchObject({ status: "finalized", report: { projects: 0 } });
+      expect(after).toMatchObject({
+        status: "migrated",
+        heldReason: "person",
+        report: { projects: 1, held: [{ projectId, reason: "editor_flag_off" }] },
+      });
+    });
+
     /** @scenario "Self-hosted moves every project whatever the flag says" */
     it("moves every project on self-hosted with the flag off", async () => {
       const { service, create } = setup({ isSaas: false, flag: "off" });
@@ -106,6 +123,25 @@ describe("EvaluatorEngineMoveService", () => {
 
       expect(outcome.status).toBe("finalized");
       expect(outcome.report).toMatchObject({ held: [], items: [{ outcome: "moved" }] });
+    });
+
+    /** @scenario "An archived project does not stop the move of its organization" */
+    it("moves the live projects and writes nothing in an archived one", async () => {
+      const { repository, service, create } = setup({
+        projectIds: ["project-2"],
+        archivedProjectIds: [projectId],
+      });
+      const config = { evaluatorType: "langevals/off_topic", settings: { allowed_topics: [] } };
+      await create({ id: "archived", config });
+      await create({ id: "live", project: "project-2", config });
+
+      const outcome = await service.migrateOrganization({ tenantId: organizationId });
+
+      expect(outcome).toMatchObject({
+        status: "finalized",
+        report: { held: [], items: [{ evaluatorId: "live", outcome: "moved" }] },
+      });
+      expect(await repository.findVersions({ projectId, evaluatorId: "archived" })).toHaveLength(1);
     });
 
     /** @scenario "An evaluator waiting on the install never holds the organization for a person" */

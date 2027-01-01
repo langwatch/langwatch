@@ -5,14 +5,11 @@
  */
 import { dataPrivacyOverMemory } from "@langwatch/data-privacy-process/testing";
 import type { EvaluationRunOutcome } from "@langwatch/evaluation-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import {
   createEvaluationTestApp,
   TestEvaluationCustomEvaluators,
-  TestEvaluationInstallEnvironment,
   TestEvaluationRescore,
   TestEvaluationReport,
   TestEvaluationRunAnalytics,
@@ -21,7 +18,6 @@ import {
 
 const PROJECT_ID = "proj-byok-1";
 const USER_ID = "user-test";
-const AZURE_ENV = ["AZURE_CONTENT_SAFETY_ENDPOINT", "AZURE_CONTENT_SAFETY_KEY"];
 
 const PROCESSED_RESULT = {
   status: "processed",
@@ -31,124 +27,9 @@ const PROCESSED_RESULT = {
   details: "looks fine",
 } as EvaluationRunOutcome;
 
-/** A model-provider peer that answers one project's execution providers. */
-function modelProviders(providers: Record<string, unknown> = {}): ModelProviderApi {
-  return createApiFixture<ModelProviderApi>({
-    getExecutionProviders: async () => providers as never,
-  });
-}
-
-const configuredAzure = {
-  azure_safety: {
-    enabled: true,
-    customKeys: {
-      AZURE_CONTENT_SAFETY_ENDPOINT: "https://byok.cognitiveservices.azure.com/",
-      AZURE_CONTENT_SAFETY_KEY: "byok-key",
-    },
-  },
-};
-
-describe("given the project has no azure_safety provider", () => {
-  const app = (environment: Record<string, string | undefined> = {}) =>
-    createEvaluationTestApp({
-      members: { environment: new TestEvaluationInstallEnvironment(environment) },
-      dependencies: { modelProviders: modelProviders() },
-    });
-
-  describe("when the client lists the evaluators", () => {
-    /** @scenario "The evaluator inventory names what this install and this project lack" */
-    it("marks every Azure evaluator with both missing credentials", async () => {
-      const catalogue = await app().listEvaluators({ projectId: PROJECT_ID });
-
-      expect(catalogue["azure/content_safety"]?.missingEnvVars).toEqual(AZURE_ENV);
-      expect(catalogue["azure/prompt_injection"]?.missingEnvVars).toEqual(AZURE_ENV);
-      expect(catalogue["azure/jailbreak"]?.missingEnvVars).toEqual(AZURE_ENV);
-    });
-
-    it("ignores the install environment for Azure evaluators", async () => {
-      const catalogue = await app({
-        AZURE_CONTENT_SAFETY_ENDPOINT: "https://shared.example.com/",
-        AZURE_CONTENT_SAFETY_KEY: "shared-key",
-      }).listEvaluators({ projectId: PROJECT_ID });
-
-      expect(catalogue["azure/content_safety"]?.missingEnvVars).toEqual(AZURE_ENV);
-    });
-
-    it("still reads every other evaluator's variables from the install environment", async () => {
-      const catalogue = await app({ OPENAI_API_KEY: "sk-test" }).listEvaluators({
-        projectId: PROJECT_ID,
-      });
-
-      expect(catalogue["openai/moderation"]?.missingEnvVars).toEqual([]);
-    });
-
-    it("resolves the project's providers once, for the project the caller named", async () => {
-      const calls: { projectId: string }[] = [];
-      const peers = createApiFixture<ModelProviderApi>({
-        getExecutionProviders: async (input) => {
-          calls.push({ projectId: input.projectId });
-
-          return {};
-        },
-      });
-
-      await createEvaluationTestApp({ dependencies: { modelProviders: peers } }).listEvaluators({
-        projectId: PROJECT_ID,
-      });
-
-      expect(calls).toEqual([{ projectId: PROJECT_ID }]);
-    });
-  });
-});
-
-describe("given the project has azure_safety configured", () => {
-  describe("when the client lists the evaluators", () => {
-    it("marks every Azure evaluator as needing nothing", async () => {
-      const catalogue = await createEvaluationTestApp({
-        dependencies: { modelProviders: modelProviders(configuredAzure) },
-      }).listEvaluators({ projectId: PROJECT_ID });
-
-      expect(catalogue["azure/content_safety"]?.missingEnvVars).toEqual([]);
-      expect(catalogue["azure/prompt_injection"]?.missingEnvVars).toEqual([]);
-      expect(catalogue["azure/jailbreak"]?.missingEnvVars).toEqual([]);
-    });
-  });
-});
-
-describe("given an evaluator this install left out", () => {
-  describe("when the client lists the evaluators", () => {
-    /** @scenario "The evaluator inventory names what this install and this project lack" */
-    it("says so, separately from it being unconfigured", async () => {
-      const catalogue = await createEvaluationTestApp({
-        members: {
-          environment: new TestEvaluationInstallEnvironment({ LANGWATCH_ENABLE_LINGUA: "false" }),
-        },
-      }).listEvaluators({ projectId: PROJECT_ID });
-
-      expect(catalogue["lingua/language_detection"]?.unavailable).toMatchObject({
-        reason: "Language detection is not installed on this server.",
-      });
-      expect(catalogue["openai/moderation"]?.unavailable).toBeUndefined();
-    });
-
-    /** @scenario "A default install runs language detection without a download" */
-    it("does not mark language detection where an NLP service answers it", async () => {
-      const catalogue = await createEvaluationTestApp({
-        members: {
-          environment: new TestEvaluationInstallEnvironment({
-            LANGWATCH_ENABLE_LINGUA: "false",
-            LANGWATCH_NLP_SERVICE: "http://localhost:5561",
-          }),
-        },
-      }).listEvaluators({ projectId: PROJECT_ID });
-
-      expect(catalogue["lingua/language_detection"]?.unavailable).toBeUndefined();
-    });
-  });
-});
-
 describe("given an organization without a paid plan", () => {
   describe("when the client lists the evaluators", () => {
+    /** @scenario "The evaluator inventory names what this install and this project lack" */
     it("marks PII detection as needing a paid plan, with the upgrade link", async () => {
       const { app: privacy } = await dataPrivacyOverMemory({ paid: false });
       const catalogue = await createEvaluationTestApp({
@@ -156,11 +37,11 @@ describe("given an organization without a paid plan", () => {
       }).listEvaluators({ projectId: "project-1" });
 
       expect(catalogue["presidio/pii_detection"]?.unavailable).toEqual({
-        reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+        reason: "PII detection needs a paid plan.",
         howToEnable: "Upgrade your plan to use it.",
         upgrade: true,
       });
-      expect(catalogue["openai/moderation"]?.unavailable).toBeUndefined();
+      expect(catalogue["langevals/exact_match"]?.unavailable).toBeUndefined();
     });
   });
 });

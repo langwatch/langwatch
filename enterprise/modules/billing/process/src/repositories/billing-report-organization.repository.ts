@@ -40,9 +40,9 @@ export abstract class BillingReportOrganizationRepository {
   ): Promise<BillingReportOrganizationLookup>;
 
   /**
-   * When an organization admin accepted the PII Redaction Model's price, in epoch milliseconds:
-   * the PII redaction meter counts spend from then on only (ADR-201 decision 15). Null when no
-   * admin accepted it, and for an unknown organization.
+   * When an admin first accepted the PII price, for traces and checks or for checks only, in epoch
+   * milliseconds: the meter counts PII spend from then on (ADR-201 decision 15). Traces stay
+   * unpriced on a checks acceptance alone. Null when none was given.
    */
   abstract findPiiRedactionModelAcceptedAtMs(input: {
     organizationId: string;

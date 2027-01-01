@@ -26,7 +26,9 @@ profiles (cloud, hybrid) start head's api (`-head-dir`) beside the old release, 
 `-worker-delay` later (the worker runs the upgrade itself), switch the balancer once head answers
 `-switch-on` (default `/readyz`), then stop the old release; stop-start profiles (self-hosted) stop
 it first. A head api that exits before ready is restarted, as an orchestrator would, and counted (N7). A poller records head's phases, Playwright screenshots them and Ops > Upgrades
-(`shots/`), and after settle the cell judges I0, I2, I2b, I3, I4, I6, I8, I9, N1 to N7, O1 and, for
+(`shots/`). Settle is bounded by `-settle-within`; only when a serving roster entry has not been
+written for over a minute does it also wait until that entry is stale (10 minutes after its last write), and the
+report says so. After settle the cell judges I0, I2, I2b, I3, I4, I6, I8, I9, N1 to N7, O1 and, for
 hybrid, H1 to H6 and H9 into `report.md` and `report.json`. Hybrid drills: `-drills private-down` puts a TCP gate in
 front of each private ClickHouse target and closes it while head's worker upgrades (H8); `route-broken` boots a
 second head api with the private route missing, then malformed, after settle (H7). `-overlays retention` also

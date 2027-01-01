@@ -1,16 +1,21 @@
-import type {
-  ArchiveGatewayGuardrailInput,
-  CreateGatewayGuardrailInput,
-  GatewayGuardrailBundleEntry,
-  GatewayGuardrailDirection,
-  GatewayGuardrailResource,
-  UpdateGatewayGuardrailInput,
+import {
+  type ArchiveGatewayGuardrailInput,
+  type GatewayAttachedGuardrail,
+  type GatewayGuardrailBundleEntry,
+  GatewayGuardrailChangedError,
+  type GatewayGuardrailDirection,
+  type GatewayGuardrailResource,
+  parseVirtualKeyConfig,
 } from "@langwatch/gateway-contract";
-import { nowInstant, toDate } from "@langwatch/time";
+import { fromDate, type Instant, nowInstant, toDate } from "@langwatch/time";
 
+import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
+import { editedAt } from "../../rules/gateway-guardrails-version.rules.ts";
 import {
   GatewayGuardrailRepository,
   type GatewayGuardrailCheckRow,
+  type GatewayGuardrailCreateRow,
+  type GatewayGuardrailUpdateRow,
 } from "../gateway-guardrail.repository.ts";
 import { MemoryGatewayRowNotFoundError, type MemoryGatewayStore } from "./memory.gateway.store.ts";
 
@@ -37,7 +42,40 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
         this.store.evaluators.find((entry) => entry.id === row.evaluatorId)?.slug ?? null,
       direction: wireDirectionOf(row.direction),
       failureMode: row.failureMode === "FAIL_OPEN" ? "fail_open" : "fail_closed",
+      readsRequest: guardrailReadsRequest(row),
     }));
+  }
+
+  async findAttached(input: {
+    evaluatorIds: readonly string[];
+    now: Instant;
+  }): Promise<GatewayAttachedGuardrail[]> {
+    const attached = new Set(
+      [...this.store.virtualKeys.values()]
+        .filter(
+          ({ status, expiresAt }) =>
+            status === "ACTIVE" &&
+            (!expiresAt || expiresAt.epochMilliseconds > input.now.epochMilliseconds),
+        )
+        .flatMap(({ config, traceProjectId }) =>
+          parseVirtualKeyConfig(config).guardrailAttachments.flatMap(({ guardrailIds }) =>
+            guardrailIds.map((id) => `${traceProjectId} ${id}`),
+          ),
+        ),
+    );
+    return [...this.store.guardrails.values()]
+      .filter(
+        (row) =>
+          attached.has(`${row.projectId} ${row.id}`) &&
+          row.archivedAt === null &&
+          input.evaluatorIds.includes(row.evaluatorId),
+      )
+      .map(({ projectId, evaluatorId, evaluatorLabel, usesMonitor }) => ({
+        projectId,
+        evaluatorId,
+        evaluatorLabel,
+        usesMonitor,
+      }));
   }
 
   async findById(input: {
@@ -48,7 +86,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     return row?.projectId === input.projectId && row.archivedAt === null ? { ...row } : null;
   }
 
-  async create(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
+  async create(input: GatewayGuardrailCreateRow): Promise<GatewayGuardrailResource> {
     const now = toDate(nowInstant());
     const row: GatewayGuardrailResource = {
       id: this.store.newId("gatewayguardrail"),
@@ -56,6 +94,9 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
       name: input.name,
       description: input.description ?? null,
       evaluatorId: input.evaluatorId,
+      evaluatorLabel: input.evaluatorLabel,
+      variables: input.variables,
+      usesMonitor: input.usesMonitor,
       direction: input.direction,
       failureMode: input.failureMode ?? "FAIL_CLOSED",
       createdById: input.actorUserId,
@@ -69,11 +110,17 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     return { ...row };
   }
 
-  async update(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
+  async update(input: GatewayGuardrailUpdateRow): Promise<GatewayGuardrailResource> {
+    const live = this.#live(input.projectId).find(({ id }) => id === input.id);
+    if (live?.updatedAt.getTime() !== input.readAt.epochMilliseconds) {
+      throw new GatewayGuardrailChangedError();
+    }
     return this.#replace(input, {
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.description === undefined ? {} : { description: input.description }),
       ...(input.evaluatorId === undefined ? {} : { evaluatorId: input.evaluatorId }),
+      ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
+      ...(input.variables === undefined ? {} : { variables: input.variables }),
       ...(input.direction === undefined ? {} : { direction: input.direction }),
       ...(input.failureMode === undefined ? {} : { failureMode: input.failureMode }),
       updatedById: input.actorUserId,
@@ -98,7 +145,15 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
           row.archivedAt === null &&
           row.direction === input.direction,
       )
-      .map(({ id, name, evaluatorId, failureMode }) => ({ id, name, evaluatorId, failureMode }));
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        evaluatorId: row.evaluatorId,
+        evaluatorLabel: row.evaluatorLabel,
+        variables: row.variables,
+        usesMonitor: row.usesMonitor,
+        failureMode: row.failureMode,
+      }));
   }
 
   /** Live rows, by direction then name, as the catalogue is listed. */
@@ -121,7 +176,8 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     if (row?.projectId !== target.projectId) {
       throw new MemoryGatewayRowNotFoundError("guardrail", target.id);
     }
-    const next = { ...row, ...changes, updatedAt: toDate(nowInstant()) };
+    const updatedAt = toDate(editedAt({ readAt: fromDate(row.updatedAt) }));
+    const next = { ...row, ...changes, updatedAt };
     this.store.guardrails.set(row.id, next);
 
     return { ...next };

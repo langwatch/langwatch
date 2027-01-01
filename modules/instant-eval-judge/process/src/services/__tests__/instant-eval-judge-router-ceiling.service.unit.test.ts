@@ -371,8 +371,8 @@ describe("InstantEvalJudgeRouterService under a cost ceiling, given a send that 
     expect(ceiling.waited).toBe(1);
   }, 1_000);
 
-  /** @scenario "A send that throws frees its hold on the ceiling" */
-  it("frees a routed send's hold when the caller's stop makes it throw", async () => {
+  /** @scenario "A provider call that went out with no usage back keeps its hold on the ceiling" */
+  it("settles a routed send's hold when the caller's stop makes it throw", async () => {
     const stop = new AbortController();
     const ceiling = new RecordingCeiling(QUERY_CEILING_NANO_USD);
     const stopping = router({
@@ -394,7 +394,7 @@ describe("InstantEvalJudgeRouterService under a cost ceiling, given a send that 
       }),
     ).rejects.toBeDefined();
 
-    // The primary and the escalation were each held, and both holds were let go.
+    // The primary and the escalation were each held, and neither hold is left open.
     expect(ceiling.holds).toHaveLength(2);
     expect(ceiling.settled.map((s) => s.heldNanoUsd)).toEqual(ceiling.holds);
     expect(ceiling.held).toBe(0);
@@ -439,7 +439,7 @@ describe("InstantEvalJudgeRouterService under a cost ceiling, given an LLM call 
     isUsageUnread: true,
   };
 
-  /** @scenario "An LLM call that went out with no usage back keeps its hold on the ceiling" */
+  /** @scenario "A provider call that went out with no usage back keeps its hold on the ceiling" */
   it("settles a timed-out escalation at its whole hold, billing the customer nothing for it", async () => {
     const { classify, worstOf } = harness({ llmAnswer: timedOut });
     const ceiling = new RecordingCeiling(1_000_000_000);
@@ -453,7 +453,7 @@ describe("InstantEvalJudgeRouterService under a cost ceiling, given an LLM call 
     expect(judgement.costNanoUsd).toBe(DECISION_COST_NANO_USD);
   });
 
-  /** @scenario "An LLM call that went out with no usage back keeps its hold on the ceiling" */
+  /** @scenario "A provider call that went out with no usage back keeps its hold on the ceiling" */
   it("leaves the next send less room, so a second escalation no longer fits", async () => {
     const { classify, llmJudge, worstOf } = harness({ llmAnswer: timedOut });
     const ceiling = new RecordingCeiling(2 * worstOf("decision-a") + worstOf("llm-b"));

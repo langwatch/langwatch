@@ -166,6 +166,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation whose 8 runs this week all errored before judging
       When the viewer opens the online evaluations list
       Then its last seven days read "8 traces failed with an error"
+      And the row warns that it is not judging
+
+    @integration
+    Scenario: An evaluation that started failing this week warns beside its pass rate
+      Given an evaluation that passed 40 of 40 traces this week and then failed with an error on 8
+      When the viewer opens the online evaluations list
+      Then its row reads "8 traces failed with an error" beside the pass rate
 
     @integration
     Scenario: An evaluation whose runs were all skipped says why instead of waiting for traces
@@ -249,7 +256,7 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @integration
     Scenario: A built-in check that follows fixed rules shows Code as its engine
-      Given an online evaluation running "langevals/exact_match"
+      Given an online evaluation running "langevals/competitor_blocklist"
       When the viewer opens the online evaluations list
       Then its engine reads "Code", not a model
 
@@ -257,7 +264,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A deterministic evaluation reads as matches, at no cost
       Given a deterministic evaluation where a match fails, which matched 42 of 2,140 traces this week at no cost
       When the viewer opens the online evaluations list
-      Then its row reads "Deterministic", "42 matched of 2,140" and "$0.00"
+      Then its row reads "Exact checks", "42 matched of 2,140" and "$0.00"
 
     @unit
     Scenario: Matches are counted from the Matched label, whatever each version counted as a fail
@@ -267,7 +274,7 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @unit
     Scenario: A window mixing a judge version and a deterministic one reads as a pass rate
-      Given an evaluation that ran as an LLM judge, then as Deterministic, within the window
+      Given an evaluation that ran as an LLM judge, then as a query result, within the window
       When its window, or the judge version's row, is read
       Then it reads as a pass rate, not as matches
 
@@ -481,7 +488,8 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then the pass rate, runs and cost show above the chart
       And the chart marks the bar where version 8 started
-      And under "By evaluator version" each version has its own row with its runs, result and cost
+      And under "By evaluator version" each version has its own row with when it ran, its result and its cost
+      And no column there repeats how many were judged
 
     @integration
     Scenario: A scored evaluation shows how its scores spread
@@ -513,6 +521,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given a deterministic evaluation where a match fails, which matched 17 of 850 traces in the window
       When the viewer opens its Results tab
       Then the headline reads "Matched", "17" and "of 850 traces, 2%"
+      And the pass rate its chart draws reads "Pass rate", "98%" and "17 of 850 failed" beside it
       And the cost reads "$0.00"
 
     @unit
@@ -536,6 +545,18 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then the skipped row reads "Nothing to judge"
       And no row shows "nothing_to_judge"
+
+    @unit
+    Scenario: A PII check skipped at the monthly maximum says so
+      Given a PII check skipped with the code "pii_monthly_maximum_reached"
+      When a member reads why it was skipped
+      Then it reads "The monthly maximum for PII checks is reached", and never as a pass
+
+    @unit
+    Scenario: A PII check skipped with no PII model says so
+      Given a PII check skipped with the code "pii_model_not_configured"
+      When a member reads why it was skipped
+      Then it reads "The PII model is not set up on this server"
 
     @unit @regression
     Scenario: A skip code we do not know reads as it was stored

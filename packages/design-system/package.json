@@ -202,6 +202,10 @@
       "types": "./dist/components/brand/claude-mark.d.ts",
       "default": "./src/components/brand/claude-mark.tsx"
     },
+    "./judge-engine-mark": {
+      "types": "./dist/components/brand/judge-engine-mark.d.ts",
+      "default": "./src/components/brand/judge-engine-mark.tsx"
+    },
     "./provider-mark": {
       "types": "./dist/components/brand/provider-mark.d.ts",
       "default": "./src/components/brand/provider-mark.tsx"

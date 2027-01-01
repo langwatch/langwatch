@@ -30,7 +30,9 @@ func TestEnsureClickHouseGivesTheStackItsOwnLogin(t *testing.T) {
 		st := domain.Stack{Slug: "feat-x"}
 
 		t.Run("when the stack comes up, its URL names its own login and stored password", func(t *testing.T) {
-			o.ensureClickHouse(ctx, &st)
+			if err := o.ensureClickHouse(ctx, &st); err != nil {
+				t.Fatalf("ensureClickHouse: %v", err)
+			}
 			if st.ClickHouseUser != "lw_feat_x_app" || st.ClickHousePassword == "" {
 				t.Fatalf("login = %q / set=%v, want the stack's own", st.ClickHouseUser, st.ClickHousePassword != "")
 			}
@@ -41,7 +43,9 @@ func TestEnsureClickHouseGivesTheStackItsOwnLogin(t *testing.T) {
 
 		t.Run("when it comes up again, the password is the same", func(t *testing.T) {
 			again := domain.Stack{Slug: "feat-x"}
-			o.ensureClickHouse(ctx, &again)
+			if err := o.ensureClickHouse(ctx, &again); err != nil {
+				t.Fatalf("ensureClickHouse: %v", err)
+			}
 			if again.ClickHousePassword != st.ClickHousePassword {
 				t.Error("a second up must not rotate the password under running lanes")
 			}
@@ -54,7 +58,9 @@ func TestEnsureClickHouseGivesTheStackItsOwnLogin(t *testing.T) {
 		st := domain.Stack{Slug: "feat-x"}
 
 		t.Run("when the stack comes up, it keeps the shared admin login", func(t *testing.T) {
-			o.ensureClickHouse(ctx, &st)
+			if err := o.ensureClickHouse(ctx, &st); err != nil {
+				t.Fatalf("ensureClickHouse: %v", err)
+			}
 			if st.ClickHouseDatabase != "lw_feat_x" {
 				t.Fatalf("database = %q, want the stack still provisioned", st.ClickHouseDatabase)
 			}

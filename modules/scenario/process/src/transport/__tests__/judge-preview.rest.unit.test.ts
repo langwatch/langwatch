@@ -53,6 +53,7 @@ async function endpoint({
         flagChecks.push(check);
         return check[0] === "release_langwatch_judge_preview" && isFlagOn;
       },
+      resolveEnabledState: async () => "off",
     },
     judges: {
       isScenarioJudgeConfigured: async () => true,

@@ -131,12 +131,19 @@ export const gatewayBudgetTrpcTransport: TrpcRouterDeclaration<
       organizationId: input.organizationId,
     });
 
-    const providerLabels = await app.resolveProviderLabels([detail.budget]);
+    const [providerLabels, unreported] = await Promise.all([
+      app.resolveProviderLabels([detail.budget]),
+      app.findBudgetUnreportedSessions({ budget: detail.budget }),
+    ]);
 
     return {
       ...toDto(detail.budget),
       spendAvailable: detail.spendAvailable,
       unreachableByAnyKey: detail.unreachableByAnyKey,
+      unreportedVoiceSessions: unreported && {
+        count: unreported.count,
+        since: toDate(unreported.since).toISOString(),
+      },
       scopeTarget: detail.scopeTarget,
       providerLabel: providerLabelAdapter.formatProviderLabel(
         providerLabels,

@@ -132,9 +132,12 @@ before Eventing and every feature that gates on one.
 ## Errors
 
 Unknown flags and invalid experiment operations throw concrete contract
-errors. Transport maps authorisation failures separately. Store read failures
-degrade to the registry default, while writes and invalid input fail normally.
-A flag whose registry entry sets `whenUnreadable: "off"` resolves to off instead.
+errors. Transport maps authorisation failures separately. A store read failure
+answers the row this process last read, if it read one less than five minutes
+ago and no operator write on this process has dropped it; with no such row it
+degrades to the registry default at once. Writes and invalid input fail
+normally. A flag whose registry entry sets `whenUnreadable: "off"` never answers
+a kept row and resolves to off instead.
 
 ## Consequences
 

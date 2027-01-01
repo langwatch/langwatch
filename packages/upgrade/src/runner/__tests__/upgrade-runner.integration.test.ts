@@ -1451,6 +1451,31 @@ describe.skipIf(!DB_URL)("the upgrade runner over a private ClickHouse target", 
       });
     });
 
+    /** @scenario "The upgrade fails when it cannot migrate a server only it can reach" */
+    it("finishes the shared target and then fails, on the run's record too, for a server it administers", async () => {
+      const applier = fakeApplier({
+        release: "3.21.0",
+        targets: ["shared", "private:org_1", "private:org_2"],
+        failOn: ["private:org_1", "private:org_2"],
+      });
+      const administeredTargets = new Set(["private:org_1"]);
+      const outcome = await run(runnerFor({ release: "3.21.0", applier, administeredTargets }));
+
+      expect(outcome).toMatchObject({
+        exitCode: 1,
+        code: "schema_failed",
+        message: expect.stringMatching(/target private:org_1, whose administrator/),
+        detail: { heldTargets: ["private:org_1", "private:org_2"] },
+      });
+      expect(await rowsOf("clickhouse:00002")).toContainEqual({
+        target: "shared",
+        status: "done",
+        lastError: null,
+      });
+      const upgrades = (await ledger().findRuns()).filter(({ kind }) => kind === "upgrade");
+      expect(upgrades.map((each) => each.outcome)).toEqual(["failed"]);
+    });
+
     /** @scenario "A held private ClickHouse target catches up on the next pass" */
     it("applies the private target's backlog once it answers, and the attention clears", async () => {
       const failOn = ["private:org_1"];

@@ -80,7 +80,7 @@ describe("EvaluatorTemplateService.propose()", () => {
       code: "evaluator_templates_not_enabled",
       httpStatus: 403,
       tips: ["Proposals come with the online evaluation editor; ask LangWatch to turn it on"],
-      docsUrl: "https://docs.langwatch.ai/evaluations/evaluators/list",
+      docsUrl: "https://langwatch.ai/docs/evaluations/evaluators/list",
     });
     expect(generateStructured).not.toHaveBeenCalled();
   });

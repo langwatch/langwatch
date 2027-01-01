@@ -42,6 +42,21 @@ export function describeSubject({ row }: { row: ErasureRow }): string {
   return `${tracesCount({ count: row.traceCount })}${from ? `, ${from}` : ""}`;
 }
 
+/** What filing counted; a request filed before that was recorded shows the count it kept. */
+const NOT_RECORDED = "Not recorded";
+
+/** The traces filing counted, or "Not recorded" for a request filed before the count was kept. */
+export function describeFiled({ row }: { row: ErasureRow }): string {
+  return row.filedTraceCount === null ? NOT_RECORDED : row.filedTraceCount.toLocaleString("en-US");
+}
+
+/** "3 of 5 erased" in the Traces column; "3 erased" when the filed count was not recorded. */
+export function describeErased({ row }: { row: ErasureRow }): string {
+  const erased = row.erasedTraceCount.toLocaleString("en-US");
+  if (row.filedTraceCount === null) return `${erased} erased`;
+  return `${erased} of ${row.filedTraceCount.toLocaleString("en-US")} erased`;
+}
+
 export function requesterName({ row }: { row: ErasureRow }): string {
   return row.requestedBy.name ?? row.requestedBy.email ?? "Unknown";
 }
@@ -87,7 +102,7 @@ export function describeTimelineEntry({
     case "project_erased":
       return `Erased in ${projectName(entry.projectId)}${entry.detail ? `. ${entry.detail}` : ""}`;
     case "done":
-      return `Erased ${tracesCount({ count: detail.traceCount })}.`;
+      return `Erased ${tracesCount({ count: detail.erasedTraceCount })}.`;
     case "failed":
       return describeFailure({ entry, projectName: projectName(entry.projectId) });
     case "retried":
@@ -106,14 +121,26 @@ function csv(rows: string[][]): string {
 /** The request history as CSV, one row a request. */
 export function requestsCsv({ rows }: { rows: ErasureRow[] }): string {
   return csv([
-    ["Request", "Requested", "By", "What", "Reference", "Traces", "Status", "Finished", "Projects"],
+    [
+      "Request",
+      "Requested",
+      "By",
+      "What",
+      "Reference",
+      "Traces filed",
+      "Traces erased",
+      "Status",
+      "Finished",
+      "Projects",
+    ],
     ...rows.map((row) => [
       requestLabel({ requestId: row.id }),
       formatDayTime({ at: row.requestedAt }),
       requesterName({ row }),
       describeSubject({ row }),
       row.reference ?? "",
-      String(row.traceCount),
+      describeFiled({ row }),
+      String(row.erasedTraceCount),
       STATUS_LABEL[row.status],
       row.finishedAt !== null ? formatDayTime({ at: row.finishedAt }) : "",
       row.projects.map((project) => project.name).join("; "),
@@ -129,7 +156,8 @@ export function recordFields({ detail }: { detail: ErasureDetail }): [string, st
     ["For", describeSubject({ row: detail })],
     ["Projects", detail.projects.map((project) => project.name).join(", ")],
     ["Reason or reference", detail.reference ?? "-"],
-    ["Traces", detail.traceCount.toLocaleString("en-US")],
+    ["Traces filed", describeFiled({ row: detail })],
+    ["Traces erased", detail.erasedTraceCount.toLocaleString("en-US")],
     ["Requested", formatDayTime({ at: detail.requestedAt })],
     ["By", requesterName({ row: detail })],
     ["Finished", detail.finishedAt !== null ? formatDayTime({ at: detail.finishedAt }) : "-"],

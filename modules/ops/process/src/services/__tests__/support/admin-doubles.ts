@@ -127,6 +127,7 @@ export class RepositoryStub extends InstanceAdminRepository {
     data: {},
   }));
   findUserById = vi.fn(async () => ({ data: adminOperator }));
+  findSubscriptionPlans = vi.fn(async () => []);
 }
 
 export class AuditStub extends AdminAuditSink {

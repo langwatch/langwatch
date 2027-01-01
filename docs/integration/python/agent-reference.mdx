@@ -133,7 +133,9 @@ The decorated agent has a `scenario` attribute whose two decorators declare the 
 
 ```python
 @my_agent.scenario.setup
-async def setup(run, plan: str = "free") -> dict:
+async def setup(run, plan: str | None = None) -> dict:
+    if plan is None:  # hooks run for every scenario: with no test data, create no records
+        return {"changes": [], "state": {}}
     return {
         "changes": ["Created customer cus_123"],  # what the judge and the run page read
         "state": {"customer_id": "cus_123"},  # the state the run starts with
@@ -141,8 +143,10 @@ async def setup(run, plan: str = "free") -> dict:
 
 
 @my_agent.scenario.teardown
-async def teardown(run, state, plan: str = "free") -> dict | None:
+async def teardown(run, state, plan: str | None = None) -> dict | None:
     customer_id = (state or {}).get("customer_id")
+    if not customer_id:
+        return None
     return {"changes": [f"Deleted customer {customer_id}"]}  # shown on the run
 ```
 

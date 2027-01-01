@@ -14,6 +14,7 @@ export {
   toDate,
   toEpochMs,
   toZonedDateTime,
+  wholeTimerMs,
   type TimeInput,
   type ZoneOptions,
 } from "./zoned.ts";

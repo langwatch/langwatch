@@ -87,6 +87,14 @@ Feature: Start an online evaluation from templates
     And picking a use case shows its templates with their engine, level and result
 
   @integration
+  Scenario: The rail shows no count before it is read
+    Given the templates are still loading
+    When a member opens New online evaluation
+    Then each entry shows a placeholder where its count goes, never 0
+    And once they are read each entry shows how many it lists
+    And when they cannot be read no entry of templates shows a count
+
+  @integration
   Scenario: Searching finds templates from every use case
     When a member types "tool" in the template search
     Then the templates whose name or question mention it are listed from every use case
@@ -96,6 +104,20 @@ Feature: Start an online evaluation from templates
     When a member types "hall" in the template search
     Then "Claims not in the sources" is listed, found by "hallucination"
     And typing "jailbreak" lists "Prompt injection"
+
+  @integration
+  Scenario: Searching for a language check finds the template on LangWatch Instant
+    When a member types "language detection" in the template search
+    Then "Replies in the right language" is the only template listed
+    And opening it and saving creates an evaluator that judges with LangWatch's decision model
+
+  @integration
+  Scenario: A template starts on no decision model that is only for a pick
+    Given a self-hosted install whose OpenAI provider names an address other than api.openai.com
+    And LangWatch's hosted decision model is not released
+    When a member opens a template judged by a decision model
+    Then no model is picked, and Save asks for one and creates nothing
+    And with a second provider that is fully set up, the judge starts on that provider's decision model
 
   @integration
   Scenario: A search no template matches offers to build your own
@@ -113,7 +135,7 @@ Feature: Start an online evaluation from templates
   @integration
   Scenario: Explain my use case leads the gallery and starts Describe it from the search
     Given a member searched "refund"
-    Then "Explain my use case" sits above the templates, starting from "refund"
+    Then "Explain my use case" sits above the templates
     When they press "Describe it" on it
     Then Describe it opens with "refund" written in
 

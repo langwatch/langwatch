@@ -15,7 +15,7 @@ import type { JudgeTokens } from "./evaluation-judge-tokens.rules.ts";
  * The engine an evaluator type runs on. Workflow and SDK-reported (`custom/`) evaluators record
  * no engine: what they do is the customer's own.
  */
-function engineColumn(evaluatorType: string): Pick<EvaluationResultColumns, "engine"> {
+export function engineColumn(evaluatorType: string): Pick<EvaluationResultColumns, "engine"> {
   if (evaluatorType === "workflow" || evaluatorType.startsWith("custom/")) return { engine: null };
   if (isLlmJudgeEvaluator(evaluatorType)) return { engine: "llm_judge" };
   if (isCodeEvaluatorCheckType(evaluatorType)) return { engine: "code" };

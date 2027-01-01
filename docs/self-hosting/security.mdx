@@ -352,7 +352,18 @@ In-cluster datastores satisfy read-only-root policies, but managed databases (th
 LangWatch includes a built-in PII redaction pipeline step that automatically detects and masks personally identifiable information in traces before storage.
 
 - **On by default** at the essential level (secrets and common identifiers), configurable per project
-- The strict level adds a pass through the Presidio analysis service in LangEvals
+- The strict level adds names and places. The [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model) finds them where it is set up and licensed. Everywhere else, and when the model does not answer, a rule-based check inside the LangWatch process does, from word lists and the words around each name. It needs no other service, and the text it checks stays in the process, unless an operator turns on the Presidio fallback below:
+  - It hides names in languages written in Latin or Cyrillic script, such as English, German, French, Spanish, Italian, Dutch, Portuguese and Russian, and in Greek, Arabic, Hindi and Telugu
+  - It finds few names in Chinese, and does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. The PII redaction model finds more
+  - It misses many names written in small letters, and can hide words that are not names
+  - It does not hide a name used as a JSON key, such as `{"Julia Brandt": 4}`
+  - A name inside a file name, a path, a handle or an id can stay, such as `reports/julia_brandt.pdf` or `@julia-b`
+  - A surname no list holds is hidden after a first name, initials or a short title, such as "J. R. Hollister" or "Mr Hollister". It can stay when it stands alone, or after one letter and a full stop that open a line or follow a word such as "Option", as in a list of options
+  - Countries and the largest cities written with a capital, such as Paris or Tokyo, are hidden wherever they stand. A listed place that is also an ordinary word, such as Reading, can stay in a sentence and is hidden when it is the whole value of a field such as `city` or `country`
+  - A place no list holds can stay, even in such a field, and so can a place in small letters, such as "reading". A listed place of several words, such as "Buenos Aires" or "Czech Republic", can stay wholly or in part in a sentence; as the whole value of such a field it is hidden. A place of several words no list holds, such as "Great Britain", can stay even there
+  - In text written in capitals, such as a system prompt line, an error message or SQL, ordinary words such as TO, IN and FROM stay
+  - In text written in capitals, a surname no list holds, such as HOLLISTER, and a surname that is also an everyday word, such as DOE, SNOW or DO, can stay, even after a first name; in "JOHN SNOW CALLED" the whole name stays. A word that can also be a name or a place, such as GRACE, WILL, HALL, MARK, GREEN or US, can be hidden
+- Presidio fallback: the `ops_pii_presidio_fallback_enabled` flag, off by default, sends that text to Presidio in your LangEvals over HTTP instead, where Presidio is set up. If Presidio fails and Google credentials are set, the text goes to Google DLP. Without them, or with `LANGWATCH_DISABLE_GOOGLE_DLP=true`, the batch fails; it does not go back to the rule-based check
 - `app.features.disableStrictPiiRedaction: true` skips only that strict pass. Secrets and essential PII redaction still run (not recommended)
 - Runs as part of the event sourcing pipeline in workers
 

@@ -44,6 +44,11 @@ cp ../../modules/evaluator/contract/src/evaluators.native.ts src/internal/genera
 cp ../../modules/scenario/contract/src/suite-fields.ts src/internal/generated/types/suite-fields.ts
 node scripts/generate-evaluator-attachments.mjs
 
+# The variables a prompt text names, read the way the prompt sync reads them, so
+# `prompt push` can tell which inputs a local file stands for. Copied verbatim;
+# a build input for the Dockerfiles' curated COPY lists as well.
+cp ../../modules/prompt/contract/src/prompt.liquid.ts src/internal/generated/types/prompt-liquid.ts
+
 # Contract schemas name their types with `Named` from @langwatch/module
 # (ADR-178), which the published SDK cannot depend on. It is the identity type,
 # so each copy declares it locally instead of importing it.

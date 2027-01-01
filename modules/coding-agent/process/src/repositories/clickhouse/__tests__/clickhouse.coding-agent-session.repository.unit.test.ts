@@ -1,4 +1,7 @@
-import { SHARED_CLICKHOUSE_TARGET } from "@langwatch/clickhouse-client";
+import {
+  DEFAULT_CLICKHOUSE_REQUEST_TIMEOUT_MS,
+  SHARED_CLICKHOUSE_TARGET,
+} from "@langwatch/clickhouse-client";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -529,6 +532,28 @@ describe("Coding Agent session ClickHouse repository", () => {
         expect(counts).toHaveLength(2);
         for (const count of counts) {
           expect(count.body).toContain("StartedAt BETWEEN fromUnixTimestamp64Milli({spanFrom");
+        }
+      });
+
+      /**
+       * @see specs/self-hosting/connected-services/usage-report.feature
+       * @scenario "Every ClickHouse count of the report ends on its own time limit"
+       */
+      it("limits the bound and both counts below the request timeout", async () => {
+        const { endpoint, repository } = await createRepository({ idIndexReady: true });
+        endpoint.queryRows.push(
+          spanRow(1),
+          [{ Total: "1", FirstMs: "0", LastMs: "0" }],
+          [{ Total: "1", FirstMs: String(SPAN_FROM_MS), LastMs: String(SPAN_FROM_MS) }],
+        );
+
+        await repository.countUsage({ projectIds: ["project-1"] });
+
+        expect(endpoint.requests).toHaveLength(3);
+        for (const { url } of endpoint.requests) {
+          const seconds = new URL(url, "http://x").searchParams.get("max_execution_time");
+          expect(seconds).not.toBeNull();
+          expect(Number(seconds) * 1_000).toBeLessThan(DEFAULT_CLICKHOUSE_REQUEST_TIMEOUT_MS);
         }
       });
 

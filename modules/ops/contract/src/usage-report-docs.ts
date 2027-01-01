@@ -29,7 +29,8 @@ const CATEGORY_COPY: Record<
   operational: {
     heading: "Operational fields",
     lede: "What it takes to support this install: how it is divided up, how people sign in, and whether the license names a hosted service.",
-    switchable: "Sent with every report. `DISABLE_USAGE_STATS=true` stops the report as a whole.",
+    switchable:
+      "Sent with every report, except a field whose count failed that day. `DISABLE_USAGE_STATS=true` stops the report as a whole.",
   },
   subscription: {
     heading: "Subscription fields",
@@ -40,7 +41,7 @@ const CATEGORY_COPY: Record<
     heading: "Optional fields",
     lede: "Who runs the install, how far they got, what they do with it and how they run it. This is the part you can switch off on the Checkup page without touching the rest.",
     switchable:
-      "Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of its own on the same page.",
+      "Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of its own on the same page. A field is left out on a day when its count failed.",
   },
 };
 

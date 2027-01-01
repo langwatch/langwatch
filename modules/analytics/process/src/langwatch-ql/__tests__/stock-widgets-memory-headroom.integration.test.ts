@@ -38,10 +38,11 @@ import {
  */
 const LOOPS_MEMORY_CAP_BYTES = 512 * 2 ** 20;
 const LIMITS = limitsAt(LOOPS_MEMORY_CAP_BYTES);
-const RUNS = 5;
+/** Runs per form: peaks repeat within a few percent, and every gathered run stops at the cap. */
+const RUNS = { catalogue: 3, main: 1 } as const satisfies Record<Form, number>;
 /** 0.85 leaves room over the ~0.62 measured before both forms read the floored spans (ADR-009). */
 const HEADROOM = 0.85;
-/** Five runs of a form, each allowed the profile's 60 s. */
+/** Every run of both forms, each allowed the profile's 60 s, with room to spare. */
 const CASE_TIMEOUT_MS = 600_000;
 
 /** The refusal a run stopped at the memory limit carries. */
@@ -76,7 +77,7 @@ describe("given a month of loops and retries, 30% of the traces from another sou
     views: LOOPS_VIEWS,
   });
   const measured = ({ form, label }: { form: Form; label: Label }) =>
-    measurer.measured({ form, label, tenant: LOOPS_TENANT, runs: RUNS });
+    measurer.measured({ form, label, tenant: LOOPS_TENANT, runs: RUNS[form] });
   /** The SQL as the service sends it, once its spans read is seen to reach the floored twin. */
   const flooredSql = ({ form, label }: { form: Form; label: Label }) => {
     const sql = floorLangWatchQLDedup({
@@ -143,7 +144,7 @@ describe("given a month of loops and retries, 30% of the traces from another sou
       "answers every run of the catalogue's form with that run's peak below the cap",
       async () => {
         const runs = await measured({ form: "catalogue", label });
-        expect(runs).toHaveLength(RUNS);
+        expect(runs).toHaveLength(RUNS.catalogue);
         expectAnswered({ runs, context: label });
         for (const run of runs) {
           expect(run.peakBytes, `${label}: ${described(runs)}`).toBeLessThan(
@@ -190,7 +191,7 @@ describe("given a month of loops and retries, 30% of the traces from another sou
         const context = `${described(catalogue)} against the gathered form ${described(gathered)}`;
         // Every gathered run stops at the cap, so the bar below is HEADROOM x the cap; a broken
         // frozen SQL, or one that answers, fails here instead of moving the bar.
-        expect(gathered).toHaveLength(RUNS);
+        expect(gathered).toHaveLength(RUNS.main);
         for (const { exceptionCode, refusal } of gathered) {
           expect({ exceptionCode, refusal }, context).toEqual(GATHERED_ENDING);
         }

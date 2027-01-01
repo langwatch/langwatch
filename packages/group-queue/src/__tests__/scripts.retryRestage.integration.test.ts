@@ -98,6 +98,40 @@ describe("GroupStagingScripts", () => {
     });
   });
 
+  describe("when a job that keeps its place goes back to a group with an older job", () => {
+    const jobsKey = `${keyPrefix()}group:group-a:jobs`;
+    const held = 5_000;
+
+    /** @scenario "A job that keeps its place goes ahead of a job older than any held score" */
+    it("goes ahead of it, from a wait and from the record of a worker that died", async () => {
+      const older = held - 3 * 24 * 60 * 60 * 1_000;
+      await scripts.stage(makeJob({ stagedJobId: "held", dispatchAfterMs: 100 }));
+      const claim = await scripts.dispatch({ nowMs: 200, activeTtlSec: 300 });
+      await scripts.stage(makeJob({ stagedJobId: "older", dispatchAfterMs: older }));
+      const claimed = {
+        groupId: "group-a",
+        stagedJobId: "held",
+        claimToken: claim!.claimToken,
+        heldScoreMs: held,
+      };
+
+      expect(await scripts.holdPlace(claimed)).toBe(true);
+      expect(Number(await redis.hget(`${keyPrefix()}group:group-a:claimed`, "s:held"))).toBe(
+        older - 1,
+      );
+
+      await scripts.retryRestage({
+        ...claimed,
+        newStagedJobId: "held",
+        dispatchAfterMs: 5_000,
+        jobDataJson: JSON.stringify({ v: 1 }),
+        backoffMs: 3_000,
+        attemptTtlSec: 1800,
+      });
+      expect(await redis.zrange(jobsKey, 0, -1)).toEqual(["held", "older"]);
+    });
+  });
+
   describe("when a retry ladder ends in a block and jobs keep arriving one at a time", () => {
     const jobsKey = () => `${keyPrefix()}group:group-a:jobs`;
     const dataKey = () => `${keyPrefix()}group:group-a:data`;

@@ -18,7 +18,7 @@ import {
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { MockAgent } from "undici";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryInstantEvalRateLimiter } from "../../__tests__/support/instant-eval-rate-limiter.test-fakes.ts";
 import { INSTANT_EVAL_CLASSIFIER_BREAKER } from "../../rules/instant-eval-classifier-breaker.rules.ts";
@@ -260,9 +260,15 @@ async function loopbackJudge(answer: (res: ServerResponse, send: number) => void
   });
   const limiter = MemoryInstantEvalRateLimiter.create();
   return {
-    classify: (signal?: AbortSignal) =>
+    classify: (signal?: AbortSignal, onUsageUnread?: () => void) =>
       channel.classify(
-        { projectId: "project-1", text: "text", questions: [QUESTION], limiter },
+        {
+          projectId: "project-1",
+          text: "text",
+          questions: [QUESTION],
+          limiter,
+          ...(onUsageUnread ? { onUsageUnread } : {}),
+        },
         signal,
       ),
     sends: () => sends,
@@ -280,6 +286,60 @@ function cutOff(res: ServerResponse): void {
   res.write('{"model":"jev","answ');
   setTimeout(() => res.socket?.destroy(), 20);
 }
+
+describe("given a caller that asks to be told when a usage is lost", () => {
+  const answers = (body: unknown) => (res: ServerResponse) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+
+  /** @scenario "A 200 whose usage was lost is told to the caller, once per send" */
+  it.each([
+    { name: "a cut-off answer, then a readable one", first: cutOff, told: 1 },
+    { name: "an answer with no usage", first: answers({ ...ANSWER, usage: undefined }), told: 1 },
+    {
+      name: "an answer that says it read nothing",
+      first: answers({ ...ANSWER, usage: { input_tokens: 0, output_tokens: 0 } }),
+      told: 1,
+    },
+    { name: "an answer of another shape", first: answers({ detail: "ok" }), told: 1 },
+    { name: "a readable answer", first: answers(ANSWER), told: 0 },
+    {
+      name: "a failed send, then a readable answer",
+      first: (res: ServerResponse) => void res.writeHead(500).end(),
+      told: 0,
+    },
+  ])("tells it $told times on $name", async ({ first, told }) => {
+    const onUsageUnread = vi.fn();
+    const judgeOnLoopback = await loopbackJudge((res, send) =>
+      send === 1 ? first(res) : answers(ANSWER)(res),
+    );
+    try {
+      await judgeOnLoopback.classify(undefined, onUsageUnread).catch(() => undefined);
+
+      expect(onUsageUnread).toHaveBeenCalledTimes(told);
+    } finally {
+      await judgeOnLoopback.close();
+    }
+  });
+
+  /** @scenario "A 200 whose usage was lost is told to the caller, once per send" */
+  it("tells it when the caller stops during the read", async () => {
+    const stop = new AbortController();
+    const onUsageUnread = vi.fn();
+    const judgeOnLoopback = await loopbackJudge((res) => {
+      res.writeHead(200, { "content-type": "application/json", "content-length": "500" });
+      res.write('{"model":"jev","answ', () => setTimeout(() => stop.abort(), 20));
+    });
+    try {
+      await expect(judgeOnLoopback.classify(stop.signal, onUsageUnread)).rejects.toBeDefined();
+
+      expect(onUsageUnread).toHaveBeenCalledOnce();
+    } finally {
+      await judgeOnLoopback.close();
+    }
+  });
+});
 
 describe("given a judge whose answer body is cut off", () => {
   /** @scenario "An answer whose body cannot be read is retried like a failed send" */
@@ -919,5 +979,80 @@ describe("given an unbounded conversation larger than the judge takes", () => {
       expect(judgement.isTextTruncated).toBe(false);
       expect(sentState).toBe(conversation);
     });
+  });
+});
+
+describe("given a judgement read from a text that was cut", () => {
+  /** @scenario "A judgement read from a cut text carries the size before and after the cut" */
+  it("carries the caller's text size and the size of the last text sent, after a retry cut", async () => {
+    const sent: string[] = [];
+    endpoint()
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(400, (options) => {
+        sent.push(JSON.parse(sentText(options.body)).state);
+        return TOO_LARGE;
+      });
+    endpoint()
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(200, (options) => {
+        sent.push(JSON.parse(sentText(options.body)).state);
+        return ANSWER;
+      });
+    const text = `OPENING ${"x".repeat(385)} ENDING`;
+
+    const judgement = await judge().classify({
+      projectId: "project-1",
+      text,
+      questions: [QUESTION],
+    });
+
+    expect(judgement.textFitting).toEqual({
+      originalTokens: estimateJudgedTextTokens({ text }),
+      fittedTokens: estimateJudgedTextTokens({ text: sent[1]! }),
+    });
+    expect(judgement.textFitting!.fittedTokens).toBeLessThan(judgement.textFitting!.originalTokens);
+  });
+
+  /** @scenario "A judgement read from a cut text carries the size before and after the cut" */
+  it("carries the sizes of a text cut to the budget before the first send", async () => {
+    const text = "a".repeat(400_000);
+    let sentState = "";
+    endpoint()
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(200, (options) => {
+        sentState = JSON.parse(sentText(options.body)).state;
+        return ANSWER;
+      });
+
+    const judgement = await judge().classify({
+      projectId: "project-1",
+      text,
+      questions: [QUESTION],
+    });
+
+    expect(judgement.textFitting).toEqual({
+      originalTokens: estimateJudgedTextTokens({ text }),
+      fittedTokens: estimateJudgedTextTokens({ text: sentState }),
+    });
+  });
+
+  /** @scenario "A judgement read from a cut text carries the size before and after the cut" */
+  it("carries no sizes for a text sent whole, or for a text refused twice", async () => {
+    endpoint().intercept({ path: "/v1/systemone", method: "POST" }).reply(200, ANSWER);
+    const whole = await judge().classify({
+      projectId: "project-1",
+      text: "short",
+      questions: [QUESTION],
+    });
+    endpoint().intercept({ path: "/v1/systemone", method: "POST" }).reply(400, TOO_LARGE).times(2);
+    const refused = await judge().classify({
+      projectId: "project-1",
+      text: "x".repeat(400),
+      questions: [QUESTION],
+    });
+
+    expect(whole).not.toHaveProperty("textFitting");
+    expect(refused.skippedReason).toBe("classifier_input_too_large");
+    expect(refused).not.toHaveProperty("textFitting");
   });
 });

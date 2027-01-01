@@ -78,6 +78,7 @@ async function serviceOver({ editorOn }: { editorOn: boolean }) {
   );
   const service = OnlineEvaluationResultsService.create({
     repository,
+    windows: repositories.batchWindows,
     monitors: createApiFixture<MonitorApi>({
       list: async () => monitors,
       getById: async ({ id }) => {
@@ -86,9 +87,10 @@ async function serviceOver({ editorOn }: { editorOn: boolean }) {
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({ canSeeCosts: true }),
-    }),
+    readers: {
+      protectionsOf: async () => ({ canSeeCosts: true }),
+    },
+    traces: createApiFixture<TraceApi>({}),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (flagKey) => editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG,
