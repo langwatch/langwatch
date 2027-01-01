@@ -34,11 +34,12 @@ export class RumModule implements RumApiContract {
     this.#ingest = ingest;
   }
 
-  static async create({ channels, repositories }: RumSetup): Promise<RumModule> {
+  static async create({ channels, config, repositories }: RumSetup): Promise<RumModule> {
     return new RumModule(
       BrowserTraceIngestService.create({
         rateLimits: repositories.rateLimits,
         collector: channels.collector,
+        appBaseUrl: config.appBaseUrl,
       }),
     );
   }

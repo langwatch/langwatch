@@ -3,6 +3,7 @@ import {
   LANGY_CONVERSATION_VISIBILITY,
   LANGY_WORKER_KEY_ROLE,
   LangyConversationNotFoundError,
+  LangyConversationVisibilityMismatchError,
   LangyEgressMisconfiguredError,
   LangyModelNotConfiguredError,
   type LangyConversationVisibility,
@@ -32,6 +33,22 @@ const logger = createLogger("langwatch:langy:turn-dependencies");
 
 /** The team answer of a turn that needs none. */
 const noTeam: AskTeam = () => Promise.resolve(LANGY_TEAM_READ.NO_TEAM);
+
+/**
+ * A send meant as private never lands in an existing team conversation. Team words into an
+ * existing private one stay allowed: the conversation keeps its kind and nothing leaks.
+ */
+function refusePrivateIntoTeam({
+  requested,
+  conversation,
+}: {
+  requested: LangyConversationVisibility | undefined;
+  conversation: LangyEnsuredConversation;
+}): void {
+  if (conversation.isNew || requested !== LANGY_CONVERSATION_VISIBILITY.PRIVATE) return;
+  if (conversation.visibility !== LANGY_CONVERSATION_VISIBILITY.TEAM) return;
+  throw new LangyConversationVisibilityMismatchError(conversation.id);
+}
 
 export class LangyTurnBaseDependenciesService {
   private constructor() {}
@@ -71,6 +88,7 @@ export class LangyTurnBaseDependenciesService {
       ...(input.adoptConversationId ? { adoptUnknownId: true } : {}),
       team: asked,
     });
+    refusePrivateIntoTeam({ requested: input.visibility, conversation });
     // No answer can change an existing private conversation, so its turn never asks membership.
     const team = conversation.visibility === LANGY_CONVERSATION_VISIBILITY.PRIVATE ? noTeam : asked;
     const current = await this.readCurrent(input, conversation, team);

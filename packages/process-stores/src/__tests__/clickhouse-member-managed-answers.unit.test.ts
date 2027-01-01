@@ -49,5 +49,12 @@ describe("given one managed private server, one self-run one and the shared serv
       expect(settingsFor("org_2")).not.toMatchObject(pins);
       expect(settingsFor("shared")).not.toMatchObject(pins);
     });
+
+    /** @scenario "A managed server never compiles the filter of a query" */
+    it("asks only the managed server to leave filters uncompiled", () => {
+      expect(settingsFor("org_1")).toMatchObject({ compile_expressions: 0 });
+      expect(settingsFor("org_2")).not.toHaveProperty("compile_expressions");
+      expect(settingsFor("shared")).not.toHaveProperty("compile_expressions");
+    });
   });
 });

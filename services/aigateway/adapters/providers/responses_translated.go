@@ -23,7 +23,7 @@ func responsesNeedTranslation(cred domain.Credential, model string) bool {
 	case domain.ProviderOpenAI, domain.ProviderXAI:
 		return false
 	case domain.ProviderAzure:
-		return bfschemas.IsAnthropicModel(model) || bfschemas.IsAnthropicModel(cred.DeploymentMap[model])
+		return isClaudeOnAzure(cred, model)
 	default:
 		return true
 	}
@@ -254,7 +254,7 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 	if endpoint, err := bedrockConverseEndpoint(call.cred, call.model, r.endpointPolicy); err != nil {
 		return nil, err
 	} else if endpoint != "" {
-		return dispatchResponsesConverse(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: endpoint})
+		return dispatchResponsesConverse(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: bedrockEndpoint{url: endpoint, http: r.bedrockHTTP}})
 	}
 	if answersInChat(call) {
 		return r.dispatchResponsesAsChat(ctx, chatCall{bfCtx: bfCtx, call: call, bfReq: bfReq})
@@ -275,7 +275,7 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 	return &domain.Response{
 		Body:       publicWireBody(resp),
 		StatusCode: http.StatusOK,
-		Usage:      extractResponsesUsage(resp),
+		Usage:      extractResponsesUsage(resp, webSearchStepsOf(call.cred.ProviderID)),
 	}, nil
 }
 
@@ -301,7 +301,7 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	if endpoint, err := bedrockConverseEndpoint(call.cred, call.model, r.endpointPolicy); err != nil {
 		return nil, err
 	} else if endpoint != "" {
-		return dispatchResponsesConverseStream(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: endpoint})
+		return dispatchResponsesConverseStream(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: bedrockEndpoint{url: endpoint, http: r.bedrockHTTP}})
 	}
 	if answersInChat(call) {
 		return r.dispatchResponsesAsChatStream(ctx, chatCall{bfCtx: bfCtx, call: call, bfReq: bfReq})
@@ -312,10 +312,15 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
-		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+		return nil, openError(ctx, berr, bifrostResponseHeaders(bfCtx))
+	}
+	if err := emptyStream(ch); err != nil {
+		return nil, err
 	}
 	it := newTranslatedResponsesIterator(ch, call.model)
 	it.wantsUsage = call.provider == bfschemas.Bedrock
+	it.gemini = isGemini(call.cred, call.model)
+	it.searchSteps = webSearchStepsOf(call.cred.ProviderID)
 	it.asked = asked.responsesStream()
 	return it, nil
 }

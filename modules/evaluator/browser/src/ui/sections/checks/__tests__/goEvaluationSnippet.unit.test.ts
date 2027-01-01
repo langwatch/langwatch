@@ -163,6 +163,16 @@ describe("buildGoEvaluationSnippet", () => {
       expect(guardrail()).toContain(`"as_guardrail": true,`);
     });
 
+    /** @scenario "The Go and curl examples treat an error status as an error, not a failed guardrail" */
+    it("stops on an error status before it reads the passed flag", () => {
+      const snippet = guardrail();
+      const statusCheck = snippet.indexOf("if resp.StatusCode < 200 || resp.StatusCode > 299 {");
+
+      expect(statusCheck).toBeGreaterThan(-1);
+      expect(statusCheck).toBeLessThan(snippet.indexOf("Decode(&guardrail)"));
+      expect(snippet).toContain("panic(fmt.Errorf(");
+    });
+
     it("decodes the passed flag and short-circuits when it fails", () => {
       const snippet = guardrail();
 

@@ -78,6 +78,10 @@ import {
   type LegacyKeyHashReport,
   type LegacyKeyHashRun,
 } from "../services/project-legacy-key-hash.service.ts";
+import {
+  ProjectLegacyKeyNoticeService,
+  type LegacyKeyNotice,
+} from "../services/project-legacy-key-notice.service.ts";
 import { ProjectOperationsService } from "../services/project-operations.service.ts";
 import { ProjectRequestService } from "../services/project-request.service.ts";
 import {
@@ -153,6 +157,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
   readonly #organizations: Pick<OrganizationApi, "isMember" | "getMember">;
   readonly #personalProjects: PersonalProjectService;
   readonly #personalPrivacy: PersonalProjectPrivacyService;
+  readonly #legacyKeyNotices: ProjectLegacyKeyNoticeService;
   readonly #aggregates: AggregateProjectService;
   /** Governance's aggregate reads (M8487-RULE-OWNER); held as `auth.app.ts` holds its own. */
   readonly #aggregateReads: ProjectRepository;
@@ -211,6 +216,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
       projects: aggregateReads,
       authorization,
     });
+    this.#legacyKeyNotices = ProjectLegacyKeyNoticeService.create({ projects: projectService });
   }
 
   static create({
@@ -395,6 +401,18 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
 
   getLegacyKeyStatus(input: { projectId: string }): Promise<ProjectLegacyKeyStatus> {
     return this.#operations.getLegacyKeyStatus(input);
+  }
+
+  /** The notice that this personal project's own old key was refused, for its owner only. */
+  legacyKeyNotice(input: {
+    projectId: string;
+    by: Readonly<{ id: string }>;
+  }): Promise<LegacyKeyNotice> {
+    return this.#legacyKeyNotices.getNotice(input);
+  }
+
+  closeLegacyKeyNotice(input: { projectId: string; by: Readonly<{ id: string }> }): Promise<void> {
+    return this.#legacyKeyNotices.closeNotice(input);
   }
 
   revokeProjectApiKey(input: { projectId: string; by: Readonly<{ id: string }> }): Promise<void> {
@@ -745,6 +763,10 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
 
   markLegacyApiKeyUsed(input: Readonly<{ projectId: string }>): Promise<void> {
     return this.#projectService.markLegacyApiKeyUsed(input);
+  }
+
+  markLegacyApiKeyRefused(input: Readonly<{ projectId: string }>): Promise<void> {
+    return this.#legacyKeyNotices.markRefused(input);
   }
 
   /** Both kill switches a trace share is minted under, read off this module's rows. */

@@ -102,7 +102,7 @@ function NoRunsYet({
         {
           kind: "docs",
           label: "Read about results",
-          href: "https://docs.langwatch.ai/agent-testing/results",
+          href: "https://langwatch.ai/docs/agent-testing/results",
         },
       ]}
     />

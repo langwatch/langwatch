@@ -418,6 +418,11 @@ export const TRANSIENT_REFUSAL_CODES = [
   // Bindings exist but this deployment cannot sign them: the operator must read why (ADR-203).
   "private_model_endpoints_unavailable",
   "service_unavailable",
+  // Only staff read these; each must say which store is not set up or did not answer (ADR-202).
+  "staff_observability_not_configured",
+  "staff_observability_store_unavailable",
+  "staff_trace_store_unavailable",
+  "staff_traces_not_configured",
   "upgrade_in_progress",
 ] as const satisfies readonly AppErrorCode[];
 

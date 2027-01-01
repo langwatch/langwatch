@@ -15,6 +15,9 @@ export const LEGACY_TASKS_IMAGE = "pnpm task (legacy tasks)";
 
 type LeaseLedger = Pick<UpgradeLedgerRepository, "acquireLease" | "renewLease" | "releaseLease">;
 
+/** Runs under the lease; the signal is aborted once it is lost, when another run may begin. */
+export type LeasedRun = (lease: { signal: AbortSignal }) => Promise<void>;
+
 /**
  * Runs the legacy tasks under the one timed upgrade lease, so they and `upgrade` never overlap
  * (dev/docs/ARCHITECTURE.md, "No stuck states"): waits for a live holder as `upgrade` does, then
@@ -29,7 +32,7 @@ export async function holdTasksLease({
 }: {
   ledger: LeaseLedger;
   runner: Pick<UpgradeRunnerRepository, "findLease">;
-  run: () => Promise<void>;
+  run: LeasedRun;
   timing?: UpgradeLeaseTiming;
   host?: string;
 }): Promise<void> {
@@ -58,10 +61,7 @@ export async function holdTasksLease({
 }
 
 /** The tasks' lease over the database they migrate; the ledger tables are created first. */
-export async function holdMigrationLock(
-  postgres: UpgradePostgres,
-  run: () => Promise<void>,
-): Promise<void> {
+export async function holdMigrationLock(postgres: UpgradePostgres, run: LeasedRun): Promise<void> {
   const ledger = UpgradeLedgerRepository.create({ postgres });
   await ledger.createTables();
   await holdTasksLease({ ledger, runner: UpgradeRunnerRepository.create({ postgres }), run });

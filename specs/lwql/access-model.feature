@@ -100,6 +100,37 @@ Feature: LangWatchQL access model — one typed definition, two emitters, two de
     When the ClickHouse converge runs
     Then it runs the restricted user, settings profile, grants, row policies and named-collection statements
 
+  # From ClickHouse 26.3 a FINAL read opens every partition by default. The reader may change no
+  # setting, so its profile carries the one that turns this off. In rendered mode the server's own
+  # config files carry it: our image has it in the default profile.
+  @unit @integration
+  Scenario: The reader's profile keeps FINAL reads inside their time bound
+    Given sql mode on a server whose FINAL reads open every partition by default
+    When the ClickHouse converge has written the access model
+    Then the setting that turns this default off is added to the reader's settings profile
+    And the rest of the profile and its user stay as they are
+    And on a cluster it is added once every server knows it
+
+  @unit
+  Scenario: The reader's profile names no setting its servers do not know
+    Given sql mode on a server or a cluster with a server older than 26.3
+    When the ClickHouse converge has written the access model
+    Then the setting is not added
+    And it is not added either while a replica is in no cluster this server lists
+    And a server that does not answer the question does not stop the converge
+
+  @unit
+  Scenario: The reader's profile gets the setting back after another version wrote it
+    Given a profile an older release wrote again, without the setting
+    When the worker's 5 minute check runs in sql mode
+    Then the setting is added to the profile again
+
+  @unit
+  Scenario: A refused profile setting stops nothing
+    Given a server that refuses a change of the reader's settings profile
+    When the setting is added
+    Then the refusal is logged once and the upgrade goes on
+
   # ---------------------------------------------------------------------------
   # AC9 — sql mode is fail-closed on clusters
   # ---------------------------------------------------------------------------

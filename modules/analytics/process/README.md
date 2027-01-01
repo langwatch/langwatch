@@ -152,10 +152,10 @@ validateLangWatchQLForRun(input: LangWatchQLValidationInput): Promise<LangWatchQ
 
 #### `describeLangWatchQLStatement`
 
-Judges a stored statement under the project's own view, or as its own runs are judged (`isBackgroundRun`), less the cost a `saver` may not see. Describes its view, WHERE and projection without ClickHouse; a refusal is `valid: false`, never a throw (ADR-235).
+Judges a stored statement as the project, as its background run or as LangWatch's own, less the cost a `saver` may not see. Describes its view, WHERE and projection without ClickHouse; a refusal is `valid: false`, never a throw (ADR-235).
 
 ```typescript
-describeLangWatchQLStatement(input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver; isBackgroundRun?: boolean; }>): Promise<LangWatchQLStatementDescription>;
+describeLangWatchQLStatement(input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver; isBackgroundRun?: boolean; isSystemStatement?: boolean; }>): Promise<LangWatchQLStatementDescription>;
 ```
 
 #### `findLangWatchQLUnseenAttributes`
@@ -292,6 +292,14 @@ The project's own view without the tools gate, only for a saved alert, automatio
 resolveSavedBackgroundQueryProtections(input: Readonly<{ projectId: string }>): Promise<LangWatchQLProtections>;
 ```
 
+#### `resolveSystemStatementProtections`
+
+What a statement whose text is LangWatch's own reads as, whatever the project's rules restrict from people. Never for a statement a person can write, and never to answer one: only a worker reads the rows, and what it stores follows each reader's own access (ADR-266).
+
+```typescript
+resolveSystemStatementProtections(input: Readonly<{ projectId: string }>): Promise<LangWatchQLProtections>;
+```
+
 #### `savedWorkbenchChartPlatformUrl`
 
 The deep link back to the Workbench editor for a saved chart in this project.
@@ -392,7 +400,7 @@ Authenticated: Any API key reaches the projects it holds analytics:view on: the 
 Answers at `/api/v1/query`.
 
 ```typescript
-type Body = z.infer<typeof lwqlKeyStatementSchema>; // ../contract/src/features/lwql/analytics-lwql.schemas.ts:315
+type Body = z.infer<typeof lwqlKeyStatementSchema>; // ../contract/src/features/lwql/analytics-lwql.schemas.ts:317
 type Response = z.infer<typeof lwqlResultSchema>; // ../contract/src/analytics.input-schemas.ts:215
 ```
 
@@ -442,7 +450,7 @@ Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:179`, router `src
 interface Input {
   projectId: string;
 }
-// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:648
+// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:653
 interface Output {
   available: boolean;
   reason?: "disabled" | "unprovisioned";
@@ -567,16 +575,16 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `lwql_reconvergence` (aggregate `global`)
 
-Declared at `src/eventing/analytics-lwql-reconvergence.pipeline.ts:84`.
+Declared at `src/eventing/analytics-lwql-reconvergence.pipeline.ts:85`.
 
 | Kind            | Name                              | Handles                                                                                    | Declared at                                                 |
 | --------------- | --------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
-| process manager | `lwql_key_map_push`               | every 5 min (`LWQL_KEY_MAP_PUSH_INTERVAL_MS = 5 * 60_000`); intents `push` (outbox)        | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:109` |
-| process manager | `lwqlReconvergence`               | every 5 min (`LWQL_RECONVERGENCE_INTERVAL_MS = 5 * 60_000`); intents `reconverge` (outbox) | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:120` |
-| peer subscriber | `syncLwqlKeyMapRow`               | `lw.project.created` from [project](../../project/README.md)                               | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:89`  |
-| peer subscriber | `pushLwqlKeyMapOnProjectCreated`  | `lw.project.created` from [project](../../project/README.md)                               | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:94`  |
-| peer subscriber | `pushLwqlKeyMapOnProjectArchived` | `lw.project.archived` from [project](../../project/README.md)                              | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:99`  |
-| peer subscriber | `pushLwqlKeyMapOnProjectRevived`  | `lw.project.revived` from [project](../../project/README.md)                               | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:104` |
+| process manager | `lwql_key_map_push`               | every 5 min (`LWQL_KEY_MAP_PUSH_INTERVAL_MS = 5 * 60_000`); intents `push` (outbox)        | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:110` |
+| process manager | `lwqlReconvergence`               | every 5 min (`LWQL_RECONVERGENCE_INTERVAL_MS = 5 * 60_000`); intents `reconverge` (outbox) | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:121` |
+| peer subscriber | `syncLwqlKeyMapRow`               | `lw.project.created` from [project](../../project/README.md)                               | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:90`  |
+| peer subscriber | `pushLwqlKeyMapOnProjectCreated`  | `lw.project.created` from [project](../../project/README.md)                               | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:95`  |
+| peer subscriber | `pushLwqlKeyMapOnProjectArchived` | `lw.project.archived` from [project](../../project/README.md)                              | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:100` |
+| peer subscriber | `pushLwqlKeyMapOnProjectRevived`  | `lw.project.revived` from [project](../../project/README.md)                               | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:105` |
 
 ### Pipeline `analytics_trace_erasure` (aggregate `analytics_trace_erasure`)
 
@@ -610,14 +618,14 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                              | Environment variable                                       | Declared at                              |
 | ------ | --------------------------------- | ---------------------------------------------------------- | ---------------------------------------- |
-| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:700`           |
-| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:701`           |
-| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:702`           |
-| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:703`           |
-| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:704`           |
-| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:706`           |
-| secret | `lwqlPrivateKeyMap`               | ≈ `Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX)`         | `src/app/analytics.app.ts:708`           |
-| secret | `clickhouseServerKind`            | ≈ `storesOwner.secrets.clickhouseServerKinds`              | `src/app/analytics.app.ts:710`           |
+| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:715`           |
+| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:716`           |
+| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:717`           |
+| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:718`           |
+| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:719`           |
+| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:721`           |
+| secret | `lwqlPrivateKeyMap`               | ≈ `Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX)`         | `src/app/analytics.app.ts:723`           |
+| secret | `clickhouseServerKind`            | ≈ `storesOwner.secrets.clickhouseServerKinds`              | `src/app/analytics.app.ts:725`           |
 | config | `langwatchQl.url`                 | `LWQL_CLICKHOUSE_URL`                                      | `../contract/src/analytics.config.ts:17` |
 | config | `langwatchQl.username`            | `LWQL_CLICKHOUSE_USER`                                     | `../contract/src/analytics.config.ts:18` |
 | config | `langwatchQl.database`            | `LWQL_DATABASE`                                            | `../contract/src/analytics.config.ts:19` |

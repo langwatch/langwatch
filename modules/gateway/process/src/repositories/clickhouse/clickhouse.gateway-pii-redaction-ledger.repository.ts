@@ -4,6 +4,7 @@ import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
 import { summedPiiLedgerDays } from "../../rules/gateway-pii-redaction-ledger.rules.ts";
+import { ALL_ORGANIZATIONS, isServedHere } from "../../rules/gateway-served-organizations.rules.ts";
 import {
   type GatewayPiiRedactionLedgerRead,
   GatewayPiiRedactionLedgerRepository,
@@ -35,7 +36,8 @@ const dayRowsSchema = z.array(
 
 /**
  * The read over `gateway_spend` on every ClickHouse server, settled per server like the
- * settlement sweep: one unreachable private server is counted, never fails the read.
+ * settlement sweep: one unreachable private server is counted, never fails the read. Each
+ * organization counts on the server that serves it, never a copy it left behind by moving.
  */
 export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRedactionLedgerRepository {
   static create(
@@ -60,7 +62,10 @@ export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRed
     let unreadServers = 0;
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
-        days.push(...result.value);
+        const served = instances[index]?.served ?? ALL_ORGANIZATIONS;
+        days.push(
+          ...result.value.filter(({ organizationId }) => isServedHere({ served, organizationId })),
+        );
         return;
       }
       unreadServers += 1;

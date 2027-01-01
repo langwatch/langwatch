@@ -107,6 +107,38 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given a monitor on a saved evaluator, at the version its label points at", () => {
+    const LLM: EvaluatorEngine = { kind: "llm_judge", resultType: "pass_fail" };
+
+    /** @scenario "A moved check's online run is judged by the version it runs" */
+    it("hands a judge's evaluator and version to the execution, and stores neither", async () => {
+      const { deps } = await runMonitor({
+        engine: LLM,
+        evaluatorType: "langevals/llm_boolean",
+        executionResult: { status: "processed", cost: { amount: 0.01, currency: "USD" } },
+      });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledWith(
+        expect.objectContaining({ evaluatorId: "evaluator_j", evaluatorVersion: 4 }),
+      );
+      expect(deps.costRecorder.recordCost).toHaveBeenCalledWith(
+        expect.objectContaining({ evaluatorId: "monitor_j" }),
+      );
+    });
+
+    /** @scenario "A moved check's online run is judged by the version it runs" */
+    it("hands over neither for a check that is not a judge", async () => {
+      const { deps } = await runMonitor({
+        engine: LLM,
+        evaluatorType: "langevals/exact_match",
+      });
+
+      const [[command] = []] = deps.evaluations.executeForTrace.mock.calls;
+      expect(command).not.toHaveProperty("evaluatorId");
+      expect(command).not.toHaveProperty("evaluatorVersion");
+    });
+  });
+
   describe("given an LLM judge monitor whose query selects the system instructions", () => {
     const engine: EvaluatorEngine = { kind: "llm_judge", resultType: "pass_fail" };
     const variables: MonitorMatchPlan["variables"] = [

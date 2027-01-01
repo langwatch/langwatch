@@ -143,6 +143,12 @@ Feature: Proxy passthrough — playground LLM calls via /go/proxy/v1/*
     And otherwise it is an error envelope with the provider's message and code
     And a Retry-After header the provider sent is passed on
 
+  @unit @v1
+  Scenario: a provider saved without its API key is refused with the reason
+    Given an Azure provider saved with an address and no API key
+    When a model call reaches nlpgo
+    Then the client receives a 400 that says no API key is saved, never a 502 it would retry
+
   @integration @v1 @unimplemented
   Scenario: gateway timeout surfaces as 504 with a clear envelope, no half-written stream
     Given the gateway never responds within the proxy timeout

@@ -1,5 +1,5 @@
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { logger } = vi.hoisted(() => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -73,7 +73,13 @@ describe("given the agent cache", () => {
   });
 
   describe("when an entry's lifetime passes", () => {
-    const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const passLifetime = () => vi.setSystemTime(Date.now() + 30);
     const shortLived = {
       projectId: "project-1",
       name: "SESSION",
@@ -89,7 +95,7 @@ describe("given the agent cache", () => {
       await service.put(shortLived);
       await expect(service.get(shortLived)).resolves.toMatchObject({ value: "state" });
 
-      await pause();
+      passLifetime();
 
       await expect(service.get(shortLived)).rejects.toMatchObject({
         code: "cache_entry_not_found",
@@ -104,7 +110,7 @@ describe("given the agent cache", () => {
       await expect(service.claim(shortLived)).resolves.toMatchObject({ claimed: true });
       await expect(service.claim(shortLived)).resolves.toMatchObject({ claimed: false });
 
-      await pause();
+      passLifetime();
 
       await expect(service.claim(shortLived)).resolves.toMatchObject({ claimed: true });
     });

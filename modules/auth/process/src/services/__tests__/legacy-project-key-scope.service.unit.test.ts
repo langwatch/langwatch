@@ -4,7 +4,7 @@
  * unless `legacy_project_key_scope_enforced` lists its project; and the lines each decision logs.
  * @see modules/auth/specs/legacy-project-key-scope.feature
  */
-import { LEGACY_PROJECT_KEY_SCOPE_FLAGS } from "@langwatch/api-key-contract";
+import { LEGACY_PROJECT_KEY_SCOPE_FLAGS, type ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzPermission } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
@@ -50,11 +50,13 @@ function scope({
         return enabled.includes(read[0]);
       },
     }),
+    refusals: createApiFixture<ApiKeyApi>({ recordLegacyKeyRefusal: async () => {} }),
     logger: {
       info: (fields: Record<string, unknown>, message: string) =>
         void lines.push({ level: "info", fields, message }),
       warn: (fields: Record<string, unknown>, message: string) =>
         void lines.push({ level: "warn", fields, message }),
+      error: () => {},
     } as never,
     now: () => clock.now,
   });

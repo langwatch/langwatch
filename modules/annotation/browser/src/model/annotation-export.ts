@@ -3,7 +3,7 @@
  * has one row per queue item; the latter has one row per annotation.
  */
 
-import type { AnnotationWithUser } from "@langwatch/annotation-contract";
+import { type AnnotationWithUser, describeAnnotationRemark } from "@langwatch/annotation-contract";
 import { nowInstant, toDate, toZonedDateTime, type TimeInput } from "@langwatch/time";
 
 import {
@@ -87,7 +87,7 @@ export function annotationListExport({
       row.trace?.input?.value ?? "",
       row.trace?.output?.value ?? "",
       row.annotations
-        .map((annotation) => annotation.comment)
+        .map((annotation) => describeAnnotationRemark(annotation))
         .filter(Boolean)
         .join("\n"),
       row.annotations
@@ -131,7 +131,7 @@ export function allAnnotationsExport({
         trace?.input?.value ?? "",
         trace?.output?.value ?? "",
         suggestionExportLine({ annotation, traceId: annotation.traceId }),
-        annotation.comment ?? "",
+        describeAnnotationRemark(annotation),
         annotation.traceId ?? "",
         annotationRatingExportLabel(annotation.isThumbsUp),
         JSON.stringify(annotation.scoreOptions ?? {}),

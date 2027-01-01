@@ -16,6 +16,7 @@ import {
   modelShutdownOf,
   upcomingModelShutdownOf,
 } from "./catalog/model-shutdowns.ts";
+import { providerModelIdOf } from "./catalog/provider-catalogue-vendors.ts";
 import { allModelOptions, type ModelOption } from "./model-options.ts";
 import { buildCustomModelDisplayNames, modelDisplayLabel } from "./model-provider-display-names.ts";
 import {
@@ -35,6 +36,12 @@ export type ModelOptionGroup = {
  * is the catalogue's, unless it sets its own: one id may be offered under two names.
  */
 export type BuiltInModel = { value: string; label: string; description?: string };
+
+/**
+ * A decision model a project may be offered. `onlyIfPicked`: its provider is set up in a way that
+ * does not say the model answers there, so a person may pick it and nothing chooses it by itself.
+ */
+export type DecisionModelChoice = BuiltInModel & { onlyIfPicked?: true };
 
 /**
  * The heading built-in models are listed under. Not "LangWatch": an own decision model in it
@@ -494,8 +501,9 @@ function startsOf({ provider, models }: ModelOptionGroup): string[] {
   const offered = models.map((model) => model.value);
   // Azure answers under the names of the project's own deployments, never the catalogue's.
   if (provider === "azure" && models[0]?.isCustom) return offered;
-  const fast = pickChatModel(provider, "fast");
-  const main = pickChatModel(provider, "main");
+  const calledAs = (pick: string | null) => (pick === null ? null : providerModelIdOf(pick));
+  const fast = calledAs(pickChatModel(provider, "fast"));
+  const main = calledAs(pickChatModel(provider, "main"));
   return [
     ...offered.filter((model) => model === fast),
     ...offered.filter((model) => model === main),

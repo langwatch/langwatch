@@ -21,7 +21,7 @@ describe("given a destination that is LangWatch's own", () => {
     ["a relative path", "messages/abc123"],
     ["the app's own origin", "https://app.langwatch.ai/my-project"],
     ["the marketing site", "https://langwatch.ai/pricing"],
-    ["the documentation site", "https://docs.langwatch.ai/introduction"],
+    ["the documentation site", "https://langwatch.ai/docs/introduction"],
     ["an uppercased host", "https://LANGWATCH.AI/pricing"],
     ["a protocol-relative link to our own host", "//app.langwatch.ai/x"],
   ])("treats %s as inside LangWatch", (_case, href) => {
@@ -38,7 +38,7 @@ describe("given a destination that is LangWatch's own", () => {
 
     it("still treats the LangWatch documentation as inside LangWatch", () => {
       expect(
-        classify("https://docs.langwatch.ai/introduction", "https://langwatch.acme.internal").kind,
+        classify("https://langwatch.ai/docs/introduction", "https://langwatch.acme.internal").kind,
       ).toBe("internal");
     });
   });
@@ -54,7 +54,7 @@ describe("given a destination dressed up to look like LangWatch", () => {
     ["our name as a suffix without the dot", "https://evillangwatch.ai/login"],
     ["our name in the path only", "https://evil.example/langwatch.ai/login"],
     ["our name in the query only", "https://evil.example/?next=https://langwatch.ai"],
-    ["our name in the fragment only", "https://evil.example/#https://docs.langwatch.ai"],
+    ["our name in the fragment only", "https://evil.example/#https://langwatch.ai/docs"],
     ["a protocol-relative jump off-site", "//evil.com/login"],
     ["a bare off-site host", "https://example.com/pricing"],
   ])("treats %s as outside LangWatch", (_case, href) => {
@@ -117,6 +117,6 @@ describe("given the panel is rendered before an origin is known", () => {
   });
 
   it("still recognises a LangWatch host", () => {
-    expect(classify("https://docs.langwatch.ai/x", "").kind).toBe("internal");
+    expect(classify("https://langwatch.ai/docs/x", "").kind).toBe("internal");
   });
 });

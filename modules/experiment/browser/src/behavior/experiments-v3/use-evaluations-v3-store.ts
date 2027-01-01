@@ -169,9 +169,11 @@ type MetadataActions = Pick<
   | "setWorkbenchVersion"
   | "setStaleWorkbench"
   | "rememberRunStartedHere"
+  | "forgetRunStartedHere"
+  | "reclaimRunStartedHere"
 >;
 
-const metadataSlice = (set: StoreSet): MetadataActions => ({
+const metadataSlice = (set: StoreSet, get: StoreGet): MetadataActions => ({
   setName: (name) => {
     set({ name });
   },
@@ -184,8 +186,8 @@ const metadataSlice = (set: StoreSet): MetadataActions => ({
     set({ experimentSlug });
   },
 
-  setWorkbenchVersion: (workbenchVersion) => {
-    set({ workbenchVersion });
+  setWorkbenchVersion: (workbenchVersion, workbenchVersionRunId) => {
+    set({ workbenchVersion, workbenchVersionRunId });
   },
 
   setStaleWorkbench: (staleWorkbench) => {
@@ -197,6 +199,27 @@ const metadataSlice = (set: StoreSet): MetadataActions => ({
       const known = state.runsStartedHere ?? [];
       return known.includes(runId) ? {} : { runsStartedHere: [...known, runId] };
     });
+  },
+
+  forgetRunStartedHere: ({ runId }) => {
+    set((state) => ({
+      runsStartedHere: state.runsStartedHere?.filter((known) => known !== runId),
+      // The page may lack results of a version it already took, so only a reload makes it safe.
+      ...(state.workbenchVersion !== undefined &&
+        state.workbenchVersionRunId === runId &&
+        !state.staleWorkbench && {
+          staleWorkbench: { serverVersion: state.workbenchVersion, runId },
+        }),
+    }));
+  },
+
+  reclaimRunStartedHere: ({ runId }) => {
+    get().rememberRunStartedHere(runId);
+    const { staleWorkbench } = get();
+    if (staleWorkbench?.runId !== runId) return;
+    get().setWorkbenchVersion(staleWorkbench.serverVersion, runId);
+    set({ staleWorkbench: undefined });
+    get().setAutosaveStatus("evaluation", "idle");
   },
 });
 
@@ -929,8 +952,10 @@ const resetSlice = (set: StoreSet): ResetActions => ({
       experimentId: undefined,
       experimentSlug: undefined,
       workbenchVersion: undefined,
+      workbenchVersionRunId: undefined,
       staleWorkbench: undefined,
       runsStartedHere: undefined,
+      loadedResults: undefined,
     });
   },
 
@@ -954,7 +979,7 @@ const resetSlice = (set: StoreSet): ResetActions => ({
 
 const storeImpl: StateCreator<EvaluationsV3Store> = (set, get) => ({
   ...createInitialState(),
-  ...metadataSlice(set),
+  ...metadataSlice(set, get),
   ...datasetManagementSlice(set, get),
   ...datasetSelectionSlice(set),
   ...datasetCellsSlice(set, get),

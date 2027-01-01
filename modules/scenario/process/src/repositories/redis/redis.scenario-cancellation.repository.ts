@@ -99,12 +99,12 @@ export class RedisScenarioCancellationRepository extends ScenarioCancellationRep
     try {
       const parsed: unknown = JSON.parse(raw);
       if (!this.isCancellationMessage(parsed)) {
-        logger.warn({ raw }, "Received malformed cancellation message, ignoring");
+        logger.warn({ length: raw.length }, "Received malformed cancellation message, ignoring");
         return null;
       }
       return parsed;
     } catch {
-      logger.warn({ raw }, "Received malformed cancellation message, ignoring");
+      logger.warn({ length: raw.length }, "Received malformed cancellation message, ignoring");
       return null;
     }
   }

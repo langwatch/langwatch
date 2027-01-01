@@ -128,6 +128,21 @@ describe("AiCallFailureService", () => {
       });
     });
 
+    /** @scenario "A failed judge call is logged by its cause and its model" */
+    it.each([
+      ["plain", providerAnswered(404)],
+      [
+        "retried",
+        new RetryError({
+          message: "Failed after 2 attempts.",
+          reason: "maxRetriesExceeded",
+          errors: [providerAnswered(500), providerAnswered(404)],
+        }),
+      ],
+    ])("keeps the provider's HTTP status on the raised error: %s", async (_label, failure) => {
+      expect(await wrapped(failure)).toMatchObject({ providerStatus: 404 });
+    });
+
     /** @scenario "A content filter refusal logs the filters that fired and not the answer" */
     it("names the filters that fired", async () => {
       const body = JSON.stringify({

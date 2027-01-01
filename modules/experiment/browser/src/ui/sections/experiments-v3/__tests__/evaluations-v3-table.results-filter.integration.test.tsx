@@ -3,6 +3,7 @@
  * @vitest-environment jsdom
  * @see specs/experiments-v3/workbench-results-filter.feature
  */
+import { FetchSSERefusedError } from "@langwatch/browser-host/fetch-sse";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { Toaster, toaster } from "@langwatch/design-system/toaster";
 import { extractPersistedState, type ExecutionRequest } from "@langwatch/experiment-contract";
@@ -466,7 +467,7 @@ describe("Workbench results filter", () => {
     /** @scenario "A rerun that never started or was stopped reports nothing" */
     it.each([
       ["was stopped", [STARTED, verdictEvent({ row: 3, passed: true }), { type: "stopped" }]],
-      ["ended before it was done", [STARTED, verdictEvent({ row: 3, passed: true })]],
+      ["lost its connection before it was named", [verdictEvent({ row: 3, passed: true })]],
       [
         "hit a run-level error after one row passed",
         [
@@ -492,7 +493,7 @@ describe("Workbench results filter", () => {
     it("stays silent when the server refuses the run", async () => {
       const user = userEvent.setup();
       sse.respond = () => {
-        throw new Error("refused");
+        throw new FetchSSERefusedError({ message: "refused", httpStatus: 401 });
       };
       renderTable();
 

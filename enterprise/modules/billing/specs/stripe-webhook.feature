@@ -262,3 +262,86 @@ Feature: Stripe webhook handling grants and removes plans correctly
     Given an organization on a tiered plan whose Growth seat subscription is awaiting payment
     When only the message that the Growth subscription became active arrives
     Then the old plan is cancelled once at Stripe and in our records
+
+  # Receipt and hand-off (enterprise/modules/billing/adrs/003-stripe-webhook-handoff.md):
+  # billing-stripe-webhook-receipt.service.ts, stripe-webhook.pipeline.ts,
+  # license-purchase.service.ts, billing-license-webhook.service.ts
+
+  @unit
+  Scenario: A signed delivery is answered once it is queued, and handled by the worker afterwards
+    Given a hosted deployment with Stripe and its webhook signing secret
+    When a delivery signed with that secret arrives
+    Then it is acknowledged as soon as the event is queued on the billing pipeline
+    And the event is handled only when the queued command runs
+
+  @unit
+  Scenario: A queued Stripe event whose handling fails is retried by the queue
+    Given a queued Stripe event whose handler reports a failure
+    When the queued command runs
+    Then the command fails so the queue runs it again
+
+  @unit
+  Scenario: Each queued Stripe event is retried on its own
+    Given two queued Stripe events
+    When one keeps failing
+    Then each is queued in its own group, so the other is not held up
+
+  @unit
+  Scenario: A delivery that cannot be queued makes Stripe send it again
+    Given a hosted deployment whose billing pipeline refuses the event
+    When a signed delivery arrives
+    Then it is answered with a server error so Stripe retries it
+
+  @unit
+  Scenario: An event from the other Stripe mode is refused
+    Given a deployment whose Stripe key is a live key
+    When a correctly signed test-mode event arrives
+    Then it is refused as a bad request and nothing is queued
+
+  @unit
+  Scenario: A refused delivery logs a warning, not an error
+    Given a delivery with no signature, and one whose signature does not match
+    When each is refused
+    Then each refusal is logged at warn level, and none at error level
+
+  @unit
+  Scenario: The callback answers only at the address the provider's dashboard holds
+    Given the provider callback declaration
+    When a delivery arrives at the /api/v1 address
+    Then it is not found, and the callback publishes no /api/v1 twin
+
+  @unit
+  Scenario: A licence checkout delivered twice mints and mails one licence
+    Given a paid licence checkout
+    When its completion is handled twice
+    Then one licence is signed, recorded and mailed
+
+  @unit
+  Scenario: A licence checkout whose claim write fails once still yields one licence
+    Given a paid licence checkout whose signed licence cannot be kept on the first attempt
+    When the purchase is handled again
+    Then one licence is recorded and mailed
+
+  @unit
+  Scenario: A licence checkout whose mail fails after recording mails the same licence on retry
+    Given a paid licence checkout whose licence is recorded but whose mail fails once
+    When the purchase is handled again
+    Then the same licence is mailed and the registry holds it once
+
+  @unit
+  Scenario: An unpaid licence checkout mints nothing until its payment succeeds
+    Given a licence checkout completed with its payment still pending
+    When the completion is handled, and later the payment succeeds
+    Then no licence is minted at completion, and one is minted when the payment succeeds
+
+  @unit
+  Scenario: A licence checkout that needed no payment mints nothing and warns
+    Given a licence checkout completed with nothing to pay
+    When the completion is handled
+    Then no licence is minted, and a warning names the checkout so it can be issued by hand
+
+  @unit
+  Scenario: A Stripe event that runs out of retries blocks only its own group
+    Given the registered Stripe event command
+    When an event's handling keeps failing until its retries run out
+    Then the event's job stays in its own blocked group for an operator, and is never dead-lettered

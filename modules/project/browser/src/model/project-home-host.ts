@@ -19,6 +19,8 @@ export type ProjectHomeProject = {
   firstMessage?: boolean | null;
   /** The project's kind (`application`, `aggregate`, ...), when the shell has read it. */
   kind?: string;
+  /** Whether it is a member's personal workspace, when the shell has read its team. */
+  isPersonal?: boolean;
 };
 
 /** The organization it sits in. */

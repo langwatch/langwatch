@@ -7,7 +7,7 @@ import { createTenantId, defineAggregate, definePipeline, EventSchema } from "@l
 import { MemoryEventing } from "@langwatch/eventing/testing";
 import { traceMediaOverMemory } from "@langwatch/stored-object-process/testing";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
   traceErasureFailureReason,
@@ -49,13 +49,30 @@ type TraceRemovalStores = {
 type TraceRemovalFaults = {
   storageErase: number;
   userPage: number;
+  /** Reads of a person's first page that find nothing, as a read missing the rows would. */
+  emptyFirstPage: number;
+  /** Traces the next read of a person's first page leaves out, from its start. */
+  missedOnFirstPage: number;
+  /** Per project: first-page reads that find nothing, and later-page reads that fail. */
+  emptyFirstPageIn: Record<string, number>;
+  laterPageIn: Record<string, number>;
+  /** Runs before each read of a person's first page, to change the store in between. */
+  beforeFirstPage?: ((input: { tenantId: string }) => Promise<void>) | undefined;
   owners: Partial<Record<PeerTraceErasureOwner, number>>;
 };
 
 export function traceRemovalHarness({ removals, requests, storage }: TraceRemovalStores) {
   const eventing = MemoryEventing.createStepped();
   const media = traceMediaOverMemory();
-  const faults: TraceRemovalFaults = { storageErase: 0, userPage: 0, owners: {} };
+  const faults: TraceRemovalFaults = {
+    storageErase: 0,
+    userPage: 0,
+    emptyFirstPage: 0,
+    missedOnFirstPage: 0,
+    emptyFirstPageIn: {},
+    laterPageIn: {},
+    owners: {},
+  };
   /** Trace's own deletes that went through, and the owners each marking asked. */
   const erasedByTrace: (readonly string[])[] = [];
   const askedOwners: PeerTraceErasureOwner[] = [];
@@ -84,12 +101,34 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
     removals: {
       findFirstSeen: (query) => removals.findFirstSeen(query),
       findTraceIdsByUserId: async (query) => {
+        const { tenantId } = query;
+        if (query.afterTraceId === "") await faults.beforeFirstPage?.({ tenantId });
+        if ((faults.laterPageIn[tenantId] ?? 0) > 0 && query.afterTraceId !== "") {
+          faults.laterPageIn[tenantId] = (faults.laterPageIn[tenantId] ?? 0) - 1;
+          throw new Error("ClickHouse refused the read");
+        }
+        if ((faults.emptyFirstPageIn[tenantId] ?? 0) > 0 && query.afterTraceId === "") {
+          faults.emptyFirstPageIn[tenantId] = (faults.emptyFirstPageIn[tenantId] ?? 0) - 1;
+          return [];
+        }
         if (faults.userPage > 0 && query.afterTraceId !== "") {
           faults.userPage -= 1;
           throw new Error("ClickHouse refused the read");
         }
-        return removals.findTraceIdsByUserId(query);
+        if (faults.emptyFirstPage > 0 && query.afterTraceId === "") {
+          faults.emptyFirstPage -= 1;
+          return [];
+        }
+        const page = await removals.findTraceIdsByUserId(query);
+        if (faults.missedOnFirstPage > 0 && query.afterTraceId === "") {
+          const missed = faults.missedOnFirstPage;
+          faults.missedOnFirstPage = 0;
+          return page.slice(missed);
+        }
+        return page;
       },
+      countTracesBetween: (query) => removals.countTracesBetween(query),
+      countMarkedBy: (query) => removals.countMarkedBy(query),
     },
     requests,
     commands,
@@ -105,8 +144,13 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
         job,
         recovery,
         marking,
-        // The email has a suite of its own over the real user and notification modules.
-        notifications: { notifyRequester: async () => {} },
+        // The emails have a suite of their own over the real user and notification modules.
+        notifications: { notifyRequester: async () => {}, notifyFailed: async () => {} },
+        alerts: { recordFailure: () => {} },
+        priorEvents: async ({ tenantId, aggregateId, accepts }) => {
+          const query = { tenantId, aggregateType: "trace_erasure", aggregateId };
+          return (await eventing.eventsOf(query)).filter((event) => accepts(event));
+        },
       }),
     ).commands,
   );
@@ -127,7 +171,7 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
       }
       faults.owners[owner] = failures - 1;
       const error = new Error(`${owner} refused the delete`);
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       await recordFact({
         type: TRACE_ERASURE_OWNER_FACTS[owner].failed,
         data: { ...base, traceIds, markedEventId, reason: traceErasureFailureReason(error) },

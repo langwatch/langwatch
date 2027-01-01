@@ -19,7 +19,6 @@ export {
   RUM_MAX_BODY_BYTES,
   RUM_MAX_SPANS,
   RUM_SERVICE_NAME,
-  RUM_SESSION_HEADER,
   RUM_TRACES_PATH,
 } from "./constants.ts";
 export type { NavigationSpanHandle, NavigationType } from "./navigation.ts";

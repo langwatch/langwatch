@@ -18,6 +18,7 @@ vi.mock("posthog-js", () => ({
   },
 }));
 
+import { maskedCapture } from "../telemetry/posthog-masking.ts";
 import { type PostHogPublicConfig, usePostHog } from "../telemetry/posthog.ts";
 
 let publicEnvData: PostHogPublicConfig | undefined = {
@@ -114,7 +115,7 @@ describe("usePostHog", () => {
         "test-key",
         expect.objectContaining({
           disable_session_recording: true,
-          session_recording: { recordCrossOriginIframes: true },
+          ...maskedCapture,
         }),
       );
     });

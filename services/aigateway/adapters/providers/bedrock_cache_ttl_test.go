@@ -212,7 +212,7 @@ func TestExtractResponsesUsage_CountsHourLongWrites(t *testing.T) {
 				CachedWriteTokens5m: 200, CachedWriteTokens1h: 600,
 			},
 		},
-	}})
+	}}, webSearchSteps{})
 	assert.Equal(t, 800, usage.CacheCreationTokens)
 	assert.Equal(t, 600, usage.CacheCreation1hTokens)
 }

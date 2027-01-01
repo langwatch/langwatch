@@ -1,16 +1,102 @@
 /**
- * What the evaluate API's guardrail mode answers when its evaluator could not run.
- * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
+ * What a guardrail answers when its evaluator gave no verdict.
+ * @see modules/evaluation/specs/pii-evaluator-on-model.feature
+ * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
+ * @see modules/evaluator/specs/retired-evaluators.feature
  */
-import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
+import {
+  AZURE_SAFETY_NOT_CONFIGURED_MESSAGE,
+  deriveEvaluatorResultCause,
+  type EvaluatorFailureCause,
+} from "@langwatch/evaluation-contract";
+import {
+  isExactCheckType,
+  LANGUAGE_DETECTION,
+  PII_DETECTION_EVALUATOR,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
 
-/** Privacy checks the API never passes unchecked: an unread PII text is not let through. */
-const FAIL_CLOSED_GUARDRAILS: ReadonlySet<string> = new Set([PII_DETECTION_EVALUATOR]);
+const NEVER_PASSES: ReadonlySet<EvaluatorFailureCause> = new Set([
+  "evaluator_busy",
+  "evaluator_cannot_run",
+]);
 
 /**
  * Whether a guardrail whose evaluator errored answers `passed: true`. Most do, so a judge outage
- * does not block the caller's traffic; PII detection answers false (ADR-213, v4).
+ * does not block traffic. One that ran out of time, found no free slot (ADR-282) or cannot run on
+ * this server (ADR-292) does not, nor do PII detection (ADR-213) and language detection (ADR-286).
  */
-export function guardrailPassesWhenUnrun({ evaluatorType }: { evaluatorType: string }): boolean {
-  return !FAIL_CLOSED_GUARDRAILS.has(evaluatorType);
+export function guardrailPassesWhenUnrun({
+  evaluatorType,
+  kind,
+  cause,
+}: {
+  evaluatorType: string;
+  /** Why the evaluator gave no verdict. */
+  kind: string;
+  cause: EvaluatorFailureCause;
+}): boolean {
+  if (kind === "evaluator_timeout" || NEVER_PASSES.has(cause)) return false;
+  return evaluatorType !== PII_DETECTION_EVALUATOR && evaluatorType !== LANGUAGE_DETECTION;
+}
+
+/** Why an OpenAI moderation check judges nothing where it had no key to run on (ADR-288). */
+export const OPENAI_MODERATION_NOT_SET_UP =
+  'Skipped: OpenAI Moderation was never set up here. Create an evaluator from the "Harmful content" template instead.';
+const NEVER_SET_UP: ReadonlySet<string> = new Set([
+  AZURE_SAFETY_NOT_CONFIGURED_MESSAGE,
+  OPENAI_MODERATION_NOT_SET_UP,
+]);
+
+/**
+ * Whether a guardrail whose evaluator skipped passes. PII detection skips only when unpaid or
+ * without a model, and a check never blocked where its service was not set up (ADR-288). Any
+ * other skip passes unless the call fails closed; language detection never does (ADR-286).
+ */
+export function guardrailPassesWhenSkipped({
+  evaluatorType,
+  details,
+  failsClosed,
+}: {
+  evaluatorType: string;
+  /** Why it skipped. */
+  details: string | null | undefined;
+  /** Whether the call passes only content its evaluator judged (ADR-282). */
+  failsClosed: boolean;
+}): boolean {
+  if (evaluatorType === PII_DETECTION_EVALUATOR || NEVER_SET_UP.has(details ?? "")) return true;
+  return !failsClosed && evaluatorType !== LANGUAGE_DETECTION;
+}
+
+/** Whether an exact check was stopped at its time limit: the same texts take as long again. */
+export function exactCheckTimedOut({
+  evaluatorType,
+  result,
+}: {
+  evaluatorType: string;
+  result: SingleEvaluationResult;
+}): boolean {
+  return (
+    isExactCheckType(evaluatorType) &&
+    result.status === "error" &&
+    deriveEvaluatorResultCause(result) === "evaluator_timeout"
+  );
+}
+
+/** Whether a run's code found no free slot, so the same call can pass later. */
+export function codeGotNoTurn(result: SingleEvaluationResult): boolean {
+  return result.status === "error" && deriveEvaluatorResultCause(result) === "evaluator_busy";
+}
+
+/** Whether an exact check threw because it found no room or no answer in time (ADR-287). */
+export function exactCheckGotNoAnswer({
+  evaluatorType,
+  error,
+}: {
+  evaluatorType: string;
+  error: unknown;
+}): boolean {
+  if (!isExactCheckType(evaluatorType) || !HandledError.isHandled(error)) return false;
+  return error.retryable === true || error.meta.timeoutMs !== undefined;
 }

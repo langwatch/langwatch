@@ -75,6 +75,8 @@ export interface MemoryOrganizationRow {
   /** An admin's acceptance of the PII Redaction Model's price; absent reads as not given. */
   piiRedactionModelAcceptedAt?: Instant | null;
   piiRedactionModelAcceptedByUserId?: string | null;
+  piiChecksPriceAcceptedAt?: Instant | null;
+  piiChecksPriceAcceptedByUserId?: string | null;
   /** The private route labels the organization was first seen with; absent reads as none. */
   privateClickHouseLabel?: string | null;
   privateS3Label?: string | null;

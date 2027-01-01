@@ -17,6 +17,7 @@ from langevals_core.tool_calls import (
     read_boolean,
     read_tool_call_arguments,
 )
+from langevals_langevals.dspy_judge import ask_judge, judge_lm
 from pydantic import BaseModel, Field
 import litellm
 from litellm.files.main import ModelResponse
@@ -148,11 +149,13 @@ class CustomLLMBooleanEvaluator(
                 reasoning: str = dspy.OutputField()
                 passed: bool = dspy.OutputField()
 
-            judge = dspy.Predict(LLMJudge.with_instructions(self.settings.prompt))
-            judge.set_lm(lm=dspy.LM(model=self.settings.model))
             # dspy path always uses plain text
             dspy_content = content if isinstance(content, str) else content_text
-            arguments = judge(content=dspy_content)
+            arguments = ask_judge(
+                LLMJudge.with_instructions(self.settings.prompt),
+                judge_lm(self.settings.model),
+                content=dspy_content,
+            )
 
         else:
             response = litellm.completion(

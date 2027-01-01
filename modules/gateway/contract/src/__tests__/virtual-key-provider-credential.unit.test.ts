@@ -113,4 +113,33 @@ describe("providerCredentialKeysFromInput", () => {
       }),
     ).toBe(false);
   });
+
+  /** @scenario An OpenAI address is an https URL without a user name or password */
+  it("takes an https OpenAI address, defaults to none, and refuses any other URL", () => {
+    expect(
+      map({ kind: "openai", api_key: "o", base_url: "https://eu.api.openai.com/v1" }),
+    ).toMatchObject({
+      provider: "openai",
+      baseUrl: "https://eu.api.openai.com/v1",
+      customKeys: { OPENAI_API_KEY: "o", OPENAI_BASE_URL: "https://eu.api.openai.com/v1" },
+    });
+    expect(map({ kind: "openai", api_key: "o" })).toMatchObject({
+      baseUrl: null,
+      customKeys: { OPENAI_API_KEY: "o" },
+    });
+    for (const base_url of [
+      "http://eu.api.openai.com/v1",
+      "https://alice:hunter2@eu.api.openai.com/v1",
+      "https://alice@eu.api.openai.com/v1",
+      "eu.api.openai.com",
+    ]) {
+      expect(
+        virtualKeyProviderCredentialInputSchema.validate({
+          kind: "openai",
+          api_key: "o",
+          base_url,
+        }),
+      ).toBe(false);
+    }
+  });
 });

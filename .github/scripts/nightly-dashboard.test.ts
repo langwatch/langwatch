@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { pickArtifact, type ArtifactRecord } from "./nightly-artifacts.ts";
-import { failedJobs, jobOutcomes, JOBS, renderNightlyDashboard } from "./nightly-dashboard.ts";
+import {
+  failedJobs,
+  jobOutcomes,
+  JOBS,
+  missingSection,
+  renderNightlyDashboard,
+} from "./nightly-dashboard.ts";
 import { renderEvaluators, renderUpgradeCell, upgradeLabFailure } from "./nightly-upgrade-lab.ts";
 
 const allPassed = Object.fromEntries(JOBS.map((job) => [job.id, { result: "success" }]));
@@ -27,6 +33,29 @@ void describe("given tonight's nightly jobs", () => {
       assert.match(body, /\| AI Gateway provider matrix \| \*\*failed\*\* \|/);
       assert.match(body, /## Hygiene and lint\n\nfine/);
       assert.equal(jobOutcomes({ needs: {} })[0]?.result, "not run");
+    });
+  });
+
+  void describe("when a job left no report", () => {
+    /** @scenario "A night without the flaky-test hunt says when it runs" */
+    void it("says Mondays for the hunt on another night, and missing for any other", () => {
+      const byId = (id: string) => {
+        const job = JOBS.find((item) => item.id === id);
+        assert.ok(job, id);
+        return job;
+      };
+      const hunt = byId("flaky-report");
+      assert.match(
+        missingSection({ job: hunt, schedule: "0 1 * * 0,2-6" }),
+        /Runs on Mondays; not tonight/,
+      );
+      // A hunt that Monday or a manual run started, then failed or was cancelled.
+      assert.match(missingSection({ job: hunt, schedule: "0 1 * * 1" }), /No report tonight/);
+      assert.match(missingSection({ job: hunt, schedule: "" }), /No report tonight/);
+      assert.match(
+        missingSection({ job: byId("hygiene-report"), schedule: "0 1 * * 0,2-6" }),
+        /No report tonight/,
+      );
     });
   });
 

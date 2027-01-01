@@ -5,6 +5,7 @@
  * @vitest-environment node
  */
 import {
+  INSTANT_EVAL_PRICING,
   instantEvalJudgeRoutePricingSchema,
   instantEvalJudgeRouteTableSchema,
   type InstantEvalJudgeRoutePricing,
@@ -20,6 +21,7 @@ import {
   syntheticRouteTable,
 } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
 import { HttpInstantEvalJudgeChannels } from "../../channels/http/http.instant-eval-judge.channels.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../../channels/memory/memory.instant-eval-provider-spend.channel.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
@@ -97,7 +99,10 @@ async function booted({
     ...(await HttpInstantEvalJudgeChannels.create({
       config,
       secrets,
-      bound: { spend: MemoryInstantEvalProviderSpendChannel.create() },
+      bound: {
+        spend: MemoryInstantEvalProviderSpendChannel.create(),
+        flags: MemoryInstantEvalHostedSwitchesChannel.create(),
+      },
     })),
     logger: logged,
   };
@@ -116,6 +121,24 @@ describe("InstantEvalJudgeModule.create with a configured route table", () => {
   /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("boots when every reachable backend has a price and a key", async () => {
     await expect(boot({})).resolves.toBeInstanceOf(InstantEvalJudgeModule);
+  });
+
+  /** @scenario "A route table takes an LLM primary with an escalation and a threshold" */
+  it("starts on an LLM primary that escalates under a threshold, and refuses an LLM pair", async () => {
+    const withEntry = (entry: Record<string, unknown>) => {
+      const base = syntheticRouteTable();
+      return {
+        ...base,
+        routes: { ...base.routes, search: { ...base.routes.search, short: { instant: entry } } },
+      };
+    };
+    const entry = { primary: "llm-a", escalateTo: "llm-b", threshold: 0.6 };
+    const table = instantEvalJudgeRouteTableSchema.parse(withEntry(entry));
+    expect(table.routes.search.short?.instant).toMatchObject(entry);
+    await expect(boot({ table })).resolves.toBeInstanceOf(InstantEvalJudgeModule);
+    expect(logged.error).not.toHaveBeenCalled();
+    const pair = withEntry({ primary: "decision-a", pairWith: "llm-a" });
+    expect(instantEvalJudgeRouteTableSchema.validate(pair)).toBe(false);
   });
 
   /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
@@ -189,14 +212,14 @@ describe("InstantEvalJudgeModule.create with a gated route table", () => {
     });
   });
 
-  /** @scenario "A judged query is held at the dearest rate a route can reach" */
-  it("holds a judged query at the dearest rate the gated routes reach", async () => {
+  /** @scenario "An unrouted judged query is held at the hosted classifier's rate where one answers it" */
+  it("holds an unrouted query at the classifier's rate, however dear the routes are", async () => {
     const dear = { usdPerMillionInputTokens: 7, usdPerMillionOutputTokens: 0 };
     const judge = await boot({
       table,
       pricing: { version: "test", backends: { ...GATED_PRICING.backends, "gate-a": dear } },
     });
-    expect((await judge.queryHoldPricing()).usdPerMillionInputTokens).toBe(7);
+    expect(await judge.queryHoldPricing()).toEqual(INSTANT_EVAL_PRICING);
   });
 });
 
@@ -225,6 +248,23 @@ describe("InstantEvalJudgeModule.create with a Gemini decisions backend", () => 
 
     await expect(channels.hostedDecisions?.classify(geminiDecisions)).resolves.toMatchObject({
       skippedReason: "classifier_not_configured",
+    });
+  });
+
+  /** @scenario "A System One backend is asked through the gateway's own route" */
+  it("starts without a gateway, with a System One step switched off", async () => {
+    const steps = [{ backend: "one-a", threshold: 0.3 }, { backend: "llm-a" }];
+    const table = syntheticRouteTable({
+      backends: { "one-a": { kind: "systemone", model: "azure/decision-model-a" } },
+      search: { instant: { steps } },
+    });
+    const pricing = { version: "test", backends: { ...FULL_PRICING.backends, "one-a": price } };
+
+    await expect(boot({ table, pricing })).resolves.toBeInstanceOf(InstantEvalJudgeModule);
+    expectSwitchedOff({
+      backend: "one-a",
+      problem: "route_needs_gateway",
+      words: "needs the gateway",
     });
   });
 
