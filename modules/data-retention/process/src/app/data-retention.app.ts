@@ -1,3 +1,4 @@
+import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import {
   dataRetentionConfig,
@@ -167,6 +168,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     entitlement: EntitlementApi,
     billing: BillingApi,
     featureFlags: FeatureFlagApi,
+    auditLog: AuditLogApi,
   };
   static readonly config = dataRetentionConfig;
 

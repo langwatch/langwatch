@@ -13,6 +13,7 @@ import {
   type InstantEvalJudgeReasoningEffort,
   type InstantEvalScenarioJudgeTool,
 } from "@langwatch/instant-eval-judge-contract";
+import { pickServedModelMetadata, servedModelIdOf } from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
 import {
@@ -112,9 +113,20 @@ export function instantEvalLlmToolCallBodyOf({
     max_output_tokens: cap,
     ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
     store: false,
+    ...(hasPaidCacheWrites(model) ? { prompt_cache_options: { mode: "explicit" } } : {}),
     tools: tools.map((tool) => ({ type: "function", ...tool, strict: false })),
     tool_choice: forcedTool ? { type: "function", name: forcedTool } : "required",
   };
+}
+
+/**
+ * Whether OpenAI charges this model more for a prompt it writes to its cache. Explicit mode keeps
+ * it from writing a judged text, which is sent once. Older models refuse the setting.
+ */
+function hasPaidCacheWrites(model: string): boolean {
+  const served = servedModelIdOf(model.includes("/") ? model : `openai/${model}`);
+  if (!served.startsWith("openai/")) return false;
+  return pickServedModelMetadata(served)?.pricing.inputCacheWritePerToken !== undefined;
 }
 
 const usageSchema = z
