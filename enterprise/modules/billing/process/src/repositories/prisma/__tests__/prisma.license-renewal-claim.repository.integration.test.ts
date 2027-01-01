@@ -11,7 +11,8 @@ import {
   PrismaConnectionService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
-import { Temporal, type Instant } from "@langwatch/time";
+import { raceOnOneRow } from "@langwatch/test-harness/row-lock-race";
+import { Temporal, toDate, type Instant } from "@langwatch/time";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { PrismaLicenseRenewalClaimRepository } from "../prisma.license-renewal-claim.repository.ts";
@@ -108,6 +109,64 @@ describe.skipIf(!DB_URL)("PrismaLicenseRenewalClaimRepository", () => {
         }),
       ).toBe(true);
     });
+
+    /** @scenario "Only one delivery takes over an abandoned renewal invoice" */
+    it("is taken over by one of several deliveries sent at once, round after round", async () => {
+      for (let round = 0; round < 15; round += 1) {
+        const invoiceId = `${run}_takeover_${round}`;
+        await claim(invoiceId, now);
+
+        const answers = await Promise.all(
+          Array.from({ length: 6 }, () => claim(invoiceId, later(LEASE_MS + 1))),
+        );
+
+        const [taken, ...others] = answers.filter((answer) => answer.outcome === "claimed");
+        expect(others).toEqual([]);
+        const row = await prisma.licenseRenewalClaim.findUnique({
+          where: { stripeInvoiceId: invoiceId },
+        });
+        expect(taken).toMatchObject({ token: row?.claimToken });
+      }
+    });
+
+    /** @scenario "A delivery that lost its renewal invoice records nothing on it" */
+    it.each(["issue", "deliver", "release"] as const)(
+      "refuses a stale holder's %s that waited on the takeover",
+      async (step) => {
+        const invoiceId = `${run}_stale_${step}`;
+        const token = tokenOf(await claim(invoiceId, now));
+        if (step === "release")
+          await claims.recordIssued({ stripeInvoiceId: invoiceId, token, issued });
+
+        const { second } = await raceOnOneRow<unknown>({
+          prisma,
+          table: "LicenseRenewalClaim",
+          first: (tx) =>
+            tx.licenseRenewalClaim.update({
+              where: { stripeInvoiceId: invoiceId },
+              data: { claimToken: "newer" },
+            }),
+          second: () => {
+            const held = { stripeInvoiceId: invoiceId, token };
+            if (step === "issue") return claims.recordIssued({ ...held, issued });
+            if (step === "deliver")
+              return claims.markDelivered({ ...held, licenseId: "lic-stale", deliveredAt: now });
+            return claims.release(held);
+          },
+        });
+
+        expect(second).toBe(step === "release" ? undefined : false);
+        const row = await prisma.licenseRenewalClaim.findUnique({
+          where: { stripeInvoiceId: invoiceId },
+        });
+        expect(row).toMatchObject({
+          claimToken: "newer",
+          deliveredAt: null,
+          licenseId: step === "release" ? "lic-1" : null,
+        });
+        expect(row?.claimedAt).toEqual(toDate(now));
+      },
+    );
 
     it("is claimed afresh after a release", async () => {
       const invoiceId = `${run}_released`;

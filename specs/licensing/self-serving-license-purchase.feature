@@ -70,6 +70,18 @@ Feature: Self-Serving License Purchase
     Then the renewal license minted on the first attempt is emailed on the retry
     And no second license is minted for the invoice
 
+  @integration
+  Scenario: Only one delivery takes over an abandoned renewal invoice
+    Given a renewal invoice whose delivery stopped halfway
+    When several deliveries of it arrive at the same moment
+    Then one takes the invoice over and the others are told it is in progress
+
+  @integration
+  Scenario: A delivery that lost its renewal invoice records nothing on it
+    Given a delivery whose renewal invoice was taken over by another
+    When the first records a license, marks it delivered or releases it
+    Then the invoice stays as the other delivery left it
+
   @unit
   Scenario: Renewal of a subscription not bought through the license payment link is untouched
     Given a subscription whose checkout session came through another payment link

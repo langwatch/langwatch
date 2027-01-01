@@ -89,6 +89,7 @@ export {
   type SerializationRetryDeps,
   withSerializationRetry,
 } from "./serializable-retry.ts";
+export { withRowLock } from "./row-lock.ts";
 export {
   reportQueryDuration,
   resetSlowQueryThrottle,

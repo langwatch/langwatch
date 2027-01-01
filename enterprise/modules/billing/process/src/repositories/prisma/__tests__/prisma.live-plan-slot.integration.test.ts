@@ -12,6 +12,7 @@ import {
   PrismaConnectionService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
+import { raceOnOneRow } from "@langwatch/test-harness/row-lock-race";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LivePlanSlotService } from "../../../services/live-plan-slot.service.ts";
@@ -26,9 +27,8 @@ describe.skipIf(!DB_URL)("billing's one-live-plan answer on Postgres", () => {
     logger: createLogger("langwatch:billing:test:live-plan-slot"),
   }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
   const prisma = connection.client;
-  const service = LivePlanSlotService.create({
-    subscriptions: PrismaBillingSubscriptionRepository.create(prisma),
-  });
+  const subscriptions = PrismaBillingSubscriptionRepository.create(prisma);
+  const service = LivePlanSlotService.create({ subscriptions });
   let organizationId = "";
 
   beforeAll(async () => {
@@ -88,5 +88,26 @@ describe.skipIf(!DB_URL)("billing's one-live-plan answer on Postgres", () => {
         ],
       }),
     ).resolves.toBeUndefined();
+  });
+
+  /** @scenario "A checkout paid while it is being cancelled keeps its plan" */
+  it("leaves a plan active that was activated while its cancellation waited", async () => {
+    const id = `${run}_paid`;
+    await prisma.subscription.create({
+      data: { id, organizationId, plan: "LAUNCH", status: "PENDING" },
+    });
+
+    const { second } = await raceOnOneRow<unknown>({
+      prisma,
+      table: "Subscription",
+      first: (tx) => tx.subscription.update({ where: { id }, data: { status: "ACTIVE" } }),
+      second: () => subscriptions.cancelPendingCheckout({ id }),
+    });
+
+    expect(second).toEqual([]);
+    await expect(prisma.subscription.findUnique({ where: { id } })).resolves.toMatchObject({
+      status: "ACTIVE",
+      endDate: null,
+    });
   });
 });
