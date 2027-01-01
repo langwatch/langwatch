@@ -14,6 +14,7 @@ import {
   skipTenantCheck,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { PROJECT_KIND } from "@langwatch/project-contract";
 import { ledgerTables, ledgerTablesDdl, type UpgradePostgres } from "@langwatch/upgrade";
 import { TenantStepStateRepository } from "@langwatch/upgrade/step/tenant-state";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -83,7 +84,7 @@ describe.skipIf(!DB_URL)("the finished records a new project opens again, on Pos
     );
     return rows[0]?.at;
   };
-  const project = (input: { agoMs: number; archived?: boolean }) => {
+  const project = (input: { agoMs: number; archived?: boolean; kind?: string }) => {
     const id = `${ns}-${randomUUID().slice(0, 8)}`;
     return prisma.project.create({
       data: {
@@ -96,6 +97,7 @@ describe.skipIf(!DB_URL)("the finished records a new project opens again, on Pos
         framework: "other",
         createdAt: new Date(Date.now() - input.agoMs),
         archivedAt: input.archived ? new Date() : null,
+        kind: input.kind ?? PROJECT_KIND.APPLICATION,
       },
     });
   };
@@ -139,16 +141,15 @@ describe.skipIf(!DB_URL)("the finished records a new project opens again, on Pos
 
   /** @scenario "An organization that finished before its first project is opened again" */
   it.each([
-    ["counts no project", { projects: 0, items: [], held: [] }, false],
-    ["counts no project, the project archived since", { projects: 0 }, true],
-    ["was stored before reports counted them", { items: [], held: [] }, false],
-    ["was stored without a report", null, false],
-  ])("opens a record of weeks ago that %s", async (_case, report, archived) => {
+    ["counts no project", { projects: 0, items: [], held: [] }],
+    ["was stored before reports counted them", { items: [], held: [] }],
+    ["was stored without a report", null],
+  ])("opens a record of weeks ago that %s", async (_case, report) => {
     await finished({ report, agoMs: 24 * DAY_MS });
     await expect(reopen()).resolves.toBe(0);
     await expect(isVisited()).resolves.toBe(false);
 
-    await project({ agoMs: 3 * DAY_MS, archived });
+    await project({ agoMs: 3 * DAY_MS });
 
     await expect(reopen()).resolves.toBe(1);
     await expect(recordOf()).resolves.toMatchObject({ status: "migrated", heldReason: "pending" });
@@ -180,6 +181,39 @@ describe.skipIf(!DB_URL)("the finished records a new project opens again, on Pos
     await expect(reopen()).resolves.toBe(0);
 
     await expect(updatedAt()).resolves.toBe(before);
+    await expect(recordOf()).resolves.toMatchObject({ status: "finalized" });
+  });
+
+  /** @scenario "An organization with only archived projects is never opened again" */
+  it.each([
+    ["counts no project", { projects: 0 }],
+    ["was stored before reports counted them", { held: [] }],
+  ])("leaves a record that %s, pass after pass", async (_case, report) => {
+    await finished({ report, agoMs: 7 * DAY_MS });
+    await project({ agoMs: DAY_MS, archived: true });
+    await project({ agoMs: DAY_MS, kind: PROJECT_KIND.INTERNAL_GOVERNANCE });
+    const before = await updatedAt();
+
+    await expect(reopen()).resolves.toBe(0);
+    await expect(reopen()).resolves.toBe(0);
+
+    await expect(updatedAt()).resolves.toBe(before);
+    await expect(isVisited()).resolves.toBe(false);
+  });
+
+  /** @scenario "A project archived after the move does not open its organization again" */
+  it.each([
+    ["it was moved", { projects: 1 }],
+    ["its record was opened, before the step ran", { projects: 0 }],
+  ])("leaves a record whose only project was archived after %s", async (_case, report) => {
+    await finished({ report: { held: [] }, agoMs: DAY_MS });
+    const { id } = await project({ agoMs: 5_000 });
+    await expect(reopen()).resolves.toBe(1);
+    await prisma.project.update({ where: { id }, data: { archivedAt: new Date() } });
+    await finished({ report, agoMs: 1_000 });
+
+    await expect(reopen()).resolves.toBe(0);
+    await expect(reopen()).resolves.toBe(0);
     await expect(recordOf()).resolves.toMatchObject({ status: "finalized" });
   });
 

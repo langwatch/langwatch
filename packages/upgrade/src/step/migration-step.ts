@@ -63,9 +63,9 @@ export const tenantMigrationStepDeclarationSchema = z.object({
   /** Reports `migrated` every pass by design; those tenants are in step, not held (SWB-F5). */
   migratedIsSteady: z.boolean().optional(),
   /**
-   * Organization steps only: one that finished without a project is opened again once it has one.
-   * Its report names how many `projects` it looked at; one stored without the number is opened
-   * again by a project created after it finished.
+   * Organization steps only: one that finished without a live project is opened again once it has
+   * one. Its report names how many `projects` it looked at, archived ones left out; one stored
+   * without the number is opened again by a project created after it finished.
    */
   reopensForNewProject: z.boolean().optional(),
   /** Starts no new page of tenants while more of its own jobs wait (Alex, 2026-10-12). */

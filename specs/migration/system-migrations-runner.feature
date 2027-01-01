@@ -113,14 +113,28 @@ Feature: Running system migrations across organizations
   # project it gets later can hold work those steps never saw, so a step that
   # declares reopensForNewProject is opened again for it. A record that says it
   # looked at a project is never opened again, and one that is not opened is
-  # not written.
+  # not written. Only projects the steps look at count: live ones, and not the
+  # internal governance project.
 
   @integration
   Scenario: An organization that finished before its first project is opened again
     Given "org_acme" finished a step that reopens for a new project weeks ago, with no project
     When it gets a project, and a pass runs
     Then its record is pending and it is visited
-    And an archived project counts as one
+
+  @integration
+  Scenario: An organization with only archived projects is never opened again
+    Given "org_acme" finished without a live project, its report counting none or stored before reports counted them
+    And it has only archived projects and the internal governance project, created after it finished
+    When two passes run
+    Then its record stays finished and is not written
+
+  @integration
+  Scenario: A project archived after the move does not open its organization again
+    Given "org_acme" was opened again for a project
+    And that project was archived after it was moved, or before the step ran
+    When two passes run
+    Then its record stays finished
 
   @integration
   Scenario: A pass between creating an organization and its first project does not finish it for good
@@ -138,7 +152,7 @@ Feature: Running system migrations across organizations
   Scenario: A record stored before reports counted projects is opened by a project created since
     Given "org_acme" finished on an earlier release, whose report does not count projects
     When a pass runs
-    Then it is opened only if a project was created after it finished, or in the minute before
+    Then it is opened only if a live project was created after it finished, or in the minute before
 
   @integration
   Scenario: Only finished records of the steps that ask for it are opened again

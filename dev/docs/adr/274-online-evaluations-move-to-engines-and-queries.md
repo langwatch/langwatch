@@ -189,7 +189,7 @@ every row the move writes, and so does this release with the editor flag turned 
      query in place (decision 7), which no later pass repairs once the organization is finalized.
    - An organization with no project has nothing to hold, so each step finishes for it. Its first
      project, or one created after a report that does not count projects yet, opens the step again
-     (`reopensForNewProject`). On Cloud, evaluations made with the flag off are then held, and moved
+     (`reopensForNewProject`). Only live projects count, the ones the steps list. On Cloud, evaluations made with the flag off are then held, and moved
      once it is on. A self-hosted server with the flag off moves only what exists at that pass.
    - The evaluator step waits in the same way. An older process runs a moved judge on its legacy
      fields (decision 4), but it leaves out the expected output of a BLEU or ROUGE check that

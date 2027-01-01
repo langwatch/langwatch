@@ -8,6 +8,8 @@ import {
   MONITOR_MOVED_QUERY,
   monitorMoveReportSchema,
 } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -189,7 +191,12 @@ describe("MonitorMoveService", () => {
       "%s finishes counting none, then holds its first project",
       async (step) => {
         const projectIds: string[] = [];
-        const { app } = await harness({ isSaas: true, editor: false, projectIds });
+        const projects = createApiFixture<ProjectApi>({
+          findOrganizationId: async () => ORGANIZATION,
+          listIdsByOrganization: async () => projectIds,
+          findLiveNonGovernanceIdsByOrganization: async () => projectIds,
+        });
+        const { app } = await harness({ isSaas: true, editor: false, projects });
 
         const before = await app[step]({ tenantId: ORGANIZATION });
         projectIds.push(PROJECT);

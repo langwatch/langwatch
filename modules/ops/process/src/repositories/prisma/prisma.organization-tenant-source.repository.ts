@@ -1,4 +1,5 @@
 import { skipTenantCheck } from "@langwatch/prisma-client";
+import { PROJECT_KIND } from "@langwatch/project-contract";
 import { TERMINAL_TENANT_STATUSES, type TenantSource } from "@langwatch/system-migrations";
 import { ledgerTables, type UpgradePostgres } from "@langwatch/upgrade";
 
@@ -73,9 +74,9 @@ export class PrismaOrganizationTenantSourceRepository implements OrganizationTen
   }
 
   /**
-   * One statement over the finished records of these steps: a record that names its projects reads
-   * no project row unless it had none, and is never opened twice. `updated_at` is when a record
-   * finished, as no pass writes a finished one; the minute covers a project created while it ran.
+   * Opens the finished records that looked at no project. Counts the projects the steps list
+   * (`ProjectApi.findLiveNonGovernanceIdsByOrganization`): any other would open a record on every
+   * pass. `updated_at` is when it finished; the minute covers a project created while it ran.
    */
   async reopenForNewProjects({
     migrationNames,
@@ -96,10 +97,12 @@ export class PrismaOrganizationTenantSourceRepository implements OrganizationTen
               FROM "Team" t
               JOIN "Project" p ON p."teamId" = t."id"
              WHERE t."organizationId" = s."tenant_id"
+               AND p."archivedAt" IS NULL
+               AND p."kind" <> $2
                AND (s."report"->>'projects' = '0'
                     OR p."createdAt" AT TIME ZONE 'UTC' > s."updated_at" - interval '1 minute'))
         RETURNING s."tenant_id"`,
-      [[...migrationNames]],
+      [[...migrationNames], PROJECT_KIND.INTERNAL_GOVERNANCE],
     );
     return rows.length;
   }

@@ -57,8 +57,8 @@ export async function harness(
     evaluators?: Readonly<Record<string, Record<string, unknown>>>;
     isSaas?: boolean;
     editor?: boolean;
-    /** The organization's projects, read on each run. */
-    projectIds?: string[];
+    /** The organization's projects; one unless said. */
+    projects?: ProjectApi;
     evaluatorApi?: (real: EvaluatorApi) => EvaluatorApi;
     repository?: (memory: MemoryMonitorRepository) => MonitorRepository;
     /** Whether a project may run the PII model, or a read that fails; available unless said. */
@@ -100,8 +100,9 @@ export async function harness(
     analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
     projects: createApiFixture<ProjectApi>({
       findOrganizationId: async () => ORGANIZATION,
-      listIdsByOrganization: async () => input.projectIds ?? [PROJECT],
+      listIdsByOrganization: async () => [PROJECT],
     }),
+    ...(input.projects ? { projects: input.projects } : {}),
   });
   const stored = async (id: string) => memory.findById({ id, projectId: PROJECT });
   const move = (dryRun = false) => app.moveToQueries({ organizationId: ORGANIZATION, dryRun });

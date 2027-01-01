@@ -64,8 +64,8 @@ export type EngineMoveTenantOutcome =
   | { status: "finalized"; report: EngineMoveTenantReport }
   | { status: "migrated"; heldReason?: "person" | "pending"; report: EngineMoveTenantReport };
 export type EngineMoveTenantReport = EvaluatorEngineMoveReport & {
-  /** How many projects the organization had; none, and its first project opens it again. */
-  projects: number;
+  /** How many live projects it had; none, and its first project opens it again. */
+  projects?: number;
   held: EngineMoveHeldProject[];
   aborted?: true;
 };
@@ -133,7 +133,8 @@ export class EvaluatorEngineMoveService {
     signal?: AbortSignal;
   }): Promise<EngineMoveTenantOutcome> {
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
-    const report: EngineMoveTenantReport = { projects: projectIds.length, items: [], held: [] };
+    const report: EngineMoveTenantReport = { items: [], held: [] };
+    report.projects = projectIds.length;
     for (const projectId of projectIds.toSorted()) {
       if (signal?.aborted) {
         return { status: "migrated", heldReason: "pending", report: { ...report, aborted: true } };

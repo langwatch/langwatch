@@ -22,7 +22,7 @@ type MonitorRetiredMoveDeps = Readonly<{
 }>;
 
 type RetiredMoveReport = {
-  /** How many projects the organization had; none, and its first project opens it again. */
+  /** How many live projects it had; none, and its first project opens it again. */
   projects: number;
   held: MonitorMoveReport["held"][number][];
   evaluators: EvaluatorEngineMoveItem[];
