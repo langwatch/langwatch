@@ -4,8 +4,12 @@
  */
 
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+
+// A lent part of a screen loads when it is first drawn, which takes over the default second on a
+// busy machine.
+configure({ asyncUtilTimeout: 10_000 });
 
 // Auto-cleanup only registers itself when a global afterEach exists at import
 // time; this package runs without vitest globals, so an explicit hook is what

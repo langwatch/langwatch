@@ -172,7 +172,7 @@ describe("given LangWatch Judge cannot answer", () => {
     store.hostedReleased = hostedReleased;
     await openNew({ judgeRouted: true, langWatchJudgeOn });
     await user().click(screen.getByTestId("engine-llm_judge"));
-    expect(await screen.findByTestId("llm-model")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("llm-model")).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: JUDGE })).toBeNull();
   });
 
@@ -212,7 +212,7 @@ describe("given LangWatch Evals cannot answer", () => {
     store.hostedReleased = hostedReleased;
     await openNew({ judgeRouted });
     await user().click(screen.getByTestId("engine-llm_judge"));
-    expect(await screen.findByTestId("llm-model")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("llm-model")).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: EVALS })).toBeNull();
   });
 
