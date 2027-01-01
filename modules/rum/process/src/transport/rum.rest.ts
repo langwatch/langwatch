@@ -9,11 +9,7 @@ import {
   defineRestRouter,
   MANAGEMENT_API_VERSION,
 } from "@langwatch/api/rest";
-import {
-  RUM_MAX_BODY_BYTES,
-  RUM_SESSION_HEADER,
-  RUM_TRACES_PATH,
-} from "@langwatch/react-rum/constants";
+import { RUM_MAX_BODY_BYTES, RUM_TRACES_PATH } from "@langwatch/react-rum/constants";
 import { RumApi, RumPayloadTooLargeError, rumReportHeadersSchema } from "@langwatch/rum-contract";
 
 const ACCEPTED =
@@ -51,7 +47,9 @@ export const rumRest = defineRestRouter(RumApi)
   .handle(async ({ app, raw, response }, headers, callerAddress) => {
     await app.ingestBrowserTraces({
       body: raw,
-      session: headers[RUM_SESSION_HEADER],
+      origin: headers.origin,
+      referer: headers.referer,
+      fetchSite: headers["sec-fetch-site"],
       callerAddress,
     });
     return response.write({ status: 202, mediaType: "application/json", body: null });

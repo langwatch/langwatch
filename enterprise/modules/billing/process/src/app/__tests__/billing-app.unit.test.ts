@@ -1,5 +1,5 @@
 import type { ContractTerms, LicensingApi } from "@langwatch/enterprise-licensing-contract";
-import type { EventingCommandSender } from "@langwatch/eventing";
+import type { Command, EventingCommandSender } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -23,6 +23,10 @@ import type {
   RecordBillingAuditCommandData,
   RecordCreditsPurchasedCommandData,
 } from "../../eventing/billing-lifecycle.events.ts";
+import {
+  ProcessStripeEventCommandHandler,
+  type ProcessStripeEventCommandData,
+} from "../../eventing/stripe-webhook.pipeline.ts";
 import { MemoryBillingOrganizationRepository } from "../../repositories/memory/memory.billing-account-facts.repository.ts";
 import { MemoryBillingRepositories } from "../../repositories/memory/memory.billing.repositories.ts";
 import { MemoryBillingStore } from "../../repositories/memory/memory.billing.store.ts";
@@ -130,7 +134,10 @@ function lifecycleRecording() {
 /** Billing's Stripe as memory twins; the SDK client refuses any call by name. */
 function stripeTwins({ webhookSecret }: { webhookSecret: string | undefined }) {
   const channels = {
-    webhooks: MemoryStripeWebhooksChannel.create({ signingSecret: webhookSecret }),
+    webhooks: MemoryStripeWebhooksChannel.create({
+      signingSecret: webhookSecret,
+      secretKey: "sk_test_memory",
+    }),
     customers: MemoryStripeCustomersChannel.create(),
     subscriptions: MemoryStripeSubscriptionsChannel.create(),
     invoices: MemoryStripeInvoicesChannel.create(),
@@ -224,7 +231,29 @@ function billingApp({
       },
     },
   });
-  return { app, asked: registry.asked, audited, creditsPurchased, repositories, stripe, store };
+  // The worker's queue, run inline: each queued event goes through the pipeline's command.
+  const queued: string[] = [];
+  const processing = ProcessStripeEventCommandHandler.create({
+    process: (event) => app.processStripeEvent({ event }),
+  });
+  app.connectStripeEventHandOff(
+    createApiFixture<EventingCommandSender<ProcessStripeEventCommandData>>({
+      send: async (data) => {
+        queued.push(data.stripeEventId);
+        await processing.handle(createApiFixture<Command<ProcessStripeEventCommandData>>({ data }));
+      },
+    }),
+  );
+  return {
+    app,
+    asked: registry.asked,
+    audited,
+    creditsPurchased,
+    repositories,
+    stripe,
+    store,
+    queued,
+  };
 }
 
 const renewal = (commitUsdCents: number) => ({
@@ -313,7 +342,7 @@ describe("the installed billing application", () => {
 
     /** @scenario "A deployment that bills composes the real subscription services" */
     it("answers renewals, seat changes and a signed delivery from the composed services", async () => {
-      const { app, stripe } = billingApp({
+      const { app, stripe, queued } = billingApp({
         isSaas: true,
         withStripe: true,
         webhookSecret: "whsec_fixture",
@@ -322,6 +351,8 @@ describe("the installed billing application", () => {
       const payload = JSON.stringify({
         id: "evt_2",
         object: "event",
+        livemode: false,
+        created: 1,
         type: "account.application.deauthorized",
         data: { object: { id: "ca_1", object: "application" } },
       });
@@ -337,6 +368,7 @@ describe("the installed billing application", () => {
       await expect(
         app.receiveStripeWebhook({ rawBody: new TextEncoder().encode(payload), signature }),
       ).resolves.toEqual({ received: true });
+      expect(queued).toEqual(["evt_2"]);
       expect(stripe?.channels.connectedInvoicing.raised).toEqual([]);
     });
 
@@ -462,6 +494,8 @@ describe("the Stripe callback BillingModule answers", () => {
   const payload = JSON.stringify({
     id: "evt_1",
     object: "event",
+    livemode: false,
+    created: 1,
     type: "account.application.deauthorized",
     data: { object: { id: "ca_1", object: "application" } },
   });
@@ -807,6 +841,8 @@ describe("given prepaid credits on LangWatch Cloud", () => {
     const payload = JSON.stringify({
       id: "evt_credits",
       object: "event",
+      livemode: false,
+      created: 1,
       type: "checkout.session.completed",
       data: {
         object: {

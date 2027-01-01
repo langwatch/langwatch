@@ -212,6 +212,13 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
     And a child span a replay hands the fold counts nothing
 
   @unit
+  Scenario: A feedback event is not counted as a trace
+    Given a trace's root span, and feedback on it, which trace stores as a span without a parent
+    When trace appends them
+    Then only the root span is staged on the trace-day spans fold
+    And a feedback span a replay hands the fold counts nothing
+
+  @unit
   Scenario: Sample and Langy traces are not counted
     Given root spans whose langwatch.origin, on the span or else its resource, is sample or langy
     When trace appends them

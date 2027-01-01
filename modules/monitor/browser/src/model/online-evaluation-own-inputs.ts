@@ -3,21 +3,29 @@
  * judge's input from the evaluation's own mappings, or its evaluator's defaults (ADR-274). Pure.
  * @see modules/monitor/specs/online-evaluation-editor-moved.feature
  */
-import { effectiveEvaluatorMappings, type MappingState } from "@langwatch/dataset-contract";
 import {
-  AVAILABLE_EVALUATORS,
+  effectiveEvaluatorMappings,
+  hasMappingEntries,
+  type MappingState,
+} from "@langwatch/dataset-contract";
+import {
+  findEvaluatorDefinitions,
   isLlmJudgeEvaluator,
+  judgeTextOf,
+  optionalPromptVariablesOf,
   promptVariablesOf,
 } from "@langwatch/evaluator-contract";
-
-import type { EditOrigin } from "./online-evaluation-edit.ts";
 import {
+  exactCheckReadsOf,
+  isExactCheck,
+  type JudgeDraft,
   judgePromptText,
   judgeRunOf,
   judgeWriteOf,
-  type JudgeDraft,
-} from "./online-evaluation-judge.ts";
-import { savedRunTypeOf } from "./online-evaluation-saved-evaluator.ts";
+  savedRunTypeOf,
+} from "@langwatch/monitor-contract/draft";
+
+import type { EditOrigin } from "./online-evaluation-edit.ts";
 
 export type OwnInputs = Readonly<{
   evaluatorType: string;
@@ -25,6 +33,8 @@ export type OwnInputs = Readonly<{
   mappings: MappingState | null;
   /** The judge's settings that size how much of a trace it reads: its model and max_tokens. */
   settings: Readonly<Record<string, unknown>>;
+  /** The saved evaluator, while its judge asks the question the upgrade wrote. */
+  movedEvaluatorId?: string | undefined;
   /** The fields the judge reads and where each comes from, in words. */
   reads: readonly Readonly<{ field: string; source: string }>[];
   /** The names the judge can use: a saved code evaluator's own inputs, else the fields. */
@@ -53,19 +63,27 @@ export function ownInputsOf({
 }): OwnInputs | undefined {
   if (!origin?.hasOwnInputs || isBatch || hasQueryVariables) return undefined;
   if (judge.engine === "query" || judge.engine === "topics") return undefined;
-  const { evaluatorType, settings } = evaluatorOf({ origin, judge });
+  const { evaluatorType, settings, question } = evaluatorOf({ origin, judge });
+  const isAsMoved =
+    origin.monitor.asksMovedQuestion === true &&
+    question === evaluatorOf({ origin, judge: origin.judge }).question;
   const mappings = (origin.monitor.mappings ?? null) as MappingState | null;
-  const reads = readsOf({ evaluatorType, mappings, level });
+  const reads = readsOf({ evaluatorType, mappings, level, isAsMoved });
   if (reads.length === 0) return undefined;
   const isSavedCode = judge.engine === "code" && codeInputs.length > 0;
   const variables = isSavedCode ? codeInputs : reads.map(({ field }) => field);
   const shown = isSavedCode ? reads.filter(({ field }) => codeInputs.includes(field)) : reads;
-  return { evaluatorType, mappings, settings, reads: shown, variables };
+  // The prompt goes along only here: it says which judge reads the plain input.
+  const moved = isAsMoved
+    ? { movedEvaluatorId: origin.evaluatorId, settings: { ...settings, prompt: question } }
+    : {};
+  return { evaluatorType, mappings, settings, reads: shown, variables, ...moved };
 }
 
 /**
  * The own inputs a run may leave out, as a backtest does for a field the dataset has no column
- * for: all but the ones the judge's prompt names. Code is called with every input it declares.
+ * for: all but the ones the judge's prompt or check cannot do without. Code is called
+ * with every input it declares.
  */
 export function optionalInputsOf({
   ownInputs,
@@ -76,9 +94,21 @@ export function optionalInputsOf({
 }): string[] {
   const judge = judgeRunOf(draft);
   if (!ownInputs || judge.engine === "code") return [];
+  const { named, optional } = namedInputsOf(judge);
+  return ownInputs.variables.filter((name) => !named.includes(name) || optional.includes(name));
+}
+
+/** The inputs a judge names, in its prompt or in the check it runs, and those a prompt can miss. */
+function namedInputsOf(judge: JudgeDraft): {
+  named: readonly string[];
+  optional: readonly string[];
+} {
+  if (isExactCheck(judge.engine)) {
+    return { named: exactCheckReadsOf({ check: judge.engine, checks: judge.exact }), optional: [] };
+  }
   const isPrompted = judge.engine === "llm_judge" || judge.engine === "decision";
-  const named = isPrompted ? promptVariablesOf(judgePromptText(judge)) : [];
-  return ownInputs.variables.filter((name) => !named.includes(name));
+  const prompt = isPrompted ? judgePromptText(judge) : "";
+  return { named: promptVariablesOf(prompt), optional: optionalPromptVariablesOf(prompt) };
 }
 
 /** Each mapped field the evaluator takes, over the mappings a run of it would use. */
@@ -86,21 +116,26 @@ function readsOf({
   evaluatorType,
   mappings,
   level,
+  isAsMoved,
 }: {
   evaluatorType: string;
   mappings: MappingState | null;
   level: "trace" | "conversation";
+  /** A judge the upgrade wrote reads the plain input, as its check did. */
+  isAsMoved: boolean;
 }): OwnInputs["reads"] {
-  const evaluator = AVAILABLE_EVALUATORS[evaluatorType];
+  const [evaluator] = findEvaluatorDefinitions(evaluatorType);
   const effective = effectiveEvaluatorMappings({
     mappings,
     level: level === "conversation" ? "thread" : "trace",
     isBuiltIn: evaluator !== undefined,
-    readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
+    readsWholeTrace: isLlmJudgeEvaluator(evaluatorType) && !isAsMoved,
   });
+  // A judge's prompt reads every field its saved mapping fills, such as a conversation.
+  const readsAnyMapped = isLlmJudgeEvaluator(evaluatorType) && hasMappingEntries(mappings);
   const known = evaluator && [...evaluator.requiredFields, ...evaluator.optionalFields];
   return Object.entries(effective.mapping).flatMap(([field, mapping]) =>
-    !mapping.source || (known && !known.includes(field))
+    !mapping.source || (!readsAnyMapped && known && !known.includes(field))
       ? []
       : [{ field, source: sourceWordsOf(mapping) }],
   );
@@ -113,16 +148,19 @@ function evaluatorOf({
 }: {
   origin: EditOrigin;
   judge: JudgeDraft;
-}): Pick<OwnInputs, "evaluatorType" | "settings"> {
+}): Pick<OwnInputs, "evaluatorType" | "settings"> & { question: string } {
   const { base, evaluatorId, monitor } = origin;
   const write = judgeWriteOf({ judge, variables: [], base, evaluatorId });
   const settings = readSizeOf(write.settings);
-  if (judge.engine !== "specialised") return { evaluatorType: write.evaluatorType, settings };
+  const question = judgeTextOf(write.settings);
+  if (judge.engine !== "specialised") {
+    return { evaluatorType: write.evaluatorType, settings, question };
+  }
   const { saved } = judge;
   const configured = saved?.type === "evaluator" ? write.config.evaluatorType : undefined;
-  if (typeof configured === "string") return { evaluatorType: configured, settings };
+  if (typeof configured === "string") return { evaluatorType: configured, settings, question };
   const isOwn = !saved || saved.id === evaluatorId;
-  return { evaluatorType: isOwn ? monitor.checkType : savedRunTypeOf(saved), settings };
+  return { evaluatorType: isOwn ? monitor.checkType : savedRunTypeOf(saved), settings, question };
 }
 
 /** Only these two: the prompt changes with every key press and sizes nothing. */

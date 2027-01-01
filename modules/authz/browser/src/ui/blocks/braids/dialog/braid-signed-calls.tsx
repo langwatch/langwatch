@@ -60,7 +60,7 @@ function SigningLine({
           `Create a key under Signing keys in ${readerName}'s Braids settings.`
         )}
         {" · "}
-        <Link href={`${BRAIDS_GUIDE_HREF}#signing`} isExternal>
+        <Link href={`${BRAIDS_GUIDE_HREF}#signed-calls`} isExternal>
           How signing works
         </Link>
       </Alert.Title>

@@ -11,6 +11,9 @@ const tips: Record<string, readonly string[]> = {
   langy_conversation_id_unadoptable: [
     "Retry with a different conversation id, or omit `conversationId` to let the server generate one",
   ],
+  langy_conversation_visibility_mismatch: [
+    "Private words never go into a team conversation; start a new private conversation and send them there",
+  ],
   langy_agent_not_configured: [
     "Self-hosted: enable the Langy agent in your deployment, then reload",
     "Local development: run `haven up +langy` and reload the api",
@@ -109,6 +112,9 @@ const tips: Record<string, readonly string[]> = {
   ],
   langy_ui_run_conversation: [
     "This conversation is a run's and only reads; answer in text, and do not call `langwatch ui`",
+  ],
+  langy_ui_member_denied: [
+    "The member who sent this message may not do this in the project; tell them which permission is missing, and do not try another way",
   ],
   langy_ui_action_unknown: [
     "Run `langwatch ui actions` to list the actions the current page accepts",

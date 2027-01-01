@@ -37,6 +37,8 @@ import {
   type LangyTurnOutcomeCount,
   type LangyTurnOutcomeCounts,
 } from "@langwatch/langy-contract";
+import type { LogApi } from "@langwatch/log-contract";
+import type { MetricApi } from "@langwatch/metric-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type {
@@ -59,11 +61,7 @@ import type {
 } from "@langwatch/staff-access-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { type Instant, Temporal, toDate } from "@langwatch/time";
-import type {
-  TraceApi,
-  TraceErasureRepeatAnswer,
-  TraceErasureRepeatInput,
-} from "@langwatch/trace-contract";
+import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
@@ -75,8 +73,14 @@ import type { StaffAccessRequestSenders } from "../../../services/staff-access-r
 import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
+import { erasureAnswers, erasurePeer } from "./staff-access-erasure-peers.ts";
 import { experimentPeer, experimentPeerState } from "./staff-access-experiment-peers.ts";
-import { modelPeers } from "./staff-access-model-peers.ts";
+import {
+  modelPeers,
+  modelRunPeers,
+  modelRunState,
+  monitorPromptConditionsAfter,
+} from "./staff-access-model-peers.ts";
 import { type OperatorGrantReads, operatorGrants } from "./staff-access-operator-grants.ts";
 import {
   platformPeers,
@@ -85,6 +89,12 @@ import {
 } from "./staff-access-platform-peers.ts";
 import { privacyPeer, privacyPeerState } from "./staff-access-privacy-peers.ts";
 import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
+import { storedErrorPeer, storedErrorPeerState } from "./staff-access-stored-error-peers.ts";
+import {
+  projectIdPagePeer,
+  storedRetentionPeer,
+  storedRetentionPeerState,
+} from "./staff-access-stored-retention-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
 import { topicPeer, topicPeerState } from "./staff-access-topic-peers.ts";
 
@@ -211,7 +221,11 @@ export function staffAccessWorld({
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
     experiments: experimentPeerState(),
+    storedErrors: storedErrorPeerState(),
+    storedRetention: storedRetentionPeerState(),
     topics: topicPeerState(),
+    /** What models.shutdown_projects read, and which projects are quiet. */
+    modelRuns: modelRunState(),
     providers: providerPeerState(),
     /** The suspension store is down: a whole run fails, as no person's refusal would. */
     suspendRefused: false,
@@ -235,11 +249,7 @@ export function staffAccessWorld({
       discoveries: [] as Parameters<OpsApi["discoverAggregates"]>[0][],
       starts: [] as (Parameters<OpsApi["startReplay"]>[0] & { auditRowsBefore: number })[],
     },
-    /** What trace answers about each organization's finished erasures, and every ask it got. */
-    erasures: {
-      left: new Map<string, TraceErasureRepeatAnswer>(),
-      asks: [] as (TraceErasureRepeatInput & { auditRowsBefore: number })[],
-    },
+    erasures: erasureAnswers(),
   };
 
   const billingPeer = leaseBilling({ billing, lease: state.lease, platform: state.platform });
@@ -419,7 +429,11 @@ export function staffAccessWorld({
     findById: copy.projects.findById as never,
     createInOrganization: copy.projects.createInOrganization as never,
     listIdsByOrganization: async ({ organizationId }) => [`${organizationId}_project`],
+    findLiveNonGovernanceIdsByOrganization: async ({ organizationId }) => [
+      `${organizationId}_project`,
+    ],
     ...platformPeers.projectNames(state.platform),
+    ...projectIdPagePeer(state.storedRetention),
     ...(pageProjects ? pageProjectPeers(pageProjects) : {}),
   });
 
@@ -528,7 +542,7 @@ export function staffAccessWorld({
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),
-      dataRetention: platformPeers.dataRetention(),
+      dataRetention: platformPeers.dataRetention(storedRetentionPeer(state.storedRetention)),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (key, target) => flagReadOf({ state, key, target }),
         findEnabledFlagsForOrganization: async () => ["release_trace_media_extraction"],
@@ -572,6 +586,7 @@ export function staffAccessWorld({
         ...activityPeers.gateway(state.activityAsks),
         ...providerPeers.gateway(state.providers),
         ...platformPeers.piiLedger(state.platform),
+        findAttachedGuardrails: modelRunPeers.guardrails,
       }),
       modelProviders: createApiFixture<ModelProviderApi>({
         ...providerPeers.modelProviders(state.providers),
@@ -584,29 +599,8 @@ export function staffAccessWorld({
       }),
       traces: createApiFixture<TraceApi>({
         countUsage: async () => ({ traces: 42, spans: 300 }),
-        repeatErasures: async (input) => {
-          state.erasures.asks.push({ ...input, auditRowsBefore: state.audit.length });
-          return (
-            state.erasures.left.get(input.organizationId) ?? {
-              checkedTraces: 0,
-              projects: [],
-              requests: [],
-              nextCursor: null,
-            }
-          );
-        },
-        countIngestionByProject: async ({ projectIds }) => {
-          // The trace store refuses a read over projects of more than one organization.
-          if (new Set(projectIds.map((id) => id.split("_project")[0])).size > 1) {
-            throw new Error("a trace count spans organizations");
-          }
-          return projectIds.map((projectId) => ({
-            projectId,
-            traces: 42,
-            lastTraceAt: Date.parse("2026-11-02T09:30:00Z"),
-            planLimitRefusals: 3,
-          }));
-        },
+        ...erasurePeer({ erasures: state.erasures, audit: state.audit }),
+        countIngestionByProject: modelRunPeers.ingestion(state.modelRuns),
         findTracePresence: async ({ projectId, traceId }) =>
           traceId === "trace_stored"
             ? [
@@ -620,7 +614,10 @@ export function staffAccessWorld({
               ]
             : [],
         ...platformPeers.traceStarts(state.platform),
+        ...platformPeers.storedSpans(state.platform),
       }),
+      logs: createApiFixture<LogApi>(platformPeers.storedLogs(state.platform)),
+      metrics: createApiFixture<MetricApi>(platformPeers.storedMetrics(state.platform)),
       entitlements: createApiFixture<EntitlementApi>({
         getActivePlan: async ({ organizationId }) => peoplePlan({ organizationId }) as never,
         getUsageLimits: async () => ({
@@ -643,32 +640,49 @@ export function staffAccessWorld({
             errorsByCode: [{ code: "provider_rate_limited", count: 4 }],
             lastErrorAt: Date.parse("2026-11-02T08:00:00Z"),
           })),
+        findLastEvaluations: modelRunPeers.lastEvaluations(state.modelRuns),
         ...platformPeers.evaluatorUsage(state.platform),
         ...platformPeers.typeRuns(state.platform),
         ...platformPeers.versionCoverage(state.platform),
+        ...storedErrorPeer({ state: state.storedErrors, kind: "evaluation" }),
       }),
       automations: createApiFixture<AutomationApi>(platformPeers.automations(state.platform)),
       digest: digestStandIn({ calls: state.digestTests, audit: state.audit }),
       dataPrivacy: createApiFixture<DataPrivacyApi>({
         ...platformPeers.piiOutcomes(state.platform),
+        ...platformPeers.contentDrops(state.platform),
         ...privacyPeer({ state: state.privacy, audit: state.audit }),
       }),
       instantEvals: activityPeers.instantEvals(state.activityAsks),
-      scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
-      experiments: experimentPeer(state.experiments),
+      scenarios: activityPeers.scenarios({
+        asks: state.activityAsks,
+        ranIn: [ACME.id],
+        storedErrors: storedErrorPeer({ state: state.storedErrors, kind: "scenario" }),
+      }),
+      experiments: experimentPeer(
+        state.experiments,
+        storedErrorPeer({ state: state.storedErrors, kind: "experiment" }),
+      ),
       topics: topicPeer(state.topics),
       billing: billingPeer,
       evaluators: copy.evaluators,
       monitors: createApiFixture<MonitorApi>({
         getAllByIds: (input) => platformMonitors.getAllByIds(input),
         countByOwnModel: modelPeers.monitors,
+        findEnabledOnModels: modelRunPeers.monitors(state.modelRuns),
+        findPromptConditions: monitorPromptConditionsAfter,
         list: async (input) =>
           (state.platform.typeMonitors[input.projectId] as never) ?? copy.monitors.list(input),
         create: (input) => copy.monitors.create(input),
         findUnreadableQuerySettings: (input) => copy.monitors.findUnreadableQuerySettings(input),
       }),
       prompts: copy.prompts,
-      workflows: createApiFixture<WorkflowApi>({ countByModel: modelPeers.workflows }),
+      workflows: createApiFixture<WorkflowApi>({
+        countByModel: async (input) => {
+          state.modelRuns.workflowAsks.push(input);
+          return modelPeers.workflows(input);
+        },
+      }),
       datasets: copy.datasets,
       accountSuspensions: createApiFixture<AccountSuspensionApi>({
         previewSuspension: async (input) => (await accountSuspensions()).previewSuspension(input),

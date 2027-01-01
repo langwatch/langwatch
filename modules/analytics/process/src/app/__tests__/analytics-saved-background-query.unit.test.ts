@@ -60,14 +60,15 @@ function restricting(...categories: readonly ContentCategory[]): ResolvedDataPri
 }
 
 /** The app as production composes it, over one project with this data-privacy policy. */
-function appUnder(policy: ResolvedDataPrivacy) {
+function appUnder(policy: ResolvedDataPrivacy | (() => Promise<ResolvedDataPrivacy>)) {
+  const getResolvedForProject = typeof policy === "function" ? policy : async () => policy;
   return AnalyticsModule.create({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       authz: authzGranting({
         grants: ({ permission }) => builtinRoleGrants({ role: "member", permission }),
       }).authz,
-      dataPrivacy: createApiFixture<DataPrivacyApi>({ getResolvedForProject: async () => policy }),
+      dataPrivacy: createApiFixture<DataPrivacyApi>({ getResolvedForProject }),
       projects: createApiFixture<ProjectApi>(),
       plans: createApiFixture<EntitlementApi>(),
       traces: createApiFixture<TraceApi>(),
@@ -202,5 +203,46 @@ describe("given a project that restricts input or output as well as tool calls",
     const protections = await app.resolveSavedBackgroundQueryProtections({ projectId: PROJECT_ID });
 
     expect(await run({ protections, sql })).toEqual({ executed: false, missing: [category] });
+  });
+});
+
+describe("given a statement LangWatch wrote, in a project that restricts what it reads", () => {
+  const TOPIC_STATEMENT = "SELECT TraceId, CapturedInput AS input FROM traces";
+  const policies = {
+    "a rule on input": async () => restricting("input"),
+    "rules on input, output and tool calls": async () => restricting("input", "output", "tools"),
+    "a policy that cannot be read": async () => {
+      throw new Error("the policy store is away");
+    },
+  };
+
+  /** @scenario "A statement LangWatch wrote itself is described whatever the privacy rules say" */
+  it.each(Object.entries(policies))("accepts it as its own under %s", async (_case, policy) => {
+    const app = await appUnder(policy);
+    const statement = { projectId: PROJECT_ID, sql: TOPIC_STATEMENT };
+
+    const own = await app.describeLangWatchQLStatement({ ...statement, isSystemStatement: true });
+    const saved = await app.describeLangWatchQLStatement(statement);
+
+    expect(own).toMatchObject({ valid: true });
+    expect(saved).toMatchObject({ valid: false, issues: [{ missingGates: ["input"] }] });
+  });
+
+  /** @scenario "A statement LangWatch wrote itself is described whatever the privacy rules say" */
+  it("reads every content category as the system, and leaves a person's own view as it was", async () => {
+    const app = await appUnder(async () => restricting("input", "output", "tools"));
+
+    const system = await app.resolveSystemStatementProtections({ projectId: PROJECT_ID });
+    const member = await app.resolveProtections({ projectId: PROJECT_ID, userId: "user-1" });
+
+    expect(system).toMatchObject({
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      contentCategories: { tools: { canSee: true } },
+    });
+    expect(await run({ protections: member, sql: TOPIC_STATEMENT })).toEqual({
+      executed: false,
+      missing: ["input"],
+    });
   });
 });

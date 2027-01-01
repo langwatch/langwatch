@@ -64,21 +64,21 @@ export const MODEL_PROVIDER_FIELD_METADATA: Record<
     AZURE_OPENAI_ENDPOINT: {
       label: "Endpoint",
       description:
-        "Your Azure OpenAI resource endpoint URL (e.g., https://your-resource.openai.azure.com)",
+        "Your Azure OpenAI resource (e.g., https://your-resource.openai.azure.com), or the address of a gateway, a proxy or a deployment",
     },
     AZURE_OPENAI_API_VERSION: {
       label: "API Version",
       description:
-        "Optional: used when calling your Azure OpenAI resource directly. It is ignored when your traffic routes through the LangWatch AI Gateway, which sets its own version.",
+        "Optional: sent when the endpoint is a gateway, a proxy or a full deployment address. A plain Azure OpenAI resource does not need it.",
     },
     AZURE_API_GATEWAY_BASE_URL: {
       label: "Base URL",
-      description: "Optional: Base URL for Azure API Management gateway if routing through APIM",
+      description: "The base URL of your Azure API Management gateway",
     },
     AZURE_API_GATEWAY_VERSION: {
       label: "Version",
       description:
-        "Optional: used when calling through your Azure API Management gateway. It is ignored when your traffic routes through the LangWatch AI Gateway, which sets its own version.",
+        "Optional: sent with every call to your Azure API Management gateway. Defaults to 2024-05-01-preview.",
     },
     AZURE_OPENAI_DECISIONS_DEPLOYMENT: {
       label: "Decisions Deployment",

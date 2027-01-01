@@ -5,6 +5,7 @@
  * @vitest-environment node
  */
 import {
+  estimateInstantEvalRequestTokens,
   instantEvalJudgeRouteTableSchema,
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
@@ -27,7 +28,10 @@ import {
   ScriptedInstantEvalLlmJudgeChannel,
 } from "../../__tests__/support/instant-eval-judge-router.test-fakes.ts";
 import { MemoryInstantEvalJudgeChannels } from "../../channels/memory/memory.instant-eval-judge.channels.ts";
-import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
+import {
+  MemoryInstantEvalJudgeProjectRepository,
+  MemoryInstantEvalJudgeRepositories,
+} from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
 
 const price = { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 };
@@ -86,7 +90,12 @@ async function boot({
   };
   const app = await InstantEvalJudgeModule.create({
     dependencies: {},
-    repositories: MemoryInstantEvalJudgeRepositories.create(),
+    repositories: {
+      ...MemoryInstantEvalJudgeRepositories.create(),
+      projects: MemoryInstantEvalJudgeProjectRepository.create({
+        rows: new Map([["project-1", { organizationId: "organization-1" }]]),
+      }),
+    },
     channels,
     config,
     resources: { own: () => void 0, ownService: () => void 0 },
@@ -160,6 +169,32 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
       ).toMatchObject({ outcome: "routed", isOnlyAnswer: true });
     });
 
+    /** @scenario "A call nothing hosted here can answer has no estimated price" */
+    it("knows no price for a kind the table cannot route, with a route or without", async () => {
+      const { app } = await boot({ table: tableWithoutClassifier() });
+      const call = { text, questions: [rating("q1", "How polite")] };
+      const judgement = await app.classify({ projectId: "project-1", ...call });
+
+      expect(judgement.skippedReason).toBe("classifier_not_configured");
+      for (const route of [undefined, SEARCH_ROUTE]) {
+        expect(await app.routedJudgeEstimate({ ...call, route })).toEqual({
+          outcome: "unpriced",
+          judgedTokens: estimateInstantEvalRequestTokens(call),
+        });
+      }
+    });
+
+    /** @scenario "A call with no route is estimated on the route it would be given" */
+    it("estimates a call with no route on the search route it is judged by", async () => {
+      const { app } = await boot({ table: tableWithoutClassifier() });
+      const call = { text, questions: [yesNo("q1", "The output answers the input")] };
+
+      const estimate = await app.routedJudgeEstimate(call);
+
+      expect(estimate).toMatchObject({ outcome: "estimated" });
+      expect(estimate).toEqual(await app.routedJudgeEstimate({ ...call, route: SEARCH_ROUTE }));
+    });
+
     /** @scenario "A configured route table that names no hosted classifier never reaches it" */
     it("logs each kind the table has no slot for at start, and none it has", async () => {
       const without = await boot({ table: tableWithoutClassifier() });
@@ -207,6 +242,17 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
 
       expect(judgement.skippedReason).toBe("classifier_not_configured");
       expect(classifier).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A judged query is held at the dearest rate a route can reach" */
+    it("holds a judged query at the dearest rate its routes reach", async () => {
+      const dear = { usdPerMillionInputTokens: 7, usdPerMillionOutputTokens: 0 };
+      const { app } = await boot({
+        table: tableWithoutClassifier(),
+        pricing: { ...PRICING, backends: { ...PRICING.backends, "llm-a": dear } },
+      });
+
+      expect((await app.queryHoldPricing()).usdPerMillionInputTokens).toBe(7);
     });
 
     /** @scenario "A configured route table that names no hosted classifier never reaches it" */

@@ -55,6 +55,7 @@ const PLATFORM_ENGINE_ERROR_TYPES: ReadonlySet<string> = new Set([
   "llm_executor_unavailable",
   "invalid_workflow",
   "context_canceled",
+  "code_runner_busy",
 ]);
 
 /**

@@ -2,12 +2,15 @@
  * Evaluator application with memory persistence and stub collaborators;
  * repository is real but in-memory.
  */
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { MonitorRunningEvaluator } from "@langwatch/monitor-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -16,6 +19,7 @@ import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { vi } from "vitest";
 
+import type { EvaluatorChannels } from "../../channels/evaluator.channels.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
 import { EvaluatorModule, type EvaluatorGraph } from "../evaluator.app.ts";
 
@@ -84,6 +88,14 @@ export function createEvaluatorTestApp(
     editorFlag?: boolean;
     flags?: FeatureFlagApi;
     privacy?: Partial<DataPrivacyApi>;
+    /** What the gateway answers about its guardrails; a save stops none unless the case says so. */
+    guardrails?: Partial<GatewayApi>;
+    /** The online evaluations that are on and run each evaluator; none unless given. */
+    running?: readonly MonitorRunningEvaluator[];
+    /** The checks that run the project's evaluators; none unless the case names them. */
+    channels?: Partial<EvaluatorChannels>;
+    /** The corrections a save's examples are made from. */
+    corrections?: Partial<AnnotationApi>;
   }> = {},
 ): Readonly<{
   app: EvaluatorModule;
@@ -135,8 +147,27 @@ export function createEvaluatorTestApp(
         }),
         privacy: createApiFixture<DataPrivacyApi>({
           getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "licensed" },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: null,
+            pausedUntil: null,
+          }),
           ...input.privacy,
         }),
+      },
+      channels: {
+        guardrails: createApiFixture<GatewayApi>({
+          findGuardrailsStoppedBy: async () => [],
+          listGuardrails: async () => [],
+          ...input.guardrails,
+        }),
+        corrections: createApiFixture<AnnotationApi>(input.corrections ?? {}),
+        monitors: {
+          list: async () => [],
+          findRunningByEvaluator: async () => [...(input.running ?? [])],
+        },
+        ...input.channels,
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas: false },
       resources: new ResourceScope(),

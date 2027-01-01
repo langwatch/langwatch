@@ -30,6 +30,7 @@ describe("InstantEvalCloudJudgeService.classify", () => {
   it("sends the route and the cost ceiling with the request", async () => {
     const { judge, sent } = cloudJudge();
     const costCeiling: InstantEvalJudgeCostCeiling = { hold: async () => true, settle: () => {} };
+    const onUsageUnread = () => undefined;
 
     await judge.classify({
       projectId: "project-1",
@@ -37,8 +38,10 @@ describe("InstantEvalCloudJudgeService.classify", () => {
       questions: [QUESTION],
       route: { job: "search" },
       costCeiling,
+      onUsageUnread,
     });
 
+    expect(sent[0]?.onUsageUnread).toBe(onUsageUnread);
     expect(sent[0]?.route).toEqual({ job: "search" });
     expect(sent[0]?.costCeiling).toBe(costCeiling);
   });

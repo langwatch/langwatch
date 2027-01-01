@@ -10,6 +10,7 @@ import {
   type LangWatchQLResourceLimits,
 } from "@langwatch/analytics-contract/langwatch-ql-limits";
 
+import { policyNameOfReader } from "../../../rules/lwql-managed-server.rules.ts";
 import {
   LangWatchQLAccessModelDefinitionService,
   type LwqlAccessModelDefinition,
@@ -34,6 +35,8 @@ export interface LwqlReaderTerms {
   readonly hiddenSystemTables?: readonly string[];
   /** Profile settings that make the server answer as a self-run server does. */
   readonly serverSettings?: Readonly<Record<string, number | string>>;
+  /** Whether each row policy's name carries the reader, so readers never share one. */
+  readonly policiesNamedByReader?: boolean;
 }
 
 export class LangWatchQLReaderModelService {
@@ -52,6 +55,7 @@ export class LangWatchQLReaderModelService {
       limits = DEFAULT_LWQL_RESOURCE_LIMITS,
       hiddenSystemTables = [],
       serverSettings = {},
+      policiesNamedByReader = false,
     } = {},
   }: {
     names: LangWatchQLNames;
@@ -71,10 +75,19 @@ export class LangWatchQLReaderModelService {
             sourceDatabase,
             limits,
           });
+    const reader = names.restrictedUser;
+    const named = policiesNamedByReader
+      ? model.rowPolicies.map((policy) =>
+          // One on a system table has the reader in its name on every server.
+          policy.database === "system"
+            ? policy
+            : { ...policy, name: policyNameOfReader({ reader, name: policy.name }) },
+        )
+      : model.rowPolicies;
     // Named by the reader too: a policy of the same name would replace another reader's.
     // Restrictive, so a policy the server gives every user cannot show the rows again.
     const hidden = hiddenSystemTables.map((table) => ({
-      name: `${names.restrictedUser}_hidden_${table}`,
+      name: policyNameOfReader({ reader, name: `hidden_${table}` }),
       database: "system",
       table,
       predicate: "0",
@@ -87,7 +100,7 @@ export class LangWatchQLReaderModelService {
     return {
       ...model,
       profile: { ...model.profile, settings: [...model.profile.settings, ...answers] },
-      rowPolicies: [...model.rowPolicies, ...hidden],
+      rowPolicies: [...named, ...hidden],
     };
   }
 }

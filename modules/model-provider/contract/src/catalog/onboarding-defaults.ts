@@ -1,4 +1,5 @@
 import { getModelsForProvider, isPickableCatalogModel } from "./model-catalog.ts";
+import { bareModelIdOf } from "./provider-catalogue-vendors.ts";
 
 export type ProviderOnboardingDefaultPlan = {
   DEFAULT?: string;
@@ -9,8 +10,11 @@ export type ProviderOnboardingDefaultPlan = {
 function findLatestEmbedding(provider: string): string | undefined {
   const embeddings = getModelsForProvider(provider)
     .filter((model) => model.mode === "embedding" && isPickableCatalogModel(model.id))
-    .map((model) => model.id)
-    .toSorted((left, right) => embeddingVersion(right) - embeddingVersion(left));
+    .map((model) => `${provider}/${bareModelIdOf(model.id)}`)
+    .toSorted(
+      (left, right) =>
+        embeddingVersion(right) - embeddingVersion(left) || left.length - right.length,
+    );
 
   return embeddings[0];
 }

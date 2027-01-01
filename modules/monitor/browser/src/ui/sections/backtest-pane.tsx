@@ -56,6 +56,7 @@ import {
   LAST_SEVEN_DAYS,
   testCostWordsOf,
   type TestCount,
+  testCheckedWordsOf,
   testCutNoteOf,
   type TestEstimate,
   type TestRange,
@@ -68,6 +69,7 @@ import {
   testRowReadingOf,
 } from "../../model/online-evaluation-test-row.ts";
 import { TestRangeControls } from "../blocks/test-range-controls.tsx";
+import { VariableLabel } from "../elements/variable-label.tsx";
 
 const SOURCES = [
   { value: "traces", label: "Past traces" },
@@ -136,24 +138,6 @@ function ColumnSelect({
   );
 }
 
-function VariableLabel({ name }: { name: string }) {
-  return (
-    <Text
-      textStyle="xs"
-      fontFamily="mono"
-      fontWeight="semibold"
-      color="orange.fg"
-      bg="orange.solid/8"
-      borderRadius="sm"
-      paddingX={1.5}
-      paddingY={0.5}
-      truncate
-    >
-      {`{{${name}}}`}
-    </Text>
-  );
-}
-
 /** Each variable's column and the expected answer's column, for the picked dataset. */
 function ColumnMapping({
   dataset,
@@ -174,9 +158,6 @@ function ColumnMapping({
 }) {
   return (
     <VStack align="stretch" gap={1.5} data-testid="backtest-mapping">
-      <Text textStyle="xs" color="fg.muted">
-        A dataset row has no trace. Point each variable at a column.
-      </Text>
       <Grid templateColumns="minmax(0, 0.8fr) auto minmax(0, 1fr)" gap={2} alignItems="center">
         {variables.map((variable) => (
           <Box key={variable} display="contents">
@@ -610,10 +591,16 @@ function TraceRunResult({
     );
   }
   const cutNote = testCutNoteOf(result.cutToDays) ?? "";
+  const checkedWords = testCheckedWordsOf({
+    listed: result.traces.length,
+    checkedMatches: result.checkedMatches,
+  });
   if (result.traces.length === 0) {
     return (
       <Text textStyle="xs" color="fg.muted" data-testid="backtest-empty">
-        {["No trace in this range matches the query.", cutNote].filter(Boolean).join(" ")}
+        {[`${checkedWords ?? "No trace in this range matches the query"}.`, cutNote]
+          .filter(Boolean)
+          .join(" ")}
       </Text>
     );
   }
@@ -621,7 +608,10 @@ function TraceRunResult({
   const notRun = listed - result.rows.length;
   const notes = [
     isRunning ? `${result.rows.length} of ${listed} ${noun} judged so far.` : "",
-    !isRunning && result.hasMore ? `Ran on the latest ${listed} ${noun} the query matched.` : "",
+    checkedWords ? `${checkedWords}.` : "",
+    !isRunning && result.hasMore && !checkedWords
+      ? `Ran on the latest ${listed} ${noun} the query matched.`
+      : "",
     !isRunning && notRun > 0 ? `${notRun} of them did not run. Run the backtest again.` : "",
     cutNote,
     result.hasLateCosts ? "Some calls ran out of time." : "",
@@ -667,11 +657,7 @@ function TracesBacktest({
   const cost = testCostWordsOf({ count, costPerCallUsd: estimate?.costPerCallUsd });
   const agreement = done === undefined ? "" : traceAgreementLineOf(done);
   const tally = done === undefined ? "" : verdictTallyLineOf(done.rows);
-  const intro =
-    monitorId === undefined
-      ? "Runs the judge on the latest traces the query matched."
-      : "Runs the judge on the latest traces the query matched, beside the current version.";
-  const plan = cost === "" ? intro : `${intro} Costs ${cost} to run.`;
+  const plan = cost === "" ? "" : `Costs ${cost} to run.`;
   const status = waiting ?? (agreement || tally || plan);
   return (
     <VStack align="stretch" gap={2.5}>

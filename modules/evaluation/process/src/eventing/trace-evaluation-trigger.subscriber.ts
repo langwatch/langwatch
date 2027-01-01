@@ -349,7 +349,7 @@ async function dispatchEvaluations({
           traceId,
           evaluationId,
           evaluatorId: monitor.id,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to send executeEvaluation command",
       );

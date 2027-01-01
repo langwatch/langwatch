@@ -29,6 +29,7 @@ import {
   simulationRunExecutionPM,
 } from "../simulation-run-execution.process.ts";
 import {
+  TRACE_SPAN_METRICS_LATE_MS,
   TRACE_SPAN_METRICS_SETTLE_MS,
   type TraceSpanMetricsSyncDeps,
 } from "../trace-metrics-sync.subscriber.ts";
@@ -102,7 +103,17 @@ const SPAN_EVENT: Event = {
   data: {},
 };
 
-function traceSpanMetricsSyncLane(deps?: TraceSpanMetricsSyncDeps) {
+function spanEvent(attributes: { key: string; value: { stringValue: string } }[]): Event {
+  return { ...SPAN_EVENT, data: { span: { attributes }, resource: { attributes: [] } } };
+}
+
+const MARKED_SPAN = spanEvent([{ key: "scenario.run_id", value: { stringValue: "run-1" } }]);
+const UNMARKED_SPAN = spanEvent([{ key: "gen_ai.request.model", value: { stringValue: "m" } }]);
+
+function traceSpanMetricsSyncLane(
+  deps?: TraceSpanMetricsSyncDeps,
+  name: "traceSpanMetricsSync" | "traceSpanMetricsLateSync" = "traceSpanMetricsSync",
+) {
   const lanes = new Map<string, EventSubscriberDefinition>();
   for (const projection of build(deps).globalProjections ?? []) {
     projection.register(
@@ -111,7 +122,7 @@ function traceSpanMetricsSyncLane(deps?: TraceSpanMetricsSyncDeps) {
       }),
     );
   }
-  return lanes.get("simulation_processing.traceSpanMetricsSync");
+  return lanes.get(`simulation_processing.${name}`);
 }
 
 describe("the simulation processing pipeline", () => {
@@ -193,6 +204,51 @@ describe("the simulation processing pipeline", () => {
       ).toBe("subscriber:traceSpanMetricsSync:project-1:trace-1");
     });
 
+    /**
+     * @scenario "Only a span that names a simulation run starts the metrics sync"
+     * @scenario "A run id on a later span still starts the metrics sync"
+     */
+    it.each(["traceSpanMetricsSync", "traceSpanMetricsLateSync"] as const)(
+      "%s queues a job for the span that names a run, and none for the trace's other spans",
+      (name) => {
+        const filter = traceSpanMetricsSyncLane(undefined, name)?.options?.enqueue?.filter;
+
+        expect([UNMARKED_SPAN, MARKED_SPAN, UNMARKED_SPAN].map((event) => filter?.(event))).toEqual(
+          [false, true, false],
+        );
+      },
+    );
+
+    /** @scenario "Spans that arrive after the first pass still reach the run's metrics" */
+    it("reads the summary once more after 10 minutes, dated after the first pass", async () => {
+      const computeRunMetrics = vi.fn().mockResolvedValue(undefined);
+      const findSummary = vi.fn().mockResolvedValue(
+        createApiFixture<TraceSummaryData>({
+          spanCount: 3,
+          totalCost: 0.2,
+          attributes: { "scenario.run_id": "run-1" },
+        }),
+      );
+      const lane = traceSpanMetricsSyncLane(
+        { findSummary, computeRunMetrics },
+        "traceSpanMetricsLateSync",
+      );
+
+      await lane?.handle(MARKED_SPAN, { tenantId: "project-1", aggregateId: "trace-1" });
+
+      expect(lane?.options?.delay).toBe(600_000);
+      expect(lane?.options?.onExhausted).toBe("dead-letter");
+      expect(findSummary).toHaveBeenCalledTimes(1);
+      expect(computeRunMetrics).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          scenarioRunId: "run-1",
+          traceId: "trace-1",
+          occurredAt: MARKED_SPAN.occurredAt + TRACE_SPAN_METRICS_LATE_MS,
+        }),
+      );
+    });
+
+    /** @scenario "A metrics sync queued before the filter existed still runs" */
     it("reads trace's summary and sends computeRunMetrics at the span's instant", async () => {
       const computeRunMetrics = vi.fn().mockResolvedValue(undefined);
       const findSummary = vi.fn().mockResolvedValue(

@@ -12,8 +12,8 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:244`; nothing else in this package is public.
-It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`, `TraceErasureRepeatApi`.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:254`; nothing else in this package is public.
+It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`, `TraceErasureRepeatApi`, `FailedTraceErasureApi`.
 
 #### `extractInlineMediaFromEvent`
 
@@ -418,7 +418,7 @@ saveTraceEditOverlayAsViewer(input: { projectId: string; traceId: string; patch:
 #### `readTracesWithSpans`
 
 ```typescript
-readTracesWithSpans(input: { projectId: string; traceIds: string[]; protections: unknown; occurredAt?: { from: number; to: number }; withEditOverlay?: boolean; }): Promise<Trace[]>;
+readTracesWithSpans(input: { projectId: string; traceIds: string[]; protections: unknown; occurredAt?: { from: number; to: number }; withEditOverlay?: boolean; /** One named trace may be answered from a copy read within the last minute, if unchanged. */ allowsRecentCopy?: boolean; }): Promise<Trace[]>;
 ```
 
 #### `readTracesWithSpansPreview`
@@ -553,12 +553,28 @@ A spread of the range's stored traces by the hash of their ids, for an estimate.
 findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
 ```
 
+#### `findThumbsDownTraceIds`
+
+The traces whose latest vote in the range is a thumbs down, the latest vote first.
+
+```typescript
+findThumbsDownTraceIds(input: ThumbsDownTracesInput): Promise<string[]>;
+```
+
 #### `countLateTraces`
 
 Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after they started, counted from each moment of `since` (epoch ms), in the order asked.
 
 ```typescript
 countLateTraces(input: LateTraceCountInput): Promise<number[]>;
+```
+
+#### `findLateArrivals`
+
+Traces stored after a window holding their start was read, once per such window. Only those that arrived within {@link LATE_TRACE_LIMIT_MS} of their start. A summary rebuilt after the read is none when its trace arrived over a day before it.
+
+```typescript
+findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]>;
 ```
 
 #### `findTraceCosts`
@@ -883,10 +899,10 @@ translateLegacyFilters(input: { filters: Readonly<Record<string, unknown>>; wind
 
 #### `compileExplorerTraceFilter`
 
-The Explorer's own filter: the query compiled, hidden origins left out unless the query (or `originNamed`) names one or the project is personal; `dateField` refuses a span/event clause on the `updated` axis.
+The Explorer's own filter: the query compiled, hidden origins left out unless the query (or `originNamed`) names one or the project is personal; `dateField` refuses a span/event clause on the `updated` axis; `traceIds`, the ids the read selects, bound the hidden-origin lookup.
 
 ```typescript
-compileExplorerTraceFilter(input: { query: string; tenantId: string; timeRange: { from: number; to: number }; evalRuns?: readonly ResolvedInstantEvalRun[]; originNamed?: boolean; dateField?: TraceDateField; protections?: Protections; }): Promise<{ sql: string; params: Record<string, unknown> }>;
+compileExplorerTraceFilter(input: { query: string; tenantId: string; timeRange: { from: number; to: number }; evalRuns?: readonly ResolvedInstantEvalRun[]; originNamed?: boolean; dateField?: TraceDateField; protections?: Protections; traceIds?: readonly string[]; }): Promise<{ sql: string; params: Record<string, unknown> }>;
 ```
 
 #### `compileLangWatchQLTraceFilter`
@@ -1301,6 +1317,14 @@ Ids only (ADR-202): the traces that carry a topic, newest first, for the topic m
 readTopicAssignmentPage(input: TraceTopicAssignmentPageInput): Promise<TraceTopicAssignmentPage>;
 ```
 
+#### `readTopicPresence`
+
+Whether `[occurredSinceMs, occurredBeforeMs)` has traces, and traces with a topic.
+
+```typescript
+readTopicPresence(input: { projectId: string; occurredSinceMs: number; occurredBeforeMs: number; }): Promise<TraceTopicPresence>;
+```
+
 #### `readConversationPresence`
 
 Whether the traces in `[occurredSinceMs, occurredBeforeMs)` carry conversation ids.
@@ -1323,6 +1347,14 @@ A staff investigation's ingestion figures (ADR-202): one row per asked project, 
 
 ```typescript
 countIngestionByProject(input: { projectIds: string[]; since: number; until: number; }): Promise<TraceIngestionCount[]>;
+```
+
+#### `countStoredSpanContent`
+
+One project's stored Claude Code spans that hold a field of a dropped category under a name of Claude Code's own, for staff (ADR-202). Reads attribute names, never a value.
+
+```typescript
+countStoredSpanContent(input: StoredSpanContentQuery): Promise<StoredSpanContentCount>;
 ```
 
 #### `findTracePresence`
@@ -1435,7 +1467,7 @@ type Response = unknown;
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/trace-legacy.rest.ts:375` |
+| Declared at | `src/transport/trace-legacy.rest.ts:384` |
 | Base URL    | none: each route's path is its address   |
 | Addressing  | literal                                  |
 | Credential  | project                                  |
@@ -1444,7 +1476,7 @@ type Response = unknown;
 
 Returns single trace details based on the ID supplied
 
-Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:382`.
+Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:391`.
 
 Answers at `/api/trace/:id`.
 
@@ -1458,7 +1490,7 @@ interface Query {
   format?: string;
   llmMode?: string;
 }
-// Response: inline, src/transport/trace-legacy.rest.ts:387
+// Response: inline, src/transport/trace-legacy.rest.ts:396
 type Response = unknown;
 ```
 
@@ -1466,13 +1498,13 @@ type Response = unknown;
 
 Returns a public path for a trace
 
-Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:407`.
+Permission `traces:share and traces:view`. Credential `project`. Declared at `src/transport/trace-legacy.rest.ts:416`.
 
 Answers at `/api/trace/:id/share`.
 
 ```typescript
 type Params = z.infer<typeof traceLegacyIdParamsSchema>; // ../contract/src/trace-rest.schemas.ts:159
-// Response: inline, src/transport/trace-legacy.rest.ts:412
+// Response: inline, src/transport/trace-legacy.rest.ts:423
 type Response = unknown;
 ```
 
@@ -1480,13 +1512,13 @@ type Response = unknown;
 
 Deletes a public path for a trace
 
-Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:428`.
+Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:441`.
 
 Answers at `/api/trace/:id/unshare`.
 
 ```typescript
 type Params = z.infer<typeof traceLegacyIdParamsSchema>; // ../contract/src/trace-rest.schemas.ts:159
-// Response: inline, src/transport/trace-legacy.rest.ts:433
+// Response: inline, src/transport/trace-legacy.rest.ts:446
 type Response = unknown;
 ```
 
@@ -1494,20 +1526,20 @@ type Response = unknown;
 
 Search traces
 
-Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:452`.
+Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:465`.
 
 Answers at `/api/trace/search`.
 
 ```typescript
-// Body: inline, src/transport/trace-legacy.rest.ts:455
+// Body: inline, src/transport/trace-legacy.rest.ts:468
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/trace-legacy.rest.ts:459
+// Response: inline, src/transport/trace-legacy.rest.ts:472
 type Response = unknown;
 ```
 
 #### `GET /api/thread/:threadId` · `getLegacyThread`
 
-Permission `traces:view`. Hidden from the OpenAPI document. Declared at `src/transport/trace-legacy.rest.ts:481`.
+Permission `traces:view`. Hidden from the OpenAPI document. Declared at `src/transport/trace-legacy.rest.ts:494`.
 
 Answers at `/api/thread/:threadId`.
 
@@ -1516,7 +1548,7 @@ Answers at `/api/thread/:threadId`.
 interface Params {
   threadId: string;
 }
-// Response: inline, src/transport/trace-legacy.rest.ts:485
+// Response: inline, src/transport/trace-legacy.rest.ts:498
 type Response = unknown;
 ```
 
@@ -1524,7 +1556,7 @@ type Response = unknown;
 
 |             |                                      |
 | ----------- | ------------------------------------ |
-| Declared at | `src/transport/traces.rest.ts:307`   |
+| Declared at | `src/transport/traces.rest.ts:308`   |
 | Base URL    | `/api/traces`, twin `/api/v1/traces` |
 | Addressing  | dated                                |
 | Credential  | project                              |
@@ -1534,13 +1566,13 @@ type Response = unknown;
 
 Search traces for a project
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:311`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:312`.
 
 Answers at `/api/traces/search`, `/api/v1/traces/search`; also, undocumented, `/api/traces/2026-08-07/search`, `/api/v1/traces/2026-08-07/search`, `/api/traces/latest/search`, `/api/v1/traces/latest/search`.
 
 ```typescript
 type Body = z.infer<typeof traceSearchBodySchema>; // ../contract/src/trace-rest.schemas.ts:131
-// Response: inline, src/transport/traces.rest.ts:316
+// Response: inline, src/transport/traces.rest.ts:317
 type Response = unknown;
 ```
 
@@ -1548,7 +1580,7 @@ type Response = unknown;
 
 Recommended trace wait for a scenario judge
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:338`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:339`.
 
 Answers at `/api/traces/settle-settings`, `/api/v1/traces/settle-settings`; also, undocumented, `/api/traces/2026-08-07/settle-settings`, `/api/v1/traces/2026-08-07/settle-settings`, `/api/traces/latest/settle-settings`, `/api/v1/traces/latest/settle-settings`.
 
@@ -1565,7 +1597,7 @@ interface Response {
 
 Discover what the trace filter fields hold
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:362`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:363`.
 
 Answers at `/api/traces/facets`, `/api/v1/traces/facets`; also, undocumented, `/api/traces/2026-08-07/facets`, `/api/v1/traces/2026-08-07/facets`, `/api/traces/latest/facets`, `/api/v1/traces/latest/facets`.
 
@@ -1587,7 +1619,7 @@ type Response = Record<string, unknown>;
 
 Derived coding-agent transcript for a trace: what the agent did, in order, with per-call token and cost economics. Empty entries for traces without coding-agent content.
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:395`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:396`.
 
 Answers at `/api/traces/:traceId/transcript`, `/api/v1/traces/:traceId/transcript`; also, undocumented, `/api/traces/2026-08-07/:traceId/transcript`, `/api/v1/traces/2026-08-07/:traceId/transcript`, `/api/traces/latest/:traceId/transcript`, `/api/v1/traces/latest/:traceId/transcript`.
 
@@ -1603,7 +1635,7 @@ type Response = z.infer<typeof transcriptRestResponseSchema>; // ../contract/src
 
 Update metadata on a trace after creation. Inserts a synthetic span carrying the new attributes through the standard ingestion pipeline. New keys are added, existing keys are updated, missing keys are preserved. Labels replace entirely.
 
-Permission `traces:update`. Declared at `src/transport/traces.rest.ts:434`.
+Permission `traces:update`. Declared at `src/transport/traces.rest.ts:435`.
 
 Answers at `/api/traces/:traceId/metadata`, `/api/v1/traces/:traceId/metadata`; also, undocumented, `/api/traces/2026-08-07/:traceId/metadata`, `/api/v1/traces/2026-08-07/:traceId/metadata`, `/api/traces/latest/:traceId/metadata`, `/api/v1/traces/latest/:traceId/metadata`.
 
@@ -1623,7 +1655,7 @@ interface Response {
 
 Get a single trace by ID.
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:460`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:461`.
 
 Answers at `/api/traces/:traceId`, `/api/v1/traces/:traceId`; also, undocumented, `/api/traces/2026-08-07/:traceId`, `/api/v1/traces/2026-08-07/:traceId`, `/api/traces/latest/:traceId`, `/api/v1/traces/latest/:traceId`.
 
@@ -1871,7 +1903,7 @@ type Output = z.infer<typeof traceErasureFiledSchema>; // ../contract/src/trace.
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof erasureRequestListSchema>; // ../contract/src/trace.ts:270
+type Output = z.infer<typeof erasureRequestListSchema>; // ../contract/src/trace.ts:274
 
 // traceRemoval.getErasureRequest
 // Input: erasureRequestInputSchema, ../contract/src/trace.ts:222
@@ -1879,7 +1911,7 @@ interface Input {
   organizationId: string;
   requestId: string;
 }
-type Output = z.infer<typeof erasureRequestDetailSchema>; // ../contract/src/trace.ts:300
+type Output = z.infer<typeof erasureRequestDetailSchema>; // ../contract/src/trace.ts:304
 
 // traceRemoval.retryErasure
 type Input = z.infer<typeof erasureRequestInputSchema>; // ../contract/src/trace.ts:222
@@ -1890,12 +1922,12 @@ interface Output {
 }
 
 // traceRemoval.removalState
-// Input: traceRemovalStateInputSchema, ../contract/src/trace.ts:311
+// Input: traceRemovalStateInputSchema, ../contract/src/trace.ts:315
 interface Input {
   projectId: string;
   traceId: string;
 }
-// Output: traceRemovalStateSchema, ../contract/src/trace.ts:323
+// Output: traceRemovalStateSchema, ../contract/src/trace.ts:327
 interface Output {
   state: "visible" | "archived" | "deleted";
   removedAt: number | null;
@@ -2233,8 +2265,8 @@ type Output =
     };
 
 // traces.routeSearch
-type Input = z.infer<typeof routeSearchInputSchema>; // ../contract/src/features/query/trace-search-route.ts:75
-type Output = z.infer<typeof routeSearchResultSchema>; // ../contract/src/features/query/trace-search-route.ts:134
+type Input = z.infer<typeof routeSearchInputSchema>; // ../contract/src/features/query/trace-search-route.ts:76
+type Output = z.infer<typeof routeSearchResultSchema>; // ../contract/src/features/query/trace-search-route.ts:135
 
 // traces.header
 // Input: inline, ../contract/src/traces.trpc.ts:477
@@ -2405,7 +2437,7 @@ interface Input {
   occurredAtMs?: number;
   tenantId?: string;
 }
-type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:311
+type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:332
 
 // traces.spanDetail
 // Input: inline, ../contract/src/traces.trpc.ts:639
@@ -2519,8 +2551,8 @@ Declared at `src/eventing/trace-processing-projections.pipeline.ts:134`. Events:
 | command                        | `bulkSyncAnnotations`                                                                          | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:210` |
 | command                        | `changeTraceName`                                                                              | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:213` |
 | command                        | `recordEvaluationOutcome`                                                                      | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:214` |
-| peer subscriber                | `evaluationCompletedOutcome`                                                                   | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md) | `src/eventing/trace-processing-projections.pipeline.ts:219` |
-| peer subscriber                | `evaluationReportedOutcome`                                                                    | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)  | `src/eventing/trace-processing-projections.pipeline.ts:239` |
+| peer subscriber                | `evaluationCompletedOutcome`                                                                   | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md) | `src/eventing/trace-processing-projections.pipeline.ts:221` |
+| peer subscriber                | `evaluationReportedOutcome`                                                                    | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)  | `src/eventing/trace-processing-projections.pipeline.ts:242` |
 | projection payload preparation | `≈ options.prepareEventForProjection`                                                          | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:154` |
 | ClickHouse fold projection     | `≈ TraceSummaryFoldProjection.create({ store: options.summaryStore, traceCanonicalisation: o…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:155` |
 | ClickHouse fold projection     | `≈ TraceAnalyticsFoldProjection.create({ store: options.derivedStore, traceCanonicalisation:…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:162` |
@@ -2561,40 +2593,42 @@ Declared at `src/features/ingestion/eventing/trace-ingest-source-billing.pipelin
 
 ### Pipeline `trace_removal` (aggregate `trace_removal`)
 
-Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:87`. Events: `traceArchivedEventSchema`, `traceRestoredEventSchema`.
+Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:121`. Events: `traceArchivedEventSchema`, `traceRestoredEventSchema`.
 
-| Kind                      | Name                                             | Handles | Declared at                                                  |
-| ------------------------- | ------------------------------------------------ | ------- | ------------------------------------------------------------ |
-| command                   | `recordTracesArchived`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:92` |
-| command                   | `recordTracesRestored`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:93` |
-| ClickHouse map projection | `≈ TraceRemovalsMapProjection.create({ store })` | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:94` |
-| retention                 | `≈ retention`                                    | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:95` |
+| Kind                      | Name                                             | Handles | Declared at                                                   |
+| ------------------------- | ------------------------------------------------ | ------- | ------------------------------------------------------------- |
+| command                   | `recordTracesArchived`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:126` |
+| command                   | `recordTracesRestored`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:127` |
+| ClickHouse map projection | `≈ TraceRemovalsMapProjection.create({ store })` | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:128` |
+| retention                 | `≈ retention`                                    | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:129` |
 
 ### Pipeline `trace_erasure` (aggregate `trace_erasure`)
 
-Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:133`. Events: `traceErasureRequestedEventSchema`, `traceErasureTracesMarkedEventSchema`, `traceErasureErasingStartedEventSchema`, `traceErasureTracesErasedEventSchema`, `traceErasureCompletedEventSchema`, `traceErasureFailedEventSchema`, `traceErasureRetriedEventSchema`, `traceErasureMarkingFinishedEventSchema`, `traceErasureMarkingFailedEventSchema`.
+Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:172`. Events: `traceErasureRequestedEventSchema`, `traceErasureTracesMarkedEventSchema`, `traceErasureErasingStartedEventSchema`, `traceErasureTracesErasedEventSchema`, `traceErasureCompletedEventSchema`, `traceErasureFailedEventSchema`, `traceErasureRetriedEventSchema`, `traceErasureMarkingFinishedEventSchema`, `traceErasureMarkingFailedEventSchema`.
 
 | Kind                      | Name                                                 | Handles                                                     | Declared at                                                   |
 | ------------------------- | ---------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------- |
-| command                   | `requestErasure`                                     | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:148` |
-| command                   | `markTraces`                                         | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:149` |
-| command                   | `recordErasingStarted`                               | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:150` |
-| command                   | `recordTracesErased`                                 | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:151` |
-| command                   | `completeErasure`                                    | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:152` |
-| command                   | `recordErasureFailed`                                | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:153` |
-| command                   | `retryErasure`                                       | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:154` |
-| command                   | `finishMarking`                                      | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:155` |
-| command                   | `recordMarkingFailed`                                | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:156` |
-| subscriber                | `markPersonsTraces`                                  | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:159` |
-| subscriber                | `completeMarkedRequest`                              | ≈ `traceErasureMarkingFinishedEventSchema.shape.type.value` | `src/features/removal/eventing/trace-removal.pipeline.ts:183` |
-| subscriber                | `eraseMarkedTraces`                                  | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:190` |
-| subscriber                | `completeErasedRequest`                              | ≈ `traceErasureTracesErasedEventSchema.shape.type.value`    | `src/features/removal/eventing/trace-removal.pipeline.ts:204` |
-| subscriber                | `notifyErasureCompleted`                             | ≈ `traceErasureCompletedEventSchema.shape.type.value`       | `src/features/removal/eventing/trace-removal.pipeline.ts:211` |
-| subscriber                | `eraseMarkedTraceMedia`                              | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:221` |
-| peer subscriber           | `≈ `record_${lane}_rows_erased``                     | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].erased`                 | `src/features/removal/eventing/trace-removal.pipeline.ts:238` |
-| peer subscriber           | `≈ `record_${lane}_rows_erase_failed``               | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].failed`                 | `src/features/removal/eventing/trace-removal.pipeline.ts:243` |
-| ClickHouse map projection | `≈ TraceErasureMarksMapProjection.create({ store })` | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:157` |
-| Postgres projection       | `≈ traceErasureRequestProjection({ requests })`      | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:158` |
+| command                   | `requestErasure`                                     | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:187` |
+| command                   | `markTraces`                                         | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:188` |
+| command                   | `recordErasingStarted`                               | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:189` |
+| command                   | `recordTracesErased`                                 | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:190` |
+| command                   | `completeErasure`                                    | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:191` |
+| command                   | `recordErasureFailed`                                | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:192` |
+| command                   | –                                                    | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:193` |
+| command                   | `finishMarking`                                      | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:199` |
+| command                   | `recordMarkingFailed`                                | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:200` |
+| subscriber                | `markPersonsTraces`                                  | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:203` |
+| subscriber                | `completeMarkedRequest`                              | ≈ `traceErasureMarkingFinishedEventSchema.shape.type.value` | `src/features/removal/eventing/trace-removal.pipeline.ts:227` |
+| subscriber                | `eraseMarkedTraces`                                  | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:234` |
+| subscriber                | `completeErasedRequest`                              | ≈ `traceErasureTracesErasedEventSchema.shape.type.value`    | `src/features/removal/eventing/trace-removal.pipeline.ts:248` |
+| subscriber                | `notifyErasureCompleted`                             | ≈ `traceErasureCompletedEventSchema.shape.type.value`       | `src/features/removal/eventing/trace-removal.pipeline.ts:255` |
+| subscriber                | `notifyErasureFailed`                                | ≈ `...FAILED_EVENT_TYPES`                                   | `src/features/removal/eventing/trace-removal.pipeline.ts:265` |
+| subscriber                | `alertErasureFailed`                                 | ≈ `...FAILED_EVENT_TYPES`                                   | `src/features/removal/eventing/trace-removal.pipeline.ts:270` |
+| subscriber                | `eraseMarkedTraceMedia`                              | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:274` |
+| peer subscriber           | `≈ `record_${lane}_rows_erased``                     | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].erased`                 | `src/features/removal/eventing/trace-removal.pipeline.ts:291` |
+| peer subscriber           | `≈ `record_${lane}_rows_erase_failed``               | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].failed`                 | `src/features/removal/eventing/trace-removal.pipeline.ts:296` |
+| ClickHouse map projection | `≈ TraceErasureMarksMapProjection.create({ store })` | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:201` |
+| Postgres projection       | `≈ traceErasureRequestProjection({ requests })`      | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:202` |
 
 ## Configuration
 

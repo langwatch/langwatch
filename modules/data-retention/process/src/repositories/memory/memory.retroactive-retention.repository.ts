@@ -13,10 +13,6 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 import { EVENT_LOG_RETENTION_CLASSIFICATION } from "../../rules/event-log-retention.rules.ts";
 import { idIndexCategories } from "../../rules/id-index-categories.rules.ts";
 import type {
-  RetentionDriftWindow,
-  StoredRetentionStamp,
-} from "../../rules/retention-drift.rules.ts";
-import type {
   ClickHouseTarget,
   KeepForeverRewrite,
   RetroactiveRetentionRepository,
@@ -88,22 +84,6 @@ export class MemoryRetroactiveRetentionRepository implements RetroactiveRetentio
         item.ageDays > input.retentionDays &&
         (item.retentionDays === 0 || item.retentionDays > input.retentionDays),
     ).length;
-  }
-
-  /** Sampled stamps keyed `project/category`; tests set them. */
-  readonly sampledStamps = new Map<string, StoredRetentionStamp[]>();
-  /** Projects whose sample read fails as an unreachable server would; tests set them. */
-  readonly refuseSampleFor = new Set<string>();
-
-  async sampleStoredRetention(input: {
-    projectId: string;
-    category: RetentionCategory;
-    windows: readonly RetentionDriftWindow[];
-  }): Promise<StoredRetentionStamp[]> {
-    if (this.refuseSampleFor.has(input.projectId)) {
-      throw new Error(`Stored rows of ${input.projectId} could not be read`);
-    }
-    return this.sampledStamps.get(`${input.projectId}/${input.category}`) ?? [];
   }
 
   async triggerUpdate(input: {
@@ -203,6 +183,21 @@ export class MemoryRetroactiveRetentionRepository implements RetroactiveRetentio
     return { tables: rewritten };
   }
 
+  /** What {@link countUnfinishedRewrites} fails with, as an unreachable server; tests set it. */
+  countFailure: Error | undefined;
+
+  async countUnfinishedRewrites(input: ClickHouseTarget): Promise<number> {
+    if (this.countFailure) throw this.countFailure;
+    const unfinished = new Map<string, number>();
+    for (const [projectId, mutations] of this.#mutations) {
+      if (this.privateProjects.get(projectId) !== input.organizationId) continue;
+      for (const { table, isDone } of mutations) {
+        if (!isDone) unfinished.set(table, (unfinished.get(table) ?? 0) + 1);
+      }
+    }
+    return Math.max(0, ...unfinished.values());
+  }
+
   /** The unfinished mutations of one project, newest first. */
   async findMutationProgress(input: { projectId: string }): Promise<RetroactiveMutationProgress[]> {
     return (this.#mutations.get(input.projectId) ?? [])
@@ -217,6 +212,19 @@ export class MemoryRetroactiveRetentionRepository implements RetroactiveRetentio
         (mutation) => mutation.mutationId !== input.mutationId,
       ),
     );
+  }
+
+  /** Projects on their organization's own server, by project id; tests set them. */
+  readonly privateProjects = new Map<string, string>();
+  /** Projects whose target no route names, as an unreadable directory would; tests set them. */
+  readonly refuseTargetFor = new Set<string>();
+
+  async getProjectTarget({ projectId }: { projectId: string }): Promise<ClickHouseTarget> {
+    if (this.refuseTargetFor.has(projectId)) {
+      throw new Error(`The ClickHouse target of ${projectId} could not be resolved`);
+    }
+    const organizationId = this.privateProjects.get(projectId);
+    return organizationId === undefined ? {} : { organizationId };
   }
 
   keepForeverTargets(): readonly ClickHouseTarget[] {

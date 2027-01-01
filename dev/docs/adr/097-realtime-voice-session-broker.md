@@ -183,7 +183,7 @@ Emission is gated on the conditional close. The session row moves to CLOSED only
 
 **The session booking fails closed**, against the budget fail-open doctrine. A budget precheck that cannot reach the control plane lets one bounded request through and reconciles afterwards. A voice session is neither bounded nor self-reporting, so an unbooked session is spend no ledger will ever see and a cap slot the next mint cannot count against. The mint already depends on the control plane to resolve the virtual key, so refusing costs no availability the caller had.
 
-**Guardrails do not run on a mint**, and the response says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session`. The body is a session declaration rather than a prompt, and the conversation never reaches the gateway.
+**Guardrails do not run on a voice session**, and the answer says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` and on the session's span as `langwatch.guardrail.not_applied`. A mint's body is a session declaration rather than a prompt, and its conversation goes from the client to the vendor. A socket the gateway relays (see the 2026-10-04 amendment) does carry the conversation, but as audio and live events no guardrail can judge, so it says so on its `101` answer (`langwatch/langwatch#11418`).
 
 **A post-call report is matched exactly or not at all.** The conversation id recorded at the mint, then the session id a conversation echoed back, then the one session open for that credential in the window. Two candidates is a miss, and an unmatched call settles visibly as cost unknown, because charging a call to the wrong session is a wrong bill that reads as a right one.
 
@@ -199,22 +199,31 @@ The ledger key `(TenantId, BudgetId, GatewayRequestId)` cannot gain a tick dimen
 
 So the tick goes into the id. Each usage report is confirmed as a spend record of its own, `<session id>.<report key>`, with request type `realtime_response`. The report key is the vendor's `response.id`, a transcription `item_id`, or a duration checkpoint. The confirmation carries its own attribution, so it needs no admission. Redelivery collapses on the aggregate id, which makes a report idempotent per response with no extra machinery, and every budget on the key's chain is debited once per report while the call runs. No ClickHouse table changes.
 
-The session's own record, admitted at the mint, carries money only for a legacy single report, the remainder of a reported total, or an estimate. Reports are also stored in Postgres (`GatewayRealtimeSessionReport`, unique per session and key) so the settlement span can state the session's summed usage exactly once.
+The session's own record, admitted at the mint, carries money only for a legacy single report or the remainder of a reported total. Reports are also stored in Postgres (`GatewayRealtimeSessionReport`, unique per session and key) so the settlement span can state the session's summed usage exactly once.
 
 The usage answer returns the rated cost and a budget verdict. A brokered client learns from that answer that its budget is spent; a gateway-held session acts on it.
 
-### A session that never reports is charged an estimate
+### A session that never reports has no known cost
 
-A session the client meters, with no report by the end of the open window, settles at an estimate instead of cost unknown. The assumed duration is the minted credential's lifetime when the vendor states one, else a default per kind, clamped to between one minute and one hour.
+Amended 2026-12-27. A session the client meters, with no usage report by the end of the open window or by its close, settles as cost unknown. It records no spend, no tokens and no budget debit. The gateway does not see the media of such a session, so any figure would be invented: a token nobody used and a session that ran for an hour look the same.
 
-| Kind                                                 | Estimate                                                                                           |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `realtime` (OpenAI Realtime)                         | 10 input audio tokens per second of the duration, 20 output audio tokens per second for half of it |
-| `live` (OpenAI Live)                                 | the duration, at the per-second rate                                                               |
-| `tts_socket` (ElevenLabs speech sockets)             | 15 characters per second                                                                           |
-| `stt_socket`, `stt_batch` (ElevenLabs transcription) | the duration, as audio seconds                                                                     |
+The settlement span is a point at the start of the session, with no cost and `langwatch.usage_not_reported`. How long the call ran is not known either, so the trace does not claim a duration.
 
-The token rates are OpenAI's published ones: one token per 100 ms of user audio, one per 50 ms of assistant audio. The estimate is a deterrent with a stated basis, and a client that closes its session, even at zero, never meets it. Hosted-agent sessions keep the reconciler, and rows written before this change keep their old behaviour.
+A report that arrives after the session closed is accepted while the session has none. It is recorded like any other report, except that a total with none before it is confirmed on the session's own record. It debits the budget period it arrives in, and it adds a span with the real cost and `langwatch.usage_reported_late` to the same trace. A report whose model has no price adds its quantities without either, so the trace's cost stays unknown. The report that carries the total, or `final`, ends this: later posts answer `already_closed`.
+
+### A budget counts the sessions it knows no cost of
+
+A direct connection can never be held to a budget in full. The gateway hands out a credential and the vendor bills whatever the client does with it, so the budget depends on the client's own reports. Only the routes the gateway measures itself, brokered calls and the relay, can be.
+
+A key is not refused for it. An integration that mints credentials and never reported would stop working on an upgrade, in the middle of a budget period. So the count is shown instead, in two places: the budget's page states how many sessions in its scope have no usage report, with "Cost: Not known", and from the twentieth on a mint on a key with a blocking budget carries the count as a warning on its answer, a header and its span.
+
+- A report that carries usage takes the session out of the count. A close with no usage does not, nor does a report of zero usage.
+- Open and closed sessions both count, since a client that reports only at the end is, until then, the same as one that never will.
+- Each budget counts from the start of its own period, or from its creation or last reset when that is later. A budget with no rolling period, or a longer one, counts the last 31 days. The mint states the highest count.
+- A per-end-user budget counts that end user's sessions, from the last reset of their own spend. A budget that filters on a provider counts that provider's sessions.
+- The mint's count runs after the booking and is bounded. If it fails, the session is booked with no warning.
+
+A close and the only report can arrive at the same moment. The close takes effect only while the session has no report, and a report reads the session again after it is stored, so the later of the two settles the session at what was reported.
 
 A session with reports that was never closed settles at what was recorded.
 
@@ -232,7 +241,7 @@ The mint (`POST /v1/realtime/client_secrets`) stays, for clients that want the v
 
 ### ElevenLabs single-use tokens
 
-`POST /v1/single-use-token/{token_type}` mints a 15 minute, single-use token so a phone opens the speech or transcription socket directly. It is booked like the ConvAI mint and metered by client report: characters for speech, audio seconds for transcription. The vendor's sockets report no usage and the history API cannot attribute a generation to one end user when many share a provider key, so vendor read-back is not built. An unreported session takes the estimate above.
+`POST /v1/single-use-token/{token_type}` mints a 15 minute, single-use token so a phone opens the speech or transcription socket directly. It is booked like the ConvAI mint and metered by client report: characters for speech, audio seconds for transcription. The vendor's sockets report no usage and the history API cannot attribute a generation to one end user when many share a provider key, so vendor read-back is not built. An unreported session settles as cost unknown and is counted as above.
 
 ### The relay gates
 
@@ -258,7 +267,7 @@ Client frames are never parsed or re-encoded, with three stated exceptions: the 
 
 The hop costs about 11 microseconds per frame at the median and 20 at the 95th percentile on loopback (`services/aigateway/BENCHMARKS.md`), against a target of 5 ms. What a client pays is the network distance to the gateway, which is why the relay is not the default.
 
-Input transcription on a relayed Realtime socket is rated under the session model: the transcription model is declared in a `session.update` frame, which the relay does not parse.
+Input transcription is rated under the transcription model the session runs, which the vendor states on the socket and the mint reads from its body. Transcription usage that names no model, on the session or on the report, is recorded with its quantities and no price. The voice model's rate would be a wrong bill that reads as a right one.
 
 ## References
 

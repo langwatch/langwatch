@@ -106,4 +106,69 @@ describe("tokenizeLiquidTemplate()", () => {
       expect(tokens).toEqual([{ type: "plain-text", value: "{{ name" }]);
     });
   });
+
+  describe("when a raw or a comment block holds tags and variables", () => {
+    /** @scenario "What a raw or a comment block holds is text" */
+    it.each([
+      ["{% raw %}", "{% endif %} {{ name }} {% for a in b %}", "{% endraw %}"],
+      ["{%- comment -%}", "{% if a %}{% raw %}\n{{ b }}", "{%- endcomment %}"],
+    ])("reads what %s holds as one text", (opener, contents, closer) => {
+      expect(tokenizeLiquidTemplate(`{% if x %}${opener}${contents}${closer}{% endif %}`)).toEqual([
+        { type: "liquid-tag", value: "{% if x %}" },
+        { type: "liquid-tag", value: opener },
+        { type: "plain-text", value: contents },
+        { type: "liquid-tag", value: closer },
+        { type: "liquid-tag", value: "{% endif %}" },
+      ]);
+    });
+
+    /** @scenario "What a raw or a comment block holds is text" */
+    it("gives an empty block no text", () => {
+      expect(tokenizeLiquidTemplate("{% raw %}{% endraw %}")).toEqual([
+        { type: "liquid-tag", value: "{% raw %}" },
+        { type: "liquid-tag", value: "{% endraw %}" },
+      ]);
+    });
+
+    /** @scenario "What a raw or a comment block holds is text" */
+    it("reads the text after the block again", () => {
+      const tokens = tokenizeLiquidTemplate("{% raw %}{{ a }}{% endraw %}{{ b }}");
+
+      expect(tokens.at(-1)).toEqual({ type: "variable", value: "{{ b }}" });
+    });
+
+    /** @scenario "A raw or a comment block that nothing ends does not hide the rest" */
+    it("reads on when nothing ends the block", () => {
+      expect(tokenizeLiquidTemplate("{% raw %}{{ a }}{% endcomment %}")).toEqual([
+        { type: "liquid-tag", value: "{% raw %}" },
+        { type: "variable", value: "{{ a }}" },
+        { type: "liquid-tag", value: "{% endcomment %}" },
+      ]);
+    });
+  });
+
+  describe("when a tag runs over several lines", () => {
+    /** @scenario "A tag written over several lines is one tag" */
+    it("reads it as one tag", () => {
+      expect(tokenizeLiquidTemplate("{% if\n  a %}x{%\nendif %}")).toEqual([
+        { type: "liquid-tag", value: "{% if\n  a %}" },
+        { type: "plain-text", value: "x" },
+        { type: "liquid-tag", value: "{%\nendif %}" },
+      ]);
+    });
+  });
+
+  describe("when a long prompt ends nothing it opens", () => {
+    // Reading on to the end from each of them takes minutes, which the test's time limit fails.
+    /** @scenario "A long prompt that ends nothing is read in one pass" */
+    it.each([
+      { opener: "{%", text: "{%".repeat(500_000), tokens: 1 },
+      { opener: "{{", text: "{{".repeat(500_000), tokens: 1 },
+      { opener: "{{ ended on the next line", text: `${"{{".repeat(500_000)}\n}}`, tokens: 1 },
+      { opener: "{% raw %}", text: "{% raw %}".repeat(100_000), tokens: 100_000 },
+      { opener: "{% comment %}", text: "{% comment %}".repeat(100_000), tokens: 100_000 },
+    ])("reads $opener once", ({ text, tokens }) => {
+      expect(tokenizeLiquidTemplate(text)).toHaveLength(tokens);
+    });
+  });
 });

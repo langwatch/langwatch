@@ -99,6 +99,11 @@ export function waitingCardsAnchor({
   return messages.length - 1;
 }
 
+/** LangWatch Models need no chat provider, so a pick of them alone has nothing to ask for. */
+function isModelsOnlyKickoff(kickoff: { paths: readonly string[] }): boolean {
+  return kickoff.paths.length > 0 && kickoff.paths.every((path) => path === "models");
+}
+
 /** The column's state, in priority order, for `LangyConversationBody`. */
 export function langyColumnState({
   showCardGallery,
@@ -142,6 +147,7 @@ export function langyColumnState({
       guidedWaitsOnModel && !tourRunning && tourCard?.kickoff
         ? {
             organizationId: tourCard.organizationId,
+            modelsOnly: isModelsOnlyKickoff(tourCard.kickoff),
             onComplete: () => void model.refetchResolvedDefault(),
             onLater: onPutOffModelPrompt,
           }

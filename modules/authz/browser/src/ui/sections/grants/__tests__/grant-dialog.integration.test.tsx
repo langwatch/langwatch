@@ -39,7 +39,7 @@ describe("GrantDialog", () => {
       fireEvent.change(within(dialog).getByLabelText("Who"), { target: { value: "user:u-sam" } });
       fireEvent.change(within(dialog).getByLabelText("Role"), { target: { value: "viewer" } });
       fireEvent.change(within(dialog).getByLabelText("Ends on"), {
-        target: { value: "2026-12-31" },
+        target: { value: "2099-12-31" },
       });
       fireEvent.click(within(dialog).getByTestId("grant-submit"));
 
@@ -47,7 +47,7 @@ describe("GrantDialog", () => {
         principal: { type: "user", id: "u-sam" },
         roleId: "viewer",
         scope: { type: "organization", id: "org-1" },
-        expiresAt: expiryFromDay("2026-12-31"),
+        expiresAt: expiryFromDay("2099-12-31"),
       });
     });
 

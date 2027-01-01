@@ -44,6 +44,7 @@ import {
   type AcceptanceBilling,
   PiiAcceptanceChargeService,
 } from "./pii-acceptance-charge.service.ts";
+import type { PiiCheckTermsService } from "./pii-check-terms.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 import { ProjectLookupCacheService } from "./project-lookup-cache.service.ts";
 
@@ -54,14 +55,14 @@ const STATE_TTL_MS = 60_000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type RuleTarget = Readonly<{
+export type RuleTarget = Readonly<{
   organizationId: string;
   scope: DataPrivacyScope;
   personalOnly: boolean;
 }>;
 
 /** A rule's PII settings after a write, given its config before. */
-type PiiAfter = (stored: DataPrivacyConfig | undefined) => DataPrivacyConfig["pii"];
+export type PiiAfter = (stored: DataPrivacyConfig | undefined) => DataPrivacyConfig["pii"];
 
 type FinancingAlert = Readonly<{
   organizationId: string;
@@ -76,6 +77,7 @@ type FinancingDependencies = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   billing: Pick<BillingApi, "noticePiiFinancingCapReached"> & AcceptanceBilling;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "accept">;
+  checkTerms: Pick<PiiCheckTermsService, "forgetStates">;
   permissions: Pick<DataPrivacyPermissionsService, "canManageOrganization">;
   rules: Pick<DataPrivacyService, "listOrganizationRules">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
@@ -250,7 +252,7 @@ export class PiiModelFinancingService {
         since: now - PII_FINANCING_ESTIMATE_DAYS * DAY_MS,
         until: now + 1,
       }),
-      this.#isOnFreePlan({ organizationId }),
+      this.isOnFreePlan({ organizationId }),
     ]);
     const estimate = estimatedMonthlyPriceNanoUsd({ days, now });
     return {
@@ -279,13 +281,13 @@ export class PiiModelFinancingService {
     return needed && !exempt;
   }
 
-  /** A plan that cannot be read counts as paid: the page still opens. */
-  async #isOnFreePlan({ organizationId }: { organizationId: string }): Promise<boolean> {
+  /** A plan that cannot be read counts as paid: the page opens, no paying customer is refused. */
+  async isOnFreePlan({ organizationId }: { organizationId: string }): Promise<boolean> {
     try {
       const plan = await this.deps.entitlements.getActivePlan({ organizationId });
       return plan.free;
     } catch (error) {
-      logger.warn({ organizationId, error }, "could not read the plan for the PII price note");
+      logger.warn({ organizationId, error }, "could not read the plan; it counts as paid");
       return false;
     }
   }
@@ -321,7 +323,7 @@ export class PiiModelFinancingService {
       return write();
     }
 
-    await this.#charge.assertChargeable({ organizationId });
+    await this.#charge.assertChargeable({ organizationId, by: "admin" });
     const written = await write();
     await this.#acceptAndEnd({ organizationId, userId });
     return written;
@@ -339,9 +341,9 @@ export class PiiModelFinancingService {
     userId: string;
   }): Promise<void> {
     if ((await this.#listedState({ organizationId })) !== "financed") {
-      return this.deps.acceptance.accept({ organizationId, userId });
+      return this.#accept({ organizationId, userId });
     }
-    await this.#charge.assertChargeable({ organizationId });
+    await this.#charge.assertChargeable({ organizationId, by: "admin" });
     await this.#acceptAndEnd({ organizationId, userId });
   }
 
@@ -352,9 +354,21 @@ export class PiiModelFinancingService {
     organizationId: string;
     userId: string;
   }): Promise<void> {
-    await this.deps.acceptance.accept({ organizationId, userId });
+    await this.#accept({ organizationId, userId });
     await this.deps.repository.recordEnded({ organizationId, userId, endedAt: this.deps.now() });
     this.#states.clear();
+  }
+
+  /** The price covers PII checks too, so their terms are read again. */
+  async #accept({
+    organizationId,
+    userId,
+  }: {
+    organizationId: string;
+    userId: string;
+  }): Promise<void> {
+    await this.deps.acceptance.accept({ organizationId, userId });
+    this.deps.checkTerms.forgetStates();
   }
 
   /** Refuses what `writeRule` would refuse without an acceptance, before anything is saved. */

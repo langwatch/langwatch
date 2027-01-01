@@ -91,6 +91,7 @@ const door = ApiRestCredentialsService.create({
     findResolvedToken: ({ token }) => Promise.resolve(token === TOKEN ? resolved : null),
     resolveOrganizationToken: () => Promise.resolve({ ok: false, reason: "unusable_credential" }),
     markUsed: () => {},
+    recordLegacyKeyRefusal: async () => {},
   },
   authz: {
     getApiKeyProjectDecision: async ({ permission }) =>

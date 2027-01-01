@@ -38,6 +38,7 @@ import {
   SPAN_RECEIVED_EVENT_TYPE,
   TRACE_FAILED_EVENT_TYPE,
   TRACE_RECEIVED_EVENT_TYPE,
+  TRACK_EVENT_SPAN_NAME,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
@@ -674,6 +675,16 @@ describe("the trace-day spans fold", () => {
     );
     expect(filter?.(child)).toBe(false);
     expect(foldAll([child])).toEqual(fold.init());
+  });
+
+  /** @scenario "A feedback event is not counted as a trace" */
+  it("declines a feedback span, and counts none a replay hands it", () => {
+    const feedback = spanOf(
+      spanReceived({ id: "feedback", createdAt: NOON, name: TRACK_EVENT_SPAN_NAME }),
+    );
+
+    expect(fold.options?.enqueue?.filter?.(feedback)).toBe(false);
+    expect(foldAll([root("trace-1"), feedback]).traceCount).toBe(1);
   });
 
   /** @scenario "Sample and Langy traces are not counted" */

@@ -12,8 +12,9 @@ import { z } from "zod";
 
 import { ProjectInvalidCredentialsError } from "../errors.ts";
 import type { RestIdentity } from "../hosting/api-door.ts";
+import type { ProtocolConnection } from "../protocol-connection.ts";
 import { recordProjectCredential } from "../rest/credential.ts";
-import { type ProtocolConnection, WebSocketHost, WebSocketProtocol } from "../websocket.ts";
+import { WebSocketHost, WebSocketProtocol } from "../websocket.ts";
 
 const counted = vi.hoisted(() => [] as Census.CensusRequest[]);
 

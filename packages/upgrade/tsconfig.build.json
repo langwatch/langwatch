@@ -54,6 +54,9 @@
       "path": "../eventing/tsconfig.build.json"
     },
     {
+      "path": "../clickhouse-client/tsconfig.build.json"
+    },
+    {
       "path": "../clickhouse-migrations/tsconfig.build.json"
     },
     {

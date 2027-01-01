@@ -9,6 +9,7 @@ import { subtractProtectedRanges } from "@langwatch/redaction/pii";
 import { overlappingIn } from "./covering-ranges.rules.ts";
 import {
   codeUnitToCodepointConverter,
+  isPronounName,
   mergeOverlapping,
   type PresidioFinding,
   presidioFindingsSchema,
@@ -246,11 +247,17 @@ function placedWhole({
   if (rebuilt.kind !== "rebuilt" || rebuilt.masked !== answer.anonymized) {
     return { kind: "unplaced" };
   }
-  const findings = rebuilt.findings.map((finding) => ({
-    ...finding,
-    start: finding.start + range.start,
-    end: finding.end + range.start,
-  }));
+  const findings = rebuilt.findings
+    .filter(
+      (finding) =>
+        finding.entity_type !== "PERSON" ||
+        !isPronounName(content.slice(finding.start, finding.end)),
+    )
+    .map((finding) => ({
+      ...finding,
+      start: finding.start + range.start,
+      end: finding.end + range.start,
+    }));
   return { kind: "placed", findings };
 }
 

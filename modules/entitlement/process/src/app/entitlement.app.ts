@@ -5,6 +5,7 @@ import {
   EntitlementApi,
   type AuthorizationContextResolver,
   type BaselinePlanSource,
+  type BillableDayCount,
   type EntitlementApi as EntitlementApiContract,
   type EntitlementConfig,
   type EntitlementOperator,
@@ -52,6 +53,7 @@ import {
 import type { EntitlementRepositories } from "../repositories/entitlement.repositories.ts";
 import { coreBaselinePlan } from "../rules/plan-baseline.rules.ts";
 import { usageLimitsOf } from "../rules/usage-limits.rules.ts";
+import { BillableDaysService } from "../services/billable-days.service.ts";
 import { BillableEventsMeterAppendService } from "../services/billable-events-meter-append.service.ts";
 import { EntitlementService } from "../services/entitlement.service.ts";
 import { PlanNextStepService } from "../services/plan-next-step.service.ts";
@@ -168,6 +170,7 @@ export class EntitlementModule implements EntitlementApiContract {
   #plans: EntitlementService;
   #usage: UsageStatsService;
   #month: UsageMonthBreakdownService;
+  #billableDays: BillableDaysService;
   #counter: UsageCounter;
   #nextStep: PlanNextStepService;
   #warnings: UsageWarning;
@@ -207,6 +210,7 @@ export class EntitlementModule implements EntitlementApiContract {
       meter: repositories.billableEvents,
       tenancy: repositories.tenancy,
     });
+    this.#billableDays = BillableDaysService.create({ meter: repositories.billableEvents });
     this.#nextStep = PlanNextStepService.create({
       catalogue: SelfServePlanCatalogueService.create(),
     });
@@ -389,6 +393,14 @@ export class EntitlementModule implements EntitlementApiContract {
 
   getUsageMonthBreakdown(input: { organizationId: string }): Promise<UsageMonthBreakdown> {
     return this.#month.getMonthBreakdown(input);
+  }
+
+  countBillableDays(input: {
+    organizationId: string;
+    projectIds: readonly string[];
+    fromDay: string;
+  }): Promise<BillableDayCount[]> {
+    return this.#billableDays.countDays(input);
   }
 
   sendUsageLimitWarning(input: SendUsageLimitWarningInput): Promise<UsageLimitWarning> {

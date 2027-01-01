@@ -10,7 +10,7 @@ import { repurposesMonitor } from "./monitor-system-created.rules.ts";
 /** The marks a write sets, each absent when the write leaves it as stored. */
 type MonitorWriteMarks = { systemCreated?: false; evaluatorSince?: Instant };
 
-/** The marks a repository stores: those, and that a query match answers to the preconditions. */
+/** Those, and that a query match answers to the preconditions. */
 type StoredMarks = MonitorWriteMarks & { preconditionsAfterQuery?: true };
 
 /**

@@ -33,9 +33,6 @@
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/redaction/tsconfig.build.json"
-    },
-    {
       "path": "../../prompt/client/tsconfig.build.json"
     },
     {
@@ -57,6 +54,9 @@
       "path": "../../../packages/handled-error/tsconfig.build.json"
     },
     {
+      "path": "../../gateway/client/tsconfig.build.json"
+    },
+    {
       "path": "../../feature-flag/contract/tsconfig.build.json"
     },
     {
@@ -72,16 +72,19 @@
       "path": "../../../packages/error-views/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/design-system/tsconfig.build.json"
-    },
-    {
-      "path": "../../dataset/client/tsconfig.build.json"
-    },
-    {
       "path": "../../entitlement/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/design-system/tsconfig.build.json"
+    },
+    {
       "path": "../../dataset/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../dataset/client/tsconfig.build.json"
     },
     {
       "path": "../../data-privacy/contract/tsconfig.build.json"
@@ -94,6 +97,9 @@
     },
     {
       "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../annotation/contract/tsconfig.build.json"
     },
     {
       "path": "../../analytics/filters/tsconfig.build.json"

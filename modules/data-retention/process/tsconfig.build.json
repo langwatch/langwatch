@@ -39,6 +39,9 @@
       "path": "../../../packages/task/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/system-migrations/tsconfig.build.json"
+    },
+    {
       "path": "../../project/contract/tsconfig.build.json"
     },
     {
@@ -57,6 +60,9 @@
       "path": "../../../packages/group-queue/tsconfig.build.json"
     },
     {
+      "path": "../../feature-flag/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/eventing/tsconfig.build.json"
     },
     {
@@ -73,6 +79,9 @@
     },
     {
       "path": "../../authz/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../audit-log/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/api/tsconfig.build.json"

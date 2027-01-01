@@ -12,6 +12,7 @@ import {
   defineEventingModule,
   definePipeline,
   type EventingSetup,
+  type RetentionPolicyResolver,
   type StateProjectionStore,
 } from "@langwatch/eventing";
 import { INSIGHT_AGGREGATE_TYPE, INSIGHT_PIPELINE_NAME } from "@langwatch/insight-contract";
@@ -37,6 +38,8 @@ import { createInsightProjection, type InsightState } from "./insight.projection
 interface InsightPipelineDeps {
   insightStore: StateProjectionStore<InsightState>;
   readerStore: StateProjectionStore<InsightReaderState>;
+  /** Each project's retention, stamped on its insight event rows. */
+  retention: RetentionPolicyResolver;
 }
 
 const defineInsightPipeline = (deps: InsightPipelineDeps) =>
@@ -45,6 +48,7 @@ const defineInsightPipeline = (deps: InsightPipelineDeps) =>
     aggregate: defineAggregate({ type: INSIGHT_AGGREGATE_TYPE }),
   })
     .withEvents(INSIGHT_EVENT_SCHEMAS)
+    .withRetention(deps.retention)
     .withPostgresProjection(createInsightProjection({ store: deps.insightStore }))
     .withPostgresProjection(createInsightReaderProjection({ store: deps.readerStore }))
     .withCommand("fileInsight", FileInsightCommand)

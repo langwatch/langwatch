@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -130,4 +132,29 @@ func TestDispatchDoesNotReachLoopbackThroughARebindingNameWithLocalCallsAllowed(
 	assert.GreaterOrEqual(t, lookups.Load(), int32(2), "the connection resolved the name after the check")
 	assert.Zero(t, hits.Load(), "the loopback listener must never see the request")
 	assert.Positive(t, refusals(), "the egress policy refused the connection")
+}
+
+// @scenario "A refused provider host is named to the administrator only"
+func TestDispatchTellsTheHostOfARefusedEndpointToTheLogOnly(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	router, err := NewBifrostRouter(context.Background(), BifrostOptions{
+		Logger: zap.New(core), InitialPoolSize: 10, BlockLocalHTTPCalls: true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(router.Close)
+	router.endpointPolicy.resolve = staticResolver("10.0.0.7")
+
+	err = dispatchMessages(router, "http://models.acme.test:8080")
+
+	body := herr.Body(err)
+	assert.Equal(t, endpointRefusedMessage, body.Message)
+	answered, marshalErr := json.Marshal(body)
+	require.NoError(t, marshalErr)
+	assert.NotContains(t, string(answered), "models.acme.test")
+	assert.NotContains(t, string(answered), "ALLOWED_PROXY_HOSTS")
+
+	refused := logs.FilterMessage("customer_endpoint_refused").All()
+	require.Len(t, refused, 1)
+	assert.Equal(t, []any{"models.acme.test"}, refused[0].ContextMap()["hosts"])
+	assert.Equal(t, "ALLOWED_PROXY_HOSTS", refused[0].ContextMap()["allow_with"])
 }

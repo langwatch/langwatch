@@ -1,4 +1,6 @@
-import { nowInstant, Temporal } from "@langwatch/time";
+import { nowEpochMs, Temporal } from "@langwatch/time";
+
+import { providerModelIdOf, vendorCatalogueIdsOf } from "./provider-catalogue-vendors.ts";
 
 /**
  * The day each provider shuts a catalogue model down, from its own deprecations page, UTC. One
@@ -70,6 +72,12 @@ const MODEL_SHUTDOWN_DATES: Readonly<Record<string, string>> = {
   "gemini/gemini-3.1-flash-lite-preview": "2026-05-25",
   "gemini/gemini-3.1-flash-image-preview": "2026-06-25",
   "gemini/gemini-3-pro-image-preview": "2026-06-25",
+  // https://docs.mistral.ai/getting-started/models/ (deprecated and retired models)
+  "mistralai/mistral-large-2407": "2025-03-30",
+  "mistralai/devstral-2512": "2026-07-31",
+  "mistralai/codestral-2508": "2026-12-31",
+  "mistralai/mistral-large-2512": "2027-04-30",
+  "mistralai/mistral-medium-3-5": "2027-04-30",
   // https://docs.doubleword.ai/inference-api/models#model-deprecations
   "doubleword/deepseek-ai/DeepSeek-V4-Pro-0813": "2026-12-21",
   "doubleword/deepseek-ai/DeepSeek-V4.1-Flash": "2026-12-21",
@@ -81,7 +89,9 @@ const MODEL_SHUTDOWN_DATES: Readonly<Record<string, string>> = {
 /** The catalogue ids with a shutdown date, for the check that each one names a catalogue model. */
 export const modelIdsWithShutdownDate: readonly string[] = Object.keys(MODEL_SHUTDOWN_DATES);
 
-const todayUtc = (): string => nowInstant().toString().slice(0, 10);
+/** Read through `Date`, the clock a test's fake timers control; `Temporal.Now` ignores them. */
+const todayUtc = (): string =>
+  Temporal.Instant.fromEpochMilliseconds(nowEpochMs()).toString().slice(0, 10);
 
 /** Whether a model still answers at its provider, and the day it stopped when it does not. */
 export type ModelShutdown = { isShutDown: false } | { isShutDown: true; date: string };
@@ -112,7 +122,7 @@ export function upcomingModelShutdownOf({
 
 export type ModelShutdownDay = { modelId: string; date: string; isShutDown: boolean };
 
-/** Every catalogue model shut down already or within the next days, `:batch` ids included. */
+/** Every model shut down already or within the next days, by the id a call saves, `:batch` too. */
 export function modelsShutDownWithin({
   days,
   today = todayUtc(),
@@ -123,6 +133,7 @@ export function modelsShutDownWithin({
   const until = dayAfter({ today, days });
   return Object.entries(MODEL_SHUTDOWN_DATES)
     .filter(([, date]) => date <= until)
+    .map(([catalogueId, date]) => [providerModelIdOf(catalogueId), date] as const)
     .flatMap(([modelId, date]) =>
       [modelId, `${modelId}:batch`].map((id) => ({
         modelId: id,
@@ -140,7 +151,10 @@ export function modelShutdownOf({
   today?: string;
 }): ModelShutdown {
   const id = modelId.replace(/:batch$/, "");
-  const date = Object.hasOwn(MODEL_SHUTDOWN_DATES, id) ? MODEL_SHUTDOWN_DATES[id] : undefined;
+  const key = [id, ...vendorCatalogueIdsOf(id)].find((candidate) =>
+    Object.hasOwn(MODEL_SHUTDOWN_DATES, candidate),
+  );
+  const date = key === undefined ? undefined : MODEL_SHUTDOWN_DATES[key];
   return date !== undefined && date <= today ? { isShutDown: true, date } : { isShutDown: false };
 }
 

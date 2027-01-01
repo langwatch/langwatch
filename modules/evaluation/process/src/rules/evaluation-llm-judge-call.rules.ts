@@ -4,7 +4,10 @@
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
 import {
+  type EvaluatorEngine,
   type EvaluatorEngineReading,
+  isJudgeEngine,
+  judgeEngineOnSettings,
   readEvaluatorEngine,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
@@ -25,6 +28,26 @@ export function callEngineReadingOf({
     config: { evaluatorType, settings: settings ?? {} },
     isDecisionModel: isDecisionModelId,
   });
+}
+
+/**
+ * The engine a run judges with: the judge its monitor saved, on the model its settings name, or
+ * the one its type and settings name when the monitor saved none.
+ */
+export function runEngineReadingOf({
+  engine,
+  ...run
+}: {
+  engine: EvaluatorEngine | null | undefined;
+  evaluatorType: string;
+  settings: Record<string, unknown> | undefined;
+}): EvaluatorEngineReading {
+  if (!engine || !isJudgeEngine(engine)) return callEngineReadingOf(run);
+  const { settings } = run;
+  return {
+    kind: "engine",
+    engine: judgeEngineOnSettings({ engine, settings, isDecisionModel: isDecisionModelId }),
+  };
 }
 
 /** The fields the caller sent: a conversation it left out arrives as an empty list, not absent. */

@@ -76,33 +76,18 @@ func isFailedCompaction(message bfanthropic.AnthropicMessage) bool {
 	return len(blocks) == 1 && isCompaction(blocks[0]) && aws.ToString(compactionText(&blocks[0]).Text) == ""
 }
 
-// withDocumentsReady puts the texts and images of a document whose source is
-// "content" in its place, with its cache marker on the last of them. A "text"
-// source becomes base64, so text that looks like base64 is not decoded later.
+// withDocumentsReady turns a document whose source is "text" into base64, so
+// text that looks like base64 is not decoded later.
 func withDocumentsReady(blocks []bfanthropic.AnthropicContentBlock) []bfanthropic.AnthropicContentBlock {
-	if !slices.ContainsFunc(blocks, func(block bfanthropic.AnthropicContentBlock) bool { return documentSource(&block) != nil }) {
-		return blocks
-	}
-	ready := make([]bfanthropic.AnthropicContentBlock, 0, len(blocks))
 	for i := range blocks {
-		block := blocks[i]
-		source := documentSource(&block)
-		if inner := contentDocumentBlocks(&block); inner != nil {
-			if block.CacheControl != nil {
-				inner[len(inner)-1].CacheControl = block.CacheControl
-			}
-			ready = append(ready, inner...)
-			continue
-		}
-		if source != nil && source.Type == "text" {
-			block.Source = &bfanthropic.AnthropicBlockSource{SourceObj: &bfanthropic.AnthropicSource{
+		if source := documentSource(&blocks[i]); source != nil && source.Type == "text" {
+			blocks[i].Source = &bfanthropic.AnthropicBlockSource{SourceObj: &bfanthropic.AnthropicSource{
 				Type: "base64", MediaType: aws.String("text/plain"),
 				Data: aws.String(base64.StdEncoding.EncodeToString([]byte(aws.ToString(source.Data)))),
 			}}
 		}
-		ready = append(ready, block)
 	}
-	return ready
+	return blocks
 }
 
 func documentSource(block *bfanthropic.AnthropicContentBlock) *bfanthropic.AnthropicSource {
@@ -110,24 +95,6 @@ func documentSource(block *bfanthropic.AnthropicContentBlock) *bfanthropic.Anthr
 		return nil
 	}
 	return block.Source.SourceObj
-}
-
-func contentDocumentBlocks(block *bfanthropic.AnthropicContentBlock) []bfanthropic.AnthropicContentBlock {
-	source := documentSource(block)
-	if source == nil {
-		return nil
-	}
-	var content bfanthropic.AnthropicContent
-	if raw := source.Content; len(raw) == 0 || content.UnmarshalJSON(raw) != nil {
-		return nil
-	}
-	if text := aws.ToString(content.ContentStr); text != "" {
-		return []bfanthropic.AnthropicContentBlock{anthropicText(text, nil)}
-	}
-	if len(content.ContentBlocks) == 0 {
-		return nil
-	}
-	return content.ContentBlocks
 }
 
 // heldDocuments are the documents of tool results, by the text that stands in

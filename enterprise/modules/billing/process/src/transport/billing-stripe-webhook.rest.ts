@@ -25,14 +25,14 @@ export interface BillingStripeWebhookApi {
 export const BillingStripeWebhookApi = moduleApi<BillingStripeWebhookApi>()("billing");
 
 /**
- * `/api/webhooks/stripe`, at exactly the address Stripe's dashboard holds, and
- * the `/api/v1` twin the family has always also answered at. Literal because a
- * provider callback has no dated contract to negotiate.
+ * `/api/webhooks/stripe`, at exactly the address Stripe's dashboard holds.
+ * Literal because a provider callback has no dated contract to negotiate, and
+ * with no /api/v1 twin.
  */
 export const billingStripeWebhookRest = defineRestRouter(BillingStripeWebhookApi)
   .withNamespace("billing-stripe-webhook")
   .withVersion(MANAGEMENT_API_VERSION)
-  .withAddressing("literal")
+  .withAddressing("literal", { v1Twin: false })
 
   .post("/api/webhooks/stripe", "receiveStripeWebhook")
   .keepsRecords()
