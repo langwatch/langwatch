@@ -86,7 +86,7 @@ describe("given a deployment that lets its other calls reach private addresses",
       const resolve = vi
         .spyOn(dns, "resolve")
         .mockImplementation((async (_hostname: string, recordType: string) =>
-          recordType === "A" ? [address] : []) as typeof dns.resolve);
+          recordType === "A" ? [address] : []) as never);
 
       expect(await readPage("http://inside.example/")).toEqual(NOT_AVAILABLE);
       expect(resolve).toHaveBeenCalled();

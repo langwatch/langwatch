@@ -64,9 +64,11 @@ const datasetsWith = (...names: string[]): DatasetColumnsReference[] => [
 describe("given an agent judge on the workbench", () => {
   /** @scenario "An agent judge on the workbench says where it runs" */
   it("says that it runs as an online evaluation", () => {
+    // As a workbench state stores it: a plain string its type does not list.
+    const evaluatorType: string = "langwatch/agent_judge";
     const evaluator: EvaluatorConfig = {
       id: "evaluator_1",
-      evaluatorType: "langwatch/agent_judge",
+      evaluatorType: evaluatorType as EvaluatorConfig["evaluatorType"],
       inputs: [],
       mappings: {},
     };
