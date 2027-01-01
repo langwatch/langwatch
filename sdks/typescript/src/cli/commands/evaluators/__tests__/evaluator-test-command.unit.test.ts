@@ -19,6 +19,7 @@ vi.mock("../../../utils/apiKey", () => ({
   resolveCredentials: vi.fn(async () => ({ apiKey: "test-key", source: "env" })),
 }));
 
+import { applyOutputContext, resolveOutputOptions } from "../../../utils/output";
 import { testEvaluatorCommand } from "../test";
 import type { EvaluatorTestFlags } from "../testFlags";
 
@@ -167,6 +168,27 @@ describe("testEvaluatorCommand()", () => {
 
     expect(text).toContain("unknown (2 judge calls");
     expect(text).toContain("only the number of rows caps them");
+  });
+
+  /** @scenario A paid evaluator test that failed on the server is not simply retried */
+  it.each([
+    [502, true],
+    [400, false],
+  ])("warns of a second paid run after a %s: %s", async (status, warns) => {
+    service.test.mockRejectedValueOnce(
+      Object.assign(new Error("It broke"), { httpStatus: status, code: "internal_error" }),
+    );
+    await applyOutputContext(resolveOutputOptions({ output: "json" }, {}));
+
+    const run = testEvaluatorCommand("order-late", {
+      row: [JSON.stringify(LATE)],
+      limitUsd: "0.5",
+    });
+    await expect(run).rejects.toThrow(ProcessExitError);
+    await applyOutputContext(resolveOutputOptions({}, {}));
+
+    const shown = vi.mocked(console.log).mock.calls.join(" ");
+    expect(shown.includes("is a new paid run")).toBe(warns);
   });
 
   /** @scenario A wrong flag of an evaluator test is refused before any request */

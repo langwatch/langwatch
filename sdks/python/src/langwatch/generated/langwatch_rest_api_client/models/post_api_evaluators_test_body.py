@@ -27,8 +27,9 @@ class PostApiEvaluatorsTestBody:
         limit_usd (float | Unset): The spending limit of this request, in USD. Needed for every evaluator that can cost
             money. No judge call starts once the calls made and running are expected to go over it. A call can cost more
             than its estimate, and the first call on a dataset or on rows you send has no estimate, so the total can end
-            above the limit. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the
-            organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
+            above the limit. It cannot stop a topic evaluation, which groups up to 100 texts in one go, nor calls whose cost
+            LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's
+            with no known price: there the number of rows is the only cap.
     """
 
     rows: list[PostApiEvaluatorsTestBodyRowsItem]

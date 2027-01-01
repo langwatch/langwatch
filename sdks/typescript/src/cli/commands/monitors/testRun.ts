@@ -17,7 +17,7 @@ const PAID_RETRY_ADVICE =
  * A paid request that failed on the way or on the server may have judged already, so the usual
  * advice to try again is replaced. A refusal below 500 was made before any call.
  */
-const withPaidRetryAdvice = (error: unknown): unknown => {
+export const withPaidRetryAdvice = (error: unknown): unknown => {
   const domain = readCommandError(error);
   if (domain.httpStatus > 0 && domain.httpStatus < 500) return error;
   return {

@@ -14,6 +14,7 @@ import { createSpinner } from "../../utils/spinner";
 import { failSpinner } from "../../utils/spinnerError";
 import { verdictLabel } from "../monitors/resultLines";
 import { agreesLabel, spendingLines, usdLabel, valueLine } from "../monitors/testLines";
+import { withPaidRetryAdvice } from "../monitors/testRun";
 import { findEvaluator, refusalFromReference } from "./findEvaluator";
 import { type EvaluatorTestFlags, readEvaluatorTest } from "./testFlags";
 
@@ -85,11 +86,12 @@ export const testEvaluatorCommand = async (
   let answer: EvaluatorTestResult;
   try {
     evaluator = reference === undefined ? undefined : await findEvaluator({ service, reference });
-    answer = await service.test({
-      ...(evaluator === undefined
+    const saved =
+      evaluator === undefined
         ? {}
-        : { evaluatorId: evaluator.id, ...namedVersionOf({ reference, evaluator }) }),
-      ...body,
+        : { evaluatorId: evaluator.id, ...namedVersionOf({ reference, evaluator }) };
+    answer = await service.test({ ...saved, ...body }).catch((error: unknown) => {
+      throw withPaidRetryAdvice(error);
     });
     spinner.succeed("Done");
   } catch (error) {

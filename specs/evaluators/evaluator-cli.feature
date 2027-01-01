@@ -173,6 +173,12 @@ Feature: Evaluator CLI Commands
     Then I see that the cost is unknown and that only the number of rows caps the run
 
   @unit
+  Scenario: A paid evaluator test that failed on the server is not simply retried
+    Given a paid evaluator test that failed with a server error after it was sent
+    When I read the suggestions
+    Then I am told that it may have run and that running it again is a new paid run
+
+  @unit
   Scenario: A wrong flag of an evaluator test is refused before any request
     When I run "langwatch evaluator test my-evaluator" without a row
     Then the command fails and names the flag
