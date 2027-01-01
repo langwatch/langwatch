@@ -120,3 +120,21 @@ Feature: Docs structure check
     Given a rollback example names the release to roll back to as a placeholder
     When docscheck runs
     Then it raises no finding, because no concrete version is claimed
+
+  # The collector reads a key only from `Authorization: Bearer <key>`, `Basic`
+  # credentials or `X-Auth-Token`, and answers 401 to anything else, so an
+  # example that sends the bare key exports nothing. The in-app onboarding
+  # snippets are the same examples, so they are read too.
+  @unit
+  Scenario: An Authorization header that sends a bare key is reported
+    Given a page, a docs snippet or an onboarding snippet sets Authorization to a LangWatch key without "Bearer",
+      by assignment or by a call such as .addHeader("Authorization", key)
+    When docscheck runs
+    Then it reports the line
+    And the remedy is to write "Bearer" before the key
+
+  @unit
+  Scenario: An Authorization header with a scheme, or a word that is no key, is left alone
+    Given a page sets Authorization to "Bearer" or "Basic" credentials, or names the word authorization in prose or code
+    When docscheck runs
+    Then it raises no finding

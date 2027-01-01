@@ -22,7 +22,7 @@ otel:
       endpoint: "<project_endpoint>/api/otel" # +
       protocol: "http/protobuf" # +
       headers:
-        Authorization: ${LANGWATCH_API_KEY} # +
+        Authorization: Bearer ${LANGWATCH_API_KEY} # +
   traces:
     exporter: otlp
     sampler:
