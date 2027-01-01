@@ -17,8 +17,14 @@ Feature: LangWatch's own models are one list with their listed prices
   Scenario: The listed prices are the reviewed prices
     When the hosted model list is read
     Then Instant is listed at 0.0546 USD per 1M input tokens and 0 per 1M output tokens
-    And Evals is listed at 0.37 USD per 1M input tokens and 0 per 1M output tokens, marked as an average
     And PII Redaction 1 is listed at 0.50 USD per 1M characters
+
+  @unit
+  Scenario: Evals is listed at two prices, split at 8,000 input tokens
+    When the hosted model list is read
+    Then Evals is listed at 0.073 USD per 1M input tokens for a call under 8,000 input tokens
+    And at 0.27 USD per 1M input tokens for a call of 8,000 input tokens or more
+    And at 0 per 1M output tokens, marked as an average
 
   @unit
   Scenario: Judge is listed at two prices, split at 8,000 input tokens
@@ -52,8 +58,8 @@ Feature: LangWatch's own models are one list with their listed prices
   Scenario: Evals and Judge listed prices name the route pricing they average
     When the hosted model list is read
     Then Evals and Judge are each marked as an average
-    And Evals names the judge route pricing version its average was taken from
-    And each of Judge's two prices names the version it was taken from, and Judge as a whole names none
+    And each of their prices names the judge route pricing version it was taken from
+    And neither Evals nor Judge names one as a whole
 
   @unit
   Scenario: A tiered average names where each step comes from

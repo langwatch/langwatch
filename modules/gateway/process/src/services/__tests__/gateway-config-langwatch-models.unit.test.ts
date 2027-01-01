@@ -32,8 +32,9 @@ import { GatewayConfigMaterialiserService } from "../gateway-config-materialisat
 import { GatewayScopeResolutionService } from "../gateway-scope-resolution.service.ts";
 
 /** The published prices, in USD per 1M input tokens. */
-const EVALS_USD = 0.37;
-const EVALS_PRICING_VERSION = "2026-11-27.prod-1";
+const EVALS_USD_UNDER_8K = 0.073;
+const EVALS_USD_FROM_8K = 0.27;
+const EVALS_PRICING_VERSION = "2027-01-07.prod-10";
 const JUDGE_USD_UNDER_8K = 0.35;
 const JUDGE_USD_FROM_8K = 0.2;
 const JUDGE_PRICING_VERSION = "2027-01-01.prod-8";
@@ -292,10 +293,20 @@ describe("the configuration of a project's managed model key", () => {
           aliases: [],
           owned_by: "langwatch",
           pricing: {
-            input_per_1m_tokens_usd: EVALS_USD,
+            input_per_1m_tokens_usd: EVALS_USD_UNDER_8K,
             output_per_1m_tokens_usd: 0,
             is_average: true,
-            pricing_version: EVALS_PRICING_VERSION,
+            tiers: [
+              {
+                below_input_tokens: 8000,
+                input_per_1m_tokens_usd: EVALS_USD_UNDER_8K,
+                pricing_version: EVALS_PRICING_VERSION,
+              },
+              {
+                input_per_1m_tokens_usd: EVALS_USD_FROM_8K,
+                pricing_version: EVALS_PRICING_VERSION,
+              },
+            ],
           },
         },
         {

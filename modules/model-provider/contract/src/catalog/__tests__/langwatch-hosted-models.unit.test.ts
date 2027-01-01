@@ -21,7 +21,8 @@ const HOSTED_IDS = [
   "langwatch/pii-redaction-1",
 ];
 
-const EVALS_USD = 0.37;
+const EVALS_USD_UNDER_8K = 0.073;
+const EVALS_USD_FROM_8K = 0.27;
 const JUDGE_USD_UNDER_8K = 0.35;
 const JUDGE_USD_FROM_8K = 0.2;
 
@@ -47,16 +48,30 @@ describe("given the hosted model list", () => {
       inputUsdPer1M: 0.0546,
       outputUsdPer1M: 0,
     });
-    expect(hosted("langwatch/evals-preview")?.listedPrice).toEqual({
-      unit: "tokens",
-      inputUsdPer1M: EVALS_USD,
-      outputUsdPer1M: 0,
-      isAverage: true,
-      routePricingVersion: LANGWATCH_EVALS_LISTED_ROUTE_PRICING_VERSION,
-    });
     expect(hosted("langwatch/pii-redaction-1")?.listedPrice).toEqual({
       unit: "characters",
       usdPer1M: 0.5,
+    });
+  });
+
+  /** @scenario "Evals is listed at two prices, split at 8,000 input tokens" */
+  it("lists Evals at one price under 8,000 input tokens and one from 8,000, output included", () => {
+    expect(hosted("langwatch/evals-preview")?.listedPrice).toEqual({
+      unit: "tokens",
+      inputUsdPer1M: EVALS_USD_UNDER_8K,
+      outputUsdPer1M: 0,
+      isAverage: true,
+      tiers: [
+        {
+          belowInputTokens: 8000,
+          inputUsdPer1M: EVALS_USD_UNDER_8K,
+          routePricingVersion: LANGWATCH_EVALS_LISTED_ROUTE_PRICING_VERSION,
+        },
+        {
+          inputUsdPer1M: EVALS_USD_FROM_8K,
+          routePricingVersion: LANGWATCH_EVALS_LISTED_ROUTE_PRICING_VERSION,
+        },
+      ],
     });
   });
 
@@ -153,15 +168,19 @@ describe("given the hosted model list", () => {
   });
 
   /** @scenario "Evals and Judge listed prices name the route pricing they average" */
-  it("marks Evals and Judge as averages, naming the route pricing only where it came from", () => {
+  it("marks Evals and Judge as averages, naming the route pricing of each step", () => {
     const evals = hosted("langwatch/evals-preview")?.listedPrice;
     const judge = hosted("langwatch/judge-preview")?.listedPrice;
 
     expect(evals).toMatchObject({ unit: "tokens", isAverage: true });
     expect(judge).toMatchObject({ unit: "tokens", isAverage: true });
-    expect(evals?.unit === "tokens" ? evals.routePricingVersion : undefined).toEqual(
-      expect.stringMatching(/\S/),
-    );
+    expect(evals).not.toHaveProperty("routePricingVersion");
+    expect(
+      evals?.unit === "tokens" ? evals.tiers?.map((tier) => tier.routePricingVersion) : undefined,
+    ).toEqual([
+      LANGWATCH_EVALS_LISTED_ROUTE_PRICING_VERSION,
+      LANGWATCH_EVALS_LISTED_ROUTE_PRICING_VERSION,
+    ]);
     expect(judge).not.toHaveProperty("routePricingVersion");
     expect(
       judge?.unit === "tokens" ? judge.tiers?.map((tier) => tier.routePricingVersion) : undefined,
