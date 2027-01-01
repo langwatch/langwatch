@@ -77,3 +77,9 @@ Rule: A launcher's declared input and output win over Claude Code's raw text
     And a later conversational response carries the agent's closing marker
     When both records are folded into the trace summary
     Then the trace output is still the declared reply
+
+  @unit @trace-summary
+  Scenario: AI SDK 7 structured output in a GenAI text part is surfaced as the primary output
+    Given the span has gen_ai.output.messages = [{ "role": "assistant", "parts": [{ "type": "text", "content": "{\"answer\":\"Hallo\"}" }] }]
+    When the service extracts the primary output
+    Then the primary output text is "{\"answer\":\"Hallo\"}"

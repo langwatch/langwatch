@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { RecordSpanCommandData } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -318,6 +320,112 @@ describe("TraceSpanMediaExtractionService.extractFromSpan", () => {
       const rewritten = result.span.attributes[0]!.value.stringValue!;
       expect(rewritten).not.toContain("JVBERi0xLjQK");
       expect(rewritten).toMatch(/\/api\/files\/project-1\//);
+    });
+  });
+
+  describe("given a GenAI blob part inside an AI SDK 7 span input", () => {
+    /** @scenario "A GenAI blob part inside an AI SDK 7 span input is externalized before staging" */
+    it("references a stored object with no inline base64 data", async () => {
+      const { service } = fakeStore();
+      const messages = [
+        {
+          role: "user",
+          parts: [
+            { type: "text", content: "What is said in this recording?" },
+            {
+              type: "blob",
+              modality: "audio",
+              mime_type: "audio/wav",
+              content: "UklGRiQAAABXQVZF",
+            },
+          ],
+        },
+      ];
+      const span = baseSpan([
+        { key: "gen_ai.input.messages", value: { stringValue: JSON.stringify(messages) } },
+      ]);
+      const command = baseCommand(span);
+
+      const result = await maybeExtractSpanMedia({
+        data: command,
+        deps: baseDeps({ store: service }),
+        logger: silentLogger(),
+      });
+
+      const rewritten = result.span.attributes[0]!.value.stringValue!;
+      expect(rewritten).not.toContain("UklGRiQAAABXQVZF");
+      expect(JSON.parse(rewritten)[0].parts[1]).toMatchObject({
+        type: "audio",
+        source: { type: "url", value: expect.stringMatching(/^\/api\/files\/project-1\//) },
+      });
+    });
+  });
+
+  describe("given a GenAI blob document the read path would not show inline", () => {
+    /** @scenario "A GenAI blob document the read path would not show inline is stored as a download" */
+    it("stores it as a binary part with no inline base64 data", async () => {
+      const { service } = fakeStore();
+      const messages = [
+        {
+          role: "user",
+          parts: [
+            { type: "text", content: "Sum the second column." },
+            { type: "blob", modality: "image", mime_type: "text/csv", content: "YSxiCjEsMgo=" },
+          ],
+        },
+      ];
+      const span = baseSpan([
+        { key: "gen_ai.input.messages", value: { stringValue: JSON.stringify(messages) } },
+      ]);
+
+      const result = await maybeExtractSpanMedia({
+        data: baseCommand(span),
+        deps: baseDeps({ store: service }),
+        logger: silentLogger(),
+      });
+
+      const rewritten = result.span.attributes[0]!.value.stringValue!;
+      expect(rewritten).not.toContain("YSxiCjEsMgo=");
+      expect(JSON.parse(rewritten)[0].parts[1]).toMatchObject({
+        type: "binary",
+        mimeType: "text/csv",
+        url: expect.stringMatching(/^\/api\/files\/project-1\//),
+      });
+    });
+  });
+
+  describe("given a GenAI blob part whose content is a data URL", () => {
+    /** @scenario "A GenAI blob part inside an AI SDK 7 span input is externalized before staging" */
+    it("stores the bytes inside the data URL, not the URL text", async () => {
+      const { service } = fakeStore();
+      const png = "iVBORw0KGgoAAAANSUhEUgAAAAE=";
+      const messages = [
+        {
+          role: "user",
+          parts: [
+            {
+              type: "blob",
+              modality: "image",
+              mime_type: "image/png",
+              content: `data:image/png;base64,${png}`,
+            },
+          ],
+        },
+      ];
+      const span = baseSpan([
+        { key: "gen_ai.input.messages", value: { stringValue: JSON.stringify(messages) } },
+      ]);
+
+      const result = await maybeExtractSpanMedia({
+        data: baseCommand(span),
+        deps: baseDeps({ store: service }),
+        logger: silentLogger(),
+      });
+
+      const rewritten = result.span.attributes[0]!.value.stringValue!;
+      const sha256 = createHash("sha256").update(Buffer.from(png, "base64")).digest("hex");
+      expect(rewritten).not.toContain(png);
+      expect(rewritten).toContain(`so-${sha256.slice(0, 12)}`);
     });
   });
 

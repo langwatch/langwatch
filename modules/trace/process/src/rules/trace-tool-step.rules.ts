@@ -112,6 +112,7 @@ const CUSTOM_METADATA_KEYS: readonly string[] = [
   "metadata",
   "langwatch.metadata",
   "ai.telemetry.metadata",
+  "ai.settings.context",
 ];
 
 const UNREAD_KEYS: readonly string[] = [

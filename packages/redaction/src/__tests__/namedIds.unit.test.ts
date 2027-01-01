@@ -82,17 +82,21 @@ describe("findNamedIds", () => {
     "langwatch.trace.customer_id",
     "ai.telemetry.metadata.customer_id",
     "ai.telemetry.metadata.customerId",
+    "ai.settings.context.customer_id",
+    "ai.settings.context.customerId",
   ])("leaves the value of the attribute %s", (attributeName) => {
     expect(findNamedIds({ text: "730915528", attributeName })).toEqual([]);
   });
 
   /** @scenario "Fields that are no personal number stay readable" */
-  it.each(["ai.telemetry.metadata.customer_id", "ai.telemetry.metadata.customerId"])(
-    "leaves a customer id with letters under %s",
-    (attributeName) => {
-      expect(findNamedIds({ text: "CUST-1042", attributeName })).toEqual([]);
-    },
-  );
+  it.each([
+    "ai.telemetry.metadata.customer_id",
+    "ai.telemetry.metadata.customerId",
+    "ai.settings.context.customer_id",
+    "ai.settings.context.customerId",
+  ])("leaves a customer id with letters under %s", (attributeName) => {
+    expect(findNamedIds({ text: "CUST-1042", attributeName })).toEqual([]);
+  });
 
   /** @scenario "Fields that are no personal number stay readable" */
   it.each([

@@ -64,6 +64,29 @@ describe("TraceIOExtractionService", () => {
     });
   });
 
+  describe("when an AI SDK 7 structured output arrives as a GenAI text part", () => {
+    /** @scenario "AI SDK 7 structured output in a GenAI text part is surfaced as the primary output" */
+    it("keeps the JSON answer as the output text", () => {
+      const answer = JSON.stringify({ answer: "Hallo" });
+      const span = createTestSpan({
+        name: "chat gpt-6-luna",
+        spanAttributes: {
+          "gen_ai.output.messages": JSON.stringify([
+            {
+              role: "assistant",
+              parts: [{ type: "text", content: answer }],
+              finish_reason: "stop",
+            },
+          ]),
+        },
+      });
+
+      const result = service.extractRichIOFromSpan(span, "output");
+
+      expect(result?.text).toBe(answer);
+    });
+  });
+
   describe("extractRichIOFromSpan()", () => {
     describe("when langwatch.input is a JSON object with 'input' key", () => {
       it("extracts the text from the input key", () => {

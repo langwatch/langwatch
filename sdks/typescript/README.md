@@ -210,9 +210,9 @@ const exporter = new LangWatchTraceExporter({
 #### Custom Filters
 
 ```ts
-// Include only specific scopes
+// Include only specific scopes ('ai' on AI SDK 6, 'gen_ai' on AI SDK 7)
 const exporter = new LangWatchTraceExporter({
-  filters: [{ include: { instrumentationScopeName: [{ equals: "ai" }] } }],
+  filters: [{ include: { instrumentationScopeName: [{ equals: "ai" }, { equals: "gen_ai" }] } }],
 });
 
 // Exclude spans by name pattern
@@ -223,7 +223,7 @@ const exporter = new LangWatchTraceExporter({
 // Combine filters (AND pipeline)
 const exporter = new LangWatchTraceExporter({
   filters: [
-    { include: { instrumentationScopeName: [{ equals: "ai" }] } },
+    { include: { instrumentationScopeName: [{ equals: "ai" }, { equals: "gen_ai" }] } },
     { preset: "excludeHttpRequests" },
   ],
 });

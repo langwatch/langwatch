@@ -55,6 +55,10 @@ new LangWatchTraceExporter({ filters: [{ preset: "excludeHttpRequests" }] });
 
 </CodeGroup>
 
+<Note>
+`vercelAIOnly` keeps spans whose scope is `ai` (AI SDK 6) or `gen_ai` (AI SDK 7). `gen_ai` is the generic OpenTelemetry GenAI scope, so other libraries that use it pass the filter too.
+</Note>
+
 ## Custom filters
 
 Use `include` to keep matches; use `exclude` to drop matches. Criteria support:
@@ -63,9 +67,11 @@ Use `include` to keep matches; use `exclude` to drop matches. Criteria support:
 - `name`
 
 ```typescript
-// Keep only spans from the 'ai' scope
+// Keep scope 'ai' (AI SDK 6) and 'gen_ai' (AI SDK 7 and other GenAI libraries)
 new LangWatchTraceExporter({
-  filters: [{ include: { instrumentationScopeName: [{ equals: "ai" }] } }],
+  filters: [
+    { include: { instrumentationScopeName: [{ equals: "ai" }, { equals: "gen_ai" }] } },
+  ],
 });
 
 // Drop internal spans by name prefix
@@ -109,8 +115,8 @@ Matchers are case-sensitive unless you set `ignoreCase: true`.
 // name starts with chat. OR llm.
 { include: { name: [{ startsWith: "chat." }, { startsWith: "llm." }] } }
 
-// scope is ai AND name starts with chat.
-{ include: { instrumentationScopeName: [{ equals: "ai" }], name: [{ startsWith: "chat." }] } }
+// scope is ai or gen_ai, AND name starts with chat
+{ include: { instrumentationScopeName: [{ equals: "ai" }, { equals: "gen_ai" }], name: [{ startsWith: "chat" }] } }
 ```
 
 ## Pipelines (sequential AND)
@@ -120,7 +126,7 @@ Filters run in order; each step narrows the set.
 ```typescript
 new LangWatchTraceExporter({
   filters: [
-    { include: { instrumentationScopeName: [{ equals: "ai" }] } },
+    { include: { instrumentationScopeName: [{ equals: "ai" }, { equals: "gen_ai" }] } },
     { preset: "excludeHttpRequests" },
     { exclude: { name: [{ matches: /test/ }] } },
   ],

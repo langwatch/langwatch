@@ -73,7 +73,7 @@ uv add langwatch
 ```
 
 ```bash JavaScript
-npm install langwatch
+npm install langwatch @ai-sdk/otel
 ```
 ```bash Go
 go get github.com/langwatch/langwatch/sdks/go
@@ -113,8 +113,13 @@ module.exports = nextConfig;
 
 // ./src/instrumentation.node.ts - Configure LangWatch export (reads LANGWATCH_API_KEY)
 import { setupObservability } from "langwatch/observability/node";
+import { registerTelemetry } from "ai";
+import { OpenTelemetry } from "@ai-sdk/otel";
 
 setupObservability({ serviceName: "your-app-name" }); // Give your service a clear name
+
+// AI SDK 7 emits no spans until an integration is registered
+registerTelemetry(new OpenTelemetry());
 
 // ./src/instrumentation.ts - Load it on the Node.js runtime only
 export async function register() {
@@ -123,13 +128,15 @@ export async function register() {
   }
 }
 
-// ./src/index.ts - Enable telemetry where needed
+// ./src/index.ts - every call now reports automatically
+// (AI SDK 6 and earlier: skip registerTelemetry and pass
+// experimental_telemetry: { isEnabled: true } on each call instead)
+import { generateText } from "ai";
+import { openai } from "@ai-sdk/openai";
+
 const result = await generateText({
   model: openai("gpt-6-luna"),
   prompt: "How many calories do I burn jumping to conclusions?",
-  experimental_telemetry: {
-    isEnabled: true, // Ensure telemetry is active for relevant operations
-  },
 });
 ```
 ```go Go

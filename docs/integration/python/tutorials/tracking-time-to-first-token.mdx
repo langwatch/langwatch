@@ -25,7 +25,7 @@ If your instrumentation already emits any of the signals below, TTFT shows up wi
 | ----------------------------------- | ----------------------------------------------------------------------- |
 | OpenLLMetry / OpenLIT instrumentors | `llm.content.completion.chunk` / `First Token Stream Event` span events |
 | OTel GenAI semconv emitters         | `gen_ai.server.time_to_first_token` span attribute (milliseconds)       |
-| Vercel AI SDK                       | `ai.response.msToFirstChunk` span attribute                             |
+| Vercel AI SDK                       | `ai.response.msToFirstChunk` (AI SDK 6) or `gen_ai.client.operation.time_to_first_chunk` (AI SDK 7, seconds) span attribute |
 | LangWatch SDKs                      | `timestamps.first_token_at` on the span (see below)                     |
 
 When more than one LLM span in a trace reports a TTFT, the trace-level value is the smallest one, the first token the user could have seen.

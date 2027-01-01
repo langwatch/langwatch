@@ -127,6 +127,165 @@ describe("visitContentPart", () => {
     });
   });
 
+  describe("given an OpenTelemetry GenAI blob part", () => {
+    /** @scenario A GenAI blob part carries its bytes in its content */
+    it("reads the bytes out of its content, with the media type deciding the kind", () => {
+      expect(
+        decode({
+          type: "blob",
+          modality: "image",
+          mime_type: "application/pdf",
+          content: PNG_B64,
+        }),
+      ).toEqual({
+        branch: "media",
+        type: "document",
+        source: { type: "data", value: PNG_B64, mimeType: "application/pdf" },
+      });
+    });
+
+    /** @scenario A GenAI blob part carries its bytes in its content */
+    it.each([
+      { mimeType: "image/png", modality: "image", expected: "image" },
+      { mimeType: "audio/wav", modality: "audio", expected: "audio" },
+    ])("resolves $mimeType to a $expected part", ({ mimeType, modality, expected }) => {
+      expect(
+        decode({ type: "blob", modality, mime_type: mimeType, content: PNG_B64 }),
+      ).toMatchObject({ branch: "media", type: expected });
+    });
+  });
+
+  describe("given a GenAI blob part whose content is a data URL", () => {
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("reads the base64 after the comma", () => {
+      expect(
+        decode({
+          type: "blob",
+          modality: "image",
+          mime_type: "image/png",
+          content: `data:image/png;base64,${PNG_B64}`,
+        }),
+      ).toEqual({
+        branch: "media",
+        type: "image",
+        source: { type: "data", value: PNG_B64, mimeType: "image/png" },
+      });
+    });
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("takes the media type from the data URL when the part names none", () => {
+      expect(
+        decode({
+          type: "blob",
+          modality: "image",
+          mime_type: null,
+          content: `data:application/pdf;base64,${PNG_B64}`,
+        }),
+      ).toEqual({
+        branch: "media",
+        type: "document",
+        source: { type: "data", value: PNG_B64, mimeType: "application/pdf" },
+      });
+    });
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("keeps the part's own media type when the data URL names another", () => {
+      expect(
+        decode({
+          type: "blob",
+          modality: "image",
+          mime_type: "image/webp",
+          content: `data:image/png;base64,${PNG_B64}`,
+        }),
+      ).toMatchObject({ source: { type: "data", value: PNG_B64, mimeType: "image/webp" } });
+    });
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it.each(["TODO", "abc123", "Invoice 42", "by he"])(
+      "does not read the plain text %s of a text file as media",
+      (text) => {
+        expect(
+          decode({ type: "blob", modality: "image", mime_type: "text/plain", content: text }),
+        ).toEqual({
+          branch: "unknown",
+        });
+      },
+    );
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("reads a text file sent as base64, wrapped or not", () => {
+      const base64 = btoa("a,b\n1,2\n");
+      expect(
+        decode({ type: "blob", modality: "image", mime_type: "text/csv", content: `${base64}\n` }),
+      ).toMatchObject({ branch: "media", source: { value: base64, mimeType: "text/csv" } });
+    });
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("reads a long text file in another encoding as base64", () => {
+      const latin1 = btoa("name,city\n" + "Ren\xe9,Mont\xe9al\n".repeat(30));
+      expect(
+        decode({ type: "blob", modality: "image", mime_type: "text/csv", content: latin1 }),
+      ).toMatchObject({ branch: "media", source: { value: latin1, mimeType: "text/csv" } });
+    });
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("does not read a text file's plain text as media", () => {
+      expect(
+        decode({
+          type: "blob",
+          modality: "image",
+          mime_type: "text/plain",
+          content: "Invoice 42: total due 18.00",
+        }),
+      ).toEqual({ branch: "unknown" });
+    });
+  });
+
+  describe("given an OpenTelemetry GenAI uri part with a space in it", () => {
+    /** @scenario A GenAI uri part keeps its hosted URL */
+    it("keeps the URL exactly as sent", () => {
+      expect(
+        decode({
+          type: "uri",
+          modality: "image",
+          mime_type: "image/png",
+          uri: "https://cdn.example/a b.png",
+        }),
+      ).toMatchObject({ source: { type: "url", value: "https://cdn.example/a b.png" } });
+    });
+  });
+
+  describe("given a GenAI blob part with no media type", () => {
+    /** @scenario A GenAI blob part carries its bytes in its content */
+    it("still reads image base64 as media", () => {
+      expect(
+        decode({ type: "blob", modality: "image", mime_type: null, content: PNG_B64 }),
+      ).toMatchObject({
+        branch: "media",
+        type: "image",
+        source: { type: "data", value: PNG_B64 },
+      });
+    });
+  });
+
+  describe("given an OpenTelemetry GenAI uri part", () => {
+    /** @scenario A GenAI uri part keeps its hosted URL */
+    it("keeps the hosted URL as the source", () => {
+      expect(
+        decode({
+          type: "uri",
+          modality: "image",
+          mime_type: "image/png",
+          uri: "https://cdn.example/i.png",
+        }),
+      ).toEqual({
+        branch: "media",
+        type: "image",
+        source: { type: "url", value: "https://cdn.example/i.png", mimeType: "image/png" },
+      });
+    });
+  });
+
   describe("given a data URL that carries a file name parameter", () => {
     describe("when the part is decoded", () => {
       /**
