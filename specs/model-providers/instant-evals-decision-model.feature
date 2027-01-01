@@ -560,7 +560,7 @@ Feature: Instant Evals decision model column in Default models
     Then its full name opens with the provider, such as "Inception Mercury Decide"
     And OpenAI's and Azure OpenAI's Decisions models read "Decisions API" beside their provider icon
     And their full names, "OpenAI Decisions" and "Azure OpenAI Decisions", name the provider and the API, not the model
-    And LangWatch's hosted model reads "LangWatch Instant (preview)", described by its published result
+    And LangWatch's hosted model reads "LangWatch Instant (preview)", described as "Optimized for search and quick classification"
 
   @integration
   Scenario: The drawer offers only decision models for the Instant Evals column
@@ -620,7 +620,7 @@ Feature: Instant Evals decision model column in Default models
   @unit
   Scenario: LangWatch's own judge models are each listed with one line
     When a picker lists LangWatch's own models
-    Then "LangWatch Instant (preview)" reads "12x faster than GPT-6 Luna"
+    Then "LangWatch Instant (preview)" reads "Optimized for search and quick classification"
     And "LangWatch Evals (preview)" reads "Optimized for evals"
     And "LangWatch Judge (preview)" reads "Optimized for scenario judge"
 

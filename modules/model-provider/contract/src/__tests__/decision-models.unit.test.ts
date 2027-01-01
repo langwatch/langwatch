@@ -56,7 +56,7 @@ describe("DECISION_MODELS", () => {
     expect(
       LANGWATCH_DECISION_PREVIEWS.map(({ label, description }) => [label, description]),
     ).toEqual([
-      ["LangWatch Instant (preview)", "12x faster than GPT-6 Luna"],
+      ["LangWatch Instant (preview)", "Optimized for search and quick classification"],
       ["LangWatch Evals (preview)", "Optimized for evals"],
       ["LangWatch Judge (preview)", "Optimized for scenario judge"],
     ]);

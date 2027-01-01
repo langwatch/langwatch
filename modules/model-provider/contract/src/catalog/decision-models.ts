@@ -97,12 +97,9 @@ export function langWatchModelsFillingRole(role: ModelRole): LangWatchDecisionPr
   return LANGWATCH_DECISION_PREVIEWS.filter((preview) => preview.fills.includes(role));
 }
 
-/**
- * The line each of LangWatch's judge models shows wherever it is picked or listed. A result named
- * here is the one on the published models page (langwatch.ai), so change both together.
- */
+/** The line each of LangWatch's judge models shows wherever it is picked or listed. */
 export const LANGWATCH_MODEL_CLAIMS = {
-  instant: "12x faster than GPT-6 Luna",
+  instant: "Optimized for search and quick classification",
   evals: "Optimized for evals",
   judge: "Optimized for scenario judge",
 } as const;
