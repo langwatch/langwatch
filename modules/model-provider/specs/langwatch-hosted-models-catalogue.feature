@@ -22,7 +22,7 @@ Feature: LangWatch's own models are one list with their listed prices
   @unit
   Scenario: Evals is listed at two prices, split at 8,000 input tokens
     When the hosted model list is read
-    Then Evals is listed at 0.073 USD per 1M input tokens for a call under 8,000 input tokens
+    Then Evals is listed at 0.075 USD per 1M input tokens for a call under 8,000 input tokens
     And at 0.27 USD per 1M input tokens for a call of 8,000 input tokens or more
     And at 0 per 1M output tokens, marked as an average
 

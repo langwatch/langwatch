@@ -81,11 +81,11 @@ curl https://gateway.langwatch.ai/v1/models \
       "owned_by": "langwatch",
       "pricing": {
         "is_average": true,
-        "input_per_1m_tokens_usd": 0.073,
+        "input_per_1m_tokens_usd": 0.075,
         "output_per_1m_tokens_usd": 0,
         "tiers": [
-          { "below_input_tokens": 8000, "input_per_1m_tokens_usd": 0.073, "pricing_version": "2027-01-07.prod-10" },
-          { "input_per_1m_tokens_usd": 0.27, "pricing_version": "2027-01-07.prod-10" }
+          { "below_input_tokens": 8000, "input_per_1m_tokens_usd": 0.075, "pricing_version": "2027-01-07.prod-12" },
+          { "input_per_1m_tokens_usd": 0.27, "pricing_version": "2027-01-07.prod-12" }
         ]
       }
     },
@@ -141,7 +141,7 @@ curl https://gateway.langwatch.ai/v1/models \
 | --------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `langwatch/instant-preview` | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) | 0.0546 per 1M input tokens. Output tokens are free.          |
 | `langwatch/instant-evals`   | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) | The older name of `langwatch/instant-preview`, at its price. |
-| `langwatch/evals-preview`   | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) | On average 0.073 per 1M input tokens for a call under 8,000 input tokens, and 0.27 per 1M from 8,000. Output included. About 115x cheaper than Claude Opus 5.6 for a check of 2,000 tokens, and about 17x from 8,000, at list price without caching. |
+| `langwatch/evals-preview`   | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) | On average 0.075 per 1M input tokens for a call under 8,000 input tokens, and 0.27 per 1M from 8,000. Output included. About 110x cheaper than Claude Opus 5.6 for a check of 2,000 tokens, and about 17x from 8,000, at list price without caching. |
 | `langwatch/judge-preview`   | [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) | On average 0.35 per 1M input tokens for a call under 8,000 input tokens, and 0.20 per 1M from 8,000. Output included. 32x cheaper than Claude Opus 5.6 for a check of 2,000 tokens, at list price without caching. |
 | `langwatch/pii-redaction-1` | [PII detect and redact](/ai-gateway/api/pii)                                    | 0.50 per 1M characters, counted as UTF-16 code units.        |
 

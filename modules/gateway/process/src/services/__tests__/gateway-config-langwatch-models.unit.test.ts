@@ -32,9 +32,9 @@ import { GatewayConfigMaterialiserService } from "../gateway-config-materialisat
 import { GatewayScopeResolutionService } from "../gateway-scope-resolution.service.ts";
 
 /** The published prices, in USD per 1M input tokens. */
-const EVALS_USD_UNDER_8K = 0.073;
+const EVALS_USD_UNDER_8K = 0.075;
 const EVALS_USD_FROM_8K = 0.27;
-const EVALS_PRICING_VERSION = "2027-01-07.prod-10";
+const EVALS_PRICING_VERSION = "2027-01-07.prod-12";
 const JUDGE_USD_UNDER_8K = 0.35;
 const JUDGE_USD_FROM_8K = 0.2;
 const JUDGE_PRICING_VERSION = "2027-01-01.prod-8";
