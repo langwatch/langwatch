@@ -13469,13 +13469,17 @@ Each call is charged to the project that owns the key. Prices are on [Models](/a
 
 LangWatch may ask a second model when the first does not answer in time. If the first one finishes later, its cost may be charged too, as a separate entry in Usage, and `usage.cost_usd` in the answer does not include it.
 
-On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
+On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill if the plan is [charged for Instant Evals](/pricing#instant-evals); otherwise it is not charged on the bill at the moment.
+
+Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`.
+
+The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
 
 ## Try them in the Playground
 
 On LangWatch Cloud, open **Models > Playground** to try a model without code. Pick a model and a mode, paste a message or a conversation, and select **Run** to see the answer, how long it took and what it cost. PII Redaction 1 shows its price for your text before you run it.
 
-Anyone whose role can call models runs it; a viewer can only look. Each run is a real model call, paid from your prepaid credits first, then your monthly bill on a usage plan. It never draws the free allowance.
+Anyone whose role can call models runs it; a viewer can only look. Each run is a real model call, paid from your prepaid credits first, then by your monthly usage plan as described in [Prices and credits](#prices-and-credits). It never draws the free allowance.
 
 Your budgets apply as they do to an API call: a spent blocking budget on the project, its team or your organization refuses the run with the budget named. If the budget check itself cannot run, the run goes ahead, as an API call does.
 
@@ -18507,7 +18511,7 @@ System One calls (`POST /v1/systemone`) never carry their state or answers in a 
 
 A virtual key can also call [LangWatch models](/ai-gateway/langwatch-models) on `/v1/systemone` and `/v1/decisions`. It is off on every key until you tick **Let this key call LangWatch models** in the key's edit drawer, or set `langwatchModels: true` in the `config` object on the API.
 
-- **Who pays:** your organisation, as for a LangWatch API key: prepaid credits first, then the monthly bill or your licence.
+- **Who pays:** your organisation, as for a LangWatch API key: prepaid credits first, then your monthly plan or your licence, as in [Prices and credits](/ai-gateway/langwatch-models#prices-and-credits).
 - **The key's budget is a limit:** each call's price counts against the key's budgets that are not limited to one provider, and once such a blocking budget is spent, calls answer `402 budget_exceeded` before any model runs. A budget limited to one provider does not count these calls. A `warn` budget never refuses.
 - **The limit is not instant:** the spend is recorded after each call and reaches the gateway's cached copy later, both in the background, so calls can pass the limit until the new spend reaches the gateway.
 - **Your organisation needs LangWatch models:** where it has none, the checkbox is not shown and a switched-on key's calls answer `400 model_not_allowed`.
@@ -47226,7 +47230,7 @@ An online evaluation that judges with LangWatch Instant is refused the same way 
 
 The judge of an online evaluation keeps a 1 USD limit on every plan that is not billed per use, paid tiered plans included. A free organization sees the words above. When an organization on a paid tiered plan reaches it, or its plan cannot be read at that moment, the list shows **Paused: Instant Evals limit reached** and the page says what helps: pick another model for the evaluator, or contact LangWatch. It never offers an upgrade.
 
-A plan billed per use has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. Runs and judged queries on a paid tiered plan have no 1 USD limit either.
+A plan billed per use has no free budget and no 1 USD limit; the row cap still applies. Growth bought through our checkout since December 2026 is charged for Instant Evals on its invoice; every other paid LangWatch Cloud plan is not charged on the invoice at the moment. See [Pricing](/pricing#instant-evals). Use through [Connect](/self-hosting/connect#how-hosted-usage-is-billed) follows your contract. Runs and judged queries on a paid tiered plan have no 1 USD limit either.
 
 On every plan, a gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
 
@@ -78316,7 +78320,14 @@ Input tokens are the text the judge reads, the questions asked about it and a sm
 
 `POST /api/v1/instant-evals/estimate` returns the price of a run before it starts, from the rows the statement matches and a sample of their size. See [Running an Instant Eval](/api-reference/instant-evals/running-an-instant-eval).
 
-Organizations without a paid plan have a **$1 free budget** for Instant Evals in total, across all their projects. Past it, a new run or a judged query is refused until the organization upgrades. Paid plans have no such limit, and Instant Evals are not charged on their invoice yet.
+Organizations without a paid plan have a **$1 free budget** for Instant Evals in total, across all their projects. Past it, a new run or a judged query is refused until the organization upgrades. Paid plans have no such limit on runs and judged queries.
+
+Whether Instant Evals are charged on your invoice depends on your LangWatch Cloud plan:
+
+- **Growth bought through our checkout since December 2026**, monthly or annual: charged. The use is its own line on the subscription's invoice, at the prices above.
+- **Every other paid plan**, which is Growth bought before December 2026, tiered plans and Enterprise contracts: not charged on the invoice at the moment.
+
+The same line also covers LangWatch Evals, LangWatch Judge and API calls to [LangWatch models](/ai-gateway/langwatch-models), minus what [prepaid credits](/pricing/prepaid-credits) paid.
 
 Every judged query and run is one spend event on the [billing events](/ai-gateway/billing-events) ledger, so a [gateway budget](/ai-gateway/budgets) set on a project or an organization caps Instant Evals the same way it caps gateway traffic.
 
@@ -78577,7 +78588,7 @@ When the balance reaches \$0, what happens depends on your plan and the use:
 
 | Your organisation | Strict PII checks | API calls to LangWatch models |
 | --- | --- | --- |
-| On a monthly usage plan (Growth) | Carry on with no gap, paid on the monthly bill, once Strict is a line on your bill. Without that line, they fall back to the free basic check | Carry on with no gap, paid on the monthly bill |
+| On a monthly usage plan (Growth) | Carry on with no gap, paid on the monthly bill, once Strict is a line on your bill. Without that line, they fall back to the free basic check | Carry on with no gap, paid on the monthly bill if your plan is [charged for Instant Evals](/pricing#instant-evals). Without that line, they carry on and are not charged on the bill at the moment |
 | Any other organisation, such as one on the Free plan | Fall back to the free basic check (rule-based detection). Organisation admins get one email saying no prepaid credits are left | Refused with `402 credits_exhausted` until you buy more credits |
 
 Traces are never stopped when credits run out. Strict goes back to the model shortly after you buy credits again.
@@ -78620,9 +78631,9 @@ The [`/v1/pii` endpoints](/platform/data-privacy#strict-with-the-langwatch-pii-r
 Organisations on a monthly usage plan (Growth) can buy credits too. Credits are spent first, and the monthly bill charges only what credits did not pay:
 
 - The Strict PII line on your invoice shows Strict use minus the part credits paid.
-- The Instant Evals line on your invoice shows Instant Evals use plus LangWatch models API calls, minus the part credits paid.
+- The Instant Evals line, on the invoice of a plan that is [charged for Instant Evals](/pricing#instant-evals), shows Instant Evals use plus LangWatch models API calls, minus the part credits paid.
 
-When credits run out, use carries on and is billed monthly as before. An amount already reported on your bill never goes down because of a later purchase: credits pay only for use after the purchase is recorded.
+When credits run out, use carries on as in [Running out](#running-out). An amount already reported on your bill never goes down because of a later purchase: credits pay only for use after the purchase is recorded.
 
 ## Refunds and disputes
 
