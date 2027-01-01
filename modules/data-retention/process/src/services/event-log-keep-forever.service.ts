@@ -1,5 +1,7 @@
 import { setTimeout as wait } from "node:timers/promises";
 
+import { createLogger, type Logger } from "@langwatch/observability";
+
 import type {
   ClickHouseTarget,
   KeepForeverRewrite,
@@ -22,19 +24,25 @@ export type KeepForeverProgress = Readonly<{
  * Spec: modules/data-retention/specs/event-log-retention-via-eventing.feature.
  */
 export class EventLogKeepForeverService {
+  /** Each cancelled part already warned of, by target, mutation and text. */
+  readonly #warned = new Set<string>();
+
   private constructor(
     private readonly retroactive: RetroactiveRetentionRepository,
     private readonly pollIntervalMs: number,
+    private readonly logger: Pick<Logger, "warn">,
   ) {}
 
   static create({
     retroactive,
     pollIntervalMs = POLL_INTERVAL_MS,
+    logger = createLogger("langwatch:data-retention:event-log-keep-forever"),
   }: {
     retroactive: RetroactiveRetentionRepository;
     pollIntervalMs?: number;
+    logger?: Pick<Logger, "warn">;
   }): EventLogKeepForeverService {
-    return new EventLogKeepForeverService(retroactive, pollIntervalMs);
+    return new EventLogKeepForeverService(retroactive, pollIntervalMs, logger);
   }
 
   async keepIndefiniteEventsForever({
@@ -121,10 +129,31 @@ export class EventLogKeepForeverService {
       const [latest] = await this.retroactive.findKeepForeverRewrites(target);
       if (latest === undefined || latest.isDone) return true;
       if (latest.latestFailReason) throw failedRewrite({ target, rewrite: latest });
+      this.warnOfCancelledPart({ target, rewrite: latest });
       await wait(delayMs, undefined, { signal }).catch(() => undefined);
       delayMs = Math.min(delayMs * 2, this.pollIntervalMs);
     }
     return false;
+  }
+
+  /** Says once per mutation and text what keeps the wait from ending. */
+  private warnOfCancelledPart({
+    target,
+    rewrite,
+  }: {
+    target: ClickHouseTarget;
+    rewrite: KeepForeverRewrite;
+  }): void {
+    const { mutationId, partsToDo, cancelledPartReason } = rewrite;
+    const name = target.organizationId ?? SHARED_TARGET;
+    const warning = `${name} ${mutationId} ${cancelledPartReason}`;
+    if (!cancelledPartReason || this.#warned.has(warning)) return;
+    this.#warned.add(warning);
+    this.logger.warn(
+      { target: name, mutationId, partsToDo, reason: cancelledPartReason },
+      "ClickHouse cancelled a part of the event log's re-stamp " +
+        "and waits to run it again: check that merges are not stopped on the table",
+    );
   }
 }
 

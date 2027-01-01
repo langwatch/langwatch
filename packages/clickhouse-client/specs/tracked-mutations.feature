@@ -133,6 +133,12 @@ Feature: A long delete is sent once and waited for across retries
       Then the other server's reason is the one read, whichever text sorts first
       And no reason is read when every server lists a cancelled part or nothing
 
+    @integration
+    Scenario: A cancelled part's own text can be read beside the fail reason
+      Given a server lists a reason for a mutation that has not finished
+      When the text of a cancelled part is read
+      Then it is the server's own text for a cancelled part, and nothing for any other reason
+
     @unit
     Scenario: A delete's fail reason leaves out cancelled parts on every replica
       Given a server of two replicas that lists a delete

@@ -1,4 +1,8 @@
-import type { ClickHouseQueryClient, QueryRequest } from "@langwatch/clickhouse-client";
+import {
+  CANCELLED_PART_SQL,
+  type ClickHouseQueryClient,
+  type QueryRequest,
+} from "@langwatch/clickhouse-client";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -37,19 +41,44 @@ describe("ClickHouseBillableEventsTtlRepository.findTtlMutations", () => {
       expect(sql).toContain("WHERE database = currentDatabase()");
       expect(sql).toContain("AND table = 'billable_events'");
       expect(sql).toContain("AND position(command, 'MATERIALIZE TTL') > 0");
+      expect(sql).toContain(`${CANCELLED_PART_SQL} AS cancelledPartReason`);
       expect(sql).toContain("ORDER BY create_time DESC");
       expect(queries[0]?.SKIP_TENANT_CHECK).toBe(true);
     });
 
     it("parses is_done into a boolean and keeps the other fields", async () => {
       const { repository } = repositoryOver([
-        { mutationId: "mutation_2", isDone: 0, partsToDo: 3, latestFailReason: "" },
-        { mutationId: "mutation_1", isDone: 1, partsToDo: 0, latestFailReason: "disk full" },
+        {
+          mutationId: "mutation_2",
+          isDone: 0,
+          partsToDo: 3,
+          latestFailReason: "",
+          cancelledPartReason: "",
+        },
+        {
+          mutationId: "mutation_1",
+          isDone: 1,
+          partsToDo: 0,
+          latestFailReason: "disk full",
+          cancelledPartReason: "",
+        },
       ]);
 
       await expect(repository.findTtlMutations()).resolves.toEqual([
-        { mutationId: "mutation_2", isDone: false, partsToDo: 3, latestFailReason: "" },
-        { mutationId: "mutation_1", isDone: true, partsToDo: 0, latestFailReason: "disk full" },
+        {
+          mutationId: "mutation_2",
+          isDone: false,
+          partsToDo: 3,
+          latestFailReason: "",
+          cancelledPartReason: "",
+        },
+        {
+          mutationId: "mutation_1",
+          isDone: true,
+          partsToDo: 0,
+          latestFailReason: "disk full",
+          cancelledPartReason: "",
+        },
       ]);
     });
 

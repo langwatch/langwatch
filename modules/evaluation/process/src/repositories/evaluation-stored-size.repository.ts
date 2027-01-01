@@ -13,6 +13,8 @@ export const sizeMaterialisationSchema = z.object({
   partsToDo: z.number().int().nonnegative(),
   /** Empty while the materialisation has not failed. */
   latestFailReason: z.string(),
+  /** What ClickHouse says of a part it cancelled and runs again by itself; empty without one. */
+  cancelledPartReason: z.string(),
 });
 
 export type SizeMaterialisation = z.infer<typeof sizeMaterialisationSchema>;

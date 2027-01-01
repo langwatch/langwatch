@@ -1,5 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
 
+import { createLogger, type Logger } from "@langwatch/observability";
 import { z } from "zod";
 
 import type {
@@ -26,19 +27,25 @@ export type TtlProgress = Readonly<z.infer<typeof ttlProgressSchema>>;
  * reach the upgrade ledger. Spec: modules/entitlement/specs/billable-events-retention-step.feature.
  */
 export class BillableEventsTtlService {
+  /** Each cancelled part already warned of, by mutation and text. */
+  readonly #warned = new Set<string>();
+
   private constructor(
     private readonly mutations: BillableEventsTtlRepository,
     private readonly pollIntervalMs: number,
+    private readonly logger: Pick<Logger, "warn">,
   ) {}
 
   static create({
     mutations,
     pollIntervalMs = POLL_INTERVAL_MS,
+    logger = createLogger("langwatch:entitlement:billable-events-ttl"),
   }: {
     mutations: BillableEventsTtlRepository;
     pollIntervalMs?: number;
+    logger?: Pick<Logger, "warn">;
   }): BillableEventsTtlService {
-    return new BillableEventsTtlService(mutations, pollIntervalMs);
+    return new BillableEventsTtlService(mutations, pollIntervalMs, logger);
   }
 
   async materialise({
@@ -81,10 +88,24 @@ export class BillableEventsTtlService {
       if (latest.isDone) return progress;
       if (latest.latestFailReason) throw new BillableEventsTtlFailedError(latest);
       if (dryRun) return progress;
+      this.warnOfCancelledPart(latest);
       await onPoll(progress);
       await wait(this.pollIntervalMs, undefined, { signal }).catch(() => undefined);
     }
     return progress;
+  }
+
+  /** Says once per mutation and text what keeps the wait from ending. */
+  private warnOfCancelledPart(mutation: TtlMutation): void {
+    const { mutationId, partsToDo, cancelledPartReason } = mutation;
+    const warning = `${mutationId} ${cancelledPartReason}`;
+    if (!cancelledPartReason || this.#warned.has(warning)) return;
+    this.#warned.add(warning);
+    this.logger.warn(
+      { table: "billable_events", mutationId, partsToDo, reason: cancelledPartReason },
+      "ClickHouse cancelled a part of the retention TTL " +
+        "and waits to run it again: check that merges are not stopped on the table",
+    );
   }
 }
 

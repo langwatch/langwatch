@@ -97,6 +97,7 @@ export class MemoryEvaluationStoredSizeRepository implements EvaluationStoredSiz
         isDone: true,
         partsToDo: 0,
         latestFailReason: "",
+        cancelledPartReason: "",
       },
     });
     this.setPartsWithoutStoredSizes({ ...input, parts: 0 });

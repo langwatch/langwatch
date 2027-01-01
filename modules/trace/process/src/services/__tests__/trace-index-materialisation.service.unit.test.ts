@@ -1,3 +1,4 @@
+import { createTestLogger } from "@langwatch/test-harness";
 import { describe, expect, it } from "vitest";
 
 import { MemoryTraceIndexMaterialisationRepository } from "../../repositories/memory/memory.trace-index-materialisation.repository.ts";
@@ -8,13 +9,21 @@ import {
   type MaterialisationProgress,
 } from "../trace-index-materialisation.service.ts";
 
-const running = { mutationId: "mutation_7.txt", isDone: false, partsToDo: 3, latestFailReason: "" };
+const CANCELLED = "Code: 236. DB::Exception: Cancelled mutating parts. (ABORTED)";
+const running = {
+  mutationId: "mutation_7.txt",
+  isDone: false,
+  partsToDo: 3,
+  latestFailReason: "",
+  cancelledPartReason: "",
+};
 
 function harness({
   mutations = MemoryTraceIndexMaterialisationRepository.create(),
 }: { mutations?: TraceIndexMaterialisationRepository } = {}) {
   const saved: MaterialisationProgress[] = [];
-  const service = TraceIndexMaterialisationService.create({ mutations, pollIntervalMs: 0 });
+  const { logger, lines } = createTestLogger();
+  const service = TraceIndexMaterialisationService.create({ mutations, pollIntervalMs: 0, logger });
   const run = ({
     dryRun = false,
     signal = new AbortController().signal,
@@ -24,7 +33,7 @@ function harness({
     signal?: AbortSignal;
     onPoll?: (progress: MaterialisationProgress) => Promise<void>;
   } = {}) => service.waitForUpdatedAtIndex({ dryRun, signal, onPoll });
-  return { saved, run };
+  return { saved, run, lines };
 }
 
 /** A table without the index: starting the build records no mutation. */
@@ -126,6 +135,33 @@ describe("TraceIndexMaterialisationService", () => {
 
     await expect(run()).rejects.toThrow(/mutation_7\.txt.*Memory limit exceeded/);
     expect(saved).toEqual([]);
+  });
+
+  /** @scenario "A build held up by a cancelled part is waited for and logged once" */
+  it("warns once of a cancelled part with its text and goes on waiting", async () => {
+    const mutations = MemoryTraceIndexMaterialisationRepository.create();
+    const cancelled = { ...running, cancelledPartReason: CANCELLED };
+    mutations.record(cancelled);
+    const { saved, run, lines } = harness({ mutations });
+
+    const result = await run({
+      onPoll: async (progress) => {
+        saved.push(progress);
+        if (saved.length === 3) mutations.record({ ...cancelled, isDone: true, partsToDo: 0 });
+      },
+    });
+
+    expect(saved).toHaveLength(3);
+    expect(result.partsToDo).toBe(0);
+    expect([...lines]).toEqual([
+      expect.objectContaining({
+        level: 40,
+        builds: "the trace_summaries updated-at index",
+        mutationId: "mutation_7.txt",
+        partsToDo: 3,
+        reason: CANCELLED,
+      }),
+    ]);
   });
 
   /** @scenario "A dry run reports the remaining parts and changes nothing" */
@@ -324,5 +360,39 @@ describe("TraceIndexMaterialisationService, for the trace analytics metadata col
       /trace_analytics metadata columns \(mutation mutation_7\.txt.*Memory limit/,
     );
     expect(saved).toEqual([]);
+  });
+
+  /** @scenario "A metadata-column mutation held up by a cancelled part is waited for and logged once" */
+  it("warns once of a cancelled part, naming the metadata columns", async () => {
+    const mutations = MemoryTraceIndexMaterialisationRepository.create();
+    const cancelled = { ...running, cancelledPartReason: CANCELLED };
+    mutations.recordAnalyticsMetadataColumns(cancelled);
+    const { logger, lines } = createTestLogger();
+    let polls = 0;
+
+    await TraceIndexMaterialisationService.create({
+      mutations,
+      pollIntervalMs: 0,
+      logger,
+    }).waitForAnalyticsMetadataColumns({
+      dryRun: false,
+      resumed: false,
+      signal: new AbortController().signal,
+      onPoll: async () => {
+        polls += 1;
+        if (polls === 3) mutations.recordAnalyticsMetadataColumns({ ...cancelled, isDone: true });
+      },
+    });
+
+    expect(polls).toBe(3);
+    expect([...lines]).toEqual([
+      expect.objectContaining({
+        level: 40,
+        builds: "the trace_analytics metadata columns",
+        mutationId: "mutation_7.txt",
+        partsToDo: 3,
+        reason: CANCELLED,
+      }),
+    ]);
   });
 });

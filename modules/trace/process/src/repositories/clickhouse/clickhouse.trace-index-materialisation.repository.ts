@@ -1,4 +1,8 @@
-import { type ClickHouseQueryClient, FAIL_REASON_SQL } from "@langwatch/clickhouse-client";
+import {
+  CANCELLED_PART_SQL,
+  type ClickHouseQueryClient,
+  FAIL_REASON_SQL,
+} from "@langwatch/clickhouse-client";
 import { z } from "zod";
 
 import {
@@ -15,6 +19,7 @@ const mutationRowsSchema = z.array(
       isDone: z.number(),
       partsToDo: z.number(),
       latestFailReason: z.string(),
+      cancelledPartReason: z.string(),
     })
     .transform((row) => materialisationMutationSchema.parse({ ...row, isDone: row.isDone === 1 })),
 );
@@ -123,7 +128,8 @@ export class ClickHouseTraceIndexMaterialisationRepository extends TraceIndexMat
           mutation_id AS mutationId,
           is_done AS isDone,
           toUInt32(parts_to_do) AS partsToDo,
-          ${FAIL_REASON_SQL} AS latestFailReason
+          ${FAIL_REASON_SQL} AS latestFailReason,
+          ${CANCELLED_PART_SQL} AS cancelledPartReason
         FROM system.mutations
         WHERE database = currentDatabase()
           AND table = {table:String}

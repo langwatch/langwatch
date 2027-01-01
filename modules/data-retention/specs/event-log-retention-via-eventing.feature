@@ -58,3 +58,11 @@ Feature: Event-log retention through eventing's retention operation
     When data-retention's background upgrade step runs
     Then eventing's retention operation re-stamps them to 0 days on every ClickHouse target
     And a resumed run skips the targets its checkpoint lists as done
+
+  # ClickHouse runs a cancelled part again by itself, unless merges stay stopped on the table.
+  @unit
+  Scenario: A re-stamp held up by a cancelled part is waited for and logged once
+    Given ClickHouse lists a cancelled part as the reason a target's re-stamp has not finished
+    When the step waits on it over several polls
+    Then it logs one warning per target with ClickHouse's text, the mutation and the parts left
+    And it goes on waiting until the re-stamp is done

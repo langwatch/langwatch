@@ -77,3 +77,11 @@ Feature: Evaluation run sizes are stored on disk so the storage meter reads them
     Given the step is materialising the first of several partitions
     When the run is aborted
     Then it saves the partition it finished and starts no other
+
+  # ClickHouse runs a cancelled part again by itself, unless merges stay stopped on the table.
+  @unit
+  Scenario: A materialisation held up by a cancelled part is waited for and logged once
+    Given ClickHouse lists a cancelled part as the reason a partition's materialisation has not finished
+    When the step waits on it over several polls
+    Then it logs one warning per target with ClickHouse's text, the partition, the mutation and the parts left
+    And it goes on waiting until the materialisation is done

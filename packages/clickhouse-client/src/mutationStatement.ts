@@ -51,6 +51,10 @@ export const MARK_PREFIX = "langwatch-mutation-";
 export const FAIL_REASON_SQL =
   "if(startsWith(latest_fail_reason, 'Code: 236.'), '', latest_fail_reason)";
 
+/** What ClickHouse says of the cancelled part `FAIL_REASON_SQL` leaves out, or "" without one. */
+export const CANCELLED_PART_SQL =
+  "if(startsWith(latest_fail_reason, 'Code: 236.'), latest_fail_reason, '')";
+
 export const spentKey = ({ mark, id }: { mark: string; id: string }): string => `${mark}/${id}`;
 
 /** One mark per table, change, rows' kind and tenant; the lists it names are compared apart. */

@@ -1,5 +1,7 @@
 import { setTimeout as wait } from "node:timers/promises";
 
+import { createLogger, type Logger } from "@langwatch/observability";
+
 import type {
   ClickHouseTarget,
   EvaluationStoredSizeRepository,
@@ -39,19 +41,25 @@ type Progress = { done: string[]; partitionsStored: number; wouldStart: PendingS
  * it from Inputs and Details. Spec: modules/evaluation/specs/evaluation-stored-size.feature.
  */
 export class EvaluationStoredSizeService {
+  /** Each cancelled part already warned of, by target, mutation and text. */
+  readonly #warned = new Set<string>();
+
   private constructor(
     private readonly sizes: EvaluationStoredSizeRepository,
     private readonly pollIntervalMs: number,
+    private readonly logger: Pick<Logger, "warn">,
   ) {}
 
   static create({
     sizes,
     pollIntervalMs = POLL_INTERVAL_MS,
+    logger = createLogger("langwatch:evaluation:stored-size"),
   }: {
     sizes: EvaluationStoredSizeRepository;
     pollIntervalMs?: number;
+    logger?: Pick<Logger, "warn">;
   }): EvaluationStoredSizeService {
-    return new EvaluationStoredSizeService(sizes, pollIntervalMs);
+    return new EvaluationStoredSizeService(sizes, pollIntervalMs, logger);
   }
 
   /**
@@ -157,10 +165,39 @@ export class EvaluationStoredSizeService {
       const [latest] = await this.sizes.findSizeMaterialisations(target);
       if (latest === undefined || latest.isDone) return true;
       if (latest.latestFailReason) throw failedMaterialisation({ name, target, mutation: latest });
+      this.warnOfCancelledPart({ name, target, mutation: latest });
       await wait(delayMs, undefined, { signal }).catch(() => undefined);
       delayMs = Math.min(delayMs * 2, this.pollIntervalMs);
     }
     return false;
+  }
+
+  /** Says once per mutation and text what keeps the wait from ending. */
+  private warnOfCancelledPart({
+    name,
+    target,
+    mutation,
+  }: {
+    name: string;
+    target: PartitionTarget;
+    mutation: SizeMaterialisation;
+  }): void {
+    const { mutationId, partsToDo, cancelledPartReason } = mutation;
+    const warning = `${name} ${mutationId} ${cancelledPartReason}`;
+    if (!cancelledPartReason || this.#warned.has(warning)) return;
+    this.#warned.add(warning);
+    this.logger.warn(
+      {
+        table: "evaluation_runs",
+        target: name,
+        partitionId: target.partitionId,
+        mutationId,
+        partsToDo,
+        reason: cancelledPartReason,
+      },
+      "ClickHouse cancelled a part of the evaluation run sizes " +
+        "and waits to run it again: check that merges are not stopped on the table",
+    );
   }
 }
 
