@@ -305,11 +305,34 @@ describe("TraceAnalyticsClickHouseRepository windowed read", () => {
         expect(seen[0]?.query_params?.to).toBe(1_750_000_345_679);
       });
 
+      /** @scenario "A fold's windowed read of a new trace asks by key alone" */
+      it("asks by key alone first, and sends no full read when the window is empty", async () => {
+        const { repository, seen } = makeOrderingRepository([]);
+
+        const found = await repository.findByTraceId({
+          authorization: AUTHORIZATION,
+          traceId: TRACE_ID,
+          window: { fromMs: 1_750_000_000_000, toMs: 1_750_000_345_679 },
+        });
+
+        expect(found).toBeNull();
+        expect(seen).toHaveLength(1);
+        expect(seen[0]?.query).toContain("SELECT 1 AS held");
+        expect(seen[0]?.query).not.toContain("max(UpdatedAt)");
+      });
+
       it("bounds the outer scope only, leaving the dedup subquery unwindowed", async () => {
         // Windowing the inner scope too would let a trace whose latest version
         // drifted out of the window read back as a stale in-window version — a
         // non-null answer no fallback can catch.
-        const { repository, seen } = makeOrderingRepository([]);
+        const { repository, seen } = makeOrderingRepository([
+          tiedVersion({
+            lastEventOccurredAt: "1750000000001",
+            spanCount: 1,
+            appliedEventIds: ["a"],
+            occurredAt: "2026-07-24 12:00:00.000",
+          }),
+        ]);
 
         await repository.findByTraceId({
           authorization: AUTHORIZATION,
@@ -319,7 +342,7 @@ describe("TraceAnalyticsClickHouseRepository windowed read", () => {
 
         // The fence the proof expands into is itself an `IN (...)`, so the
         // dedup subquery is found by its tuple, not by the first `IN`.
-        const query = seen[0]?.query ?? "";
+        const query = seen[1]?.query ?? "";
         const innerScopeStart = query.indexOf("(TenantId, TraceId, UpdatedAt) IN (");
         const outerScope = query.slice(0, innerScopeStart);
         const innerScope = query.slice(innerScopeStart, query.indexOf("GROUP BY"));

@@ -21,6 +21,11 @@ const (
 	mainQueues    = "${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}"
 	shardCacheKey = "nx-suites-${{ matrix.shard }}-"
 	notifyCommand = "go run ./cmd/slacknotify"
+
+	// shardList is the shards the affected job chose for a narrowed pull request, or all eight.
+	shardList = "${{ fromJSON(needs.affected.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8]') }}"
+	// narrowedOnly holds a step back from every event the affected job does not narrow.
+	narrowedOnly = "steps.pick.outputs.narrowed == 'true'"
 )
 
 // eventDependent are the expression fragments that would give main a different
@@ -47,10 +52,13 @@ type suitesJob struct {
 }
 
 type suitesStep struct {
-	Name string            `yaml:"name"`
-	With map[string]string `yaml:"with"`
-	Env  map[string]string `yaml:"env"`
-	Run  string            `yaml:"run"`
+	ID              string            `yaml:"id"`
+	Name            string            `yaml:"name"`
+	If              string            `yaml:"if"`
+	ContinueOnError yaml.Node         `yaml:"continue-on-error"`
+	With            map[string]string `yaml:"with"`
+	Env             map[string]string `yaml:"env"`
+	Run             string            `yaml:"run"`
 }
 
 // MainSuites reports every way a push to main could stop splitting the suites
@@ -70,6 +78,7 @@ func MainSuites(repoRoot string) ([]string, error) {
 		problems = append(problems, "cancel-in-progress must be "+mainQueues+", so a push to main queues behind the run before it")
 	}
 	problems = append(problems, shardProblems(wf.Jobs["package-suites"])...)
+	problems = append(problems, selectionProblems(wf.Jobs["affected"])...)
 	problems = append(problems, notifyProblems(wf.Jobs)...)
 
 	return problems, nil
@@ -84,6 +93,29 @@ func shardProblems(job suitesJob) []string {
 	return append(problems, stepProblems(job.Steps)...)
 }
 
+// selectionProblems wants the shard list and the narrowed projects to come from a step that runs
+// only for a narrowed pull request and whose failure leaves the full list and Nx's projects.
+func selectionProblems(affected suitesJob) []string {
+	var problems []string
+	shards, projects := affected.Outputs["shards"], affected.Outputs["projects"]
+	if shards.Value != "${{ steps.reach.outputs.shards }}" || projects.Value != "${{ steps.reach.outputs.projects || steps.pick.outputs.projects }}" {
+		problems = append(problems, "affected must output the reach step's shards, and its projects or the pick step's")
+	}
+	for i := range affected.Steps {
+		step := &affected.Steps[i]
+		if step.ID != "reach" {
+			continue
+		}
+		if step.If != narrowedOnly || step.ContinueOnError.Value != "true" {
+			problems = append(problems, "affected's reach step must run only if "+narrowedOnly+" and continue on error")
+		}
+
+		return problems
+	}
+
+	return append(problems, "affected has no step with id reach")
+}
+
 // matrixProblems wants a shard list and a timeout that read nothing about the event.
 func matrixProblems(job suitesJob) []string {
 	shard := mappingValue(job.Strategy.Matrix, "shard")
@@ -94,6 +126,9 @@ func matrixProblems(job suitesJob) []string {
 		return []string{"package-suites must list its shards in strategy.matrix.shard"}
 	}
 	var problems []string
+	if shard != shardList {
+		problems = append(problems, "package-suites must take its shards from "+shardList)
+	}
 	for _, fragment := range eventDependent {
 		if strings.Contains(shard, fragment) || strings.Contains(job.Timeout.Value, fragment) {
 			problems = append(problems, "package-suites must split and time out alike on every event, not by "+fragment)
@@ -106,13 +141,14 @@ func matrixProblems(job suitesJob) []string {
 func stepProblems(steps []suitesStep) []string {
 	var problems []string
 	sharded, cached := false, 0
-	for _, step := range steps {
+	for i := range steps {
+		step := &steps[i]
 		if strings.Contains(step.Env["PACKAGE_SUITES_SHARD"], "strategy.job-total") {
 			sharded = true
 		}
 		if strings.Contains(step.With["restore-keys"], shardCacheKey) && strings.Contains(step.With["key"], shardCacheKey) {
 			cached++
-			problems = append(problems, cacheKeyProblems(step)...)
+			problems = append(problems, cacheKeyProblems(*step)...)
 		}
 	}
 	if !sharded {
@@ -207,7 +243,8 @@ func needsJob(needs yaml.Node, name string) bool {
 }
 
 func runsScript(steps []suitesStep, script string) bool {
-	for _, step := range steps {
+	for i := range steps {
+		step := &steps[i]
 		if strings.Contains(step.Run, script) {
 			return true
 		}

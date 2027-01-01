@@ -71,6 +71,12 @@ type EngineConfig struct {
 	StreamIdleTimeoutSeconds int `env:"STREAM_IDLE_TIMEOUT_SECONDS"`
 	// CodeBlockTimeoutSeconds — kill the user-code subprocess after this.
 	CodeBlockTimeoutSeconds int `env:"CODE_BLOCK_TIMEOUT_SECONDS"`
+	// CodeBlockMaxConcurrentRuns caps how many code runs may be in progress at
+	// once in this process; more wait their turn. Unset, zero or negative means
+	// four for each CPU of the container's limit, at least two, or, where the
+	// container names none or on AWS Lambda, eight for each CPU the process may
+	// use, counting at least two.
+	CodeBlockMaxConcurrentRuns int `env:"CODE_BLOCK_MAX_CONCURRENT_RUNS"`
 	// HTTPBlockTimeoutSeconds — wall-clock budget for one HTTP-block call
 	// (which is what an `agent_type=http` node runs as).
 	//

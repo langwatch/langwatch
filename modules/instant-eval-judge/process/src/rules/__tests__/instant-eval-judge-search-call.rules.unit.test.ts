@@ -4,6 +4,8 @@
  */
 
 import {
+  estimateInstantEvalRequestTokens,
+  estimateJudgedTextTokens,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
   InstantEvalClassifierUnavailableError,
@@ -11,6 +13,8 @@ import {
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteRequest,
+  type InstantEvalJudgeRouteTable,
+  instantEvalJudgeRouteTableSchema,
   type InstantEvalQuestion,
   SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
@@ -31,6 +35,7 @@ import {
 } from "../../__tests__/support/instant-eval-judge-router.test-fakes.ts";
 import { MemoryInstantEvalRateLimiter } from "../../__tests__/support/instant-eval-rate-limiter.test-fakes.ts";
 import { InstantEvalJudgeRouterService } from "../../services/instant-eval-judge-router.service.ts";
+import { instantEvalJudgeSendWorstCaseNanoUsd } from "../instant-eval-judge-route-cost.rules.ts";
 import {
   instantEvalJudgeSearchCallOf,
   isSearchReachingAnLlm,
@@ -63,7 +68,6 @@ function callOf({
   text?: string;
   questions?: readonly InstantEvalQuestion[];
   coverage?: "yes_no" | "every_call";
-  isGuardrail?: boolean;
   hasHostedClassifier?: boolean;
   route?: InstantEvalJudgeRouteRequest;
 } = {}) {
@@ -141,13 +145,72 @@ describe("the routed search call", () => {
         "isOnlyAnswer",
       );
     });
+  });
 
-    /** @scenario "A routed guardrail asks one backend and never escalates" */
-    it("holds a guardrail at its one backend, below the escalating call", () => {
-      const guardrail = callOf({ table, isGuardrail: true, coverage: "every_call" });
-      if (guardrail.outcome !== "routed") throw new Error("expected the guardrail to route");
-      expect(guardrail.ceilingNanoUsd).toBeLessThan(ceilingOf([Q]));
-      expect(callOf({ table, isGuardrail: true })).toEqual({ outcome: "unrouted" });
+  describe("when an LLM is asked first", () => {
+    const table = syntheticRouteTable({
+      search: {
+        instant: { primary: "decision-a", escalateTo: "llm-b", threshold: 0.6 },
+      },
+      kinds: { category: { sureness: "margin", default: { instant: { primary: "llm-b" } } } },
+    });
+    const TOPIC = choiceOf("c", "which topic", ["a", "b"]);
+    /** 200 KB of dense message JSON, about 74,000 tokens. */
+    const LONG = '{"role":"user","content":"late"},'.repeat(6_250);
+    const judgedTokensOf = (text: string, questions: readonly InstantEvalQuestion[]) => {
+      const call = callOf({ table, text, questions, coverage: "every_call" });
+      return call.outcome === "routed" ? call.judgedTokens : undefined;
+    };
+
+    /** @scenario "A routed call says how much of a long text its first models read" */
+    it("counts a long text as the LLM keeps it, once per question", () => {
+      const one = judgedTokensOf(LONG, [TOPIC]) ?? 0;
+
+      expect(one).toBeGreaterThan(estimateJudgedTextTokens({ text: LONG }));
+      expect(one).toBeGreaterThan(
+        2 * estimateInstantEvalRequestTokens({ text: LONG, questions: [TOPIC] }),
+      );
+      expect(judgedTokensOf(LONG, [TOPIC, { ...TOPIC, id: "d" }])).toBeCloseTo(2 * one, -2);
+      // Past the LLM's own cut nothing more is read.
+      expect(judgedTokensOf(LONG.repeat(5), [TOPIC])).toBe(judgedTokensOf(LONG.repeat(3), [TOPIC]));
+    });
+
+    /** @scenario "A routed call says how much of a long text its first models read" */
+    it("counts the classifier's cut for a question a decision model answers first", () => {
+      const cut = estimateInstantEvalRequestTokens({ text: LONG, questions: [Q] });
+
+      expect(callOf({ table, text: LONG })).toMatchObject({ outcome: "routed" });
+      expect(judgedTokensOf(LONG, [Q])).toBeUndefined();
+      expect(judgedTokensOf(LONG, [Q, TOPIC])).toBe((judgedTokensOf(LONG, [TOPIC]) ?? 0) + cut);
+    });
+
+    /** @scenario "A routed call says how much of a long text its first models read" */
+    it("counts what stands in for a first model that is switched off", () => {
+      const off: InstantEvalJudgeRouteTable = {
+        ...table,
+        backends: {
+          ...table.backends,
+          "decision-a": { ...table.backends["decision-a"]!, enabled: false, fallbacks: ["llm-a"] },
+        },
+      };
+      const call = callOf({ table: off, text: LONG });
+
+      expect(call).toMatchObject({ judgedTokens: expect.any(Number) });
+    });
+
+    /** @scenario "A routed call says how much of a long text its first models read" */
+    it("counts the next step where nothing stands in for the first", () => {
+      const off: InstantEvalJudgeRouteTable = {
+        ...table,
+        backends: {
+          ...table.backends,
+          "decision-a": { ...table.backends["decision-a"]!, enabled: false, fallbacks: [] },
+        },
+      };
+
+      const call = callOf({ table: off, text: LONG });
+
+      expect(call).toMatchObject({ judgedTokens: expect.any(Number) });
     });
   });
 
@@ -176,18 +239,6 @@ describe("the routed search call", () => {
       );
       expect(callOf({ ...every, questions: [Q] })).toEqual({ outcome: "unrouted" });
     });
-
-    /** @scenario "A routed guardrail asks one backend and never escalates" */
-    it("keeps a guardrail routed with its backend off where no classifier can answer", () => {
-      const off = { ...table, backends: { ...table.backends } };
-      off.backends["decision-b"] = { ...off.backends["decision-b"]!, enabled: false };
-      const guardrail = { table: off, isGuardrail: true, coverage: "every_call" } as const;
-      expect(callOf({ ...guardrail, hasHostedClassifier: false })).toMatchObject({
-        outcome: "routed",
-        isOnlyAnswer: true,
-      });
-      expect(callOf(guardrail)).toEqual({ outcome: "unrouted" });
-    });
   });
 
   /** @scenario "A routed single call's hold is never below its charge" */
@@ -200,6 +251,32 @@ describe("the routed search call", () => {
       return call.ceilingNanoUsd;
     };
     expect(ceilingOf({ job: "search", mode: "accurate" })).toBeGreaterThan(ceilingOf());
+  });
+
+  /** @scenario "A routed call's worst case counts every step of its route" */
+  it("holds the sum of every step's worst case", () => {
+    const ceilingOf = (entry: Record<string, unknown>) => {
+      const call = callOf({
+        table: syntheticRouteTable({
+          backends: { "decision-a": { kind: "decisions", model: "decision-model-a" } },
+          search: { instant: entry },
+        }),
+      });
+      if (call.outcome !== "routed") throw new Error("expected the call to route");
+      return call.ceilingNanoUsd;
+    };
+    const first = { backend: "decision-a", threshold: 0.3 };
+    const two = ceilingOf({ steps: [first, { backend: "llm-a" }] });
+    const three = ceilingOf({
+      steps: [
+        first,
+        { backend: "llm-b", threshold: 0.6, expectedShare: 0.1 },
+        { backend: "llm-a" },
+      ],
+    });
+
+    expect(two).toBe(ceilingOf({ primary: "decision-a", escalateTo: "llm-a", threshold: 0.3 }));
+    expect(three - two).toBeGreaterThanOrEqual(ceilingOf({ primary: "llm-b" }));
   });
 
   /** @scenario "The deployed prices may set the rates of a routed run's maximum" */
@@ -409,6 +486,38 @@ async function spentOn({
 }
 
 describe("a routed search call's ceiling", () => {
+  /** @scenario "Only an LLM answer the router compares is asked how sure it is" */
+  it("adds up an LLM primary's longer prompt and the escalation's plain one", () => {
+    const base = syntheticRouteTable();
+    const entry = { primary: "llm-a", escalateTo: "llm-b", threshold: 0.6 };
+    const table = instantEvalJudgeRouteTableSchema.parse({
+      ...base,
+      routes: {
+        ...base.routes,
+        search: { ...base.routes.search, short: { instant: entry, balanced: entry } },
+      },
+    });
+    const worstCaseOf = (backend: string, comparedIds?: ReadonlySet<string>) =>
+      instantEvalJudgeSendWorstCaseNanoUsd({
+        backend,
+        table,
+        pricing: PRICING,
+        job: "search",
+        text: TEXT,
+        questions: [Q],
+        comparedIds,
+      });
+    const compared = worstCaseOf("llm-a", new Set([Q.id]));
+
+    const call = callOf({ table });
+
+    expect(compared).toBeGreaterThan(worstCaseOf("llm-a"));
+    expect(call).toMatchObject({
+      outcome: "routed",
+      ceilingNanoUsd: compared + worstCaseOf("llm-b"),
+    });
+  });
+
   /** @scenario "A routed call is held at its worst case" */
   it.each(
     [1, 2, 3].flatMap((count) => [

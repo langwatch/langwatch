@@ -82,10 +82,11 @@ export class ProjectRequestService {
 
     return candidates
       .filter((candidate) => manageable.get(candidate.projectId) === true)
-      .map(({ projectId, projectName, projectSlug, lastUsedAt }) => ({
+      .map(({ projectId, projectName, projectSlug, isPersonal, lastUsedAt }) => ({
         projectId,
         projectName,
         projectSlug,
+        isPersonal,
         lastUsedAt,
       }));
   }

@@ -28,11 +28,13 @@ describe("migrateTestClickHouseOnce", () => {
       it("does not migrate a second time for that URL", async () => {
         const url = `http://localhost:8123/test_guard_${crypto.randomUUID().slice(0, 8)}`;
         const migrate = vi.fn(() => Promise.resolve());
+        const keepRows = vi.fn(() => Promise.resolve());
 
-        await migrateTestClickHouseOnce({ url, migrate });
-        await migrateTestClickHouseOnce({ url, migrate });
+        await migrateTestClickHouseOnce({ url, migrate, keepRows });
+        await migrateTestClickHouseOnce({ url, migrate, keepRows });
 
         expect(migrate).toHaveBeenCalledTimes(1);
+        expect(keepRows).toHaveBeenCalledTimes(1);
       });
     });
   });
@@ -43,9 +45,10 @@ describe("migrateTestClickHouseOnce", () => {
         const first = `http://localhost:8123/test_guard_${crypto.randomUUID().slice(0, 8)}`;
         const second = `http://localhost:8123/test_guard_${crypto.randomUUID().slice(0, 8)}`;
         const migrate = vi.fn(() => Promise.resolve());
+        const keepRows = vi.fn(() => Promise.resolve());
 
-        await migrateTestClickHouseOnce({ url: first, migrate });
-        await migrateTestClickHouseOnce({ url: second, migrate });
+        await migrateTestClickHouseOnce({ url: first, migrate, keepRows });
+        await migrateTestClickHouseOnce({ url: second, migrate, keepRows });
 
         expect(migrate).toHaveBeenCalledTimes(2);
       });

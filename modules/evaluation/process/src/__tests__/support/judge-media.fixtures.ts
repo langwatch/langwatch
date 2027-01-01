@@ -131,6 +131,9 @@ export function project({
     ...trace,
   } as Trace;
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
+    editorFlag: { isOn: async () => isMediaOn },
+    isSaas: true,
     media,
     traces: { readTracesWithSpans: async () => [judgedTrace], readThreadsTraces: unused },
     runs: { findTraceEvaluations: async () => [] },
@@ -152,7 +155,11 @@ export function project({
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => decisionModel },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => decisionModel,
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -163,7 +170,6 @@ export function project({
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => keepsVerdicts }),
     }),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       media,
@@ -199,17 +205,19 @@ export function project({
   const judgeOnline = ({
     engine = PASS_FAIL,
     model = MODEL,
+    prompt = "Is it fine?",
     contexts,
   }: {
     engine?: EvaluatorEngine;
     model?: string;
+    prompt?: string;
     contexts?: MappingState["mapping"][string];
   } = {}) =>
     service.execute({
       projectId: PROJECT,
       traceId: "trace-1",
       evaluatorType: "langevals/llm_boolean",
-      settings: { model, prompt: "Is it fine?" },
+      settings: { model, prompt },
       mappings: {
         mapping: {
           input: { source: "input" },

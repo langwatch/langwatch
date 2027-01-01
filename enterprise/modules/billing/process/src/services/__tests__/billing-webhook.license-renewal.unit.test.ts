@@ -91,7 +91,7 @@ function webhookWithRenewal({
   const subscriptionRepository = createApiFixture<BillingWebhookSubscriptionRepository>({
     findByStripeId,
   });
-  const purchase = LicensePurchaseService.create({ delivery, generateLicense: generator });
+  const purchase = LicensePurchaseService.create({ delivery, generateLicense: generator, claims });
   const webhook = EEWebhookService.create({
     subscriptionRepository,
     organizationRepository: createApiFixture<BillingWebhookOrganizationRepository>({
@@ -101,6 +101,7 @@ function webhookWithRenewal({
     itemCalculator: { calculateQuantityForPrice: () => 0, prices: {} as never },
     licenses: createApiFixture<Pick<LicensingApi, "removeLicense" | "getLicenseStatus">>({}),
     licensePaymentLinkId: LICENSE_LINK,
+    licensePurchaseHandler: purchase,
     licenseRenewal: LicenseRenewalService.create({
       licensePaymentLinkId: LICENSE_LINK,
       subscriptions: subscriptionRepository,
@@ -202,7 +203,11 @@ describe("EEWebhookService license renewals", () => {
         const retried = await webhook.handleEvent(invoiceEvent());
         expect(retried).toEqual({ status: "ok" });
         expect(generator.generate).toHaveBeenCalledTimes(1);
-        expect(delivery.recordLicense).toHaveBeenCalledTimes(1);
+        // Recording comes after the key is kept, so the retry records the same key again.
+        expect(delivery.recordLicense.mock.calls).toEqual([
+          [{ licenseKey: "key-1" }],
+          [{ licenseKey: "key-1" }],
+        ]);
         expect(delivery.sendLicenseEmail).toHaveBeenCalledTimes(2);
         expect(delivery.sendLicenseEmail).toHaveBeenLastCalledWith(
           expect.objectContaining({ licenseKey: "key-1" }),
@@ -261,6 +266,97 @@ describe("EEWebhookService license renewals", () => {
         expect(stripeSubscriptions.checkoutLookups).toEqual([]);
         expect(generator.generate).not.toHaveBeenCalled();
       });
+    });
+  });
+});
+
+function checkoutEvent({
+  type,
+  paymentStatus,
+}: {
+  type: "checkout.session.completed" | "checkout.session.async_payment_succeeded";
+  paymentStatus: Stripe.Checkout.Session.PaymentStatus;
+}): Stripe.Event {
+  const object = createApiFixture<Stripe.Checkout.Session>({
+    id: "cs_license",
+    payment_link: LICENSE_LINK,
+    payment_status: paymentStatus,
+    subscription: "sub_license",
+    customer_details: createApiFixture<Stripe.Checkout.Session.CustomerDetails>({
+      email: "buyer@acme.test",
+      name: "ACME",
+    }),
+    amount_total: 70_000,
+    currency: "eur",
+  });
+  return createApiFixture<Stripe.Event>({
+    id: `evt_${type}_${paymentStatus}`,
+    type,
+    data: { object },
+  });
+}
+
+describe("EEWebhookService license purchases", () => {
+  describe("given a licence checkout whose completion Stripe delivers twice", () => {
+    /** @scenario "A licence checkout delivered twice mints and mails one licence" */
+    it("mints and mails one licence", async () => {
+      const { webhook, generator, delivery, stripeSubscriptions } = webhookWithRenewal();
+      stripeSubscriptions.seedCheckoutLineItems({
+        checkoutSessionId: "cs_license",
+        lineItems: [{ priceId: null, quantity: 3 }],
+      });
+      const completed = checkoutEvent({
+        type: "checkout.session.completed",
+        paymentStatus: "paid",
+      });
+
+      expect(await webhook.handleEvent(completed)).toEqual({ status: "ok" });
+      expect(await webhook.handleEvent(completed)).toEqual({ status: "ok" });
+
+      expect(generator.generate).toHaveBeenCalledTimes(1);
+      expect(delivery.sendLicenseEmail).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("given a licence checkout completed while its payment is pending", () => {
+    /** @scenario "An unpaid licence checkout mints nothing until its payment succeeds" */
+    it("mints at the payment's success, not at completion", async () => {
+      const { webhook, generator, delivery, stripeSubscriptions } = webhookWithRenewal();
+      stripeSubscriptions.seedCheckoutLineItems({
+        checkoutSessionId: "cs_license",
+        lineItems: [{ priceId: null, quantity: 3 }],
+      });
+
+      await webhook.handleEvent(
+        checkoutEvent({ type: "checkout.session.completed", paymentStatus: "unpaid" }),
+      );
+      expect(generator.generate).not.toHaveBeenCalled();
+
+      await webhook.handleEvent(
+        checkoutEvent({ type: "checkout.session.async_payment_succeeded", paymentStatus: "paid" }),
+      );
+      expect(generator.generate).toHaveBeenCalledTimes(1);
+      expect(delivery.sendLicenseEmail).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("given a licence checkout another delivery is still issuing", () => {
+    /** @scenario "A licence checkout delivered twice mints and mails one licence" */
+    it("mints nothing and fails the delivery, so it is retried after the other finishes", async () => {
+      const { webhook, generator, claims } = webhookWithRenewal();
+      await claims.claim({
+        stripeInvoiceId: "cs_license",
+        stripeSubscriptionId: "sub_license",
+        now: Temporal.Now.instant(),
+        leaseMs: 5 * 60 * 1000,
+      });
+
+      const result = await webhook.handleEvent(
+        checkoutEvent({ type: "checkout.session.completed", paymentStatus: "paid" }),
+      );
+
+      expect(result).toMatchObject({ status: "error", httpStatus: 500 });
+      expect(generator.generate).not.toHaveBeenCalled();
     });
   });
 });

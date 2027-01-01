@@ -827,6 +827,24 @@ export class OutboxDispatcherService {
     };
   }
 
+  /** How long a failed message waits before it is offered again. */
+  private waitAfter({
+    attempt,
+    error,
+    ageMs,
+  }: {
+    attempt: number;
+    error: unknown;
+    ageMs: number;
+  }): number {
+    const refusal = capacityRefusalOf(error);
+    const asked = retryAfterMsOf(error) ?? 0;
+    if (refusal === undefined) return Math.max(this.retryDelayMs({ attempt }), asked);
+    const waitMs = Math.max(asked, capacityWaitMs({ refusal, ageMs, random: this.random }));
+    // The backoff of earlier failures would outlast the switch a held write waits for.
+    return refusal === "writes_held" ? waitMs : Math.max(this.retryDelayMs({ attempt }), waitMs);
+  }
+
   private async handleDispatchFailure({
     message,
     now,
@@ -850,24 +868,18 @@ export class OutboxDispatcherService {
     error: unknown;
   }): Promise<void> {
     const { errorType, errorMessage } = toSafeFailureDiagnostic(error);
-    span.recordException({
-      name: errorType,
-      message: errorMessage,
-    });
-    span.setStatus({ code: SpanStatusCode.ERROR });
     // A refusal for want of capacity (a full tenant backlog, ClickHouse out of statement slots or
     // memory, a rate limit, an unread check) is a wait, not a failed delivery: it spends no
     // attempt and comes back after a jittered wait (specs/outbox-capacity-waits.feature).
     const refusal = capacityRefusalOf(error);
     const capacityWait = refusal !== undefined;
+    // Writes held while an organization moves are planned, so the span is no failure either.
+    if (refusal !== "writes_held") {
+      span.recordException({ name: errorType, message: errorMessage });
+      span.setStatus({ code: SpanStatusCode.ERROR });
+    }
     const dead = !capacityWait && (attempt >= this.maxAttempts || isOutboxRetryRefused(error));
-    const retryDelayMs = Math.max(
-      this.retryDelayMs({ attempt }),
-      retryAfterMsOf(error) ?? 0,
-      refusal === undefined
-        ? 0
-        : capacityWaitMs({ refusal, ageMs: failedAt - message.createdAt, random: this.random }),
-    );
+    const retryDelayMs = this.waitAfter({ attempt, error, ageMs: failedAt - message.createdAt });
     const { applied } = await this.store.markFailed({
       identity,
       leaseToken: message.leaseToken,

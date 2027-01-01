@@ -3,6 +3,7 @@ import {
   EMPTY_AUDIENCE,
   PLATFORM_DEFAULT_DATA_PRIVACY,
   type DataPrivacyApi,
+  type ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
 import type { PlanProvider } from "@langwatch/entitlement-contract";
 import type { ProjectApi, ProjectWithTeam } from "@langwatch/project-contract";
@@ -73,10 +74,26 @@ const securityOnlyInput = {
   },
 };
 
+const attributeRule = (pattern: string, groupIds: string[]) => ({
+  pattern,
+  disposition: "restrict" as const,
+  audience: { ...EMPTY_AUDIENCE, admins: groupIds.length === 0, groupIds },
+});
+
+const securityOnlyAttribute: ResolvedDataPrivacy = {
+  ...PLATFORM_DEFAULT_DATA_PRIVACY,
+  customAttributes: [
+    attributeRule("acme.payroll.*", ["group-security"]),
+    attributeRule("acme.audit", []),
+  ],
+};
+
 function protectionsFor({
   getAccessBreakdown,
+  policy = securityOnlyInput,
 }: {
   getAccessBreakdown: AuthzApi["getAccessBreakdown"];
+  policy?: ResolvedDataPrivacy;
 }) {
   return TraceViewerProtectionService.create({
     authz: createApiFixture<AuthzApi>({
@@ -86,7 +103,7 @@ function protectionsFor({
     projects: createApiFixture<ProjectApi>({ findWithTeam: async () => project }),
     plans: createApiFixture<PlanProvider>({}),
     dataPrivacy: createApiFixture<DataPrivacyApi>({
-      getResolvedForProjects: async () => securityOnlyInput,
+      getResolvedForProjects: async () => policy,
     }),
     fallbackVisibilityDays: 30,
     logger: createTestLogger().logger,
@@ -100,6 +117,34 @@ function memberOf(groupIds: string[]): AuthzApi["getAccessBreakdown"] {
     directBindings: [],
   });
 }
+
+describe("given a custom attribute restricted to the security group, and one to admins", () => {
+  /** @scenario "A custom attribute restricted to a group is visible to a member of that group" */
+  it("shows the group's attribute to its member, and still hides the admins' one", async () => {
+    const protections = await protectionsFor({
+      getAccessBreakdown: memberOf(["group-security"]),
+      policy: securityOnlyAttribute,
+    });
+
+    expect(protections.hiddenAttributes).toEqual([{ pattern: "acme.audit", visibleTo: "Admins" }]);
+    expect(protections.restrictedAttributes).toContainEqual(
+      expect.objectContaining({ pattern: "acme.payroll.*", canSee: true }),
+    );
+  });
+
+  /** @scenario "A custom attribute restricted to a group is hidden from a member outside it" */
+  it("hides both from a member of no such group, naming who may see them", async () => {
+    const protections = await protectionsFor({
+      getAccessBreakdown: memberOf(["group-other"]),
+      policy: securityOnlyAttribute,
+    });
+
+    expect(protections.hiddenAttributes).toEqual([
+      { pattern: "acme.payroll.*", visibleTo: "a group" },
+      { pattern: "acme.audit", visibleTo: "Admins" },
+    ]);
+  });
+});
 
 describe("given trace input restricted to the security group", () => {
   describe("when a member of that group views a trace", () => {

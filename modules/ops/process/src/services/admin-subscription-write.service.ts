@@ -1,3 +1,4 @@
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import {
   type BillingApi,
   SubscriptionAlreadyActiveError,
@@ -10,19 +11,31 @@ import {
   type AdminOperationInput,
 } from "@langwatch/ops-contract";
 
+import type { InstanceAdminRepository } from "../repositories/instance-admin.repository.ts";
+import { findGrowthPlanStarts } from "../rules/growth-plan-start.rules.ts";
+
 /** Billing's one-live-plan rule, asked before Cloud admin writes a subscription row. */
 export type AdminSubscriptionRule = Pick<BillingApi, "assertSubscriptionWriteAllowed">;
+
+/** Data-retention's rule for a Growth plan that starts without a payment. */
+export type AdminGrowthRetention = Pick<DataRetentionApi, "applyGrowthRetention">;
+
+type Options = Readonly<{
+  billing: AdminSubscriptionRule;
+  retention: AdminGrowthRetention;
+  subscriptions: Pick<InstanceAdminRepository, "findSubscriptionPlans">;
+}>;
 
 const PLAIN_STRING_FIELDS = ["status", "organizationId", "plan"] as const;
 const WRITE_METHODS = new Set<string>(["create", "update", "updateMany"]);
 
 /** A Cloud admin subscription write, held to the one live plan billing allows an organization. */
 export class AdminSubscriptionWriteService {
-  static create({ billing }: { billing: AdminSubscriptionRule }): AdminSubscriptionWriteService {
-    return new AdminSubscriptionWriteService(billing);
+  static create(options: Options): AdminSubscriptionWriteService {
+    return new AdminSubscriptionWriteService(options);
   }
 
-  private constructor(private readonly billing: AdminSubscriptionRule) {}
+  private constructor(private readonly options: Options) {}
 
   /**
    * The writes an edit makes, asked of billing before anything is audited or written; none for
@@ -33,6 +46,20 @@ export class AdminSubscriptionWriteService {
     const writes = this.writesOf(input);
     await this.ask(writes);
     return writes;
+  }
+
+  /**
+   * Gives each organization the writes put on Growth the retention a paid start gives. It runs
+   * before the write: if it fails nothing is active yet, and saving again does both.
+   * Spec: modules/ops/specs/admin.feature
+   */
+  async applyGrowthRetention(writes: readonly SubscriptionWrite[]): Promise<void> {
+    const ids = writes.flatMap(({ id }) => (id === undefined ? [] : [id]));
+    const stored =
+      ids.length > 0 ? await this.options.subscriptions.findSubscriptionPlans({ ids }) : [];
+    for (const organizationId of findGrowthPlanStarts({ stored, writes })) {
+      await this.options.retention.applyGrowthRetention({ organizationId });
+    }
   }
 
   /**
@@ -56,7 +83,7 @@ export class AdminSubscriptionWriteService {
 
   private async ask(writes: readonly SubscriptionWrite[]): Promise<void> {
     try {
-      await this.billing.assertSubscriptionWriteAllowed({ writes });
+      await this.options.billing.assertSubscriptionWriteAllowed({ writes });
     } catch (error) {
       if (!(error instanceof SubscriptionAlreadyActiveError)) throw error;
       const { organizationId, liveSubscriptionIds } = error.meta;
@@ -84,6 +111,7 @@ export class AdminSubscriptionWriteService {
       typeof data.stripeSubscriptionId === "string"
         ? []
         : ["stripeSubscriptionId"]),
+      ...(this.namesOrganization(input) ? [] : ["organizationId"]),
     ];
     if (nonPlain.length > 0) {
       throw new ValidationError(
@@ -104,6 +132,12 @@ export class AdminSubscriptionWriteService {
       stripeSubscriptionId: data.stripeSubscriptionId as string | null | undefined,
     };
     return this.idsOf(input).map((id) => (id === undefined ? fields : { ...fields, id }));
+  }
+
+  /** A relation object hides the organization from the check, as a create that names none does. */
+  private namesOrganization({ method, params }: AdminOperationInput): boolean {
+    if (params.data?.organization !== undefined) return false;
+    return method !== "create" || Boolean(params.data?.organizationId);
   }
 
   /** A create names no stored row yet; an update its one; a bulk edit must list its ids. */

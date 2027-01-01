@@ -1,10 +1,15 @@
-import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type {
+  CodeEvaluatorConfig,
+  EvaluatorApi,
+  SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { getCodeEvaluatorId, isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
 import { extractParentTraceForNlpgo } from "../../../rules/evaluation-causality.rules.ts";
+import { throwIfCodeEngineBusy } from "../../../rules/evaluation-code-engine-busy.rules.ts";
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationMonitorReference } from "./evaluation-monitor-judgments.service.ts";
@@ -29,8 +34,12 @@ type CustomEvaluationParams = {
   evaluatorId?: string | null;
   /** The evaluator version a code or workflow evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
+  /** A draft's code, run in place of a saved version's. */
+  unsavedCode?: CodeEvaluatorConfig | undefined;
   parentCausalityDepth?: number;
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  answerWithinMs?: number | undefined;
   /** The monitor an online run is for; its inline code engine runs with the engine's checks. */
   monitor?: EvaluationMonitorReference | undefined;
   /** The online evaluation the run's spend rows name (ADR-275). */
@@ -53,32 +62,39 @@ export class EvaluationCustomEvaluationService {
       trace,
       parentCausalityDepth,
       evaluatorVersion,
+      unsavedCode,
       signal,
+      answerWithinMs,
       monitor,
     } = params;
     if (isCodeEvaluatorCheckType(evaluatorType)) {
       const engineRun = await this.engineRunOf({ projectId, monitor });
-      return this.deps.evaluators.executeCode({
+      const result = await this.deps.evaluators.executeCode({
         ...(engineRun ? { engineRun } : {}),
         projectId,
         evaluatorId: getCodeEvaluatorId(evaluatorType),
         ...(typeof evaluatorVersion === "number" ? { version: evaluatorVersion } : {}),
+        ...(unsavedCode === undefined ? {} : { unsaved: unsavedCode }),
         data,
         traceId: trace?.trace_id,
         parentCausalityDepth,
         parentTrace: extractParentTraceForNlpgo(trace),
         ...(signal === undefined ? {} : { signal }),
+        ...(answerWithinMs === undefined ? {} : { answerWithinMs }),
         ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
       });
+      // A busy sandbox is a wait, not a verdict, where the queue tries the run again.
+      if (monitor?.queued) throwIfCodeEngineBusy({ result, evaluatorType });
+      return result;
     }
 
     return this.runWorkflow(params);
   }
 
   /**
-   * The code engine's checks for an online run whose resolved version is inline code, while the
-   * project has the editor flag on. A guardrail, the evaluate API, workflow code, the flag off or
-   * unreadable: none, so the run is as lenient as before.
+   * The code engine's checks for an online run whose version stores the inline code engine,
+   * while the project has the editor flag on. A version saved before engines were stored, a
+   * guardrail, the evaluate API, workflow code or the flag off: none, as lenient as before.
    */
   private async engineRunOf({
     projectId,
@@ -89,7 +105,8 @@ export class EvaluationCustomEvaluationService {
   }): Promise<{ timeoutMs: number } | undefined> {
     const engine = monitor?.engine;
     if (!monitor || monitor.isGuardrail || engine?.kind !== "code") return undefined;
-    if (engine.source !== "inline" || !this.deps.editorFlag) return undefined;
+    if (monitor.isEngineDerived || engine.source !== "inline" || !this.deps.editorFlag)
+      return undefined;
     if (!(await this.deps.editorFlag.isOn(projectId))) return undefined;
     return { timeoutMs: CODE_ENGINE_TIMEOUT_MS };
   }
@@ -104,6 +121,7 @@ export class EvaluationCustomEvaluationService {
     evaluatorVersion,
     parentCausalityDepth,
     signal,
+    answerWithinMs,
     monitor,
     onlineEvaluation,
   }: CustomEvaluationParams): Promise<SingleEvaluationResult> {
@@ -140,11 +158,13 @@ export class EvaluationCustomEvaluationService {
       causalityDepth: parentCausalityDepth,
       ...(parentTrace === undefined ? {} : { parentTrace }),
       ...(signal === undefined ? {} : { signal }),
+      ...(answerWithinMs === undefined ? {} : { answerWithinMs }),
       // A queued run's own retry waits out a pending run key, never a wait inside the run too.
       ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
       ...(onlineEvaluation ? { onlineEvaluation } : {}),
     });
 
+    if (monitor?.queued) throwIfCodeEngineBusy({ result: response.result, evaluatorType });
     if (response.status !== "success") {
       return { ...response.result, status: "error" } as SingleEvaluationResult;
     }

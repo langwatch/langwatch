@@ -1,0 +1,75 @@
+name: seedgen-memory
+
+# The memory ceiling and request count of large seed plans. go-ci runs every other
+# seedgen test under -race, which multiplies memory and time, so these two skip there.
+
+on:
+  # What tools/seedgen is built from. A new dependency of it goes here too; the
+  # weekly run covers one that is missing.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "tools/seedgen/**"
+      - "tools/diffkit/**"
+      - "tools/havenrun/**"
+      - "tools/readmegen/**"
+      - "tools/thuishaven/domain/**"
+      - "services/sims/telemetrysim/**"
+      - "services/sims/simconsole/**"
+      - "pkg/webconsole/**"
+      - "tools/go.mod"
+      - "tools/go.sum"
+      - "go.work"
+      - "go.work.sum"
+      - ".github/actions/go-build-cache/**"
+      - ".github/workflows/seedgen-memory.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tools/seedgen/**"
+      - "tools/diffkit/**"
+      - "tools/havenrun/**"
+      - "tools/readmegen/**"
+      - "tools/thuishaven/domain/**"
+      - "services/sims/telemetrysim/**"
+      - "services/sims/simconsole/**"
+      - "pkg/webconsole/**"
+      - "tools/go.mod"
+      - "tools/go.sum"
+      - "go.work"
+      - "go.work.sum"
+      - ".github/actions/go-build-cache/**"
+      - ".github/workflows/seedgen-memory.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "47 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seedgen-memory-${{ github.ref }}
+  # A newer commit supersedes an older run, on main too.
+  cancel-in-progress: true
+
+jobs:
+  memory-ceilings:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    # Read the checkout; write only to prune this pull request's older cache copies.
+    permissions:
+      contents: read
+      actions: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
+      - uses: ./.github/actions/go-build-cache
+        with:
+          suffix: memory-ceilings
+      - run: go test -count=1 -run 'TestLargePlanWalkStaysUnder256MB' ./tools/seedgen/
+      # A process of its own, so its memory is not counted against the ceiling above.
+      - run: go test -count=1 -run 'TestTierMRequestCount' ./tools/seedgen/

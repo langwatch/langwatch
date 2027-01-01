@@ -9,6 +9,7 @@ import {
   type ProcessManagerApplier,
   type Projection,
   type RegisteredCommand,
+  type RetentionPolicyResolver,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
 
@@ -69,6 +70,8 @@ interface EventingGatewaySpendAdapterOptions {
   ) => FoldProjectionStore<GatewaySpendState>;
   /** Clears the caller of erased traces; absent in a process that only sends commands. */
   erasedSpend?: GatewayErasedSpendService;
+  /** Each project's retention, stamped on its event rows; absent in a process that only sends. */
+  retention?: RetentionPolicyResolver;
   /** The gateway's budget debits (`gatewayDebits`); absent without the
    *  ClickHouse spend path (the ledger is the only spend store). */
   gatewayDebits?: GatewaySpendProcessManagerMount;
@@ -157,7 +160,8 @@ export class EventingGatewaySpendAdapter {
         }),
       );
     }
-    return pipeline.build();
+    const { retention } = this.options;
+    return (retention ? pipeline.withRetention(retention) : pipeline).build();
   }
 
   connectSettlement(sendSettleSpend: (data: SettleSpendCommandData) => Promise<void>): void {

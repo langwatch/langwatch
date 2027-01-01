@@ -310,7 +310,8 @@ export type ProposalHandlers = Record<
 /** One page-registered UI action the agent may drive (specs/langy/langy-ui-actions.feature). */
 export interface LangyUiActionHandler {
   payloadSchema: z.ZodTypeAny;
-  run: (payload: never) => unknown;
+  /** `arrivedAt` is when the action reached the page, in epoch ms, before its claim. */
+  run: (payload: never, call?: Readonly<{ arrivedAt: number }>) => unknown;
 }
 
 /** Everything the current page can execute, keyed by action kind. */

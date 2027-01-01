@@ -237,6 +237,48 @@ Feature: Platform administration package boundary
     When an operator edits the tiered plan
     Then the write is saved, as billing and the database allow both live until the tiered plan is retired
 
+  # A paid start sets what Growth includes (specs/billing/seat-subscription-retention-policy.feature).
+  # A start by hand follows the same rule and only that: billing records no started fact for it,
+  # so no message, notice or analytics event goes out.
+  @unit @integration
+  Scenario: Growth set active by hand keeps data as a paid start does
+    Given an organization with a PENDING Growth subscription and no retention rule
+    When an operator sets it active, or creates one as active
+    Then every retention category of the organization is set to 91 days
+
+  @integration
+  Scenario: Growth set active by hand keeps the retention the organization chose
+    Given an organization whose own traces retention is 63 days
+    When an operator sets its Growth subscription active
+    Then traces stay at 63 days
+    And the categories that had no rule are set to 91 days
+
+  @unit @integration
+  Scenario: Other subscription edits by hand set no retention
+    Given a live Growth subscription whose organization has no rule for one category
+    When an operator edits its limits, cancels it, or sets another plan active
+    Then no retention rule is added or changed
+
+  @integration
+  Scenario: Growth set active by hand sends nothing
+    Given an organization with a PENDING Growth subscription
+    When an operator sets it active
+    Then only the longer retention is recorded for the organization
+    And billing records no started subscription
+
+  @unit
+  Scenario: Growth stays inactive when its retention cannot be saved
+    Given an organization with a PENDING Growth subscription and a retention write that fails
+    When an operator sets it active
+    Then the edit fails and the subscription stays PENDING
+
+  @unit
+  Scenario: A subscription write that hides its organization is refused
+    Given an organization with a PENDING Growth subscription
+    When an operator creates a subscription without a plain organization id, or moves one through a relation object
+    Then the write is refused as invalid, naming the organization
+    And nothing is saved and no retention is set
+
   @unit
   Scenario: A bulk subscription edit that names no rows is refused
     Given an organization with an active subscription and a PENDING one

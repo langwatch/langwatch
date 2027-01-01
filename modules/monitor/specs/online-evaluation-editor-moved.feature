@@ -59,10 +59,28 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     And the run sends the columns picked
 
   @integration
-  Scenario: Test it says when it does not apply the kept conditions
+  Scenario: Test it and the estimate apply the kept conditions
     Given a moved evaluation with a condition kept from its earlier setup
     When the member opens it
-    Then Test it says it leaves out the conditions under Only when
+    Then the listed traces, each test, a backtest on past traces and the estimate all send that condition
+    And a condition still being written, or a batch evaluation, sends none
+
+  @unit @integration
+  Scenario: Conditions no run can read show under Only when and judge nothing
+    Given an evaluation whose stored conditions are not a list, as an older version left them
+    When the member opens it
+    Then "Only when" says the condition cannot be read, and offers to remove it
+    And the listed traces, each test, a backtest and the estimate send a condition no trace meets
+    And saving writes the stored value back unchanged
+    When they remove it
+    Then "Only when" is gone and nothing is sent for it
+
+  @unit @integration
+  Scenario: Test it says how many matches its conditions were checked on when it lists too few
+    Given the conditions were checked on the first 200 matches and more matched
+    When none of them meets the conditions
+    Then Test it and the backtest say "0 of the first 200 match" in place of an empty result
+    And with 3 that do, the line above the list says "3 of the first 200 match"
 
   @integration
   Scenario: Saving a moved evaluation unchanged writes back what the judge reads
@@ -70,6 +88,14 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     When the member opens it and saves without a change
     Then the save names the same mappings, null when none were stored, and the same query, level and conditions
     And no evaluator version is written
+
+  @integration
+  Scenario: A moved evaluation of a conversation saves with another model
+    Given a moved evaluation of one trace whose prompt reads the conversation, which its mapping takes from the thread
+    When the member picks another model and saves
+    Then it saves with that model, and with the same prompt, mappings and query
+    And a run after it is sent the same conversation as before
+    But a prompt that reads a field neither the query nor the mapping fills is refused
 
   @unit
   Scenario: An unchanged save leaves the judge's input as it was

@@ -4,7 +4,7 @@
  */
 import { Alert, Box, HStack, Spinner, Text, VStack } from "@chakra-ui/react";
 import { TriangleAlert } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { Button } from "./button.tsx";
 import { CodeTextarea, type CodeLineTone } from "./code-textarea.tsx";
@@ -136,7 +136,7 @@ type WordsNoticeProps = {
   onOpenQuery: () => void;
 };
 
-/** Why the words cannot be edited right now, or why what they say is refused, with the way out. */
+/** Why what the words say is refused, with the way out, or that the query is being checked. */
 function WordsNotice({ check, isEditableInWords, isBeyondWords, onOpenQuery }: WordsNoticeProps) {
   if (isEditableInWords) {
     if (check.status !== "invalid") return null;
@@ -151,21 +151,7 @@ function WordsNotice({ check, isEditableInWords, isBeyondWords, onOpenQuery }: W
       </Alert.Root>
     );
   }
-  if (isBeyondWords) {
-    return (
-      <Alert.Root status="info" size="sm" data-testid="what-words-beyond">
-        <Alert.Indicator />
-        <Alert.Content>
-          <Alert.Title>The query says more than these words can show.</Alert.Title>
-          <Alert.Description>
-            It has a part such as GROUP BY, ORDER BY or a comment. Edit it in Query.
-          </Alert.Description>
-        </Alert.Content>
-        <OpenQueryButton onOpenQuery={onOpenQuery} />
-      </Alert.Root>
-    );
-  }
-  if (check.status === "checking") {
+  if (!isBeyondWords && check.status === "checking") {
     return (
       <HStack gap={2} color="fg.muted" data-testid="what-checking">
         <Spinner size="xs" />
@@ -182,10 +168,7 @@ function issuePlaceOf(check: StatementCheck): string {
   return at ? ` on line ${at.line}` : "";
 }
 
-/**
- * Under words that cannot be edited because the query does not parse: one small line saying where
- * the issue is, that Query shows it, and that the words above are the last version that worked.
- */
+/** Under words that cannot be edited because the query does not parse: where the issue is. */
 function StaleWordsNotice({
   check,
   onOpenQuery,
@@ -195,8 +178,8 @@ function StaleWordsNotice({
 }) {
   const words =
     check.status === "empty"
-      ? "The query is empty. Write one in Query to edit these words."
-      : `The query has an issue${issuePlaceOf(check)}. Query shows it; until it is fixed, these words show the last version that worked.`;
+      ? "The query is empty."
+      : `The query has an issue${issuePlaceOf(check)}.`;
   return (
     <HStack gap={1.5} align="center" color="fg.muted" data-testid="what-words-stale">
       <Box color="fg.warning" flexShrink={0} display="inline-flex">
@@ -220,11 +203,17 @@ function isStale({
   isEditableInWords: boolean;
   isBeyondWords: boolean;
 }): boolean {
-  if (isEditableInWords || isBeyondWords) return false;
-  return check.status === "empty" || check.status === "invalid" || check.status === "valid";
+  if (isEditableInWords) return false;
+  if (check.status === "valid") return !isBeyondWords;
+  return check.status === "empty" || check.status === "invalid";
 }
 
-export type StatementEditorTab = { value: string; label: string };
+export type StatementEditorTab = {
+  value: string;
+  label: string;
+  /** Closed, with Query open in its place, while the words hold less than the statement says. */
+  needsWholeStatement?: boolean;
+};
 
 export type StatementEditorTabsProps = {
   /** Must include "query"; the first is the tab shown first. */
@@ -242,7 +231,7 @@ export type StatementEditorTabsProps = {
   check: StatementCheck;
   /** Whether the words print back this whole statement, so an edit in words keeps all of it. */
   isEditableInWords: boolean;
-  /** Whether the words are this statement's but hold less than it says. */
+  /** Whether the words hold less than the statement says, or less than it said when it parsed. */
   isBeyondWords: boolean;
   onRetry: () => void;
   /** Shown above every pane. */
@@ -276,18 +265,29 @@ export function StatementEditorTabs({
   onTabChange,
 }: StatementEditorTabsProps) {
   const [ownTab, setOwnTab] = useState(tabs[0]?.value ?? "query");
-  const tab = controlledTab ?? ownTab;
+  const picked = controlledTab ?? ownTab;
   const selectTab = (next: string) => {
     setOwnTab(next);
     onTabChange?.(next);
   };
+  const isClosed = (item: StatementEditorTab) => isBeyondWords && item.needsWholeStatement === true;
+  const isPickedClosed = tabs.some((item) => item.value === picked && isClosed(item));
+  const tab = isPickedClosed ? "query" : picked;
+  // Query stays open once the words can show the statement again, so typing never leaves it.
+  useEffect(() => {
+    if (isPickedClosed) selectTab("query");
+  });
   const issues = check.status === "invalid" ? check.issues : [];
 
   const switcher = (
     <SegmentedControl
       size="xs"
       aria-label="View"
-      items={tabs.map(({ value, label }) => ({ value, label }))}
+      items={tabs.map((item) => ({
+        value: item.value,
+        label: item.label,
+        disabled: isClosed(item),
+      }))}
       value={tab}
       onValueChange={({ value }) => selectTab(value ?? tabs[0]?.value ?? "query")}
     />

@@ -121,6 +121,15 @@ Each decision carries one label, or none:
      answers a team turn as a conversation that does not exist. This holds for a team turn, a
      project schedule's run and the scope's saved session
      ([ADR-233](./233-one-saved-langy-session-per-scope.md)) alike.
+   - **Each team conversation holds its own key.** The key is bound to the conversation it was made
+     for, so a delete it asks for shows its confirmation card in that conversation. The key is told
+     apart by its own row (a reserved name on a system-managed key no person owns), so one whose
+     conversation is no longer known is refused, never let through. A workflow run's key is a
+     different kind with no panel to ask in, and is not asked.
+   - **A page action in a team turn is the sender's.** The key has no person, so the action runs
+     for the member who sent the turn running now, in that member's own open tab. It needs its
+     permission twice: from the key and from the member. The audit row names the member. With no
+     tab of theirs open, nothing is changed behind it: the turn has the API for that, on its key.
 9. **Every message in a team conversation names its author.** Two or more members can post in
    the same conversation; messages queue while Langy is busy. Typing @ suggests team members only,
    and the person mentioned is notified.
@@ -146,6 +155,20 @@ Each decision carries one label, or none:
     page, a board or the command bar (a question, a draft a page wrote, a chat about a board)
     starts private, even where team is on offer, until the product owner rules on
     langwatch/tasks#1419. New chat still offers team first, and the panel still opens on team.
+    A page that asks while a new chat's first message is still sending starts its own private
+    chat; a guided kickoff opening its own conversation leaves it the same way. The first
+    message's conversation is then not opened when its id arrives, and keeps the visibility it
+    was sent as; a page ask that starts no chat adds nothing to that one. Only that first
+    message's own send is taken for it; a chat the page or the kickoff creates meanwhile is its own.
+    A Stop pressed before a page left that first message still stops its turn on its id.
+    The page's chat keeps offering Stop for it until then; a Stop pressed there does the same,
+    even if a page question, another opened chat or a new chat replaces the page's chat first.
+    A Stop for it that fails goes again with the next Stop press. The team conversation's record,
+    read when that conversation is open, drops it once it shows the turn ended or a later turn
+    running there; until then, each Stop press sends it again.
+    Messages queued behind it wait in its conversation for Send now. If it fails, the page's chat
+    shows no failure for it: its words and those queued behind it show once as not sent, to copy,
+    and are never queued or sent in a chat they were not typed in.
 
     **Assumed interface defaults:** the panel ships seven small choices no product owner has
     ruled on. They await the product owner's sign-off under langwatch/tasks#1422, and the
@@ -408,7 +431,7 @@ team chats; this record would then be amended.
   - once team Langy replaces `isShared`, the Langy views return no conversation at all, team or
     private. No LWQL path can then bypass membership, and nothing is less private than today;
   - querying one's own team conversations through LWQL waits on a reader-aware view (question 4).
-- The team key is a run key no person owns (`mintRunKey` with no user, `modules/api-key`). Its
+- The team key is a held key no person owns (`createHeld` with no user, `modules/api-key`). Its
   exact permission set also defines membership, so it is decided once for both.
 - A worker keeps the LangWatch key it started with, so the key's role (`person`, `read_only` or
   `team`, never the key) is part of the worker manager's reuse signature: a team or read-only

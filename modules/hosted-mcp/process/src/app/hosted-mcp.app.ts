@@ -1,3 +1,4 @@
+import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuthApi } from "@langwatch/auth-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { GovernanceRestApi } from "@langwatch/enterprise-governance-contract";
@@ -38,8 +39,10 @@ type HostedMcpDependencies = Readonly<{
 }>;
 
 type HostedMcpDependenciesMap = Readonly<{
-  /** Resolves the project an MCP bearer belongs to, without this module reading its tables. */
+  /** The project an approval names, for the consent step. */
   projects: typeof ProjectApi;
+  /** Resolves an MCP bearer key to its project, the one lookup the REST door asks too. */
+  apiKeys: typeof ApiKeyApi;
   /** Re-checks the grant an OAuth bearer came from, and says what is closed to a legacy key. */
   authorization: typeof AuthzApi;
   /** Issues and reads the access and refresh tokens an MCP sign-in answers. */
@@ -61,6 +64,7 @@ export class HostedMcpModule implements HostedMcpApiContract, McpAuthorizeApi {
   static readonly contract = HostedMcpApi;
   static readonly dependencies: HostedMcpDependenciesMap = {
     projects: ProjectApi,
+    apiKeys: ApiKeyApi,
     authorization: AuthzApi,
     sessions: AuthApi,
     governance: GovernanceRestApi,
@@ -114,7 +118,7 @@ export class HostedMcpModule implements HostedMcpApiContract, McpAuthorizeApi {
       {
         repositories,
         projects: ProjectMcpProjectLookupService.create({
-          projects: dependencies.projects,
+          apiKeys: dependencies.apiKeys,
           authorization,
           featureFlags: dependencies.featureFlags,
         }),

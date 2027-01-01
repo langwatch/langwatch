@@ -3,6 +3,7 @@
  * trace are not installed: each one's recorded fact is appended as its contract defines it.
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -37,6 +38,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { spanReceivedEventSchema, type TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { onTestFinished, vi } from "vitest";
 
@@ -147,6 +149,8 @@ function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
     notification: createApiFixture<NotificationService>(),
     "data-privacy": createApiFixture<DataPrivacyApi>(),
     entitlement: createApiFixture<EntitlementApi>(),
+    annotation: createApiFixture<AnnotationApi>(),
+    user: createApiFixture<UserApi>(),
     "data-retention": createApiFixture<DataRetentionApi>({
       getPlatformDefaultRetentionDays: () => 30,
       getResolvedForProject: async () => ({ traces: 30, scenarios: 30, experiments: 30 }),

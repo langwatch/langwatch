@@ -31,7 +31,7 @@ export function EvalsList({ evals, onSelectSpan }: EvalsListProps) {
         </VStack>
         <Button size="xs" variant="outline" asChild>
           <a
-            href="https://docs.langwatch.ai/evaluations/overview"
+            href="https://langwatch.ai/docs/evaluations/overview"
             target="_blank"
             rel="noopener noreferrer"
           >

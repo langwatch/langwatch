@@ -91,6 +91,24 @@ describe("a run that was started on another experiment", () => {
   });
 
   /** @scenario "A run started on one experiment does not write into the next" */
+  it("leaves its own experiment alone once that one is opened again", async () => {
+    const { running } = await startRunOnA();
+    act(() => stream.emit!({ type: "execution_started", runId: "run-a", total: 1 }));
+    act(() => open("exp-b"));
+    act(() => open("exp-a"));
+    act(() => stream.emit!(output("from the older run")));
+    act(() => stream.emit!({ type: "done" }));
+    await act(async () => {
+      stream.finish!();
+      await running;
+    });
+
+    expect(store().experimentId).toBe("exp-a");
+    expect(store().results.targetOutputs.t1).toBeUndefined();
+    expect(store().results.status).toBe("idle");
+  });
+
+  /** @scenario "A run started on one experiment does not write into the next" */
   it("still tells the caller the run id, so the run is not lost", async () => {
     open("exp-a");
     const hook = renderHook(() => useExecuteEvaluation());

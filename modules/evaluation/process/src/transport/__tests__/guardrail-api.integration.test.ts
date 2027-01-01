@@ -8,18 +8,25 @@ import {
   canonicalErrorResponse,
   createRestRuntime,
 } from "@langwatch/api/rest";
-import type {
-  EvaluationApi,
-  EvaluationMonitorSummary,
-  RunEvaluatorInput,
-  SavedEvaluatorResolution,
+import {
+  type EvaluationApi,
+  type EvaluationMonitorSummary,
+  EvaluatorExecutionError,
+  type RunEvaluatorInput,
+  type SavedEvaluatorResolution,
 } from "@langwatch/evaluation-contract";
-import { EvaluatorNotFoundError, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  EvaluatorNotFoundError,
+  type SingleEvaluationResult,
+  WORKFLOW_ERROR_TYPE,
+} from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization, restTestProjectDoor } from "@langwatch/test-harness/trpc-members";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
@@ -65,7 +72,11 @@ function door({
   const reportEvaluation = vi.fn(overrides.reportEvaluation ?? (async () => undefined));
   const readGuardrailConversation = vi.fn(
     overrides.readGuardrailConversation ??
-      (async () => ({ transcript: "user: can I return it?", turns: [{ input: "can I?" }] })),
+      (async () => ({
+        kind: "read" as const,
+        transcript: "user: can I return it?",
+        turns: [{ input: "can I?" }],
+      })),
   );
   const project = restTestProjectDoor({
     actor: { type: "user", id: "user-1" },
@@ -82,11 +93,13 @@ function door({
   const app = runtime.mount(evaluationsLegacyRest.router(), {
     app: () =>
       createApiFixture<EvaluationApi>({
+        ...lateEvaluateCallsOverMemory(),
         findMonitorBySlug: async () => null,
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,
         resolveSavedEvaluator: async () => JUDGE,
         guardrailCallsFailClosed: async () => isOn,
+        getGuardrailEvaluatorType: async ({ evaluatorType }) => evaluatorType,
         ...overrides,
         runEvaluator,
         reportEvaluation,
@@ -116,6 +129,8 @@ function door({
 const JUDGE_PATH = "/api/guardrails/evaluators/refund-policy/evaluate";
 const CODE_PATH = "/api/guardrails/evaluators/refund-within-policy/evaluate";
 const ORDER = { status: "delivered 40 days ago" };
+/** What a workflow evaluator answers when the code of one of its nodes got no free slot. */
+const WORKFLOW_BUSY = { error_type: WORKFLOW_ERROR_TYPE, reason: "evaluator_busy" };
 
 describe("given the variables of a guardrail call", () => {
   /** @scenario "The variables are the keys of the body" */
@@ -195,8 +210,41 @@ describe("given the variables of a guardrail call", () => {
   );
 });
 
+describe("given a built-in evaluator that requires no field", () => {
+  /** @scenario "An evaluator that requires no field does not pass with nothing to read" */
+  it.each([
+    ["no variables", {}],
+    ["a misspelled one", { ouput: "Try ACME instead" }],
+    ["blank text", { output: "  " }],
+    ["only thread_id", { thread_id: "th_41c9" }],
+  ])("does not run on %s", async (_name, sent) => {
+    const { post, runEvaluator, readGuardrailConversation } = door();
+
+    const { status, body } = await post(
+      "/api/guardrails/langevals/competitor_blocklist/evaluate",
+      sent,
+    );
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ code: "evaluator_missing_field", passed: false });
+    expect(runEvaluator).not.toHaveBeenCalled();
+    expect(readGuardrailConversation).not.toHaveBeenCalled();
+  });
+
+  it("judges any one of its fields", async () => {
+    const { post } = door();
+
+    const { body } = await post("/api/guardrails/langevals/competitor_blocklist/evaluate", {
+      output: "Try ACME instead",
+    });
+
+    expect(body).toMatchObject({ status: "processed", passed: true });
+  });
+});
+
 describe("given a guardrail call that names its thread", () => {
   const READS_THREAD = { ...JUDGE, settings: { prompt: "Judge {{conversation}}" } };
+  const WITHOUT_TRACES = (permission: string) => permission !== "traces:view";
 
   /** @scenario "thread_id fills the conversation from stored traces" */
   it("hands the judge the stored conversation the key may read", async () => {
@@ -238,15 +286,71 @@ describe("given a guardrail call that names its thread", () => {
   });
 
   /** @scenario "Reading a stored conversation asks for traces:view" */
-  it("refuses a key without traces:view before anything runs", async () => {
-    const { post, runEvaluator, readGuardrailConversation } = door({
-      permits: (permission) => permission !== "traces:view",
+  it("does not pass, read or judge for a key without traces:view", async () => {
+    const { post, runEvaluator, readGuardrailConversation } = door({ permits: WITHOUT_TRACES });
+
+    const { status, body } = await post(JUDGE_PATH, {
+      output: "No",
+      order: ORDER,
+      thread_id: "th_41c9",
     });
 
-    const { status } = await post(JUDGE_PATH, { output: "No", order: ORDER, thread_id: "th_41c9" });
-
-    expect(status).toBe(403);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ code: "permission_denied", passed: false });
     expect(readGuardrailConversation).not.toHaveBeenCalled();
+    expect(runEvaluator).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A thread_id that is not read asks for no permission" */
+  it.each([
+    ["the flag is off", JUDGE_PATH, { isOn: false }, { data: { order: ORDER } }],
+    ["the call sends the conversation", JUDGE_PATH, {}, { order: ORDER, conversation: "hi" }],
+    [
+      "the evaluator reads none",
+      "/api/guardrails/langevals/competitor_blocklist/evaluate",
+      {},
+      { output: "No" },
+    ],
+  ])("runs for a key without traces:view while %s", async (_name, path, flag, sent) => {
+    const { post, runEvaluator, readGuardrailConversation } = door({
+      permits: WITHOUT_TRACES,
+      ...flag,
+    });
+
+    const { status, body } = await post(path, { ...sent, thread_id: "th_41c9" });
+
+    expect(status).toBe(200);
+    expect(body.passed).toBe(true);
+    expect(runEvaluator).toHaveBeenCalledOnce();
+    expect(readGuardrailConversation).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A guardrail does not judge a conversation its key cannot read in full" */
+  it("does not pass a conversation with hidden content", async () => {
+    const { post, runEvaluator } = door({
+      resolveSavedEvaluator: async () => READS_THREAD,
+      readGuardrailConversation: async () => ({ kind: "hidden" }),
+    });
+
+    const { status, body } = await post(JUDGE_PATH, { input: "hi", thread_id: "th_41c9" });
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      code: "evaluator_skipped",
+      details: expect.stringContaining("may not see"),
+      passed: false,
+    });
+    expect(runEvaluator).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A thread_id that is not a conversation id does not pass" */
+  it.each([[5], ["  "]])("does not pass for thread_id %j", async (thread_id) => {
+    const { post, runEvaluator } = door({ resolveSavedEvaluator: async () => READS_THREAD });
+
+    const { status, body } = await post(JUDGE_PATH, { input: "hi", thread_id });
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ code: "validation_error", passed: false });
     expect(runEvaluator).not.toHaveBeenCalled();
   });
 });
@@ -275,7 +379,13 @@ describe("given the evaluator a guardrail call names", () => {
     const { status, body } = await post(JUDGE_PATH, { output: "No" });
 
     expect(status).toBe(200);
-    expect(body).toMatchObject({ code: "engine_not_realtime", passed: false });
+    expect(body).toMatchObject({
+      code: "engine_not_realtime",
+      details: expect.stringContaining(
+        "Use an LLM judge, a decision, code or a specialised evaluator as the guardrail",
+      ),
+      passed: false,
+    });
     expect(runEvaluator).not.toHaveBeenCalled();
   });
 
@@ -378,6 +488,103 @@ describe("given a guardrail whose evaluator did not judge", () => {
     expect(body.details).toBeTruthy();
   });
 
+  /** @scenario "A guardrail call whose check found no room in the sandbox does not pass" */
+  it("does not pass an exact check the sandbox had no room for", async () => {
+    const { post, runEvaluator } = door({
+      runEvaluator: async () => {
+        throw new EvaluatorExecutionError("Evaluator cannot be reached", {
+          httpStatus: 503,
+          retryable: true,
+        });
+      },
+    });
+
+    const { status, body } = await post("/api/guardrails/langevals/basic/evaluate", {
+      output: "Refund issued",
+    });
+
+    expect(runEvaluator).toHaveBeenCalledOnce();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ status: "error", passed: false });
+    expect(body.code).toBeTruthy();
+  });
+
+  /** @scenario "A guardrail call does not start a timed-out check again" */
+  it("runs an exact check once when the sandbox stopped it", async () => {
+    const { post, runEvaluator } = door({
+      runEvaluator: async () => ({
+        status: "error",
+        error_type: CODE_ENGINE_ERROR_TYPES.timeout,
+        details: "The code timed out and was stopped.",
+        traceback: [],
+      }),
+    });
+
+    const { body } = await post("/api/guardrails/langevals/basic/evaluate", {
+      output: "Refund issued",
+    });
+
+    expect(runEvaluator).toHaveBeenCalledOnce();
+    expect(body).toMatchObject({ code: "evaluator_timeout", passed: false });
+  });
+
+  describe("when it answered no pass or fail", () => {
+    const EMPTY: SingleEvaluationResult = {
+      status: "processed",
+      passed: null,
+      score: null,
+      label: null,
+    };
+    const LABELLED: SingleEvaluationResult = { ...EMPTY, label: "complaint" };
+
+    /** @scenario "A guardrail on a category evaluator without failing categories passes" */
+    it("passes a category alone, and records it", async () => {
+      const { post, reportEvaluation } = door({ runEvaluator: async () => LABELLED });
+
+      const { status, body } = await post(JUDGE_PATH, { order: ORDER });
+
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ status: "processed", label: "complaint", passed: true });
+      expect(reportEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "processed", label: "complaint" }),
+      );
+    });
+
+    /** @scenario "A guardrail whose evaluator gave no verdict does not pass" */
+    it("does not pass an empty answer, and records it", async () => {
+      const { post, reportEvaluation } = door({ runEvaluator: async () => EMPTY });
+
+      const { status, body } = await post(JUDGE_PATH, { order: ORDER });
+
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ code: "evaluator_no_verdict", passed: false });
+      expect(body.details).toBeTruthy();
+      expect(reportEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "processed" }),
+      );
+    });
+
+    /** @scenario "A guardrail whose evaluator gave no verdict does not pass" */
+    it("passes an empty answer while the flag is off", async () => {
+      const { post } = door({ isOn: false, runEvaluator: async () => EMPTY });
+
+      const { body } = await post(JUDGE_PATH, { data: { order: ORDER } });
+
+      expect(body).toMatchObject({ status: "processed", passed: true });
+    });
+
+    /** @scenario "A guardrail whose evaluator answered only a score passes" */
+    it("passes a score alone, zero included", async () => {
+      const { post } = door({
+        runEvaluator: async () => ({ status: "processed", passed: null, score: 0 }),
+      });
+
+      const { body } = await post(JUDGE_PATH, { order: ORDER });
+
+      expect(body).toMatchObject({ status: "processed", score: 0, passed: true });
+    });
+  });
+
   it("does not pass for an evaluate call that asks for a guardrail", async () => {
     const { post } = door({ runEvaluator: async () => FAILED });
 
@@ -429,11 +636,77 @@ describe("given a guardrail whose evaluator did not judge", () => {
     expect(body).toMatchObject({ status: "error", passed: true });
     expect(body).not.toHaveProperty("code");
   });
+
+  /** @scenario "A code or workflow evaluator guardrail that got no free slot does not pass" */
+  it.each([
+    { kind: "code", isOn: true, busy: { error_type: CODE_ENGINE_ERROR_TYPES.busy } },
+    { kind: "code", isOn: false, busy: { error_type: CODE_ENGINE_ERROR_TYPES.busy } },
+    { kind: "workflow", isOn: true, busy: WORKFLOW_BUSY },
+    { kind: "workflow", isOn: false, busy: WORKFLOW_BUSY },
+  ])("does not pass a busy $kind evaluator with the flag on: $isOn", async ({ isOn, busy }) => {
+    const { post } = door({
+      isOn,
+      resolveSavedEvaluator: async () => CODE,
+      runEvaluator: async () => ({
+        status: "error",
+        ...busy,
+        details: "no turn came free",
+        traceback: [],
+      }),
+    });
+
+    const { status, body } = await post(CODE_PATH, { data: { reply: "Done", order: ORDER } });
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      status: "error",
+      passed: false,
+      hint: "Too many code evaluators are running at once. Try again in a moment.",
+    });
+  });
+});
+
+describe("given a guardrail whose flag read took part of a millisecond", () => {
+  /** @scenario "A guardrail names its own time limit to the engine" */
+  it("hands the evaluator a time a real timer takes", async () => {
+    const { post, runEvaluator } = door({
+      guardrailCallsFailClosed: async () => {
+        const startedAt = performance.now();
+        while (performance.now() - startedAt < 0.3);
+        return true;
+      },
+      resolveSavedEvaluator: async () => CODE,
+      runEvaluator: async ({ answerWithinMs }) => {
+        AbortSignal.timeout(answerWithinMs ?? 0);
+        return PASSED;
+      },
+    });
+
+    const { body } = await post(CODE_PATH, { reply: "Done", order: ORDER });
+
+    expect(body).toMatchObject({ status: "processed", passed: true });
+    expect(runEvaluator.mock.calls[0]?.[0].answerWithinMs).toSatisfy(Number.isInteger);
+  });
 });
 
 describe("given a guardrail that must answer in time", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
+
+  /** @scenario "A guardrail names its own time limit to the engine" */
+  it("tells the evaluator what is left of the 28 seconds", async () => {
+    const { post, runEvaluator } = door({
+      guardrailCallsFailClosed: () =>
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 1_500)),
+      resolveSavedEvaluator: async () => CODE,
+    });
+    const answered = post(CODE_PATH, { reply: "Done", order: ORDER });
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    await answered;
+
+    expect(runEvaluator.mock.calls[0]?.[0].answerWithinMs).toBe(26_500);
+  });
 
   /** @scenario "A guardrail answers by its deadline" */
   it("answers and records a timeout at 28 seconds, running the evaluator once", async () => {

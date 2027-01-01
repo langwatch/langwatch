@@ -32,6 +32,19 @@ describe("given a chat provider", () => {
       expect(`openai/${first}`).toBe(cheapestOpenAiChat().id);
     });
 
+    /** @scenario A Mistral connection test pings a model Mistral's own API serves */
+    it("pings a Mistral row on a catalogue model Mistral serves, by its bare id", () => {
+      const models = findPingModels({ provider: "mistral", customModels: [] });
+
+      expect(models.length).toBeGreaterThan(0);
+      expect(models).not.toContain("mistral-nemo");
+      const catalogued = new Set(
+        getModelsForProvider("mistral").map((model) => model.id.slice(model.id.indexOf("/") + 1)),
+      );
+      expect(models.every((model) => catalogued.has(model))).toBe(true);
+      expect(models.every((model) => isPickableCatalogModel(`mistralai/${model}`))).toBe(true);
+    });
+
     /** @scenario "The connection test never pings a model its provider shut down" */
     it("skips the models its provider shut down and the batch-priced tiers", () => {
       const picked = findPingModels({ provider: "openai", customModels: [] });

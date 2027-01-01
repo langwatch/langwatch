@@ -92,9 +92,7 @@ function piiLevelLabel({
   if (offer?.kind === "model" && pii.level === "strict") {
     const until = stoppedUntilOf(offer);
     if (until) return `Strict · stopped until ${until}`;
-    return strictAwaitsAcceptance
-      ? "Strict · rule-based (Presidio)"
-      : `Strict · ${PII_REDACTION_MODEL_NAME}`;
+    return strictAwaitsAcceptance ? "Strict · rule-based" : `Strict · ${PII_REDACTION_MODEL_NAME}`;
   }
   if (offer?.kind === "model" && pii.level === "essential") {
     return "Essential · standard detection";

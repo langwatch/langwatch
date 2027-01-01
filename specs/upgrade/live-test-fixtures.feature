@@ -1,7 +1,9 @@
 # A live test boots a real api or worker over the local test stores (LANGWATCH_TEST_*). The
 # serving processes no longer migrate (entry-points.feature), so the live fixtures run the
 # upgrade themselves, the way every entry point does, before anything serves. The upgrade runs
-# in apps/tasks with only the test stores' URLs: never `.env`, never `--env-file`.
+# in apps/tasks with only the test stores' URLs: never `.env`, never `--env-file`. It runs once
+# per test process, and the live lanes run every suite in one process: a second upgrade finds
+# nothing to do and still takes half a minute to say so.
 
 Feature: Live test fixtures run the upgrade before they boot
   As a developer running the live api and worker suites locally
@@ -23,3 +25,14 @@ Feature: Live test fixtures run the upgrade before they boot
     Then the boot fails with the code live_upgrade_failed, the exit code and the upgrade's output
     And no server is booted
     And a later boot in the same process fails the same way without running it again
+
+  # Some of the product's delays are a minute or more: an erasure waits until no process can still
+  # store the trace, and an answer about a licence or an owner is kept. A suite moves its process's
+  # clock past them instead of waiting them out.
+  @unit
+  Scenario: A live suite moves the clock past a delay of the product
+    Given work the product holds back for a minute
+    When the suite waits for it past that delay
+    Then the clock of the test process is moved on by the delay until the work is done
+    And the wait's own timeout is still in real time
+    And the clock is the real one again once the suite gives it back

@@ -41,7 +41,10 @@ export function readsStoredResults(evaluator: Pick<GuardrailEvaluator, "config">
   return type === QUERY_EVALUATOR_TYPE || type === TOPIC_CLUSTERING_EVALUATOR_TYPE;
 }
 
-/** The variables a guardrail call has to send: declared fields and names in the judge's text. */
+/**
+ * The variables a guardrail call has to send: declared fields and names in the judge's text. A
+ * thread holds only stored messages, so a judge of the conversation is sent the newest one too.
+ */
 export function guardrailVariablesOf(evaluator: Pick<GuardrailEvaluator, "config" | "fields">): {
   variables: string[];
   hasThread: boolean;
@@ -50,13 +53,15 @@ export function guardrailVariablesOf(evaluator: Pick<GuardrailEvaluator, "config
   const required = (evaluator.fields ?? [])
     .filter(({ optional }) => !optional)
     .map(({ identifier }) => identifier);
-  const names = [...new Set([...required, ...promptVariablesOf(judgeTextOf(settings))])];
-  const hasThread = names.includes(CONVERSATION);
+  const named = promptVariablesOf(judgeTextOf(settings));
+  const names = [...new Set([...required, ...named])];
   const variables = names.filter((name) => name !== CONVERSATION);
+  const sendsNoMessage = !names.some((name) => name === "input" || name === "output");
+  const needsNewest = named.includes(CONVERSATION) && sendsNoMessage;
 
   return {
-    variables: names.length === 0 ? [...DEFAULT_VARIABLES] : variables,
-    hasThread,
+    variables: needsNewest || names.length === 0 ? [...DEFAULT_VARIABLES, ...variables] : variables,
+    hasThread: names.includes(CONVERSATION),
   };
 }
 
@@ -233,6 +238,11 @@ func llmStep(${parameters}) (string, error) {
 \t}
 \tdefer resp.Body.Close()
 
+\t// An error status is not a verdict: return it instead of reading passed
+\tif resp.StatusCode < 200 || resp.StatusCode > 299 {
+\t\treturn "", fmt.Errorf("langwatch guardrail answered %s", resp.Status)
+\t}
+
 \tvar guardrail struct {
 \t\tPassed bool \`json:"passed"\`
 \t}
@@ -271,7 +281,8 @@ function curlCode({ slug, name, variables, hasThread, endpoint }: GuardrailSnipp
 API_KEY="$LANGWATCH_API_KEY"
 
 # Use curl to send the POST request
-curl -X POST "${endpoint}/api/evaluations/${slug}/evaluate" \\
+# --fail-with-body exits non-zero on an error status, which is not a verdict
+curl --fail-with-body -X POST "${endpoint}/api/evaluations/${slug}/evaluate" \\
      -H "Authorization: Bearer $API_KEY" \\
      -H "Content-Type: application/json" \\
      -d @- <<EOF
