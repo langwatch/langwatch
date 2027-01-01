@@ -11,6 +11,7 @@ describe("the LangWatch Judge full trace flag", () => {
       scope: "PRODUCT",
       defaultValue: false,
       selfHostedDefaultValue: false,
+      whenUnreadable: "off",
     });
   });
 });

@@ -11,6 +11,7 @@ import { createLogger } from "@langwatch/observability";
 import * as ScenarioRunner from "@langwatch/scenario";
 import {
   ChildProcessJobDataSchema,
+  isJudgePreviewStructureOnly,
   isJudgePreviewValueCut,
   JUDGE_PREVIEW_LITELLM_MODEL,
 } from "@langwatch/scenario-contract";
@@ -289,7 +290,7 @@ describe("given a run whose trace digest is past the scenario SDK's limit", () =
       });
 
       expect(request.bytes).toBeLessThan(ENDPOINT_MAX_BYTES);
-      expect(request.text).toContain("Only the span structure is shown");
+      expect(isJudgePreviewStructureOnly(request.text)).toBe(true);
     });
   });
 

@@ -21,6 +21,7 @@ const DISABLED = "instant_evals_hosted_disabled";
 const CLASSIFIER_ONLY = "instant_evals_hosted_classifier_only";
 const OTHER_FLAG = "release_trace_blob_offload";
 const OFF_WHEN_UNREADABLE = "release_langy_team_enabled";
+const JUDGE_FULL_TRACE = "release_langwatch_judge_full_trace";
 const ON_WHEN_UNREADABLE = "ops_stored_retention_rewrites_held";
 const ORGANIZATIONS = {
   noFlag: "org-acme-no-flag",
@@ -180,6 +181,24 @@ describe("given a flag marked off when unreadable that this process read as on",
     process.failReads();
 
     expect(await process.service.isEnabled(OFF_WHEN_UNREADABLE, target)).toBe(false);
+  });
+
+  /** @scenario "A flag marked off when unreadable resolves to off when the store cannot be read" */
+  it("resolves the judge's full trace off after an operator had turned it on", async () => {
+    const process = buildProcess();
+    const target = { kind: "project", projectId: "p", organizationId: "org-acme" } as const;
+    await process.repository.upsertRules({
+      key: JUDGE_FULL_TRACE,
+      rules: [],
+      seedEnabled: true,
+      lastEditedBy: "operator-1",
+    });
+    expect(await process.service.isEnabled(JUDGE_FULL_TRACE, target)).toBe(true);
+
+    process.advanceBy(5_001);
+    process.failReads();
+
+    expect(await process.service.isEnabled(JUDGE_FULL_TRACE, target)).toBe(false);
   });
 });
 

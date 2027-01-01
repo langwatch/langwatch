@@ -26,6 +26,14 @@ export function isJudgePreviewValueCut(text: string): boolean {
   return text.includes(VALUE_CUT_NOTE);
 }
 
+/** The scenario SDK's own words under a trace too long to show, of which it lists spans only. */
+const STRUCTURE_ONLY_NOTE = "Only the span structure is shown above, not the span contents.";
+
+/** Whether a judged text shows a trace as the list of its spans, without their contents. */
+export function isJudgePreviewStructureOnly(text: string): boolean {
+  return text.includes(STRUCTURE_ONLY_NOTE);
+}
+
 const judgePreviewChatToolSchema = z.object({
   type: z.literal("function"),
   function: z.object({

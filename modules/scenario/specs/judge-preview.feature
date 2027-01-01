@@ -133,6 +133,13 @@ Feature: LangWatch Judge (preview) as the scenario judge
     When the answer is formatted
     Then the verdict's reasoning says that the longest values were judged without their middle
 
+  @unit @regression
+  Scenario: A verdict read from the list of spans alone says so
+    Given a verdict call that shows the list of spans, not what they hold
+    When the endpoint answers it with the full trace flag on
+    Then the verdict's reasoning says that only the list of spans was judged
+    And with the flag off or unreadable nothing is added
+
   @integration @regression
   Scenario: A trace past what the endpoint takes is shown as its structure, and says so
     Given a run with the full trace on, judged by LangWatch Judge (preview), whose trace digest is past 2.4 MB
@@ -145,6 +152,7 @@ Feature: LangWatch Judge (preview) as the scenario judge
     Given the feature flag registry
     When release_langwatch_judge_full_trace is read
     Then it is a product flag that is off by default, on a self-hosted install too
+    And it is off while it cannot be read, even in a process that read it as on before
 
   @unit
   Scenario: The full trace flag is read once per run and travels with it

@@ -341,6 +341,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     selfHostedDefaultValue: false,
+    whenUnreadable: "off",
     description:
       "Shows LangWatch Judge (preview) the contents of a long scenario trace instead of the list of its spans. Off by default everywhere; turn it on for everyone with the switch, or for one organization or project with a targeting rule. It is read once when a run is prepared, so a change reaches the next run and a run already going keeps its answer. On, a trace whose digest is past the scenario SDK's limit is sent with its contents, its longest values shortened to fit 200,000 bytes, and the verdict says when something was shortened. Off, or when it cannot be read, the judge gets the span list as before. It changes nothing for any other judge model, nor where release_langwatch_judge_preview is off.",
   },

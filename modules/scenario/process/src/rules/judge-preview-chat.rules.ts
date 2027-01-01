@@ -16,6 +16,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { LANGWATCH_JUDGE_MODEL_ID } from "@langwatch/model-provider-contract";
 import {
+  isJudgePreviewStructureOnly,
   isJudgePreviewValueCut,
   JudgePreviewRequestInvalidError,
   type JudgePreviewChatCompletion,
@@ -168,7 +169,7 @@ export function judgePreviewChatCompletionOf({
   call: JudgePreviewLeafCall;
   id: string;
   createdAtSeconds: number;
-  /** Whether the verdict's reasoning says that the call itself was cut to fit the judge. */
+  /** Whether the verdict's reasoning says that the trace was listed only, or the call cut. */
   saysWhatWasCut?: boolean;
 }): JudgePreviewChatCompletion {
   const toolCall =
@@ -294,6 +295,9 @@ function verdictArgumentsOf({
 const VALUE_CUT_NOTE =
   "The trace of this run is long: its longest values, such as large tool results, were judged without their middle.";
 
+const STRUCTURE_ONLY_NOTE =
+  "The trace of this run was too long to show: only the list of its spans was judged, not what they hold.";
+
 /** Said in the run itself: a judge that read only part of a run must not look like it read all. */
 function shortenedNotesOf({
   answer: { textFitting },
@@ -304,14 +308,19 @@ function shortenedNotesOf({
   call: JudgePreviewLeafCall;
   saysWhatWasCut: boolean;
 }): readonly string[] {
-  const valueNotes = isJudgePreviewValueCut(call.llmCall.user) ? [VALUE_CUT_NOTE] : [];
+  const { user } = call.llmCall;
+  const isValueCut = isJudgePreviewValueCut(user);
+  const traceNotes = [
+    ...(isValueCut ? [VALUE_CUT_NOTE] : []),
+    ...(saysWhatWasCut && isJudgePreviewStructureOnly(user) ? [STRUCTURE_ONLY_NOTE] : []),
+  ];
   // A run with shortened values started with the full trace, whatever the flag says by now.
-  if (!textFitting || !(saysWhatWasCut || valueNotes.length > 0)) return valueNotes;
+  if (!textFitting || !(saysWhatWasCut || isValueCut)) return traceNotes;
   const [read, whole] = [textFitting.fittedTokens, textFitting.originalTokens].map((tokens) =>
     tokens.toLocaleString("en-US"),
   );
   return [
-    ...valueNotes,
+    ...traceNotes,
     `This run was too long to read in full: about ${read} of ${whole} tokens were judged, and the middle was left out.`,
   ];
 }

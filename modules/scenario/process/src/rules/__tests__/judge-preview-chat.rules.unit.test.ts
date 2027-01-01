@@ -333,6 +333,34 @@ describe("judgePreviewChatCompletionOf", () => {
     expect(reasoningOf(completionOf())).not.toMatch(/left out/);
   });
 
+  /** @scenario "A verdict read from the list of spans alone says so" */
+  it.each([
+    { saysWhatWasCut: true, reasoning: /only the list of its spans was judged/ },
+    { saysWhatWasCut: false, reasoning: /^(?!.*list of its spans)/s },
+  ])(
+    "says that only the spans were listed: $saysWhatWasCut",
+    ({ saysWhatWasCut, reasoning: expected }) => {
+      const user = "Only the span structure is shown above, not the span contents. Before judging";
+      const completion = judgePreviewChatCompletionOf({
+        answer: {
+          outcome: "judged",
+          phase: "verdict",
+          criteria: [{ key: "the_agent_apologises", result: "met" }],
+          inputTokens: 100,
+          priceUsd: 0.001,
+        },
+        call: { ...call, llmCall: { ...call.llmCall, user } },
+        id: "chatcmpl_1",
+        createdAtSeconds: 1_760_000_000,
+        saysWhatWasCut,
+      });
+
+      expect((functionCallOf(completion).arguments as { reasoning: string }).reasoning).toMatch(
+        expected,
+      );
+    },
+  );
+
   /** @scenario "A verdict read from shortened trace values says so" */
   it("says so when a trace value was shown without its middle", () => {
     const user = `result: start${judgePreviewValueCutMarkOf(5_000)}end`;

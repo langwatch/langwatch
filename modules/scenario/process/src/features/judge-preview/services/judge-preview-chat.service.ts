@@ -13,6 +13,7 @@ import {
   JudgePreviewBudgetExhaustedError,
   JudgePreviewNotAvailableError,
   JudgePreviewUnavailableError,
+  isJudgePreviewStructureOnly,
   type JudgePreviewChatCompletion,
   type JudgePreviewChatInput,
 } from "@langwatch/scenario-contract";
@@ -87,19 +88,22 @@ export class JudgePreviewChatService {
       call,
       id,
       createdAtSeconds,
-      saysWhatWasCut: await this.saysWhatWasCut({ projectId, judged }),
+      saysWhatWasCut: await this.saysWhatWasCut({ projectId, judged, user: call.llmCall.user }),
     });
   }
 
-  /** The flag is read only for a verdict whose call was cut, the one answer it changes. */
+  /** The flag is read only for a verdict on a cut call or a listed trace, the ones it changes. */
   private async saysWhatWasCut({
     projectId,
     judged,
+    user,
   }: {
     projectId: string;
     judged: JudgedScenario;
+    user: string;
   }): Promise<boolean> {
-    if (judged.phase !== "verdict" || !judged.textFitting) return false;
+    if (judged.phase !== "verdict") return false;
+    if (!judged.textFitting && !isJudgePreviewStructureOnly(user)) return false;
     return this.deps.availability.isFullTraceOn({ projectId });
   }
 }

@@ -143,6 +143,30 @@ describe("JudgePreviewChatService", () => {
       },
     );
 
+    /** @scenario "A verdict read from the list of spans alone says so" */
+    it.each([
+      { fullTrace: "on" as const, isSaid: true },
+      { fullTrace: "off" as const, isSaid: false },
+      { fullTrace: "failing" as const, isSaid: false },
+    ])(
+      "says that only the spans were listed with the flag $fullTrace: $isSaid",
+      async ({ fullTrace, isSaid }) => {
+        const request = verdictRequest();
+        const listed = "Only the span structure is shown above, not the span contents.";
+        const withList = {
+          ...request,
+          messages: [...request.messages, { role: "user", content: listed }],
+        };
+        const answer = { ...JUDGED, reasoning: "Both criteria are met." };
+        const completion = await chat({ answer, fullTrace }).complete(undefined, withList);
+
+        expect(reasoningOf(completion).includes("only the list of its spans was judged")).toBe(
+          isSaid,
+        );
+        expect(reasoningOf(completion).startsWith("Both criteria are met.")).toBe(true);
+      },
+    );
+
     /** @scenario "A caller that disconnects stops the judge's legs" */
     it("passes the request's stop signal to the judge leaf", async () => {
       const { complete, asked } = chat();
