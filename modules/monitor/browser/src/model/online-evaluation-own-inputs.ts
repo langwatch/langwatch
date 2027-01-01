@@ -11,6 +11,7 @@ import {
 import {
   findEvaluatorDefinitions,
   isLlmJudgeEvaluator,
+  judgeTextOf,
   optionalPromptVariablesOf,
   promptVariablesOf,
 } from "@langwatch/evaluator-contract";
@@ -32,6 +33,8 @@ export type OwnInputs = Readonly<{
   mappings: MappingState | null;
   /** The judge's settings that size how much of a trace it reads: its model and max_tokens. */
   settings: Readonly<Record<string, unknown>>;
+  /** The saved evaluator, while its judge asks the question the upgrade wrote. */
+  movedEvaluatorId?: string | undefined;
   /** The fields the judge reads and where each comes from, in words. */
   reads: readonly Readonly<{ field: string; source: string }>[];
   /** The names the judge can use: a saved code evaluator's own inputs, else the fields. */
@@ -60,14 +63,21 @@ export function ownInputsOf({
 }): OwnInputs | undefined {
   if (!origin?.hasOwnInputs || isBatch || hasQueryVariables) return undefined;
   if (judge.engine === "query" || judge.engine === "topics") return undefined;
-  const { evaluatorType, settings } = evaluatorOf({ origin, judge });
+  const { evaluatorType, settings, question } = evaluatorOf({ origin, judge });
+  const isAsMoved =
+    origin.monitor.asksMovedQuestion === true &&
+    question === evaluatorOf({ origin, judge: origin.judge }).question;
   const mappings = (origin.monitor.mappings ?? null) as MappingState | null;
-  const reads = readsOf({ evaluatorType, mappings, level });
+  const reads = readsOf({ evaluatorType, mappings, level, isAsMoved });
   if (reads.length === 0) return undefined;
   const isSavedCode = judge.engine === "code" && codeInputs.length > 0;
   const variables = isSavedCode ? codeInputs : reads.map(({ field }) => field);
   const shown = isSavedCode ? reads.filter(({ field }) => codeInputs.includes(field)) : reads;
-  return { evaluatorType, mappings, settings, reads: shown, variables };
+  // The prompt goes along only here: it says which judge reads the plain input.
+  const moved = isAsMoved
+    ? { movedEvaluatorId: origin.evaluatorId, settings: { ...settings, prompt: question } }
+    : {};
+  return { evaluatorType, mappings, settings, reads: shown, variables, ...moved };
 }
 
 /**
@@ -106,17 +116,20 @@ function readsOf({
   evaluatorType,
   mappings,
   level,
+  isAsMoved,
 }: {
   evaluatorType: string;
   mappings: MappingState | null;
   level: "trace" | "conversation";
+  /** A judge the upgrade wrote reads the plain input, as its check did. */
+  isAsMoved: boolean;
 }): OwnInputs["reads"] {
   const [evaluator] = findEvaluatorDefinitions(evaluatorType);
   const effective = effectiveEvaluatorMappings({
     mappings,
     level: level === "conversation" ? "thread" : "trace",
     isBuiltIn: evaluator !== undefined,
-    readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
+    readsWholeTrace: isLlmJudgeEvaluator(evaluatorType) && !isAsMoved,
   });
   // A judge's prompt reads every field its saved mapping fills, such as a conversation.
   const readsAnyMapped = isLlmJudgeEvaluator(evaluatorType) && hasMappingEntries(mappings);
@@ -135,16 +148,19 @@ function evaluatorOf({
 }: {
   origin: EditOrigin;
   judge: JudgeDraft;
-}): Pick<OwnInputs, "evaluatorType" | "settings"> {
+}): Pick<OwnInputs, "evaluatorType" | "settings"> & { question: string } {
   const { base, evaluatorId, monitor } = origin;
   const write = judgeWriteOf({ judge, variables: [], base, evaluatorId });
   const settings = readSizeOf(write.settings);
-  if (judge.engine !== "specialised") return { evaluatorType: write.evaluatorType, settings };
+  const question = judgeTextOf(write.settings);
+  if (judge.engine !== "specialised") {
+    return { evaluatorType: write.evaluatorType, settings, question };
+  }
   const { saved } = judge;
   const configured = saved?.type === "evaluator" ? write.config.evaluatorType : undefined;
-  if (typeof configured === "string") return { evaluatorType: configured, settings };
+  if (typeof configured === "string") return { evaluatorType: configured, settings, question };
   const isOwn = !saved || saved.id === evaluatorId;
-  return { evaluatorType: isOwn ? monitor.checkType : savedRunTypeOf(saved), settings };
+  return { evaluatorType: isOwn ? monitor.checkType : savedRunTypeOf(saved), settings, question };
 }
 
 /** Only these two: the prompt changes with every key press and sizes nothing. */

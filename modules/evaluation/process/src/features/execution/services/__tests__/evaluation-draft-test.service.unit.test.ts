@@ -1213,6 +1213,25 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       ]);
     });
 
+    /** @scenario "Test it and a backtest send a moved check what its online run sends" */
+    it("names the saved judge to what reads the input, in a test, a backtest and the list", async () => {
+      const { service, inputReads } = harness(withoutVariables);
+      const draft = { mappings: null, evaluatorId: "evaluator-1", evaluatorVersion: 2 };
+      const input = inputOf(draft);
+      const window = { from: "2026-12-01T00:00:00Z", to: "2026-12-02T00:00:00Z" };
+      const { evaluatorType } = input.draft;
+      const mapped = { evaluatorType, mappings: null, evaluatorId: "evaluator-1" };
+
+      await service.test({ input, by: USER });
+      await service.judgeWindow({ ...input, window, by: USER, signal: AbortSignal.timeout(5_000) });
+      await service.preview({ input: previewOf(5, { mapped }), by: USER });
+
+      expect(inputReads.map(({ evaluatorId }) => evaluatorId)).toEqual(
+        Array.from({ length: 6 }, () => "evaluator-1"),
+      );
+      expect(inputReads[0]).toMatchObject({ evaluatorVersion: 2 });
+    });
+
     /** @scenario "A draft on a trace that lost content at ingestion is judged with what it lost" */
     it("names what the trace lost to the run", async () => {
       const { service, runs } = harness({

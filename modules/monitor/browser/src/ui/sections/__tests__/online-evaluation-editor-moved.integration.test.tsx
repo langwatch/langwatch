@@ -256,6 +256,36 @@ describe("given Backtest on a moved evaluation", () => {
   });
 });
 
+describe("given an unedited check the upgrade moved, without saved mappings", () => {
+  const prompt = "Answer true if {{output}} is in another language than {{input}}.";
+  const evaluator = judgeOf("langevals/llm_boolean", { ...PROMPT, prompt });
+  const monitor = saved({ ...JUDGE, evaluator, mappings: null }, { asksMovedQuestion: true });
+
+  /** @scenario "Test it and a backtest send a moved check what its online run sends" */
+  it("names the plain input, and lists the traces with the judge that reads it", async () => {
+    await open(monitor);
+
+    expect(screen.getByTestId("own-inputs")).toHaveTextContent("input from the trace's input");
+    expect(screen.getByTestId("own-inputs")).not.toHaveTextContent("whole trace");
+    expect(wrote("preview").at(-1)).toMatchObject({
+      mapped: { mappings: null, evaluatorId: "evaluator_saved", settings: { prompt } },
+    });
+  });
+
+  /** @scenario "Test it and a backtest send a moved check what its online run sends" */
+  it("names the whole trace once the draft changes the question", async () => {
+    await open(monitor);
+    const text = `${prompt} Be strict.`;
+    fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: text } });
+    await pause();
+
+    expect(screen.getByTestId("own-inputs")).toHaveTextContent("input from the whole trace");
+    const { mapped } = wrote("preview").at(-1) as { mapped: { settings: object } };
+    expect(mapped).not.toHaveProperty("evaluatorId");
+    expect(mapped.settings).not.toHaveProperty("prompt");
+  });
+});
+
 describe("given a moved evaluation whose prompt reads a field its mapping fills", () => {
   const thread = { type: "thread", source: "formatted_traces" };
   const settings = { ...PROMPT, prompt: "Were the user's questions answered? {{conversation}}" };
