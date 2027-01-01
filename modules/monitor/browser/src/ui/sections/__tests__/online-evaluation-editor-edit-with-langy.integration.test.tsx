@@ -122,6 +122,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             checkUpdate: mutation("evaluators.checkUpdate", {}),
             update: mutation("evaluators.update", {}),
             assignLabel: mutation("evaluators.assignLabel", {}),
+            getAll: { useQuery: () => ({ ...answered([]), refetch: () => undefined }) },
             getCreationAllowance: { useQuery: () => answered(undefined) },
             listVersions: {
               useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),

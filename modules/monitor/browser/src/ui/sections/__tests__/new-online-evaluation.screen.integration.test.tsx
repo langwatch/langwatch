@@ -242,6 +242,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       checkUpdate: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       assignLabel: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       getCreationAllowance: { useQuery: () => ({ data: undefined }) },
+      getAll: { useQuery: () => ({ data: [], isError: false, refetch: vi.fn() }) },
       listVersions: { useQuery: () => ({ data: undefined, isLoading: false, isError: false }) },
     },
     monitors: {

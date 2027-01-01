@@ -43,7 +43,7 @@ export function canRunOnTraces({ config }: Pick<SavedEvaluatorRow, "config">): b
 }
 
 /** The evaluators the editor lists: the workflow ones, which have no other way in. */
-export function workflowEvaluatorsOf<Row extends Pick<SavedEvaluatorRow, "type">>(
+export function workflowEvaluatorsOf<Row extends Readonly<{ type: string }>>(
   rows: readonly Row[],
 ): Row[] {
   return rows.filter((row) => row.type === "workflow");

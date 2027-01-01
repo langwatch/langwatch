@@ -311,6 +311,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   : read(store.versionsRead === "ready" ? store.versions : undefined),
             },
             listTemplates: { useQuery: () => read(store.templates) },
+            getAll: { useQuery: () => ({ ...read(undefined), refetch: () => undefined }) },
             create: mutation("evaluators.create", () => ({ id: "evaluator_new" })),
             checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
             update: mutation("evaluators.update", () => {
