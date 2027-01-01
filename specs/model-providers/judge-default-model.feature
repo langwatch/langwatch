@@ -113,6 +113,39 @@ Feature: Judge column in Default models
     Then LangWatch Judge (preview) comes first, with what it is optimized for under its name
     And the LLMs follow
 
+  @integration
+  Scenario: A saved LangWatch Judge (preview) is not marked Update needed in the Default models table
+    Given a Default models config stores langwatch/judge-preview for Judge
+    And my organization has providers, none of them named langwatch
+    When I open Settings, Model providers
+    Then the Judge cell reads "LangWatch Judge (preview)" with no "Update needed" badge
+
+  @integration
+  Scenario: A saved LangWatch Judge (preview) is marked Update needed where its runs are refused
+    Given a Default models config stores langwatch/judge-preview for Judge
+    And the judge preview flag is off for my organization, or this is a self-hosted install
+    When I open Settings, Model providers
+    Then the Judge cell carries the "Update needed" badge
+
+  @integration
+  Scenario: A saved LangWatch Judge (preview) shows no badge while its flag is still loading
+    Given a Default models config stores langwatch/judge-preview for Judge
+    When I open Settings, Model providers and the flag answer has not arrived
+    Then the Judge cell shows no "Update needed" badge until it has
+
+  @integration
+  Scenario: A saved LangWatch Instant (preview) is marked Update needed where Instant is not offered
+    Given a Default models config stores langwatch/instant-preview under another column
+    And LangWatch Instant (preview) is not offered to my organization
+    When I open Settings, Model providers
+    Then that cell carries the "Update needed" badge, and without that offer's loss it does not
+
+  @integration
+  Scenario: The Default models section renders before the organisation graph has loaded
+    Given the organisation graph has not loaded
+    When I open Settings, Model providers
+    Then the Default models table renders without an error
+
   @unit
   Scenario: The Judge picker never lists LangWatch Judge (preview) where its flag is off
     Given the judge preview flag is off, as on every self-hosted install by default

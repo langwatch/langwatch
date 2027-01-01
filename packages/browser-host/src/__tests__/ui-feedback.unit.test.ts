@@ -146,13 +146,13 @@ describe("given a failure a screen hands over", () => {
       const copy = resolveUiFailureCopy({
         error: trpcFailure("dataset_import_stalled", {
           tips: ["Rotate the key", "Then retry"],
-          docsUrl: "https://docs.langwatch.ai/platform/datasets",
+          docsUrl: "https://langwatch.ai/docs/platform/datasets",
         }),
         fallbackTitle: "Couldn't import the dataset",
       });
 
       expect(copy.description).toBe("Rotate the key");
-      expect(copy.docsUrl).toBe("https://docs.langwatch.ai/platform/datasets");
+      expect(copy.docsUrl).toBe("https://langwatch.ai/docs/platform/datasets");
     });
   });
 
@@ -238,14 +238,14 @@ describe("given a failure a screen hands over", () => {
 
       BrowserUiFeedback.create(toaster).failed({
         error: trpcFailure("clickhouse_unavailable", {
-          docsUrl: "https://docs.langwatch.ai/support",
+          docsUrl: "https://langwatch.ai/docs/support",
           traceId: "trace-1",
         }),
         fallbackTitle: "Couldn't load the traces",
       });
 
       expect(toasts[0]?.meta).toEqual({
-        docsUrl: "https://docs.langwatch.ai/support",
+        docsUrl: "https://langwatch.ai/docs/support",
         traceId: "trace-1",
       });
     });

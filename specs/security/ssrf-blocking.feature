@@ -107,8 +107,9 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
 
   Rule: ALLOWED_PROXY_HOSTS is a literal hostname allowlist evaluated regardless of NODE_ENV
     Match is case-insensitive on hostname only (port is ignored). Matches bypass
-    private-IP/localhost checks, and the .local/.localhost block for on-premise
-    hosts. Cloud metadata and cloud internal domains are NEVER bypassed.
+    private-IP/localhost checks, and the .internal/.local/.localhost block for
+    on-premise hosts. Cloud metadata and a cloud provider's own domains are
+    NEVER bypassed.
 
     @unit
     Scenario Outline: <impl> allows allowlisted host even when BLOCK_LOCAL_HTTP_CALLS is "true"
@@ -151,13 +152,14 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
   # On-premise hosts — blocked by default, allowlistable per host
   # ============================================================================
 
-  Rule: An operator can reach a specific on-premise .local host through ALLOWED_PROXY_HOSTS
+  Rule: An operator can reach a specific on-premise .internal or .local host through ALLOWED_PROXY_HOSTS
     LangWatch running inside a customer datacentre has to call services named
-    under .local or .localhost. Those suffixes are refused whatever
+    under .internal, .local or .localhost. Those suffixes are refused whatever
     BLOCK_LOCAL_HTTP_CALLS says, but unlike cloud internal domains they name
     private infrastructure that hands out no ambient credentials, so an
-    operator may name one exact host in the allowlist. Naming a cloud internal
-    domain still fails. packages/egress and the Go scenario runner behave the
+    operator may name one exact host in the allowlist. Naming a cloud
+    provider's own domain (.amazonaws.com, .compute.internal, .ec2.internal, .google.internal)
+    still fails. packages/egress and the Go scenario runner behave the
     same.
 
     @unit
@@ -175,11 +177,31 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       Then the validation fails with an SSRF block error
 
     @unit
+    Scenario: An allowlisted on-premise .internal host is reachable
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      And ALLOWED_PROXY_HOSTS is "llm.corp.internal"
+      When the validator checks "https://llm.corp.internal/v1"
+      Then the validation passes
+      But it fails when that host resolves to a cloud metadata address
+
+    @unit
+    Scenario: A .internal host the allowlist does not name stays refused
+      Given ALLOWED_PROXY_HOSTS is "llm.corp.internal"
+      When the validator checks "https://other.corp.internal/v1"
+      Then the validation fails with an SSRF block error, whatever BLOCK_LOCAL_HTTP_CALLS says
+
+    @unit
     Scenario: A cloud internal domain cannot be allowlisted
       Given BLOCK_LOCAL_HTTP_CALLS is "true"
       And ALLOWED_PROXY_HOSTS is "s3.amazonaws.com"
       When the validator checks "http://s3.amazonaws.com/bucket"
       Then the validation fails with an SSRF block error
+
+    @unit
+    Scenario: A host name longer than DNS allows cannot be allowlisted
+      Given ALLOWED_PROXY_HOSTS names a .local host of 254 characters
+      When the validator checks a URL on that host
+      Then the validation fails with an SSRF block error without judging its labels one by one
 
     @unit
     Scenario: A cloud internal domain with an on-premise suffix added cannot be allowlisted
@@ -335,11 +357,52 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       Then the call is refused and nothing on loopback sees it
 
     @unit
+    Scenario: A refused provider host is named to the administrator only
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When a model call is dispatched to a provider at a private address
+      Then the caller reads that the server does not allow the address and to ask the administrator
+      And the caller reads neither the host nor ALLOWED_PROXY_HOSTS
+      And the server's log names the host and ALLOWED_PROXY_HOSTS
+
+    @unit
     Scenario: A workflow HTTP call whose name resolves to loopback only at connect time is not reached
       Given BLOCK_LOCAL_HTTP_CALLS is "false"
       And a workflow HTTP call whose host resolves to a public address for the check and 127.0.0.1 for the connection
       When the NLP service's HTTP block runs it
       Then it fails with an SSRF block error and the loopback listener never sees it
+
+  Rule: Provider calls follow the operator's outbound proxy
+    HTTPS_PROXY, HTTP_PROXY and NO_PROXY choose the way out, never what may be
+    reached (dev/docs/adr/195-outbound-proxy-in-the-egress-fence.md). A name
+    only the proxy can resolve is the proxy's to judge.
+
+    @unit
+    Scenario: A provider call goes through the operator's outbound proxy
+      Given HTTPS_PROXY names a proxy, and the local resolver knows no public name
+      When the AI gateway or the NLP service calls a model provider on the internet
+      Then the proxy is asked for a tunnel to the provider's host name
+      And a call on a person's Codex account goes the same way
+      But a host in NO_PROXY, on loopback or on an allowed private address is called directly
+
+    @unit
+    Scenario: An outbound proxy opens no refused address
+      Given HTTPS_PROXY names a proxy
+      When a model call names cloud metadata, or a private address while local calls are blocked
+      Then it is refused and the proxy is never asked
+      And so is an address written as one number, in hex, in octal or in a short form, whichever address it is
+
+    @unit
+    Scenario: A failed lookup sends the call to the proxy and is logged
+      Given HTTPS_PROXY names a proxy, and the local resolver times out or fails
+      When a model call names a host
+      Then the call goes to the proxy, as for a name the resolver does not know
+      And a warning names the host and the lookup's error
+
+    @unit
+    Scenario: A Bedrock VPC endpoint is called directly behind an outbound proxy
+      Given HTTPS_PROXY names a proxy
+      When a Bedrock credential names a VPC endpoint that resolves to a private address
+      Then the call goes to that address directly, without a NO_PROXY entry
 
   Rule: Evaluator model calls follow the same egress policy
     The evaluations service reads BLOCK_LOCAL_HTTP_CALLS and ALLOWED_PROXY_HOSTS
@@ -432,6 +495,14 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       When the gateway control plane boots
       Then boot refuses, naming BLOCK_LOCAL_HTTP_CALLS
       But a development process in the hosted mode still starts, so a local stack reaches its stand-ins
+
+    @unit
+    Scenario: The control plane refuses to start on a hosted deployment that allowlists an .internal host
+      Given IS_SAAS is "true" and NODE_ENV is "production"
+      And ALLOWED_PROXY_HOSTS names a host ending in .internal
+      When the gateway control plane boots
+      Then boot refuses, naming ALLOWED_PROXY_HOSTS
+      But a self-hosted deployment with the same list starts
 
     @unit
     Scenario: The control plane starts on a self-hosted deployment with BLOCK_LOCAL_HTTP_CALLS unset

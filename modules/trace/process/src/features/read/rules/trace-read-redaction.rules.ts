@@ -32,6 +32,7 @@ import {
 } from "../../../rules/trace-attribute-redaction.rules.ts";
 import { MAX_SPANS_PER_TRACE } from "../../../rules/trace-span-read-limits.rules.ts";
 import { declaresToolStep, keepToolMark } from "../../../rules/trace-tool-step.rules.ts";
+import { applyEventAttributeRules } from "../../../rules/trace-tracked-event-attributes.rules.ts";
 import { openMixedTurns } from "../../claude-code/rules/claude-code-mixed-turn.rules.ts";
 import { RESERVED_ATTRIBUTE_MAPPINGS } from "../../legacy/rules/legacy-summary-attributes.rules.ts";
 import {
@@ -687,29 +688,28 @@ export function applyEventProtections(
   const metrics = toolsAudience.hidden
     ? feedbackVotesOf({ eventName: event.event_type, values: event.metrics })
     : event.metrics;
+  const withDetails = (details: Event["event_details"]): Event =>
+    applyEventAttributeRules({
+      event: { ...event, metrics, event_details: details },
+      protections,
+    });
   if (protections.canSeeCapturedInput !== true) {
-    return {
-      ...event,
-      metrics,
-      event_details: Object.fromEntries(
-        Object.keys(event.event_details).map((key) => [key, "[REDACTED]"]),
-      ),
-    };
+    return withDetails(
+      Object.fromEntries(Object.keys(event.event_details).map((key) => [key, "[REDACTED]"])),
+    );
   }
 
   const scrubbed = redactObject(event.event_details, redactions);
-  if (!toolsAudience.hidden) return { ...event, event_details: scrubbed };
+  if (!toolsAudience.hidden) return withDetails(scrubbed);
   const placeholder = redactedPlaceholder(toolsAudience.visibleTo);
 
-  return {
-    ...event,
-    metrics,
-    event_details: hideAttributeToolTurns({
+  return withDetails(
+    hideAttributeToolTurns({
       attributes: scrubbed,
       placeholder,
       isVisible: isKnownSafeAttribute,
     }),
-  };
+  );
 }
 
 /**

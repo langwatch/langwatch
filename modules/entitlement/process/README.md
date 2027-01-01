@@ -36,6 +36,14 @@ This month day by day and project by project, for the usage page.
 getUsageMonthBreakdown(input: { organizationId: string }): Promise<UsageMonthBreakdown>;
 ```
 
+#### `countBillableDays`
+
+What the meter counted per project, kind and day of arrival since `fromDay` (`YYYY-MM-DD`, at most 13 months back). Counted on LangWatch Cloud only: a self-hosted install answers none.
+
+```typescript
+countBillableDays(input: { organizationId: string; projectIds: readonly string[]; fromDay: string; }): Promise<BillableDayCount[]>;
+```
+
 #### `getUsageLimits`
 
 The plan's code and each limit it sets with its count: a staff investigation read (ADR-202). Codes and numbers only, never a plan's display name or a price.
@@ -147,7 +155,7 @@ type Output = z.infer<typeof usageStatsSchema>; // ../contract/src/usage.ts:108
 
 // limits.getMonthBreakdown
 type Input = z.infer<typeof entitlementOrganizationScopeSchema>; // ../contract/src/entitlement.schemas.ts:17
-type Output = z.infer<typeof usageMonthBreakdownSchema>; // ../contract/src/usage.ts:170
+type Output = z.infer<typeof usageMonthBreakdownSchema>; // ../contract/src/usage.ts:178
 
 // limits.checkAndSendUsageLimitNotification
 // Input: sendUsageLimitWarningInputSchema, ../contract/src/entitlement.schemas.ts:43

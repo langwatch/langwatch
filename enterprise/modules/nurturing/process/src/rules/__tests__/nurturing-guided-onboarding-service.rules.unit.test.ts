@@ -90,6 +90,28 @@ describe("fireGuidedOnboardingPaths()", () => {
     });
   });
 
+  describe("when the user selects models then llmops", () => {
+    /** @scenario "selecting models fires no campaign trigger and the traits carry it" */
+    it("fires no trigger for models and keeps it in the traits", () => {
+      const calls = fireGuidedOnboardingPaths({
+        userId: "user-1",
+        organizationId: "org-1",
+        event: "paths_selected",
+        previousPaths: [],
+        paths: ["models", "llmops"],
+      });
+
+      const events = calls.filter((call) => call.type === "track").map((call) => call.event);
+      expect(events.filter((event) => event.startsWith("onboarding_path_"))).toEqual([
+        "onboarding_path_llmops",
+      ]);
+      expect(calls[0]).toMatchObject({
+        type: "identify",
+        traits: { onboarding_paths: "models,llmops", onboarding_primary_path: "models" },
+      });
+    });
+  });
+
   describe("when the user begins a path they never picked", () => {
     /** @scenario "beginning a path the user never picked fires that path's campaign trigger" */
     it("decides on only that path's campaign trigger and no paths event", () => {

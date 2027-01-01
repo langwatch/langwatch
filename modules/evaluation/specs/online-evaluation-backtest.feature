@@ -31,6 +31,13 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     And each row in the answer carries its row id and the variables it was run on
 
   @unit
+  Scenario: The word null in a row's cell is judged as text
+    Given a dataset with a row whose answer is the word null, and one without an answer
+    When the member backtests a draft of an LLM judge with output from "answer"
+    Then the judge reads the word as text on the first row
+    And the second row has no output
+
+  @unit
   Scenario: A moved evaluation is backtested on the fields its own mappings read
     Given a draft whose query selects no variable, an LLM judge or PII detection
     When the member backtests it on a dataset with input from "question"

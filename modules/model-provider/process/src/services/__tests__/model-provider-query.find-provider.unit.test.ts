@@ -4,6 +4,7 @@
  */
 import type { ModelDefaultScope, ModelProvider } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { UnavailableModelProviderCredentialProbeService } from "../../features/credential-probe/services/unavailable-model-provider-credential-probe.service.ts";
@@ -52,19 +53,26 @@ function rowOf({
   };
 }
 
-function queryFor(saved: ModelProvider[]): ModelProviderQueryService {
+function queryFor(
+  saved: ModelProvider[],
+  environment: Record<string, string> = {},
+): ModelProviderQueryService {
   return ModelProviderQueryService.create({
     repository: createApiFixture<ModelProviderRepository>({
       findForProject: async () => saved,
     }),
     scopes: createApiFixture<ModelProviderScopeService>({
       getProjectScopes: async () => CHAIN,
+      getProjectSystemContext: async () => ({
+        scopes: CHAIN,
+        referenceCreatedAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
+      }),
     }),
     credentialPolicy: ModelProviderKeysService.create(),
     catalog: RegistryModelProviderCatalogService.create({
       managed: UnmanagedModelProviderGatewayService.create(),
       probe: UnavailableModelProviderCredentialProbeService.create(),
-      systemProviderEnvironment: {},
+      systemProviderEnvironment: environment,
       isSaas: false,
     }),
   });
@@ -123,5 +131,38 @@ describe("ModelProviderQueryService.findProviderForProject", () => {
 
       expect(row).toBeNull();
     });
+  });
+});
+
+describe("getExecutionProviders with an address in the server's settings", () => {
+  const environment = {
+    OPENAI_API_KEY: "server-key",
+    OPENAI_BASE_URL: "https://inference.acme.test/v1",
+  };
+  const own = "https://eu.api.openai.com/v1";
+
+  /** @scenario "A default model behind the project's own address keeps its own dates" */
+  it.each([
+    {
+      row: "a row that saves no address",
+      saved: [PROJECT_ROW],
+      serverAddress: environment.OPENAI_BASE_URL,
+    },
+    { row: "the server's own provider", saved: [], serverAddress: environment.OPENAI_BASE_URL },
+    {
+      row: "a row that saves its address",
+      saved: [{ ...PROJECT_ROW, customKeys: { OPENAI_API_KEY: "k", OPENAI_BASE_URL: own } }],
+      serverAddress: undefined,
+    },
+  ])("names it on $row: $serverAddress", async ({ saved, serverAddress }) => {
+    const rows = await queryFor(saved, environment).getExecutionProviders({ projectId: "proj_1" });
+
+    expect(rows.openai?.serverAddress).toBe(serverAddress);
+  });
+
+  it("names none where the server has none", async () => {
+    const rows = await queryFor([PROJECT_ROW]).getExecutionProviders({ projectId: "proj_1" });
+
+    expect(rows.openai?.serverAddress).toBeUndefined();
   });
 });

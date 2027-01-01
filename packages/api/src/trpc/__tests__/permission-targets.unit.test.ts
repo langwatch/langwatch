@@ -37,6 +37,17 @@ const braidsContract = defineTrpcContract("braids")
   .withOutput(z.object({ ok: z.boolean() }))
   .build();
 
+const judgesContract = defineTrpcContract("judges")
+  .mutation("save")
+  .withInput(
+    z.object({
+      projectId: z.string(),
+      examples: z.object({ add: z.array(z.string()) }).optional(),
+    }),
+  )
+  .withOutput(z.object({ ok: z.boolean() }))
+  .build();
+
 type BraidsContext = { actor: AccessActor | null; scope?: AuthzDeclaredScopeId };
 
 const root = TrpcRootDefinition.forContext<BraidsContext>().create({});
@@ -255,6 +266,88 @@ describe("a tRPC procedure asking a permission at two projects", () => {
       });
       expect(procedure.ran).toEqual([]);
     });
+  });
+});
+
+describe("a permission a procedure asks when its input holds a field", () => {
+  const FIELD = { permission: "annotations:view", field: "examples.add" } as const;
+  const selected = () => defineTrpcRouter(BraidsApi, judgesContract).procedure("save");
+
+  function saver({ held }: { held: ReadonlySet<string> }) {
+    const asked: string[] = [];
+    const ran: string[] = [];
+    const router = selected()
+      .withPermission("evaluations:update", { via: "projectId" })
+      .withPermissionWhenPresent(FIELD)
+      .handle(async ({ input }) => {
+        ran.push(input.projectId);
+
+        return { ok: true };
+      })
+      .build();
+    const caller = createTrpcRuntime({
+      root,
+      procedure: root.procedure,
+      members: membersOf({ held, asked }),
+    })
+      .mount(router, () => ({ preview: async () => ({ ok: true }) }))
+      .createCaller({ actor: SAM });
+
+    return {
+      asked,
+      ran,
+      save: (add?: string[]) =>
+        caller.save({ projectId: "proj_owner", ...(add ? { examples: { add } } : {}) }),
+    };
+  }
+
+  /** @scenario "A procedure asks the field's permission only when the input holds the field" */
+  it("asks it for a list that holds something, and never for an empty or absent one", async () => {
+    const procedure = saver({ held: new Set(["evaluations:update@proj_owner"]) });
+
+    await procedure.save();
+    await procedure.save([]);
+    expect(procedure.asked).toEqual([
+      "evaluations:update@proj_owner",
+      "evaluations:update@proj_owner",
+    ]);
+    expect(procedure.ran).toHaveLength(2);
+
+    const failure: unknown = await procedure.save(["annotation-1"]).catch((error) => error);
+    expect(failure).toMatchObject({ code: "FORBIDDEN" });
+    expect(procedure.asked.at(-1)).toBe("annotations:view@proj_owner");
+    expect(procedure.ran).toHaveLength(2);
+  });
+
+  /** @scenario "A procedure asks the field's permission only when the input holds the field" */
+  it("runs for a caller who holds both", async () => {
+    const both = ["evaluations:update@proj_owner", "annotations:view@proj_owner"];
+    const procedure = saver({ held: new Set(both) });
+
+    await expect(procedure.save(["annotation-1"])).resolves.toEqual({ ok: true });
+  });
+
+  /** @scenario "A procedure's field permission names a field its input parses, once, after one permission" */
+  it("is refused where it is written when the door could not ask it", () => {
+    const one = () => selected().withPermission("evaluations:update", { via: "projectId" });
+    /** Asks past the types, as a caller the compiler cannot see would. */
+    const whenPresent = (implementation: object, asked: object) =>
+      (Reflect.get(implementation, "withPermissionWhenPresent") as (asked: object) => unknown)(
+        asked,
+      );
+
+    expect(() => one().withPermissionWhenPresent({ ...FIELD, field: "examples.gone" })).toThrow(
+      /a field its input does not carry/,
+    );
+    expect(() => one().withPermissionWhenPresent(FIELD).withPermissionWhenPresent(FIELD)).toThrow(
+      /"examples.add" is present twice/,
+    );
+    expect(() =>
+      whenPresent(
+        selected().withPermission(["project:view", "evaluations:update"], { via: "projectId" }),
+        FIELD,
+      ),
+    ).toThrow(/follows a withPermission that names one/);
   });
 });
 

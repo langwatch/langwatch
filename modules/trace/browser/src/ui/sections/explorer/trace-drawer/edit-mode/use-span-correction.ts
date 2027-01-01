@@ -3,7 +3,7 @@ import { useMemo } from "react";
 
 import { useAppliedTraceEditPatch } from "../../../../../behavior/explorer/use-trace-edit-overlay.ts";
 import { useSpanDetailCanonical } from "../../../../../features/span/behavior/use-span-detail.ts";
-import { changedSpanFields } from "../../../../../model/traces/edit-overlay/apply-trace-edit-overlay-to-views.ts";
+import { changedSpanFieldsShown } from "../../../../../model/traces/edit-overlay/apply-trace-edit-overlay-to-views.ts";
 
 /**
  * Which of the open span's fields a correction changed, plus the span exactly as
@@ -17,7 +17,7 @@ export function useSpanCorrection(spanId: string): {
   const capturedQuery = useSpanDetailCanonical();
 
   const changedFields = useMemo(
-    () => (patch ? changedSpanFields({ patch, spanId }) : []),
+    () => (patch ? changedSpanFieldsShown({ patch, spanId }) : []),
     [patch, spanId],
   );
 

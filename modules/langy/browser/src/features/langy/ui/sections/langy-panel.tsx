@@ -21,6 +21,7 @@ import { type LangyUiActionHandlers } from "../../../../model/ui-actions/langy-u
 import { LangyContextTargetLayer } from "../../../../ui/sections/langy-context-target-layer.tsx";
 import {
   selectHasQueuedForNewChat,
+  selectHasUnsent,
   useLangyMessageQueue,
 } from "../../../composer/behavior/langy-message-queue.store.ts";
 import { useLangyImageUpload } from "../../../composer/behavior/use-langy-image-attach.ts";
@@ -78,6 +79,7 @@ import { useLangyPanelNotifications } from "../../behavior/panel/use-langy-panel
 import {
   useLangyDraftRestore,
   useLangyPanelSend,
+  useLangyRetryWithClicks,
 } from "../../behavior/panel/use-langy-panel-send.ts";
 import { useLangyPanelStop } from "../../behavior/panel/use-langy-panel-stop.ts";
 import {
@@ -353,7 +355,7 @@ function LangyPanel({
   }, [history.isTurnInFlight]);
   const handleStop = useLangyPanelStop({
     projectId,
-    foldInFlightTurnId: history.inFlightTurnId,
+    fold: history,
     stop: engine.stop,
   });
   useLangyTurnProjectionSeed({
@@ -391,9 +393,11 @@ function LangyPanel({
   // One SSE subscription keeps the recents list and the open conversation fresh.
   useLangyFreshness(activeConversationId);
 
-  // A first message held for the team answer shows in the thread, not behind the empty state.
-  const hasQueuedFirstMessage =
-    useLangyMessageQueue(selectHasQueuedForNewChat) && !activeConversationId;
+  // A first message held for the team answer, or words not sent, show in the thread, not behind
+  // the empty state.
+  const hasQueuedForNewChat = useLangyMessageQueue(selectHasQueuedForNewChat);
+  const hasUnsent = useLangyMessageQueue(selectHasUnsent);
+  const hasQueuedFirstMessage = (hasQueuedForNewChat && !activeConversationId) || hasUnsent;
   const flags = langyColumnFlags({
     hasActiveConversation: !!activeConversationId,
     messageCount: engine.messages.length,
@@ -441,14 +445,19 @@ function LangyPanel({
     visibility: team.draftVisibility,
   });
 
-  const restoreDraftOnFailure = useLangyDraftRestore({ lastSentTextRef: refs.lastSentTextRef });
+  const restoreDraftOnFailure = useLangyDraftRestore({ lastSentRef: refs.lastSentRef });
+  const retryEngineTurn = useLangyRetryWithClicks({
+    messages: engine.messages,
+    lastSentRef: refs.lastSentRef,
+    retryEngineTurn: engine.retryTurn,
+  });
   const failure = useLangyTurnFailure({
     error: engine.error,
     isBusy,
     turnActive,
     durableLastError: history.lastError,
     messages: engine.messages,
-    retryEngineTurn: engine.retryTurn,
+    retryEngineTurn,
     restoreDraftOnFailure,
   });
   useReleaseTurnOfLostConversation({
@@ -468,7 +477,7 @@ function LangyPanel({
     isBusy,
     holdsFirstMessage: team.holdsFirstMessage,
     latestAssistantMessageId: latestAssistant(engine.messages)?.id,
-    lastSentTextRef: refs.lastSentTextRef,
+    lastSentRef: refs.lastSentRef,
     resetRecovery: failure.recovery.reset,
     sendMessage: engine.sendMessage,
     restoreDraftOnFailure,
@@ -545,8 +554,7 @@ function LangyPanel({
     projectId,
     isBusy,
     questionWaits: waits.questionWaits,
-    resetRecovery: failure.recovery.reset,
-    sendMessage: engine.sendMessage,
+    send,
   });
   const askCodeAccessAgain = useLangyCodeAccessReAsk({
     busy: isBusy || turnActive,

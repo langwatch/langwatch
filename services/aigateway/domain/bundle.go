@@ -598,6 +598,9 @@ type GuardrailsConfig struct {
 	StreamChunk      []GuardrailEntry
 	RequestFailOpen  bool
 	ResponseFailOpen bool
+	// ResponseReadsRequest is set when a response guardrail reads the request
+	// too. The request is sent again only then: it can be a whole conversation.
+	ResponseReadsRequest bool
 }
 
 // GuardrailEntry identifies a single guardrail policy.
@@ -609,6 +612,21 @@ type GuardrailEntry struct {
 // HasAny reports whether any guardrails are configured.
 func (g GuardrailsConfig) HasAny() bool {
 	return len(g.Pre) > 0 || len(g.Post) > 0 || len(g.StreamChunk) > 0
+}
+
+// NotAppliedTo names why these guardrails do not run on a request of type t,
+// or "" when they run or there are none. The reason is what the caller reads
+// in X-LangWatch-Guardrails-Not-Applied and on the request's span.
+func (g GuardrailsConfig) NotAppliedTo(t RequestType) string {
+	if !g.HasAny() {
+		return ""
+	}
+	// A voice session carries a session declaration, not a prompt, and its
+	// conversation is audio no guardrail can judge (ADR-097).
+	if t == RequestTypeRealtimeSession {
+		return "realtime_session"
+	}
+	return ""
 }
 
 // IDs returns the guardrail IDs for the given direction.

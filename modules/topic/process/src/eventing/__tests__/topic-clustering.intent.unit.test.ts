@@ -1,5 +1,6 @@
 import type { IntentContext } from "@langwatch/eventing";
 import { ModelNotConfiguredError } from "@langwatch/model-provider-contract";
+import { ClusteringTopicsNotStoredError } from "@langwatch/topic-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -337,6 +338,22 @@ describe("createTopicClusteringRunHandler", () => {
 
       expect(commands.recordClusteringRunFailed).not.toHaveBeenCalled();
       expect(commands.recordClusteringRunCompleted).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the run's topics are not stored yet", () => {
+    /** @scenario "A worker backlog that delays storing the run's topics does not end the run" */
+    it("rethrows on the last attempt too and records no failed run", async () => {
+      const commands = makeCommands();
+      const waiting = new ClusteringTopicsNotStoredError("not stored yet");
+      const run = createTopicClusteringRunHandler(
+        makeDeps({ runClusteringPage: vi.fn().mockRejectedValue(waiting), commands }),
+      );
+
+      await expect(
+        run(makePayload({ page: 2 }), makeContext({ attempt: TOPIC_CLUSTERING_MAX_ATTEMPTS })),
+      ).rejects.toBe(waiting);
+      expect(commands.recordClusteringRunFailed).not.toHaveBeenCalled();
     });
   });
 

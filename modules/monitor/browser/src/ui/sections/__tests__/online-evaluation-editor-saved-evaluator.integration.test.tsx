@@ -7,7 +7,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-older-evaluations.feature
  */
 import { MONITOR_MOVED_QUERY } from "@langwatch/monitor-contract";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,6 +17,9 @@ import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import { resetStore, store, wrote } from "./online-evaluation-editor-api.fixture.ts";
 import { CODE_CASE, JUDGE, KEPT, saved } from "./online-evaluation-editor-moved.fixture.ts";
 
+vi.mock("@langwatch/gateway-client", () => ({
+  gatewayClient: { gatewayGuardrails: { list: { useQuery: () => ({ data: [] }) } } },
+}));
 vi.mock("../../../behavior/monitor-api.ts", async () =>
   (await import("./online-evaluation-editor-api.fixture.ts")).monitorApiModule(),
 );
@@ -33,6 +36,13 @@ const SAFETY = {
     { identifier: "input", type: "str", optional: true },
     { identifier: "output", type: "str", optional: true },
   ],
+};
+
+const PERSONAL_DATA = {
+  ...SAFETY,
+  id: "evaluator_pii",
+  name: "Personal data",
+  config: { evaluatorType: "presidio/pii_detection", settings: {} },
 };
 
 const WORKFLOW = {
@@ -120,6 +130,23 @@ describe("given Specialised model on a new evaluation", () => {
     });
     expect(wrote("evaluators.create")).toEqual([]);
     expect(wrote("evaluators.update")).toEqual([]);
+  });
+
+  /** @scenario "Picking an evaluator that detects personal data asks for the price too" */
+  it("shows the price before it saves on a picked PII evaluator", async () => {
+    store.evaluators = [PERSONAL_DATA];
+    await openNew();
+    await pick(PERSONAL_DATA.id);
+    await save();
+
+    await screen.findByTestId("pii-price-dialog");
+    expect(wrote("monitors.create")).toEqual([]);
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      evaluatorId: PERSONAL_DATA.id,
+    });
+    expect(wrote("evaluators.create")).toEqual([]);
   });
 
   /** @scenario "Save asks for an evaluator while none is picked" */
@@ -230,6 +257,31 @@ describe("given Specialised model on a new evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ evaluatorLabel: "production" });
   });
 
+  /** @scenario "The editor asks the price by the version the picked label points at" */
+  it("shows the price for a label at a PII version of an evaluator that now checks safety", async () => {
+    store.versions[SAFETY.id] = {
+      versions: [
+        { version: 3, type: "evaluator", config: SAFETY.config },
+        { version: 2, type: "evaluator", config: PERSONAL_DATA.config },
+      ],
+      labels: [{ label: "production", version: 2 }],
+      availableLabels: ["production"],
+    };
+    await openNew();
+    await pick(SAFETY.id);
+    await user().click(screen.getByRole("combobox", { name: "Uses version" }));
+    await user().click(await screen.findByRole("option", { name: /production/ }));
+    await save();
+
+    await screen.findByTestId("pii-price-dialog");
+    expect(wrote("monitors.create")).toEqual([]);
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      evaluatorLabel: "production",
+    });
+  });
+
   /** @scenario "Test it runs the evaluator picked" */
   it.each([
     {
@@ -253,6 +305,45 @@ describe("given Specialised model on a new evaluation", () => {
 });
 
 describe("given a saved evaluation with a judge of its own", () => {
+  /** @scenario "Dropping a label asks the price when the latest version is PII detection" */
+  it("shows the price when it goes from a label at an LLM judge to a latest version at PII", async () => {
+    const versionOf = (version: number, config: unknown) => ({
+      id: `version_${version}`,
+      version,
+      type: "evaluator",
+      config,
+      engine: null,
+      workflowId: null,
+      commitMessage: null,
+      author: null,
+      authorKind: "user",
+      createdAt: new Date("2026-12-12T10:00:00Z"),
+      labels: [],
+    });
+    store.versions["evaluator_saved"] = {
+      versions: [versionOf(2, PERSONAL_DATA.config), versionOf(1, JUDGE.evaluator.config)],
+      labels: [{ label: "production", version: 1 }],
+      availableLabels: ["production"],
+    };
+    await openSaved(saved(JUDGE, { enabled: true, evaluatorLabel: "production" }));
+    await user().click(screen.getByTestId("open-history"));
+    await user().click(within(await screen.findByTestId("pin-version")).getByRole("combobox"));
+    await user().click(await screen.findByRole("option", { name: /latest/ }));
+    const history = screen.getByTestId("version-history");
+    await user().click(within(history).getAllByRole("button", { name: "Close" })[0]!);
+    await waitFor(() => expect(screen.queryByTestId("version-history")).toBeNull());
+    await save();
+
+    await screen.findByTestId("pii-price-dialog");
+    expect(wrote("monitors.update")).toEqual([]);
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      evaluatorLabel: null,
+    });
+    expect(wrote("evaluators.update")).toEqual([]);
+  });
+
   /** @scenario "An existing evaluation is moved to another evaluator" */
   it("points at the evaluator picked, on its latest version, and leaves its own alone", async () => {
     await openSaved(saved(JUDGE, { evaluatorLabel: "production", parameters: { model: "x" } }));
@@ -405,6 +496,28 @@ describe("given an evaluation set up before online evaluations had a query", () 
     });
   });
 
+  /** @scenario "A judge that becomes a new evaluator keeps its examples" */
+  it("writes the example a deleted evaluator's judge held on the new evaluator", async () => {
+    const example = {
+      annotationId: "annotation_1",
+      variables: { output: "Sure, whatever." },
+      expected: { passed: false },
+      note: "",
+    };
+    const running = older({});
+    const evaluator = {
+      ...running.evaluator,
+      engine: { kind: "llm_judge", resultType: "pass_fail", examples: [example] },
+      archivedAt: "2026-12-01T09:00:00.000Z",
+    };
+    await openSaved({ ...running, evaluator });
+    await save();
+    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      examples: { add: [example], remove: [] },
+    });
+  });
+
   /** @scenario "An evaluation still running a deleted evaluator is saved on a new one" */
   it("saves the judge of a deleted evaluator as a new evaluator", async () => {
     const running = older({ evaluatorLabel: "production" });
@@ -464,7 +577,7 @@ describe("given an evaluation set up before online evaluations had a query", () 
     expect(screen.getByTestId("edit-not-here")).toHaveTextContent("runs where your code calls it");
     expect(screen.getByRole("link", { name: "Edit evaluator" })).toHaveAttribute(
       "href",
-      expect.stringContaining("drawer.evaluatorId=evaluator_saved"),
+      "/web-app/evaluators/evaluator_saved",
     );
     expect(screen.queryByTestId("how-to-judge")).toBeNull();
     expect(host.overlays).toEqual([]);

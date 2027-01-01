@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable capability exposed by the composed Workflow application.
 
-Peers call these through the token, declared at `../contract/src/workflow.api.ts:197`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/workflow.api.ts:211`; nothing else in this package is public.
 
 #### `executeComponent`
 
@@ -167,7 +167,15 @@ enrichStudioEvent(input: { event: StudioClientEvent; projectId: string; principa
 One prepared Studio event run to completion on the project's engine. An engine refusal throws `WorkflowExecutionFailedError`, an engine past `timeoutMs` (a default when absent) `WorkflowExecutionTimedOutError`; the run's own failure is in the answer's `error`.
 
 ```typescript
-executeStudioEventSync(input: { projectId: string; event: StudioClientEvent; origin: WorkflowRunOrigin; causalityDepth?: number; parentTrace?: { traceId: string; parentSpanId: string }; timeoutMs?: number; signal?: AbortSignal; }): Promise<WorkflowRunAnswer>;
+executeStudioEventSync(input: { projectId: string; event: StudioClientEvent; origin: WorkflowRunOrigin; causalityDepth?: number; parentTrace?: { traceId: string; parentSpanId: string }; timeoutMs?: number; /** Nobody waits for the run, so its code starts after the runs somebody waits for. */ isBackground?: boolean; signal?: AbortSignal; }): Promise<WorkflowRunAnswer>;
+```
+
+#### `executeFixedProgramSync`
+
+One program LangWatch wrote itself, on the shared engine where the deployment has one, so it never waits for the project's own function. The run is built from the program here, so no key, secret or other graph can be sent there (ADR-287).
+
+```typescript
+executeFixedProgramSync(input: { projectId: string; program: FixedProgram; signal?: AbortSignal; }): Promise<WorkflowRunAnswer>;
 ```
 
 #### `getFields`
@@ -217,7 +225,7 @@ streamStudioEvent(input: { body: string; /** The signed-in user the door admitte
 Opens one studio run and streams the engine's events back through `onEvent`.
 
 ```typescript
-postStudioEvent(input: { projectId: string; event: StudioClientEvent; onEvent: (event: StudioServerEvent) => void; /** Asked before and during every read; absent means the run cannot be stopped. */ isAborted?: () => Promise<boolean>; /** Who started the run, as the engine attributes it; `workflow` when absent. */ origin?: WorkflowRunOrigin; }): Promise<void>;
+postStudioEvent(input: { projectId: string; event: StudioClientEvent; onEvent: (event: StudioServerEvent) => void; /** Asked before and during every read; absent means the run cannot be stopped. */ isAborted?: () => Promise<boolean>; /** Who started the run, as the engine attributes it; `workflow` when absent. */ origin?: WorkflowRunOrigin; /** False fails a run at once while the engine is away, for a page that is waiting on it. */ waitForEngine?: boolean; }): Promise<void>;
 ```
 
 #### `relayExecuteSync`
@@ -392,10 +400,10 @@ countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<Wo
 
 #### `countByModel`
 
-Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a node on one of the models.
+Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a node on one of the models. `publishedOnly` leaves out the latest and current versions.
 
 ```typescript
-countByModel(input: { models: readonly string[]; pinnedVersionIds: readonly string[]; }): Promise<WorkflowModelCount[]>;
+countByModel(input: { models: readonly string[]; pinnedVersionIds: readonly string[]; publishedOnly?: boolean; }): Promise<WorkflowModelCount[]>;
 ```
 
 #### `listRunningRunners`
@@ -943,9 +951,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                         | Environment variable                      | Declared at                              |
 | ------ | ---------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:536`            |
-| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:537`            |
-| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:538`            |
+| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:545`            |
+| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:546`            |
+| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:547`            |
 | config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:127` |
 | config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:129` |
 | config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:130` |

@@ -25,6 +25,8 @@ const TARGET_FILES = new Set([
   // How that failure's issue path is logged: declared keys only.
   "output-issue-path.ts",
   "ports.ts",
+  // Alone in its file, so a contract that names it does not load the WebSocket host.
+  "protocol-connection.ts",
   "schema.ts",
   "sse-keepalive.ts",
   "websocket.ts",
@@ -68,6 +70,8 @@ const TARGET_FILES = new Set([
   "rest/bearer-identity.ts",
   "rest/browser-session.ts",
   "rest/byte-stream.ts",
+  // The address a front-door budget counts: IPv6 by its /64.
+  "rest/caller-address-bucket.ts",
   "rest/cli-token-identity.ts",
   "rest/client-fault-telemetry.ts",
   "rest/confirmation.ts",

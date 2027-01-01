@@ -61,6 +61,14 @@ const (
 	// budget buckets key on it.
 	AttrEndUserID = "langwatch.end_user_id"
 
+	// AttrUnreportedSessions counts, on a voice session mint, the sessions the
+	// key's blocking budget has no usage report for.
+	AttrUnreportedSessions = "langwatch.realtime.unreported_sessions"
+
+	// AttrGuardrailsNotApplied names why the key's guardrails did not run on
+	// the request, as the X-LangWatch-Guardrails-Not-Applied header does.
+	AttrGuardrailsNotApplied = "langwatch.guardrail.not_applied"
+
 	// AttrRequestMetadata is the caller's x-langwatch-metadata echo: a raw
 	// JSON object (4KB cap, validated at the edge) round-tripped verbatim
 	// into billing spend events so the caller's billing system can join

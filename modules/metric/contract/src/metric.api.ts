@@ -1,3 +1,4 @@
+import type { StoredContentCount, StoredContentQuery } from "@langwatch/data-privacy-contract";
 import { moduleApi } from "@langwatch/module";
 import type { OtlpDoorRefusal, OtlpDoorRequest } from "@langwatch/otlp";
 import type { OtlpIngestCredential } from "@langwatch/otlp/door";
@@ -86,6 +87,11 @@ export interface MetricApi {
   findCumulativeIncreases(
     input: CumulativeMetricIncreasesInput,
   ): Promise<CumulativeMetricIncrease[]>;
+  /**
+   * One project's stored metric points that hold a field of a dropped category, for staff
+   * (ADR-202). Reads field names, never a value.
+   */
+  countStoredMetricContent(input: StoredContentQuery): Promise<StoredContentCount>;
 }
 
 export const MetricApi = moduleApi<MetricApi>()("metric");

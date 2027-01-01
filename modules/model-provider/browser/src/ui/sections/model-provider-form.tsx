@@ -52,7 +52,7 @@ import {
   hasUserModifiedNonApiKeyFields,
 } from "../../model/model-provider-helpers.ts";
 import { useModelProviderHost } from "../../model/model-provider-host.ts";
-import { keysForValidation } from "../../model/provider-secret-write.ts";
+import { keysForValidation, refusalsOfTypedValues } from "../../model/provider-secret-write.ts";
 import { parseZodFieldErrors, type ZodErrorStructure } from "../../model/zod-field-errors.ts";
 import { CodexSignIn } from "./codex-sign-in.tsx";
 import { EmbeddedProviderForm } from "./embedded-provider-form.tsx";
@@ -246,7 +246,10 @@ function findCredentialFieldErrors({
   const result = schema.safeParse({ ...values });
   if (result.success) return null;
 
-  const zodError = result.error as ZodErrorStructure;
+  const { issues } = result.error as ZodErrorStructure;
+  const zodError = { issues: refusalsOfTypedValues({ issues, values }) };
+  if (zodError.issues.length === 0) return null;
+
   const fieldErrors = parseZodFieldErrors(zodError);
   anchorSchemaWideMessage({ displayKeys, fieldErrors, requiredKeys, values, zodError });
 

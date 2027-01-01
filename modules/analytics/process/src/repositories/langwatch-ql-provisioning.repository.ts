@@ -53,6 +53,17 @@ export interface LwqlPostgresCredentials {
   readonly password: string;
 }
 
+/** A PostgreSQL login by the collection that holds it, or by its values. */
+export type LwqlPostgresLoginSource =
+  | { readonly collection: string }
+  | { readonly credentials: LwqlPostgresCredentials };
+
+/** What a login reads: on how many replicas, and on how many of them as a member of the role. */
+export type LwqlPostgresLoginReading =
+  | { readonly kind: "read"; readonly replicas: number; readonly members: number }
+  /** PostgreSQL's connection limit for the login refused it: for a moment, as others use it. */
+  | { readonly kind: "busy"; readonly cause: unknown };
+
 /**
  * Untenanted statements on the shared server, restated from the stores' `clickhouseAdmin`
  * member so this module depends on no framework package (ADR-159).
@@ -114,6 +125,17 @@ export abstract class LangWatchQLProvisioningRepository {
     schema: string;
     cluster: string | undefined;
   }): Promise<void>;
+  /**
+   * Reads the scoped project keys through a private server's login on every replica, and whether
+   * it is a direct member of `role` there. `member` is its user where known, so a replica that
+   * still reads as another login does not count. Throws on any other failure.
+   */
+  abstract readPostgresLogin(input: {
+    source: LwqlPostgresLoginSource;
+    role: string;
+    member: string | undefined;
+    cluster: string | undefined;
+  }): Promise<LwqlPostgresLoginReading>;
   abstract inventoryConfigStore(input: {
     names: LwqlAccessModelIdentity;
   }): Promise<ConfigStoreLwqlEntity[]>;
@@ -121,6 +143,18 @@ export abstract class LangWatchQLProvisioningRepository {
   abstract queryRows(sql: string): Promise<Record<string, unknown>[]>;
   /** The threads a profile may name here: `wanted`, or the server's own cap where it is lower. */
   abstract getThreadCap(input: { wanted: number }): Promise<number>;
+  /** Whether the settings profile already names the FINAL partition-pruning setting. */
+  abstract holdsFinalPruning(input: { profile: string }): Promise<boolean>;
+  /**
+   * Whether FINAL reads open every partition here and the setting may be changed. On a cluster of
+   * `hosts`, only once every server knows the setting: an older one cannot load such a profile.
+   */
+  abstract opensEveryPartition(input: {
+    cluster: string | undefined;
+    hosts: number;
+  }): Promise<boolean>;
+  /** Adds the setting that keeps FINAL reads inside their time bound; the rest stays as it is. */
+  abstract addFinalPruning(input: { profile: string }): Promise<void>;
   /** Every row policy on `tables` (`database.table`), as the server holds it. */
   abstract findRowPolicies(input: { tables: readonly string[] }): Promise<LwqlRowPolicy[]>;
   /** Whether `user` may select every one of `columns` of `database.table`; throws if unread. */

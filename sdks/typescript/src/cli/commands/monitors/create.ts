@@ -21,6 +21,7 @@ import {
   readEndRule,
   readEvaluatorLabel,
   readLevel,
+  readOnlyWhen,
   readQuery,
   readSchedule,
   refusal,
@@ -34,6 +35,8 @@ type CreatedMonitor = MonitorQueryRow & {
   enabled?: boolean;
   sample?: number;
   platformUrl?: string;
+  /** What else to know about how it was saved. */
+  note?: string;
 };
 
 type CreateMonitorFlags = MonitorQueryFlags & {
@@ -44,6 +47,8 @@ type CreateMonitorFlags = MonitorQueryFlags & {
   evaluatorId?: string;
   evaluatorLabel?: string;
   parameters?: string;
+  /** Save it switched off, to look at it before it runs. */
+  disabled?: boolean;
 };
 
 const VALID_MODES = ["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"];
@@ -72,6 +77,7 @@ const readCreateFlags = (options: CreateMonitorFlags) => {
     evaluatorId: options.evaluatorId,
     level: readLevel(options.level),
     query: readQuery(options),
+    onlyWhen: readOnlyWhen(options),
     schedule: readSchedule(options, null),
     dailyCapUsd: readDailyCap(options.dailyCap),
     executionMode: options.executionMode ?? "ON_MESSAGE",
@@ -84,7 +90,7 @@ const planCreate = async (
   options: CreateMonitorFlags,
   { flags, service }: { flags: ReturnType<typeof readCreateFlags>; service: MonitorsApiService },
 ): Promise<{ body: Record<string, unknown>; scope: MonitorScope }> => {
-  const { evaluatorId, level, query, schedule, dailyCapUsd, executionMode } = flags;
+  const { evaluatorId, level, query, onlyWhen, schedule, dailyCapUsd, executionMode } = flags;
   const parameters = options.parameters
     ? (JSON.parse(options.parameters) as Record<string, unknown>)
     : {};
@@ -113,13 +119,68 @@ const planCreate = async (
     evaluatorId,
     level: level ?? "trace",
     parameters,
-    preconditions: [],
+    preconditions: onlyWhen ?? [],
+    ...(options.disabled ? { enabled: false } : {}),
     ...definedFields({ query: plan.query, endRule: plan.endRule, schedule, dailyCapUsd }),
     ...(options.evaluatorLabel === undefined
       ? {}
       : { evaluatorLabel: readEvaluatorLabel(options.evaluatorLabel) }),
   };
   return { body, scope: plan.scope };
+};
+
+const RAN_BRIEFLY =
+  "This LangWatch started it before it could be switched off, so it may have judged a few items";
+
+/**
+ * An older LangWatch reads no `enabled` on a create and starts the monitor, so it is switched off
+ * after. When that fails, the error keeps the id: the monitor exists and may be running.
+ */
+const switchOff = async (
+  created: CreatedMonitor,
+  service: MonitorsApiService,
+): Promise<CreatedMonitor> => {
+  try {
+    await service.toggle(created.id, false);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const next = `langwatch monitor update ${created.id} --enabled false`;
+    const message = `"${created.name}" was created (${created.id}) but could not be switched off, so it may be running. Do not create it again. Switch it off: ${next}\n${reason}`;
+    throw Object.assign(
+      new Error(message),
+      commandValidationError(message, { monitorId: created.id, next }),
+    );
+  }
+  return { ...created, enabled: false, note: RAN_BRIEFLY };
+};
+
+/** The table of a created monitor, and how to switch on one saved switched off. */
+const printCreated = (
+  monitor: CreatedMonitor & { scope: MonitorScope },
+  { level, isDisabled }: { level: string | undefined; isDisabled: boolean },
+): void => {
+  console.log();
+  console.log(`  ${chalk.gray("ID:")}        ${chalk.green(monitor.id)}`);
+  console.log(`  ${chalk.gray("Type:")}      ${monitor.checkType}`);
+  console.log(`  ${chalk.gray("Mode:")}      ${monitor.executionMode}`);
+  console.log(`  ${chalk.gray("Level:")}     ${levelLabel(monitor.level ?? level ?? "trace")}`);
+  console.log(`  ${chalk.gray("Judges:")}    ${monitor.scope.description}`);
+  if (monitor.enabled !== undefined) {
+    console.log(`  ${chalk.gray("Status:")}    ${monitor.enabled ? "enabled" : "disabled"}`);
+  }
+  if (monitor.sample !== undefined) {
+    console.log(`  ${chalk.gray("Sample:")}    ${Math.round(monitor.sample * 100)}%`);
+  }
+  for (const line of queryFieldLines(monitor)) console.log(line);
+  if (monitor.platformUrl) {
+    console.log(`  ${chalk.bold("View:")}      ${chalk.underline(monitor.platformUrl)}`);
+  }
+  if (monitor.note) console.log(`  ${chalk.yellow("Note:")}      ${monitor.note}`);
+  if (isDisabled) {
+    const next = `langwatch monitor update ${monitor.id} --enabled true`;
+    console.log(`  ${chalk.gray("Switch on:")} ${chalk.cyan(next)}`);
+  }
+  console.log();
 };
 
 /**
@@ -158,7 +219,8 @@ export const createMonitorCommand = async (
     }
 
     const created = (await response.json()) as CreatedMonitor;
-    monitor = { ...created, scope };
+    const isStarted = options.disabled === true && created.enabled !== false;
+    monitor = { ...(isStarted ? await switchOff(created, service) : created), scope };
 
     spinner.succeed(`Monitor "${monitor.name}" created (${monitor.id})`);
   } catch (error) {
@@ -180,26 +242,7 @@ export const createMonitorCommand = async (
 
   return {
     data: monitor,
-    table: () => {
-      console.log();
-      console.log(`  ${chalk.gray("ID:")}        ${chalk.green(monitor.id)}`);
-      console.log(`  ${chalk.gray("Type:")}      ${monitor.checkType}`);
-      console.log(`  ${chalk.gray("Mode:")}      ${monitor.executionMode}`);
-      console.log(
-        `  ${chalk.gray("Level:")}     ${levelLabel(monitor.level ?? flags.level ?? "trace")}`,
-      );
-      console.log(`  ${chalk.gray("Judges:")}    ${monitor.scope.description}`);
-      if (monitor.enabled !== undefined) {
-        console.log(`  ${chalk.gray("Status:")}    ${monitor.enabled ? "enabled" : "disabled"}`);
-      }
-      if (monitor.sample !== undefined) {
-        console.log(`  ${chalk.gray("Sample:")}    ${Math.round(monitor.sample * 100)}%`);
-      }
-      for (const line of queryFieldLines(monitor)) console.log(line);
-      if (monitor.platformUrl) {
-        console.log(`  ${chalk.bold("View:")}  ${chalk.underline(monitor.platformUrl)}`);
-      }
-      console.log();
-    },
+    table: () =>
+      printCreated(monitor, { level: flags.level, isDisabled: options.disabled === true }),
   };
 };

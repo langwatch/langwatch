@@ -5,6 +5,7 @@
 import {
   AutomationDatasetRowSourceMissingError,
   AutomationLabelQueryRequiredError,
+  hasActionableTriggerFilters,
   isQueryRefusedPauseReason,
   TriggerFiltersRequiredError,
   TriggerMonitorMismatchError,
@@ -14,6 +15,15 @@ import {
   type TriggerAction,
   type UpdateTriggerCommand,
 } from "@langwatch/automation-contract";
+
+/** Whether it says which traces by a filter query or by structured filters. */
+export function statesTraceFilter(
+  condition: Pick<AutomationApiUpsertInput, "filterQuery" | "filters">,
+): boolean {
+  return (
+    (condition.filterQuery ?? "").trim() !== "" || hasActionableTriggerFilters(condition.filters)
+  );
+}
 
 /**
  * What a saved trigger is left holding decides where a persist action's input comes from: a dataset

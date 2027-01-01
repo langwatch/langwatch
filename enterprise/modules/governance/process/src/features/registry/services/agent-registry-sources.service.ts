@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import type { Agent, AgentApi } from "@langwatch/agent-contract";
+import { ConcurrencyLimiter } from "@langwatch/limiter";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Instant } from "@langwatch/time";
@@ -27,6 +28,8 @@ import {
 } from "../rules/registry-traffic.rules.ts";
 
 const AGENTS_PAGE_LIMIT = 200;
+/** Traffic reads one organisation has in ClickHouse at once, so they never fill its read slots. */
+const TRAFFIC_READS_AT_ONCE = 4;
 
 const DISCOVERED_REGISTRY_SOURCES: ReadonlySet<string> = new Set<DiscoveredRegistrySource>([
   "databricks",
@@ -149,13 +152,16 @@ export class AgentRegistrySourcesService {
 
   /** The agents each project's traces named since `sinceMs`, capped per project. */
   private trafficOf({ projectIds, sinceMs }: { projectIds: readonly string[]; sinceMs: number }) {
+    const reads = new ConcurrencyLimiter({
+      maxConcurrent: TRAFFIC_READS_AT_ONCE,
+      maxQueued: projectIds.length,
+    });
+    const limit = REGISTRY_TRAFFIC_LIMIT_PER_PROJECT;
     return Promise.all(
       projectIds.map(async (projectId) => ({
         projectId,
-        agents: await this.deps.traces.findAgentsSeen({
-          projectId,
-          sinceMs,
-          limit: REGISTRY_TRAFFIC_LIMIT_PER_PROJECT,
+        agents: await reads.run({
+          task: () => this.deps.traces.findAgentsSeen({ projectId, sinceMs, limit }),
         }),
       })),
     );

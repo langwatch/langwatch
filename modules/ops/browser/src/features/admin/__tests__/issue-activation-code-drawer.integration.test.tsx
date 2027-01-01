@@ -147,5 +147,28 @@ describe("IssueActivationCodeDrawer", () => {
         expect(mutate).not.toHaveBeenCalled();
       });
     });
+
+    describe("when the organization id names no organization", () => {
+      /** @scenario "A code is issued only for an organization that exists" */
+      it("says so on the organization id field and keeps the form", async () => {
+        mutate.mockReset();
+        mutate.mockImplementation(
+          (_input: unknown, options?: { onError?: (error: unknown) => void }) =>
+            options?.onError?.({ code: "organization_not_found", httpStatus: 404 }),
+        );
+        renderDrawer();
+        await fillCustomer();
+
+        fireEvent.click(screen.getByRole("button", { name: "Issue code" }));
+
+        expect(await screen.findByText("No organisation with this id")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Issue code" })).toBeTruthy();
+
+        fireEvent.change(screen.getByRole("textbox", { name: "Customer organization id" }), {
+          target: { value: "org_other" },
+        });
+        await waitFor(() => expect(screen.queryByText("No organisation with this id")).toBeNull());
+      });
+    });
   });
 });

@@ -152,7 +152,6 @@ export const evaluatorDisplayNames: Readonly<Record<string, string>> = {
   "OpenAI Moderation": "Moderation",
   "Azure Jailbreak Detection": "Jailbreak Detection",
   "Presidio PII Detection": "PII Detection",
-  "Lingua Language Detection": "Language Detection",
   "Azure Prompt Shield": "Prompt Injection Detection",
 };
 

@@ -646,7 +646,7 @@ export function VirtualKeyEditDrawer({
             Name
             <FieldInfoTooltip
               description="A name to help you recognize this key in the list and audit log. Renaming it changes nothing else: the key and its secret stay the same."
-              docHref="/ai-gateway/virtual-keys#creating-a-vk"
+              docHref="/ai-gateway/virtual-keys#create-a-virtual-key"
             />
           </Field.Label>
           <Input

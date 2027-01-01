@@ -22,6 +22,7 @@ import {
   isInstantEvalSpendBillable,
   type InstantEvalJudgement,
   InstantEvalJudgeStoppedError,
+  type InstantEvalLateSpend,
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 
@@ -72,7 +73,16 @@ export class HostedServicesService {
 
     const billedTo = { virtualKeyId: caller.virtualKeyId, projectId };
     const judgement = await this.collaborators.judge
-      .classify({ projectId, text: request.text, questions: request.questions }, signal)
+      .classify(
+        {
+          projectId,
+          ...(caller.projectId ? {} : { organizationId: caller.organizationId }),
+          text: request.text,
+          questions: request.questions,
+          onLateSpend: (spent) => void this.#meter({ billedTo, spent }),
+        },
+        signal,
+      )
       .catch((error: unknown) => {
         // A routed call stopped part way still paid for the calls before the stop.
         if (error instanceof InstantEvalJudgeStoppedError) this.#meter({ billedTo, spent: error });
@@ -190,7 +200,14 @@ function budgetWire(budget: HostedBudgetUsage): HostedBudgetWire {
  */
 export interface HostedJudge {
   classify(
-    input: { projectId: string; text: string; questions: readonly InstantEvalQuestion[] },
+    input: {
+      projectId: string;
+      /** Named only for a key with no project, whose `projectId` is its rate share alone. */
+      organizationId?: string;
+      text: string;
+      questions: readonly InstantEvalQuestion[];
+      onLateSpend: (spend: InstantEvalLateSpend) => void;
+    },
     signal?: AbortSignal,
   ): Promise<InstantEvalJudgement>;
   /** What one judgement cost LangWatch, and what the customer is charged. */

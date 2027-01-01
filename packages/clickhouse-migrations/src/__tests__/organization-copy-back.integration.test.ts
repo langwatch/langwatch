@@ -9,9 +9,13 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { OrganizationCopyRefusedError } from "../organization-copy.errors.ts";
+import { bytesOf } from "../organization-copy.fit.ts";
+import { ServerMemoryGate } from "../organization-copy.memory.ts";
+import { rowsOf } from "../organization-copy.replicas.ts";
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
+import { nativeAddressOf } from "./support/native-address.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -94,6 +98,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
   let ownDatabase = "";
   let sharedDatabase = "";
   let sharedUrl = "";
+  let nativeAddress = "";
   let password = "";
   let user = "";
 
@@ -102,11 +107,12 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     window = {},
     flipped = false,
     replaceExisting = false,
-    // remote() runs inside the server itself, so its own native port answers.
-    address = "localhost:9000",
+    address = nativeAddress,
     target = shared,
     excluded = [],
     targetCluster,
+    memory,
+    minFreeDiskPercent,
   }: {
     window?: CopyWindow;
     flipped?: boolean;
@@ -115,6 +121,8 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     target?: ClickHouseClient;
     excluded?: readonly string[];
     targetCluster?: string;
+    memory?: ServerMemoryGate;
+    minFreeDiskPercent?: number;
   } = {}) =>
     ClickHouseOrganizationCopy.create({
       source: own,
@@ -130,6 +138,8 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
       refuseExistingRows: true,
       targetMigrated: true,
       targetCluster,
+      memory,
+      minFreeDiskPercent,
     });
 
   const insertSummary = ({
@@ -203,6 +213,23 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
   const sharedFailingOn = (fails: (query: string) => boolean, how?: FailureMode) =>
     failingOn({ client: shared, fails, how });
 
+  /**
+   * Shared with one more row in what `system.projections` answers. ClickHouse 26.8 adds a real one
+   * only where a table's default settings fit the server's pool, and a test server's is smaller.
+   */
+  const withProjectionOn = (table: string): ClickHouseClient => {
+    const found = `(SELECT database, table FROM system.projections UNION ALL SELECT '${sharedDatabase}', '${table}')`;
+    const query: ClickHouseClient["query"] = (params) =>
+      shared.query({ ...params, query: params.query.replace("system.projections", found) });
+    return new Proxy(shared, {
+      get: (client, property) => {
+        if (property === "query") return query;
+        const value: unknown = Reflect.get(client, property);
+        return typeof value === "function" ? value.bind(client) : value;
+      },
+    });
+  };
+
   /** ACME's base and catch-up tables on shared, by name. */
   const acmeCopyTables = async () => {
     const result = await shared.query({
@@ -230,6 +257,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     user = decodeURIComponent(server.username) || "default";
     password = decodeURIComponent(server.password);
     admin = createClient({ url: server.toString() });
+    nativeAddress = await nativeAddressOf(admin);
     own = createClient({ url: ownEndpoint.url });
     shared = createClient({ url: sharedEndpoint.url });
 
@@ -358,6 +386,95 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
         }),
       ).toBe(0);
       expect(await globexOnShared()).toEqual(globexBefore);
+    });
+  });
+
+  describe("given shared holds the organization's old rows in large parts of 20 weeks", () => {
+    /** Wide parts, as every part of some size is: each column is read and written on its own. */
+    beforeAll(async () => {
+      await shared.command({
+        query: "ALTER TABLE trace_summaries MODIFY SETTING min_bytes_for_wide_part = 0",
+      });
+      // One week at a time: 20 parts with every column open take a test server's memory.
+      for (let week = 0; week < 20; week++) {
+        await shared.command({
+          query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT tenant, 'old${week}', at, at, at FROM (SELECT arrayJoin(['project_a', 'project_globex']) AS tenant, now64(3) - toIntervalWeek(${week}) AS at)`,
+        });
+      }
+      globexBefore = await globexOnShared();
+    });
+
+    /** @scenario "A copy waits while a server has little memory left" */
+    it("stops and deletes no row where the server stays above its part", async () => {
+      const said: string[] = [];
+      const memory = ServerMemoryGate.create({
+        servers: [{ client: shared }],
+        maxPercent: 1,
+        say: (line) => said.push(line),
+        waitAtMostMs: 50,
+        pollMs: 20,
+      });
+
+      await expect(copyBack({ replaceExisting: true, memory }).copy()).rejects.toThrow(
+        /uses \d+ of \d+ MiB\. --max-server-memory-percent/,
+      );
+      expect(said).toHaveLength(1);
+      expect(await acmeTraces()).toContain("old19");
+    });
+
+    /** @scenario "A copy that does not fit beside the old rows is refused" */
+    it("stops and deletes no row where the disk would be left with too little space", async () => {
+      await expect(
+        copyBack({ replaceExisting: true, minFreeDiskPercent: 100 }).copy(),
+      ).rejects.toThrow(/needs 0\.0 GiB and must leave 100% free, and .+ has [\d.]+ of [\d.]+ GiB/);
+      expect(await acmeTraces()).toContain("old19");
+    });
+
+    /** @scenario "A copy that does not fit beside the old rows is refused" */
+    it("counts the part of each table that is the organization's", async () => {
+      const [stored] = await rowsOf<{ bytes: number; rows: number }>({
+        client: own,
+        query: `SELECT toFloat64(sum(bytes_on_disk)) AS bytes, toFloat64(sum(rows)) AS rows
+          FROM system.parts WHERE database = currentDatabase() AND active AND table = 'trace_summaries'`,
+        params: {},
+      });
+      const { bytes, rows: count } = stored ?? { bytes: 0, rows: 0 };
+      const rowsByTable = new Map([["trace_summaries", count / 2]]);
+
+      const needed = await bytesOf({ client: own, database: ownDatabase, rowsByTable });
+
+      expect(bytes).toBeGreaterThan(0);
+      expect(needed).toBeCloseTo(bytes / 2);
+    });
+
+    /** @scenario "A target table with a projection is refused before any row is deleted" */
+    it("stops and deletes no row where a table has a projection", async () => {
+      await expect(
+        copyBack({ replaceExisting: true, target: withProjectionOn("stored_spans") }).copy(),
+      ).rejects.toThrow("the target has a projection on stored_spans");
+      expect(await acmeTraces()).toContain("old19");
+    });
+
+    /** @scenario "Deleting the old rows takes little of the shared server's memory" */
+    it("takes little memory for each part it deletes from", async () => {
+      const memory = ServerMemoryGate.create({
+        servers: [{ client: own }, { client: shared }],
+        maxPercent: 100,
+        say: () => undefined,
+      });
+
+      await copyBack({ replaceExisting: true, memory, minFreeDiskPercent: 1 }).copy();
+
+      expect(await acmeTraces()).toEqual(["t1", "t2", "t3"]);
+      expect(await globexOnShared()).toEqual(globexBefore);
+      await admin.command({ query: "SYSTEM FLUSH LOGS" });
+      const ofParts = (what: string) =>
+        rows({
+          client: admin,
+          sql: `SELECT ${what} AS n FROM system.part_log WHERE database = '${sharedDatabase}' AND table = 'trace_summaries' AND event_type = 'MutatePart' AND part_type = 'Wide' AND event_date >= yesterday()`,
+        });
+      expect(await ofParts("count()")).toBeGreaterThanOrEqual(20);
+      expect(await ofParts("max(peak_memory_usage)")).toBeLessThan(16 * 1024 * 1024);
     });
   });
 

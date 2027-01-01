@@ -27,7 +27,7 @@ vi.mock("../../../../features/virtual-keys/ui/sections/virtual-key-secret-reveal
   VirtualKeySecretReveal: () => null,
 }));
 vi.mock("../../../../features/guardrails/ui/sections/guardrail-attachments-section.tsx", () => ({
-  GuardrailAttachmentsSection: () => null,
+  GuardrailAttachmentsSection: () => <input type="checkbox" aria-label="unsaved tick" />,
 }));
 vi.mock("../../../../features/virtual-keys/ui/sections/virtual-key-usage-snippet.tsx", () => ({
   VirtualKeyUsageSnippet: () => null,
@@ -187,6 +187,21 @@ describe("virtual key detail page", () => {
     usageInputs.length = 0;
   });
   afterEach(() => cleanup());
+
+  describe("when the page goes straight to another key", () => {
+    /** @scenario "What was ticked never moves to another key" */
+    it("starts the guardrail ticks again", async () => {
+      renderPage();
+      await userEvent.click(await screen.findByLabelText("unsaved tick"));
+      expect(screen.getByLabelText("unsaved tick")).toBeChecked();
+
+      detail.current = baseKey({ id: "vk-other", name: "other-key" });
+      await userEvent.click(screen.getByRole("button", { name: /Edit/ }));
+
+      expect((await screen.findAllByText("other-key")).length).toBeGreaterThan(0);
+      expect(screen.getByLabelText("unsaved tick")).not.toBeChecked();
+    });
+  });
 
   describe("when the key carries a future expiration date", () => {
     /** @scenario "The detail page states when the key expires" */

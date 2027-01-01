@@ -10,21 +10,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { API_KEY_PREFIX } from "@langwatch/api-key-contract";
 import { AUTHZ_ENGINE_MIGRATION_NAME } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
-import type * as Census from "@langwatch/observability/credential-census";
+import * as Census from "@langwatch/observability/credential-census";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { bootLiveApi, liveStoresConfigured, openLivePrisma } from "./api-live.fixture.ts";
 
-const counted = vi.hoisted(() => [] as Census.CensusRequest[]);
-
-vi.mock("@langwatch/observability/credential-census", async (importOriginal) => {
-  const actual = await importOriginal<typeof Census>();
-  return {
-    ...actual,
-    recordCredentialCensus: (request: Census.CensusRequest) => counted.push(request),
-  };
-});
+const counted: Census.CensusRequest[] = [];
 
 const PYTHON_SDK = {
   "User-Agent": "langwatch-sdk-python/0.9.0",
@@ -99,6 +91,10 @@ describe.skipIf(!liveStoresConfigured)("given the credential census on the live 
   }
 
   beforeAll(async () => {
+    // A spy, not a module mock: the suites share one process, where the api is already loaded.
+    vi.spyOn(Census, "recordCredentialCensus").mockImplementation((request) => {
+      counted.push(request);
+    });
     const organization = await prisma.organization.create({
       data: { name: `ACME ${ns}`, slug: `--test-org-${ns}` },
     });

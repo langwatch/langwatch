@@ -72,7 +72,7 @@ export class EvaluationBackfillRunService {
       }
     } catch (error) {
       logger.warn(
-        { ...key, error: error instanceof Error ? error.message : String(error) },
+        { ...key, error },
         "A backfill could not go on; it runs again from its place in a minute",
       );
     }

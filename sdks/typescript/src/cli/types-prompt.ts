@@ -15,8 +15,13 @@ export const localPromptConfigSchema = z
       .object({
         temperature: z.number().optional(),
         max_tokens: z.number().optional(),
+        maxTokens: z.number().optional(),
       })
       .loose()
+      // Files pulled by an older CLI spell the token limit `maxTokens`.
+      .transform(({ maxTokens, ...rest }) =>
+        maxTokens === undefined ? rest : { ...rest, max_tokens: rest.max_tokens ?? maxTokens },
+      )
       .optional(),
     messages: z
       .array(

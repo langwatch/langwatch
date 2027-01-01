@@ -1,5 +1,9 @@
 import type { Named } from "@langwatch/module";
-import { REDACTION_MARKER_ENTITIES, SECRET_MARKER_ENTITY } from "@langwatch/redaction/markers";
+import {
+  NAMED_ID_MARKER_ENTITY,
+  REDACTION_MARKER_ENTITIES,
+  SECRET_MARKER_ENTITY,
+} from "@langwatch/redaction/markers";
 import { z } from "zod";
 
 import { type PiiReadAround, piiReadAroundSchema } from "./data-privacy.pii-read-around.ts";
@@ -18,7 +22,9 @@ export const DATA_PRIVACY_SCOPE_TYPES = ["ORGANIZATION", "DEPARTMENT", "TEAM", "
 export type DataPrivacyScopeType = (typeof DATA_PRIVACY_SCOPE_TYPES)[number];
 
 const VALID_PII_ENTITIES = new Set(
-  [...REDACTION_MARKER_ENTITIES].filter((entity) => entity !== SECRET_MARKER_ENTITY),
+  [...REDACTION_MARKER_ENTITIES].filter(
+    (entity) => entity !== SECRET_MARKER_ENTITY && entity !== NAMED_ID_MARKER_ENTITY,
+  ),
 );
 
 const audienceSchemaDefinition = z

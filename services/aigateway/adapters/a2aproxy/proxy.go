@@ -149,6 +149,8 @@ type call struct {
 	cardPath string
 	id       json.RawMessage
 	body     []byte
+	// requestTexts is the body's text once a reply check has read it.
+	requestTexts []string
 	// refusedReason is set once the call has been refused.
 	refusedReason string
 }
@@ -582,11 +584,18 @@ func (h *Handler) checkTexts(c *call, dir Direction, texts []string) *refusal {
 	if len(texts) == 0 {
 		return nil
 	}
-	verdict, err := h.cfg.Scanner.Scan(c.ctx, ScanInput{Bundle: c.bundle, Direction: dir, Texts: texts})
+	in := ScanInput{Bundle: c.bundle, Direction: dir, Texts: texts}
+	if dir == DirectionResponse && c.bundle.Config.Guardrails.ResponseReadsRequest {
+		in.RequestTexts = c.readRequestTexts()
+	}
+	verdict, err := h.cfg.Scanner.Scan(c.ctx, in)
 	if err != nil {
 		return h.scanFailed(c, dir, err)
 	}
 	if verdict.Action != domain.GuardrailBlock {
+		if verdict.FailedOpen {
+			h.recordFailOpen(c, dir, errors.New(verdict.FailOpenReason))
+		}
 		return nil
 	}
 	r := refuseContentBlocked
@@ -594,6 +603,19 @@ func (h *Handler) checkTexts(c *call, dir Direction, texts []string) *refusal {
 		r = r.withMessage(r.msg + ": " + verdict.Message)
 	}
 	return &r
+}
+
+// readRequestTexts collects the request's text once per call. A body that is
+// not JSON is read as written.
+func (c *call) readRequestTexts() []string {
+	if c.requestTexts == nil {
+		p := collectTexts(c.body)
+		if !p.parsed {
+			p.texts = []string{string(c.body)}
+		}
+		c.requestTexts = append([]string{}, p.texts...)
+	}
+	return c.requestTexts
 }
 
 // scanFailed applies the key's fail-open setting for that direction. Stream
@@ -613,6 +635,12 @@ func (h *Handler) scanFailed(c *call, dir Direction, cause error) *refusal {
 		h.recordCause(c, refuseScanUnavailable.reason, cause)
 		return &refuseScanUnavailable
 	}
+	h.recordFailOpen(c, dir, cause)
+	return nil
+}
+
+// recordFailOpen marks a payload that passed without a verdict on the hop span and in the log.
+func (h *Handler) recordFailOpen(c *call, dir Direction, cause error) {
 	h.cfg.Logger.Warn("a2a_scan_fail_open", zap.String("direction", string(dir)),
 		zap.String("a2a.target", c.name), zap.String("cause", logsafe.Cause(cause)))
 	c.span.SetAttributes(attribute.Bool("langwatch.a2a.scan.failed_open", true))
@@ -620,7 +648,6 @@ func (h *Handler) scanFailed(c *call, dir Direction, cause error) *refusal {
 		attribute.String("langwatch.guardrail.direction", string(dir)),
 		attribute.String("langwatch.guardrail.cause", cause.Error()),
 	))
-	return nil
 }
 
 // scan refuses the call when check says so and reports whether it may go on.
