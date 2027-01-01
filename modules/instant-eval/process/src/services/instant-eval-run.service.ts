@@ -61,10 +61,7 @@ export interface InstantEvalRunPeers extends InstantEvalRequestStatementPeers {
   isReleased(input: { projectId: string }): Promise<boolean>;
   /** Whether this deployment provisioned a LangWatchQL identity at all. */
   isQueryIdentityAvailable(): boolean;
-  /**
-   * Whether the project's tenant is mapped for the restricted identity, mapping it first when
-   * not. False means a statement would read zero rows, so the run is refused instead.
-   */
+  /** Maps the project's tenant for the restricted identity; false refuses a run of zero rows. */
   ensureQueryTenant(input: { projectId: string }): Promise<boolean>;
   /** The restricted tenant identity and protections this asker runs as. */
   resolveCaller(input: {
@@ -80,11 +77,7 @@ interface InstantEvalRunEstimate extends InstantEvalEstimate {
   readonly isFreeBudgetMonthly?: true;
 }
 
-/**
- * The units one run's operations are carried out by, each narrowed to the
- * operations this surface calls: what it composes is the behaviour, never the
- * repository behind it.
- */
+/** The units one run's operations are carried out by, each narrowed to what this surface calls. */
 interface InstantEvalRunUnits {
   statements: Pick<InstantEvalStatementService, "accept">;
   creates: Pick<InstantEvalCreateService, "createRun" | "nextRunId">;
