@@ -121,9 +121,10 @@ function withoutMediaData(text: string): string {
 }
 
 function withoutMiddle({ text, limit }: { text: string; limit: number }): string {
-  // A cut that saves less than its own mark takes is not worth the words it costs.
-  if (text.length <= limit + judgePreviewValueCutMarkOf(text.length).length) return text;
-  const kept = Math.floor(limit / 2);
+  if (text.length <= limit) return text;
+  // The mark and its two line breaks count too, so what is shown stays within the limit.
+  const markLength = judgePreviewValueCutMarkOf(text.length).length + 2;
+  const kept = Math.floor((limit - markLength) / 2);
   // Half of a character pair at a cut is dropped with the middle.
   const head = text.slice(0, kept).replace(/[\uD800-\uDBFF]$/, "");
   const tail = text.slice(-kept).replace(/^[\uDC00-\uDFFF]/, "");

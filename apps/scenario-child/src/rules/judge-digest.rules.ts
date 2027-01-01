@@ -10,10 +10,10 @@ import { JUDGE_PREVIEW_LITELLM_MODEL, type LiteLLMParams } from "@langwatch/scen
 import { fitSpansForJudge } from "./judge-trace-fit.rules.ts";
 
 /**
- * In the SDK's estimate of 4 bytes a token: 4 MB of digest, which fits the endpoint's 16 MB body
- * with its JSON escaping. Past it the judge is told that only the span structure is shown.
+ * In the SDK's estimate of 4 bytes a token: 2.4 MB of digest, which fits the endpoint's 16 MB body
+ * even if JSON writes every byte as six. Past it the judge is told that it sees only the structure.
  */
-const JUDGE_PREVIEW_DIGEST_MAX_TOKENS = 1_000_000;
+const JUDGE_PREVIEW_DIGEST_MAX_TOKENS = 600_000;
 
 interface JudgeTraceView {
   /** Shortens the spans before the judge reads them; absent, it reads them as they are. */

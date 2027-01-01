@@ -47,9 +47,19 @@ describe("fitSpansForJudge", () => {
       const result = String(first?.result);
       expect(result.startsWith("start")).toBe(true);
       expect(result.endsWith("end")).toBe(true);
-      expect(result).toContain("998018 characters left out");
+      const omitted = Number(/\[\.\.\. (\d+) characters left out/.exec(result)?.[1]);
+      expect(omitted).toBe(huge.length - (result.length - result.match(/\n\[.*\]\n/)![0].length));
       expect(isJudgePreviewValueCut(result)).toBe(true);
       expect(second).toEqual({ result: "label sent" });
+    });
+
+    it("keeps the whole trace within the limit, its marks included", () => {
+      const list = Array.from({ length: 40 }, (_, at) => ({
+        result: `${at} ${"v".repeat(2_000)}`,
+      }));
+      const results = fitted({ list, max: 20_000 }).map(({ result }) => String(result));
+      expect(results.every(isJudgePreviewValueCut)).toBe(true);
+      expect(results.join("").length).toBeLessThanOrEqual(20_000);
     });
 
     it("shortens the texts of a list and leaves numbers alone", () => {

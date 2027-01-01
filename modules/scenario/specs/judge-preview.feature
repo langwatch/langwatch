@@ -121,7 +121,7 @@ Feature: LangWatch Judge (preview) as the scenario judge
 
   @integration @regression
   Scenario: A trace past what the endpoint takes is shown as its structure, and says so
-    Given a run judged by LangWatch Judge (preview) whose trace digest is past 4 MB
+    Given a run judged by LangWatch Judge (preview) whose trace digest is past 2.4 MB
     When the scenario SDK's judge asks for its verdict
     Then the request stays within the endpoint's body limit
     And it says that only the span structure is shown, so unread contents are never read as absent
