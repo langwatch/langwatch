@@ -92,6 +92,8 @@ type Inputs struct {
 	SiteAssets []string
 	// AppLinks is every docs link written in product source.
 	AppLinks []AppLink
+	// APIPaths holds API reference paths and their published counterparts.
+	APIPaths *APIPaths
 }
 
 // selfIdentifyingVersionPatterns name a LangWatch release on their own, so they
@@ -254,14 +256,21 @@ func Check(in Inputs) []Finding {
 	findings = append(findings, checkCommands(in)...)
 	findings = append(findings, checkTools(in)...)
 	findings = append(findings, checkAppLinks(in)...)
+	if in.APIPaths != nil {
+		findings = append(findings, checkAPIPaths(*in.APIPaths)...)
+	}
 
+	sortFindings(findings)
+	return findings
+}
+
+func sortFindings(findings []Finding) {
 	sort.SliceStable(findings, func(i, j int) bool {
 		if findings[i].Kind != findings[j].Kind {
 			return findings[i].Kind < findings[j].Kind
 		}
 		return findings[i].Where < findings[j].Where
 	})
-	return findings
 }
 
 // navIndex is the navigation reduced to what the rules ask of it: how many

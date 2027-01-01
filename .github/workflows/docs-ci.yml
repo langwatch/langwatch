@@ -99,6 +99,9 @@ jobs:
           go-version-file: go.work
           cache-dependency-path: "*/go.sum"
 
+      - name: Test the docs API path check
+        run: go test ./pkg/docsscan ./tools/docscheck -run '^TestAPIPaths'
+
       - name: Check docs structure
         run: go run ./cmd/docscheck
 

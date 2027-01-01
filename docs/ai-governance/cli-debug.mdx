@@ -199,7 +199,7 @@ The 401-on-expired-session path also clears the cached token, so the next invoca
 
 ## Error catalog
 
-The `langwatch login` flow itself can fail before the device-flow handshake completes if the org isn't configured for CLI sign-in. Each entry below names the error code returned by `/api/v1/auth/cli/personal-virtual-keys/approve`, the human-readable hint shown to the developer, and the admin remediation.
+The `langwatch login` flow itself can fail before the device-flow handshake completes if the org isn't configured for CLI sign-in. Each entry below names the error code returned by `/api/v1/auth/cli/approve`, the human-readable hint shown to the developer, and the admin remediation.
 
 ### `409 no_default_routing_policy`
 

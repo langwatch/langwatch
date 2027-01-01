@@ -9,68 +9,115 @@ import (
 	"github.com/langwatch/langwatch/pkg/docsscan"
 )
 
-// Run is the docscheck CLI. It returns the process exit code — 0 when the docs
-// site is structurally sound, 1 when it is not, 2 when the inputs could not be
-// read.
+type siteOptions struct {
+	root     string
+	docsDir  string
+	chart    string
+	skills   string
+	surfaces SurfacePaths
+}
+
+// Run returns 0 on success, 1 for findings, and 2 for input errors.
 func Run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("docscheck", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	root := flags.String("root", ".", "repository root")
-	docsDir := flags.String("docs", "docs", "docs site directory, relative to root")
-	chart := flags.String(
-		"chart",
-		"charts/langwatch/Chart.yaml",
+	var site siteOptions
+	flags.StringVar(&site.root, "root", ".", "repository root")
+	flags.StringVar(&site.docsDir, "docs", "docs", "docs site directory, relative to root")
+	flags.StringVar(&site.chart, "chart", "charts/langwatch/Chart.yaml",
 		"chart whose appVersion the docs should name, relative to root",
 	)
-	surfaces := SurfacePaths{}
-	flags.StringVar(&surfaces.Commands, "cli", "sdks/typescript/cli-commands.json",
+	flags.StringVar(&site.surfaces.Commands, "cli", "sdks/typescript/cli-commands.json",
 		"the CLI's command tree, relative to root")
-	flags.StringVar(&surfaces.CLIPublished, "cli-published", "sdks/typescript/cli-commands.published.json",
+	flags.StringVar(&site.surfaces.CLIPublished, "cli-published", "sdks/typescript/cli-commands.published.json",
 		"the command tree of the CLI on npm, relative to root")
-	flags.StringVar(&surfaces.Tools, "mcp", "mcp/typescript/tools.json",
+	flags.StringVar(&site.surfaces.Tools, "mcp", "mcp/typescript/tools.json",
 		"the MCP server's tools, relative to root")
-	flags.StringVar(&surfaces.MCPPublished, "mcp-published", "mcp/typescript/tools.published.json",
+	flags.StringVar(&site.surfaces.MCPPublished, "mcp-published", "mcp/typescript/tools.published.json",
 		"the tools of the MCP server on npm, relative to root")
-	skillsDir := flags.String("skills", "skills", "skills sources, relative to root")
-	asJSON := flags.Bool("json", false, "write the findings to stdout as JSON and always exit 0")
+	flags.StringVar(&site.skills, "skills", "skills", "skills sources, relative to root")
+	apiOnly := flags.Bool("api-paths", false, "only check API paths in hand-written docs")
+	asJSON := flags.Bool("json", false, "write findings as JSON and exit 0 when inputs are valid")
 	npm := flags.Bool("npm", false, "only compare the published lists' versions with npm (online)")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if *npm {
-		return runNpm(func() ([]string, error) { return StalePublished(*root, surfaces, NpmLatest) }, stdout, stderr)
+		return runNpm(func() ([]string, error) { return StalePublished(site.root, site.surfaces, NpmLatest) }, stdout, stderr)
 	}
 
-	inputs, err := Load(*root, *docsDir, *chart)
+	report, err := site.check(*apiOnly)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	inputs.Surfaces, err = LoadSurfaces(*root, surfaces)
+	return report.write(*asJSON, stdout, stderr)
+}
+
+type checkReport struct {
+	docsDir  string
+	summary  string
+	findings []docsscan.Finding
+}
+
+func (site siteOptions) check(apiOnly bool) (checkReport, error) {
+	report := checkReport{docsDir: site.docsDir}
+	apiPaths, err := loadAPIPaths(site.root, site.docsDir)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
+		return report, err
 	}
-	commands, tools, err := LoadSkillMentions(*root, *skillsDir)
+	if apiOnly {
+		report.findings = docsscan.CheckAPIPaths(apiPaths)
+		report.summary = fmt.Sprintf("%d API path references checked against %s.", len(apiPaths.Refs), apiPaths.Document)
+		return report, nil
+	}
+
+	inputs, err := site.load()
 	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
+		return report, err
+	}
+	inputs.APIPaths = &apiPaths
+	report.findings = docsscan.Check(inputs)
+	report.summary = fmt.Sprintf(
+		"%s is sound: %d pages, %d navigation entries, %d redirects, release %s, %d documented commands and %d code names held against the CLI and the MCP server, %d docs links in the product resolved, %d API path references checked.",
+		site.docsDir,
+		len(inputs.ContentPages),
+		len(inputs.NavPages),
+		len(inputs.Redirects),
+		inputs.ChartVersion,
+		len(inputs.DocumentedCommands),
+		len(inputs.DocumentedTools),
+		len(inputs.AppLinks),
+		len(apiPaths.Refs),
+	)
+	return report, nil
+}
+
+func (site siteOptions) load() (docsscan.Inputs, error) {
+	inputs, err := Load(site.root, site.docsDir, site.chart)
+	if err != nil {
+		return inputs, err
+	}
+	inputs.Surfaces, err = LoadSurfaces(site.root, site.surfaces)
+	if err != nil {
+		return inputs, err
+	}
+	commands, tools, err := LoadSkillMentions(site.root, site.skills)
+	if err != nil {
+		return inputs, err
 	}
 	inputs.DocumentedCommands = append(inputs.DocumentedCommands, commands...)
 	inputs.DocumentedTools = append(inputs.DocumentedTools, tools...)
-	inputs.AppLinks, err = LoadAppLinks(*root, AppLinkRoots)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
-	}
+	inputs.AppLinks, err = LoadAppLinks(site.root, AppLinkRoots)
+	return inputs, err
+}
 
-	// Non-nil so -json renders no findings as [] rather than null.
-	findings := docsscan.Check(inputs)
-	if findings == nil {
-		findings = []docsscan.Finding{}
-	}
-
-	if *asJSON {
+func (report checkReport) write(asJSON bool, stdout, stderr io.Writer) int {
+	findings := report.findings
+	if asJSON {
+		if findings == nil {
+			findings = []docsscan.Finding{}
+		}
 		if err := json.NewEncoder(stdout).Encode(findings); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 2
@@ -79,18 +126,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if len(findings) == 0 {
-		fmt.Fprintf(
-			stdout,
-			"%s is sound: %d pages, %d navigation entries, %d redirects, release %s, %d documented commands and %d code names held against the CLI and the MCP server, %d docs links in the product resolved.\n",
-			*docsDir,
-			len(inputs.ContentPages),
-			len(inputs.NavPages),
-			len(inputs.Redirects),
-			inputs.ChartVersion,
-			len(inputs.DocumentedCommands),
-			len(inputs.DocumentedTools),
-			len(inputs.AppLinks),
-		)
+		fmt.Fprintln(stdout, report.summary)
 		return 0
 	}
 
@@ -98,7 +134,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if len(findings) == 1 {
 		noun = "problem"
 	}
-	fmt.Fprintf(stderr, "%s has %d %s.\n", *docsDir, len(findings), noun)
+	fmt.Fprintf(stderr, "%s has %d %s.\n", report.docsDir, len(findings), noun)
 	for _, finding := range findings {
 		fmt.Fprintf(stderr, "\n%s: %s\n  %s\n", finding.Kind, finding.Where, finding.Problem)
 		fmt.Fprintf(stderr, "  fix: %s\n", finding.Fix)
