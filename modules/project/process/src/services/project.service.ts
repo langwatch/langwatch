@@ -43,7 +43,11 @@ import {
 } from "@langwatch/project-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 
-import type { LiveLegacyKey, ProjectRepository } from "../repositories/project.repository.ts";
+import type {
+  LegacyApiKeyRefusal,
+  LiveLegacyKey,
+  ProjectRepository,
+} from "../repositories/project.repository.ts";
 import { codingAgentActivityStaleBefore } from "../rules/coding-agent-activity.rules.ts";
 import { isLegacyKeyRevoked } from "../rules/legacy-project-key.rules.ts";
 import type { ProjectCreatedNoticeService } from "./project-created-notice.service.ts";
@@ -453,6 +457,18 @@ export class ProjectService {
 
   markLegacyApiKeyUsed(input: { projectId: string }): Promise<void> {
     return this.repository.markLegacyApiKeyUsed({ ...input, at: nowInstant() });
+  }
+
+  markLegacyApiKeyRefused(input: { projectId: string; at: Instant }): Promise<void> {
+    return this.repository.markLegacyApiKeyRefused(input);
+  }
+
+  closeLegacyApiKeyNotice(input: { projectId: string; at: Instant }): Promise<void> {
+    return this.repository.closeLegacyApiKeyNotice(input);
+  }
+
+  getLegacyApiKeyRefusal(input: { projectId: string }): Promise<LegacyApiKeyRefusal> {
+    return this.repository.getLegacyApiKeyRefusal(input);
   }
 
   findLegacyApiKeyLastUsedAt(input: { projectId: string }): Promise<Instant | null> {

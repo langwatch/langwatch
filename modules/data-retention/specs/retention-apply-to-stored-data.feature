@@ -31,7 +31,7 @@ Feature: A saved retention period reaches the data already stored
     Given 1,234 stored traces older than the new period
     When an admin saves the shorter period
     And 5 stored scenario runs and no experiment runs older than it, across 3 projects
-    Then a prompt says "1,234 traces older than 90 days and 5 scenario runs older than 90 days will be deleted within a day, across 3 projects."
+    Then a prompt says "1,234 traces older than 90 days and 5 scenario runs older than 90 days will be deleted in the background, across 3 projects."
     And it names no category with nothing to delete
     And it offers "Apply now" as a destructive action and "Not now"
 

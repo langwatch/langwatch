@@ -6,7 +6,6 @@
 import { PUBLIC_APP_CONFIG_META_NAME } from "@langwatch/config/public-app-config";
 import {
   RUM_SERVICE_NAME,
-  RUM_SESSION_HEADER,
   RUM_SESSION_ID_KEY,
   RUM_SESSION_LAST_SEEN_KEY,
   RUM_TRACES_PATH,
@@ -224,15 +223,14 @@ const SCRIPT = `(function () {
       }] }]
     }] };
   }
-  function send(body, sessionId) {
+  function send(body) {
     try {
       var beacon = new Blob([body], { type: "text/plain;charset=UTF-8" });
       if (navigator.sendBeacon && navigator.sendBeacon("${RUM_TRACES_PATH}", beacon)) return;
     } catch (e) {}
     try {
-      var headers = { "content-type": "application/json" };
-      if (sessionId) headers["${RUM_SESSION_HEADER}"] = sessionId;
-      fetch("${RUM_TRACES_PATH}", { method: "POST", body: body, headers: headers, keepalive: true,
+      fetch("${RUM_TRACES_PATH}", { method: "POST", body: body,
+        headers: { "content-type": "application/json" }, keepalive: true,
         credentials: "same-origin" }).catch(function () {});
     } catch (e) {}
   }
@@ -244,10 +242,10 @@ const SCRIPT = `(function () {
     var sessionId = session();
     if (outcome === "drawn" && !sampled(sessionId, settings.ratio)) return null;
     sent[outcome] = true;
-    return { sessionId: sessionId, body: spanOf(outcome, settings.environment, sessionId) };
+    return { body: spanOf(outcome, settings.environment, sessionId) };
   }
   function dispatch(built) {
-    if (built) send(JSON.stringify(built.body), built.sessionId);
+    if (built) send(JSON.stringify(built.body));
   }
   // A held stall leaves first, so the reports arrive in the order the boot went.
   function flushStall(release) {

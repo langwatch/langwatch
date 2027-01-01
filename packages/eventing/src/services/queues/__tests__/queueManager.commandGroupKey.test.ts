@@ -406,6 +406,41 @@ describe("QueueManager.initializeCommandQueues append coalescing", () => {
     });
   });
 
+  describe("given a command that declares limitedSlots", () => {
+    describe("when the command queue is initialized", () => {
+      it.each([
+        { serializeByAggregate: true, limitedSlots: true, goesFirst: false },
+        { serializeByAggregate: false, limitedSlots: true, goesFirst: false },
+        { serializeByAggregate: false, limitedSlots: "first" as const, goesFirst: true },
+        { serializeByAggregate: true, limitedSlots: false, goesFirst: undefined },
+      ])("names the groups it routes to: %o", ({ goesFirst, ...options }) => {
+        const { manager, globalJobRegistry } = buildManager();
+        manager.initializeCommandQueues(
+          [
+            sealCommandClass({
+              name: "slow",
+              handlerClass: createMockCommandHandlerClass("slow"),
+              options,
+            }),
+          ],
+          vi.fn(),
+          "test-pipeline",
+        );
+
+        const entry = globalJobRegistry.get("test-pipeline:command:slow");
+        const routed = entry?.route({
+          tenantId: "tenant-1",
+          aggregateId: "aggregate-1",
+          occurredAt: 1,
+        });
+
+        const limited = entry?.limitedGroup;
+        expect(limited?.goesFirst).toBe(goesFirst);
+        expect(!limited || routed?.groupKey.startsWith(`tenant-1/${limited.prefix}`)).toBe(true);
+      });
+    });
+  });
+
   describe("given a command that does not coalesce", () => {
     describe("when the command queue is initialized", () => {
       it("leaves processBatch and the coalesce bounds unset", () => {

@@ -8,7 +8,12 @@
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { bootLiveWorker, liveStoresConfigured, type LiveWorker } from "./worker-live.fixture.ts";
+import {
+  bootIsolatedLiveWorker,
+  ISOLATED_BOOT_TIMEOUT_MS,
+  liveStoresConfigured,
+  type LiveWorker,
+} from "./worker-live.fixture.ts";
 
 const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;
 
@@ -24,9 +29,8 @@ describe.skipIf(!liveStoresConfigured)("given the worker booted with the queue's
 
   beforeAll(async () => {
     redis = new Redis(redisUrl ?? "", { db: REDIS_DB_INDEX });
-    await redis.flushdb();
-    worker = await bootLiveWorker({ environment: { REDIS_DB_INDEX: String(REDIS_DB_INDEX) } });
-  });
+    worker = await bootIsolatedLiveWorker({ redisDbIndex: String(REDIS_DB_INDEX) });
+  }, ISOLATED_BOOT_TIMEOUT_MS);
 
   afterAll(async () => {
     await worker?.close();

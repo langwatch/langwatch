@@ -80,7 +80,7 @@ export class OpsExplainService {
       return { status: "ok", rows };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      logger.warn({ err: message }, "ops explain failed");
+      logger.warn({ err }, "ops explain failed");
 
       return { status: "error", message };
     }

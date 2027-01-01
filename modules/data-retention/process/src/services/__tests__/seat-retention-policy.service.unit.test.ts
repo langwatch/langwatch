@@ -4,7 +4,7 @@
  * @see specs/billing/retention-at-upgrade.feature
  */
 import {
-  PLATFORM_DEFAULT_RETENTION_DAYS,
+  GROWTH_INCLUDED_RETENTION_DAYS,
   type RetentionCategory,
   retentionCategories,
   type RetentionPolicy,
@@ -17,7 +17,7 @@ const ORGANIZATION_ID = "org_acme";
 
 type Row = { category: RetentionCategory; retentionDays: number };
 
-function organizationRules(existing: Row[] = []) {
+function organizationRules(existing: Row[] = [], savedAfterRead: Row[] = []) {
   const rows = new Map<RetentionCategory, number>(
     existing.map((row) => [row.category, row.retentionDays]),
   );
@@ -34,7 +34,16 @@ function organizationRules(existing: Row[] = []) {
   return {
     rows,
     rules: {
-      listOrganizationRules: async () => [...rows.entries()].map(asPolicy),
+      listOrganizationRules: async () => {
+        const read = [...rows.entries()].map(asPolicy);
+        for (const row of savedAfterRead) rows.set(row.category, row.retentionDays);
+        return read;
+      },
+      fillForScope: async (input: { category: RetentionCategory; retentionDays: number }) => {
+        const days = rows.get(input.category) ?? input.retentionDays;
+        rows.set(input.category, days);
+        return asPolicy([input.category, days]);
+      },
       setForScope: async (input: { category: RetentionCategory; retentionDays: number }) => {
         rows.set(input.category, input.retentionDays);
         return asPolicy([input.category, input.retentionDays]);
@@ -83,7 +92,7 @@ describe("SeatRetentionPolicyService", () => {
 
   describe("when the checkout carried a value that is not a Growth option", () => {
     /** @scenario "A retention that is not a Growth option is ignored" */
-    it("provisions the platform default for the categories that have none", async () => {
+    it("provisions what Growth includes for the categories that have none", async () => {
       const store = organizationRules([{ category: "traces", retentionDays: 63 }]);
       const service = SeatRetentionPolicyService.create({ rules: store.rules });
 
@@ -93,8 +102,55 @@ describe("SeatRetentionPolicyService", () => {
       });
 
       expect(store.rows.get("traces")).toBe(63);
-      expect(store.rows.get("scenarios")).toBe(PLATFORM_DEFAULT_RETENTION_DAYS);
-      expect(store.rows.get("experiments")).toBe(PLATFORM_DEFAULT_RETENTION_DAYS);
+      expect(store.rows.get("scenarios")).toBe(GROWTH_INCLUDED_RETENTION_DAYS);
+      expect(store.rows.get("experiments")).toBe(GROWTH_INCLUDED_RETENTION_DAYS);
+    });
+  });
+
+  describe("when the organization saves a rule while the activation is running", () => {
+    /** @scenario "A rule saved while Growth starts is kept" */
+    it.each([
+      { retentionDays: undefined, kept: 63, forever: 0 },
+      { retentionDays: 182, kept: 182, forever: 0 },
+    ])("keeps it unless the pick $retentionDays is longer", async (expected) => {
+      const store = organizationRules(
+        [],
+        [
+          { category: "traces", retentionDays: 63 },
+          { category: "scenarios", retentionDays: 0 },
+        ],
+      );
+      const service = SeatRetentionPolicyService.create({ rules: store.rules });
+
+      const provisioned = await service.applyActivationRetention({
+        organizationId: ORGANIZATION_ID,
+        retentionDays: expected.retentionDays,
+      });
+
+      expect(store.rows.get("traces")).toBe(expected.kept);
+      expect(store.rows.get("scenarios")).toBe(expected.forever);
+      expect(provisioned).toEqual(
+        retentionCategories.map((category) => ({
+          category,
+          retentionDays: store.rows.get(category),
+        })),
+      );
+    });
+  });
+
+  describe("when an organization that has its own rules pays without a pick", () => {
+    /** @scenario "A payment without a pick keeps every rule the organization already has" */
+    it("keeps 49, 63 and forever as they are", async () => {
+      const store = organizationRules([
+        { category: "traces", retentionDays: 49 },
+        { category: "scenarios", retentionDays: 63 },
+        { category: "experiments", retentionDays: 0 },
+      ]);
+      const service = SeatRetentionPolicyService.create({ rules: store.rules });
+
+      await service.applyActivationRetention({ organizationId: ORGANIZATION_ID });
+
+      expect(Object.fromEntries(store.rows)).toEqual({ traces: 49, scenarios: 63, experiments: 0 });
     });
   });
 });

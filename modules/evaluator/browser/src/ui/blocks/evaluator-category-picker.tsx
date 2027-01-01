@@ -49,13 +49,13 @@ const evaluatorCategories: readonly {
     id: "quality",
     icon: Star,
     title: "Quality Aspects",
-    description: "Check language, structure, and formatting",
+    description: "Check summaries and formatting",
   },
   {
     id: "safety",
     icon: Shield,
     title: "Safety",
-    description: "Check for PII, prompt injection, and harmful content",
+    description: "Check for PII, secrets, and competitor mentions",
   },
 ];
 

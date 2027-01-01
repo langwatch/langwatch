@@ -89,7 +89,9 @@ export const experimentRunProgressStateSchema = z.object({
   /** Of `progress`, the cells that failed. */
   failed: z.number().int().nonnegative(),
   persistResults: z.boolean(),
-  /** Each cell's result frames, kept only for a run that writes its cells back to the board. */
+  /** True for a run a page watches, which reads its results back after a lost connection. */
+  watched: z.boolean().optional(),
+  /** Each cell's result frames, kept for a run a page watches or one that writes the board. */
   resultFrames: z.record(z.string(), experimentRunFrameSchema),
   /** False for a run started before runs carried a plan: folded, never stored. */
   planned: z.boolean(),

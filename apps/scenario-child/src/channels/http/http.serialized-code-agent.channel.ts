@@ -5,6 +5,7 @@
 
 import { randomBytes } from "crypto";
 
+import { markForeignText } from "@langwatch/observability";
 import { injectTraceContextHeaders } from "@langwatch/observability/tracing";
 import type { AgentInput } from "@langwatch/scenario";
 import { AgentRole } from "@langwatch/scenario";
@@ -454,13 +455,14 @@ export class HttpSerializedCodeAgentChannel extends SerializedAgentChannel {
               rawBody,
             });
             span.setAttribute("error.kind", "http" satisfies AdapterErrorKind);
-            throw new SerializedCodeAgentAdapterError(message, {
+            const refusal = new SerializedCodeAgentAdapterError(message, {
               kind: "http",
               source,
               endpoint,
               httpStatus: response.status,
               rawDetail,
             });
+            throw markForeignText(refusal);
           }
 
           const result = this.parseExecutionResult({

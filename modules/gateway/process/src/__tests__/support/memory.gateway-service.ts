@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -10,6 +11,7 @@ import type { MemoryGatewayStore } from "../../repositories/memory/memory.gatewa
 import { GatewayCacheRuleService } from "../../services/gateway-cache-rule.service.ts";
 import { GatewayGuardrailService } from "../../services/gateway-guardrail.service.ts";
 import { GatewayService, type GatewayBudgetOrganizations } from "../../services/gateway.service.ts";
+import { guardrailEvaluatorsWith } from "./guardrail-evaluators.fixture.ts";
 
 /**
  * Gateway's budget service over the memory registry, composed as gateway.app.ts composes it.
@@ -32,10 +34,15 @@ export function memoryGatewayService({
     cacheRules: GatewayCacheRuleService.create(repositories.cacheRules),
     guardrails: GatewayGuardrailService.create({
       repository: repositories.guardrails,
+      transactions: repositories.transactions,
       evaluators: createApiFixture<EvaluatorApi>({}),
+      guardrailEvaluators: guardrailEvaluatorsWith(),
       monitors: createApiFixture<MonitorApi>({}),
+      privacy: createApiFixture<DataPrivacyApi>({}),
       projects,
       audit: repositories.audit,
+      virtualKeys: repositories.virtualKeys,
+      changes: repositories.changeEvents,
     }),
   });
   return { service, repositories };

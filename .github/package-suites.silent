@@ -17,6 +17,7 @@ modules/evaluation/process/src/__tests__/provider-matrix/provider-matrix-media.i
 modules/evaluation/process/src/__tests__/provider-matrix/provider-matrix-refusals.integration.test.ts  # calls real model providers
 modules/instant-eval-judge/process/src/__tests__/decision-model-census-replay.integration.test.ts  # calls real model providers
 modules/instant-eval-judge/process/src/__tests__/decision-model-provider-matrix.integration.test.ts  # calls real model providers
+modules/analytics/process/src/tasks/__tests__/lwql-managed-postgres-replicas.integration.test.ts  # needs a ClickHouse server of several replicas, the job has one
 modules/analytics/process/src/tasks/__tests__/lwql-provision-pushed-replicas.integration.test.ts  # needs a ClickHouse server of two replicas, the job has one
 modules/insight/process/src/app/__tests__/insight-daily-run.live.integration.test.ts  # needs a running stack and a real Langy model
 modules/staff-access/process/src/app/__tests__/staff-access-trace-parity.integration.test.ts  # needs a real Tempo beside the fake of it

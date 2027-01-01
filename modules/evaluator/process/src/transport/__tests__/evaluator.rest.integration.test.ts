@@ -14,6 +14,7 @@ import {
 import type { RestResolvedProjectCredential } from "@langwatch/authorization";
 import {
   AVAILABLE_EVALUATORS,
+  LANGUAGE_DETECTION,
   QUERY_EVALUATOR_TYPE,
   type Evaluator,
   type EvaluatorApi,
@@ -363,6 +364,23 @@ describe("the evaluators REST family", () => {
       expect(reason?.meta.received).toBe("ragas/answer_relevancy");
     });
 
+    /** @scenario "A retired evaluator cannot be saved as a new one" */
+    it("names the template to use for a retired type", async () => {
+      const { hono, mocks } = buildApi();
+
+      const response = await post(hono, {
+        name: "French only",
+        config: { evaluatorType: LANGUAGE_DETECTION },
+      });
+
+      expect(response.status).toBe(422);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "validation_error",
+        meta: { reasons: [{ message: expect.stringContaining("Replies in the right language") }] },
+      });
+      expect(mocks.createWithResolvedDefaults).not.toHaveBeenCalled();
+    });
+
     /** @scenario The rejection lists every type that would have been accepted */
     it("names the current ragas slug that replaces the stale one", async () => {
       const { hono } = buildApi();
@@ -697,6 +715,20 @@ describe("the evaluators REST family", () => {
 
       expect(saved.decisionAsks).toEqual(judge.decisionAsks);
       expect(none.decisionAsks).toBeNull();
+    });
+
+    /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+    it("answers a stored 0 to 100 question as it is saved", async () => {
+      const range = { min: 0, max: 100 };
+      const questions = [{ id: "effort", kind: "score", instructions: "How much effort?", range }];
+      const engine = { kind: "decision", resultType: "pass_fail", questions };
+      const row = { ...enriched, engine } as typeof enriched;
+      const { hono } = buildApi({ findByIdOrSlugWithFields: vi.fn(async () => row) });
+
+      const response = await request(hono, "/api/evaluators/evaluator_1");
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ decisionAsks: { questions } });
     });
   });
 

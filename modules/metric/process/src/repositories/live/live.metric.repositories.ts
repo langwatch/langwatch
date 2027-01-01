@@ -3,6 +3,7 @@ import { METRIC_DEFAULT_RETENTION_DAYS } from "@langwatch/metric-contract";
 
 import { ClickHouseMetricCumulativeIncreaseRepository } from "../clickhouse/clickhouse.metric-cumulative-increase.repository.ts";
 import { ClickHouseMetricDataPointAppendRepository } from "../clickhouse/clickhouse.metric-data-point-append.repository.ts";
+import { ClickHouseStoredMetricContentRepository } from "../clickhouse/clickhouse.stored-metric-content.repository.ts";
 import type { MetricRepositories } from "../metric.repositories.ts";
 
 /** The live tier: data points in the process's one routed ClickHouse client. */
@@ -18,6 +19,7 @@ export class LiveMetricRepositories {
         defaultRetentionDays: METRIC_DEFAULT_RETENTION_DAYS,
       }),
       cumulativeIncreases: ClickHouseMetricCumulativeIncreaseRepository.create(clickhouse),
+      storedContent: ClickHouseStoredMetricContentRepository.create(clickhouse),
     };
   }
 }

@@ -92,4 +92,4 @@ Feature: Plan-gated data-retention menu
     Given an organization whose org-level traces retention is set to five years
     When a seat/subscription billing event without a retention pick is processed for that organization
     Then the five-year traces policy is left unchanged
-    And only retention categories that had no policy are provisioned to the default
+    And only retention categories that had no policy are set to what the plan includes

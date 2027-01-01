@@ -19,19 +19,18 @@ function setup({ mask }: { mask: (text: string) => string | null }) {
   });
   const policy = PiiRedactionPolicyService.create({
     transport,
-    isLangevalsConfigured: async () => true,
     isProduction: false,
     nativePolicyEnforced: true,
     piiRedactionMaxAttributeLength: 400_000,
     dataPrivacy: createApiFixture<Pick<DataPrivacyApi, "getResolvedForProject">>(),
   });
   const clear = async (text: string) => {
-    const [cleared] = await policy.clearBatch([{ text, isNameExempt: false }], {
+    const { texts } = await policy.clearBatch([{ text, isNameExempt: false }], {
       piiRedactionLevel: "STRICT",
       effectivePiiLevel: "strict",
       mainMethod: "presidio",
     });
-    return cleared;
+    return texts[0];
   };
   return { clear, received };
 }

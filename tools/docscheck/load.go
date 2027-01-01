@@ -73,12 +73,19 @@ func Load(root, docsDir, chartPath string) (docsscan.Inputs, error) {
 		)
 	}
 
-	pages, refs, err := walkContent(docsRoot, docsDir)
+	content, err := walkContent(docsRoot, docsDir)
 	if err != nil {
 		return in, err
 	}
-	in.ContentPages = pages
-	in.VersionRefs = refs
+	in.ContentPages = content.slugs
+	in.VersionRefs = content.refs
+	in.DocumentedCommands = content.commands
+	in.DocumentedTools = content.tools
+	in.PageAnchors = content.anchors
+	in.SiteAssets, err = findAssets(docsRoot)
+	if err != nil {
+		return in, fmt.Errorf("walk %s: %w", docsDir, err)
+	}
 
 	chart, err := os.ReadFile(filepath.Join(root, chartPath))
 	if err != nil {
@@ -139,33 +146,52 @@ type contentPage struct {
 	rel string
 }
 
-// walkContent returns every servable page as a slug, plus every release version
-// written into those pages.
+// content is what the rules read from the pages: their slugs, the release
+// versions they name, and the commands and tool names they tell people to use.
+type content struct {
+	slugs    []string
+	refs     []docsscan.VersionRef
+	commands []docsscan.Mention
+	tools    []docsscan.Mention
+	// anchors is each page's heading anchors, by slug.
+	anchors map[string][]string
+}
+
+// walkContent reads every servable page.
 //
 // The walk collects paths and the reading happens afterwards rather than in the
 // callback: a filesystem operation on a path handed to a WalkDir callback is
 // open to symlink TOCTOU (gosec G122), and separating the two also keeps each
 // half simple enough to follow.
-func walkContent(docsRoot, docsDir string) ([]string, []docsscan.VersionRef, error) {
+func walkContent(docsRoot, docsDir string) (content, error) {
+	var out content
 	found, err := findContentPages(docsRoot)
 	if err != nil {
-		return nil, nil, fmt.Errorf("walk %s: %w", docsDir, err)
+		return out, fmt.Errorf("walk %s: %w", docsDir, err)
 	}
 
-	slugs := make([]string, 0, len(found))
-	var refs []docsscan.VersionRef
+	docs, err := os.OpenRoot(docsRoot)
+	if err != nil {
+		return out, fmt.Errorf("open %s: %w", docsDir, err)
+	}
+	defer func() { _ = docs.Close() }()
+
+	out.slugs = make([]string, 0, len(found))
+	out.anchors = make(map[string][]string, len(found))
 	for _, page := range found {
-		slugs = append(slugs, page.slug)
+		out.slugs = append(out.slugs, page.slug)
 		contents, err := os.ReadFile(page.path)
 		if err != nil {
-			return nil, nil, fmt.Errorf("read %s: %w", page.rel, err)
+			return out, fmt.Errorf("read %s: %w", page.rel, err)
 		}
-		refs = append(refs, docsscan.FindVersionRefs(
-			filepath.ToSlash(filepath.Join(docsDir, page.rel)),
-			string(contents),
-		)...)
+		file := filepath.ToSlash(filepath.Join(docsDir, page.rel))
+		out.refs = append(out.refs, docsscan.FindVersionRefs(file, string(contents))...)
+		commands, tools := docsscan.FindMentions(file, string(contents))
+		out.commands = append(out.commands, commands...)
+		out.tools = append(out.tools, tools...)
+		out.anchors[page.slug] = docsscan.HeadingAnchors(withSnippets(docs, string(contents)))
 	}
-	return slugs, refs, nil
+	return out, nil
 }
 
 func findContentPages(docsRoot string) ([]contentPage, error) {
@@ -212,4 +238,50 @@ func isContentFile(entry fs.DirEntry) bool {
 	}
 	// A README is repository documentation, not a published page.
 	return !strings.EqualFold(entry.Name(), "README"+extension)
+}
+
+// snippetImport is a page importing a snippet it renders as a component.
+var snippetImport = regexp.MustCompile(`(?m)^import\s+(\w+)\s+from\s+["'](/snippets/[^"']+\.mdx?)["'];?`)
+
+// withSnippets puts each imported snippet where the page renders it, so the
+// snippet's headings count as the page's, as they do on the site. The read
+// goes through an os.Root, so a path in a page cannot leave docs/.
+func withSnippets(docs *os.Root, page string) string {
+	for _, match := range snippetImport.FindAllStringSubmatch(page, -1) {
+		raw, err := docs.ReadFile(strings.TrimPrefix(match[2], "/"))
+		if err != nil {
+			continue
+		}
+		use := regexp.MustCompile(`<` + match[1] + `\s*/>`)
+		page = use.ReplaceAllLiteralString(page, string(raw))
+	}
+	return page
+}
+
+// findAssets lists the files the docs build publishes as they are: every
+// file under docs/ that is not a page, outside tooling and dot folders.
+func findAssets(docsRoot string) ([]string, error) {
+	var assets []string
+	err := filepath.WalkDir(docsRoot, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return assetDir(path == docsRoot, entry.Name())
+		}
+		if slices.Contains(pageExtensions, filepath.Ext(entry.Name())) {
+			return nil
+		}
+		rel, err := filepath.Rel(docsRoot, path)
+		assets = append(assets, filepath.ToSlash(rel))
+		return err
+	})
+	return assets, err
+}
+
+func assetDir(isRoot bool, name string) error {
+	if !isRoot && (name == "node_modules" || name == "scripts" || strings.HasPrefix(name, ".")) {
+		return fs.SkipDir
+	}
+	return nil
 }

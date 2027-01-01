@@ -16,7 +16,9 @@ import {
   type EventLogPageCursor,
   eventLogPageCursorAfter,
 } from "../stores/event-log-page-order.ts";
+import { eventEraseScope, isErasedBy } from "../stores/eventEraseScope.ts";
 import { compareOrdinal } from "../utils/compareOrdinal.ts";
+import { LoopTurns } from "../utils/loopTurns.ts";
 import {
   type AppliedArrival,
   appliedTokenOf,
@@ -25,7 +27,12 @@ import {
 } from "./appliedToken.ts";
 import { mergeAppliedEventIds } from "./foldCache/foldCacheEntry.ts";
 import type { FoldProjectionDefinition } from "./foldProjection.types.ts";
-import { type ProjectionStoreContext, readWindowAround } from "./projectionStoreContext.ts";
+import {
+  type ErasedStateContext,
+  type FoldCacheRead,
+  type ProjectionStoreContext,
+  readWindowAround,
+} from "./projectionStoreContext.ts";
 import { projectionConsumes } from "./sealedProjection.ts";
 
 const logger = createLogger("langwatch:event-sourcing:fold-executor");
@@ -78,6 +85,14 @@ function compareFoldEvents<State, E extends Event>(
   // earlier one.
   if (a.occurredAt !== b.occurredAt) return a.occurredAt - b.occurredAt;
   return compareArrival(a, b);
+}
+
+/** The context a state is stored with, naming what the fold cache answered when it was loaded. */
+function withFoldCacheRead(
+  context: ProjectionStoreContext,
+  foldCacheRead: FoldCacheRead | undefined,
+): ProjectionStoreContext {
+  return foldCacheRead === undefined ? context : { ...context, foldCacheRead };
 }
 
 /**
@@ -214,7 +229,26 @@ function appliedTokensOf(event: Event): string[] {
   return token === event.id ? [event.id] : [event.id, token];
 }
 
-function applyUnseenEvents<State, E extends Event>({
+/** The state with every event folded in, in the order given. */
+async function applyEvents<State, E extends Event>({
+  projection,
+  events,
+  state,
+}: {
+  projection: FoldProjectionDefinition<State, E>;
+  events: readonly E[];
+  state: State;
+}): Promise<State> {
+  const turns = LoopTurns.start();
+  let next = state;
+  for (const event of events) {
+    await turns.whenDue();
+    next = projection.apply(next, event);
+  }
+  return next;
+}
+
+async function applyUnseenEvents<State, E extends Event>({
   projection,
   events,
   seen,
@@ -224,10 +258,12 @@ function applyUnseenEvents<State, E extends Event>({
   events: readonly Event[];
   seen: Set<string>;
   state: State;
-}): { state: State; appliedCount: number } {
+}): Promise<{ state: State; appliedCount: number }> {
+  const turns = LoopTurns.start();
   let next = state;
   let appliedCount = 0;
   for (const event of events) {
+    await turns.whenDue();
     const dedupKey = appliedTokenOf(event);
     if (seen.has(dedupKey)) continue;
     seen.add(dedupKey);
@@ -268,7 +304,7 @@ function foldIntoRebuildPass<State, E extends Event>({
 }
 
 /** Accounts one page against the pass's fences and folds its unseen consumed events. */
-function foldRebuildPage<State, E extends Event>({
+async function foldRebuildPage<State, E extends Event>({
   projection,
   consumes,
   pass,
@@ -278,8 +314,10 @@ function foldRebuildPage<State, E extends Event>({
   consumes: (event: E) => boolean;
   pass: RebuildPass<State>;
   page: readonly Event[];
-}): void {
+}): Promise<void> {
+  const turns = LoopTurns.start();
   for (const event of page) {
+    await turns.whenDue();
     for (const token of appliedTokensOf(event)) pass.unaccounted.delete(token);
     pass.maxOccurredAt = Math.max(pass.maxOccurredAt, event.occurredAt ?? 0);
     const token = appliedTokenOf(event);
@@ -290,7 +328,7 @@ function foldRebuildPage<State, E extends Event>({
 }
 
 /** Closes a paged rebuild pass: the missed events and fences, as `rebuildBatch` decides them. */
-function finishRebuildPass<State, E extends Event>({
+async function finishRebuildPass<State, E extends Event>({
   projection,
   consumes,
   pass,
@@ -304,12 +342,14 @@ function finishRebuildPass<State, E extends Event>({
   missed: readonly E[];
   vouching: readonly E[];
   stateFrontierOccurredAtMs: number;
-}): RebuildPass<State> & { hasGap: boolean } {
+}): Promise<RebuildPass<State> & { hasGap: boolean }> {
+  const turns = LoopTurns.start();
   for (const event of vouching) {
     for (const token of appliedTokensOf(event)) pass.unaccounted.delete(token);
     pass.maxOccurredAt = Math.max(pass.maxOccurredAt, event.occurredAt ?? 0);
   }
   for (const event of foldedCopies(projection, missed.toSorted(compareArrival))) {
+    await turns.whenDue();
     const alreadyRead = pass.seen.has(appliedTokenOf(event));
     if (!alreadyRead && consumes(event)) foldIntoRebuildPass({ projection, pass, event });
   }
@@ -381,6 +421,7 @@ export class FoldProjectionExecutor {
     state: State | null;
     appliedEventIds: string[];
     miss?: "absent" | "undecodable";
+    cacheRead?: FoldCacheRead;
   }> {
     const projectionName = projection.name;
     const store = projection.store;
@@ -390,6 +431,7 @@ export class FoldProjectionExecutor {
       state: State | null;
       appliedEventIds: string[];
       miss?: "absent" | "undecodable";
+      cacheRead?: FoldCacheRead;
     }> => {
       if (store.getWithApplied) {
         return store.getWithApplied(key, readContext);
@@ -458,7 +500,10 @@ export class FoldProjectionExecutor {
         "Fold state found outside the declared read window — the window missed a live aggregate; widen readWindow.widthMs if this recurs",
       );
     }
-    return unwindowed;
+    // The wider read passes the cache by, so what the first one learned of it is carried on.
+    return windowed.cacheRead === undefined
+      ? unwindowed
+      : { ...unwindowed, cacheRead: windowed.cacheRead };
   }
 
   /**
@@ -586,11 +631,13 @@ export class FoldProjectionExecutor {
       state: loaded,
       appliedEventIds,
       miss,
+      cacheRead,
     } = await this.loadWithApplied({
       projection,
       key,
       context: loadContext,
     });
+    const storeContext = withFoldCacheRead(context, cacheRead);
     if (loaded === null) this.assertUndecodableIsRecoverable(projection, miss);
 
     // A trusted absent miss folds from init() without replaying event_log: the store
@@ -605,7 +652,7 @@ export class FoldProjectionExecutor {
     const missResult = await this.handleAbsentMiss({
       projection,
       event,
-      context,
+      context: storeContext,
       loaded,
       miss,
       absentTrusted,
@@ -646,7 +693,7 @@ export class FoldProjectionExecutor {
     await projection.store.store(
       state,
       withAppliedEventIds(
-        context,
+        storeContext,
         this.appliedIdsForCommit({
           context,
           loadedAppliedIds: appliedEventIds,
@@ -951,15 +998,17 @@ export class FoldProjectionExecutor {
       state: loaded,
       appliedEventIds,
       miss,
+      cacheRead,
     } = await this.loadWithApplied({
       projection,
       key,
       context: loadContext,
     });
+    const storeContext = withFoldCacheRead(context, cacheRead);
     const refoldedOnMiss = await this.refoldBatchAfterMiss({
       projection,
       ordered,
-      context,
+      context: storeContext,
       loaded,
       miss,
       appliedEventIds,
@@ -1025,7 +1074,7 @@ export class FoldProjectionExecutor {
     await projection.store.store(
       state,
       withAppliedEventIds(
-        context,
+        storeContext,
         this.appliedIdsForCommit({
           context,
           loadedAppliedIds: appliedEventIds,
@@ -1048,7 +1097,7 @@ export class FoldProjectionExecutor {
    */
   async refoldRemaining<State, E extends Event>(
     projection: FoldProjectionDefinition<State, E>,
-    context: ProjectionStoreContext,
+    context: ErasedStateContext,
   ): Promise<{ refolded: number }> {
     if (!projection.eventLoader) {
       throw new ConfigurationError(
@@ -1061,12 +1110,22 @@ export class FoldProjectionExecutor {
       projectionName: projection.name,
       reason: "erasure",
     });
+    // The replica that answers may still have the erased events in its parts, and may not know of
+    // their delete yet: it is asked to apply the deletes it knows, and the rest is left out here.
     const history = await projection.eventLoader({
       tenantId: String(context.tenantId),
       aggregateId: context.aggregateId,
+      shouldApplyDeletes: true,
     });
     const consumes = projectionConsumes<E, Event>(projection);
-    const events = foldedCopies(projection, history.filter(consumes)).toSorted((a, b) =>
+    const erased = (context.erased ?? []).map(eventEraseScope);
+    const left = history
+      .filter(consumes)
+      .filter(
+        ({ id, data }) =>
+          !erased.some((scope) => isErasedBy({ scope, eventId: id, payload: data })),
+      );
+    const events = foldedCopies(projection, left).toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
     if (events.length === 0 && !projection.store.delete) {
@@ -1077,8 +1136,7 @@ export class FoldProjectionExecutor {
     }
     await projection.store.delete?.(context.aggregateId, context);
     if (events.length === 0) return { refolded: 0 };
-    let state = projection.init();
-    for (const event of events) state = projection.apply(state, event);
+    const state = await applyEvents({ projection, events, state: projection.init() });
     await projection.store.store(
       state,
       withAppliedEventIds(
@@ -1113,11 +1171,16 @@ export class FoldProjectionExecutor {
   ): Promise<State> {
     const key = context.key ?? context.aggregateId;
     const earliest = missed.reduce((a, b) => (b.occurredAt < a.occurredAt ? b : a));
-    const { state: loaded, appliedEventIds } = await this.loadWithApplied({
+    const {
+      state: loaded,
+      appliedEventIds,
+      cacheRead,
+    } = await this.loadWithApplied({
       projection,
       key,
       context: withReadHints({ context, event: earliest, projection }),
     });
+    const storeContext = withFoldCacheRead(context, cacheRead);
     incrementEsProjectionRebuildTotal({
       projectionKind: "fold",
       projectionName: projection.name,
@@ -1145,7 +1208,7 @@ export class FoldProjectionExecutor {
         missed,
         earliest,
         vouching,
-        context,
+        context: storeContext,
         loadedAppliedIds: appliedEventIds,
         stateFrontierOccurredAtMs: typeof frontier === "number" ? frontier : 0,
       });
@@ -1169,14 +1232,11 @@ export class FoldProjectionExecutor {
     const combined = [...history.filter(consumes), ...unread].toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
-    let state = projection.init();
-    for (const event of combined) {
-      state = projection.apply(state, event);
-    }
+    const state = await applyEvents({ projection, events: combined, state: projection.init() });
     await projection.store.store(
       state,
       withAppliedEventIds(
-        context,
+        storeContext,
         mergeAppliedEventIds({ previous: [], applied: combined.map(appliedTokenOf) }),
       ),
     );
@@ -1282,7 +1342,7 @@ export class FoldProjectionExecutor {
       upToEvent: logHead,
       reader: "streamRebuild",
     })) {
-      foldRebuildPage({ projection, consumes, pass, page });
+      await foldRebuildPage({ projection, consumes, pass, page });
     }
     return finishRebuildPass({
       projection,
@@ -1414,11 +1474,7 @@ export class FoldProjectionExecutor {
       );
     }
 
-    let state = projection.init();
-    for (const e of combined) {
-      state = projection.apply(state, e);
-    }
-    return state;
+    return applyEvents({ projection, events: combined, state: projection.init() });
   }
 
   /**
@@ -1623,11 +1679,7 @@ export class FoldProjectionExecutor {
     const combined = [...(history as E[]), ...missing].toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
-    let state = projection.init();
-    for (const e of combined) {
-      state = projection.apply(state, e);
-    }
-    return state;
+    return applyEvents({ projection, events: combined, state: projection.init() });
   }
 
   /**
@@ -1656,7 +1708,7 @@ export class FoldProjectionExecutor {
       upToEvent,
       reader: "streamRefoldUpToDelivered",
     })) {
-      const applied = applyUnseenEvents({ projection, events: page, seen, state });
+      const applied = await applyUnseenEvents({ projection, events: page, seen, state });
       state = applied.state;
       refoldEventCount += applied.appliedCount;
     }

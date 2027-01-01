@@ -207,7 +207,7 @@ export function draftTestTraceOf({
 export const TIMED_OUT: SingleEvaluationResult = {
   status: "error",
   error_type: "EvaluationTestTimedOut",
-  details: "The test ran out of time while this trace was being judged.",
+  details: "The test ran out of time while this was being judged.",
   traceback: [],
 };
 
@@ -222,7 +222,7 @@ export const TOO_LARGE: SingleEvaluationResult = {
 /** The skip a trace gets when the test's time ran out before its call started. */
 export const OUT_OF_TIME: SingleEvaluationResult = {
   status: "skipped",
-  details: "The test ran out of time before this trace was judged.",
+  details: "The test ran out of time before this was judged.",
 };
 
 /** The answer for a member without `cost:view`: every cost reads null, as on a trace (ADR-245). */

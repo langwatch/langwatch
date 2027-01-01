@@ -93,7 +93,7 @@ describe("JudgePreviewChatService", () => {
 
       const waited = await complete(undefined, verdictRequest({ extraTools: ["wait_for_traces"] }));
       expect(asked).toHaveLength(0);
-      expect(flagChecks).toHaveLength(1);
+      expect(flagChecks).toHaveLength(3);
       expect(waited.choices[0]?.message.tool_calls[0]?.function).toEqual({
         name: "wait_for_traces",
         arguments: "{}",
@@ -173,6 +173,32 @@ describe("JudgePreviewChatService", () => {
     });
   });
 
+  describe("given the judge leaf refuses for a hosted model switch", () => {
+    it.each(["instant_eval_hosted_disabled", "instant_eval_hosted_classifier_only"] as const)(
+      "refuses %s as not available, not to be retried",
+      async (code) => {
+        const { complete } = chat({ answer: { outcome: "refused", code, message: "leaf words" } });
+
+        await expect(complete()).rejects.toMatchObject({
+          code: "judge_preview_not_available",
+          httpStatus: 403,
+        });
+      },
+    );
+
+    it("answers unavailable, to be retried, while a switch cannot be read", async () => {
+      const { complete } = chat({
+        answer: {
+          outcome: "refused",
+          code: "instant_eval_hosted_unreadable",
+          message: "leaf words",
+        },
+      });
+
+      await expect(complete()).rejects.toMatchObject({ code: "judge_preview_unavailable" });
+    });
+  });
+
   describe("given the judge preview flag is off for the organization", () => {
     /** @scenario "The endpoint refuses where the judge preview flag is off" */
     it("throws not available and never asks the judge leaf", async () => {
@@ -229,7 +255,7 @@ describe("JudgePreviewChatService", () => {
       await expect(complete(undefined, notAJudgeCall)).rejects.toBeInstanceOf(
         JudgePreviewRequestInvalidError,
       );
-      expect(flagChecks).toHaveLength(1);
+      expect(flagChecks).toHaveLength(3);
       expect(asked).toHaveLength(0);
     });
 

@@ -232,6 +232,17 @@ export interface AbortExperimentRunRequestSchema extends Named<
 export const abortExperimentRunRequestSchema: AbortExperimentRunRequestSchema =
   abortExperimentRunRequestSchemaDefinition;
 
+/** `/api/experiments/execute/follow`'s body: the run whose stream the page lost. */
+const followExperimentRunRequestSchemaDefinition = z.object({
+  projectId: z.string().min(1),
+  runId: z.string().min(1),
+});
+export interface FollowExperimentRunRequestSchema extends Named<
+  typeof followExperimentRunRequestSchemaDefinition
+> {}
+export const followExperimentRunRequestSchema: FollowExperimentRunRequestSchema =
+  followExperimentRunRequestSchemaDefinition;
+
 const abortExperimentRunResponseSchemaDefinition = z.object({
   success: z.literal(true),
   runId: z.string(),

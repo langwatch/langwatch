@@ -24,7 +24,7 @@ function render() {
         isBusy: false,
         holdsFirstMessage: false,
         latestAssistantMessageId: void 0,
-        lastSentTextRef: { current: null },
+        lastSentRef: { current: null },
         resetRecovery: vi.fn(),
         sendMessage,
         restoreDraftOnFailure: vi.fn(),

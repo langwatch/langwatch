@@ -9,6 +9,7 @@ import type {
   InstantEvalJudgeCostCeiling,
   InstantEvalJudgeRouteRequest,
   InstantEvalJudgement,
+  InstantEvalLateSpend,
   InstantEvalPricing,
   InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
@@ -20,6 +21,8 @@ export interface InstantEvalClassifyRequest {
    * draws on.
    */
   readonly projectId: string;
+  /** The caller's organization, where `projectId` names a rate share and no project. */
+  readonly organizationId?: string;
   /**
    * The text to judge, as long as the caller has it. Deliberately not pre-cut:
    * only the judge knows what its own questions cost, so it cuts to its budget
@@ -32,6 +35,10 @@ export interface InstantEvalClassifyRequest {
   readonly route?: InstantEvalJudgeRouteRequest;
   /** That query's spend cap, shared by its every request (ADR-190 decision 13). */
   readonly costCeiling?: InstantEvalJudgeCostCeiling;
+  /** Told what a routed send cost when its usage came only after the request gave it up. */
+  readonly onLateSpend?: (spend: InstantEvalLateSpend) => void;
+  /** Told when the hosted classifier answered and its usage was lost, also when the call throws. */
+  readonly onUsageUnread?: () => void;
 }
 
 export interface InstantEvalJudgeChannel {

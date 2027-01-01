@@ -381,4 +381,10 @@ Feature: The new image's worker runs its blocking upgrade while the api serves, 
     When the kubelet requests the liveness path
     Then it answers 200
 
+  @unit
+  Scenario: Liveness still answers after clients reset upgrades while the console is shown
+    Given the first install failed and shows the console
+    When clients upgrade and reset their connections
+    Then the liveness path still answers 200
+
   # The background part (Ops > Upgrades): modules/ops/specs/upgrades.feature.

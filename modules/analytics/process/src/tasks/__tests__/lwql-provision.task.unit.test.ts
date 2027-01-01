@@ -259,6 +259,7 @@ function clickHouseThat({
   namingRemovals = [],
   fillMark = "absent",
   namingCopy = [],
+  opensEveryPartition = false,
 }: {
   failing?: RegExp;
   failingProbe?: keyof typeof PROBES;
@@ -278,6 +279,8 @@ function clickHouseThat({
   fillMark?: FillMark;
   /** The present views whose stored body names a filled copy. */
   namingCopy?: readonly string[];
+  /** A server from 26.3 on, whose FINAL reads open every partition by default. */
+  opensEveryPartition?: boolean;
 } = {}) {
   const ran: string[] = [];
   const probed: Record<string, unknown>[] = [];
@@ -318,6 +321,9 @@ function clickHouseThat({
           rows: async (sql, params) => {
             const answered = filledCopy.answer(sql, params) ?? removals.answer(sql, params);
             if (answered) return answered;
+            if (opensEveryPartition && sql.includes("defer_partition_pruning_after_final")) {
+              return [{ value: "1" }];
+            }
             if (sql.includes("system.named_collections")) {
               return (collections ?? []).map((name) => ({ name }));
             }
@@ -986,6 +992,26 @@ function describeEngineTableRebuild() {
     });
   });
 }
+
+describe("given a shared server whose FINAL reads open every partition", () => {
+  /** @scenario "The reader's profile keeps FINAL reads inside their time bound" */
+  it("adds the setting after the profile in sql mode, and nothing in rendered mode", async () => {
+    const converged = async (mode: "rendered" | "sql") => {
+      const clickHouse = clickHouseThat({ mode, opensEveryPartition: true });
+      await convergeLwqlAccessModel({
+        database: postgresThat({ refuses: false }).database,
+        plan: clickHouse.plan,
+        failOnError: true,
+      });
+      return clickHouse.ran.filter((statement) => statement.includes("SETTINGS PROFILE"));
+    };
+
+    expect((await converged("sql")).at(-1)).toBe(
+      `ALTER SETTINGS PROFILE ${NAMES.settingsProfile} ADD SETTINGS defer_partition_pruning_after_final = 0 CONST`,
+    );
+    expect((await converged("rendered")).filter((s) => s.startsWith("ALTER"))).toEqual([]);
+  });
+});
 
 describe("convergeLwqlAccessModel", () => {
   describe("when PostgreSQL refuses the reader role, as a managed server without CREATEROLE does", () => {

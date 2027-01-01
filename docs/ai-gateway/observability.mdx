@@ -47,6 +47,7 @@ The table lists every attribute the gateway sets. An attribute whose value the g
 | `langwatch.labels`                            | The virtual key's tags. Trace Explorer filters on them as **Label**                                                                                                |
 | `langwatch.end_user_id`                       | End-user id from `X-LangWatch-End-User-Id`, its LiteLLM alias, or the `user` body field                                                                            |
 | `langwatch.reserved.request_metadata`         | The `X-LangWatch-Metadata` JSON object, echoed back verbatim                                                                                                       |
+| `langwatch.guardrail.not_applied`             | Why the key's guardrails did not run, for example `realtime_session` on a voice session. Same value as `X-LangWatch-Guardrails-Not-Applied`                        |
 | `http.response.status_code`                   | Upstream status, set when the provider answered 400 or above                                                                                                       |
 | `error.type`                                  | Error class on a failed request: `rate_limited`, `provider_timeout`, `provider_error`, `not_found`, `bad_request`, or the gateway error code that refused the call |
 
@@ -68,11 +69,14 @@ The table lists every attribute the gateway sets. An attribute whose value the g
 | `X-LangWatch-Fallback-Count`              | Number of failed attempts before the one that served the request                                                                              | One or more attempts failed                                                       |
 | `X-LangWatch-Cache-Mode`                  | `respect`, `force`, `disable` or `auto`                                                                                                       | Cache control resolved a mode                                                     |
 | `X-LangWatch-Budget-Warning`              | Comma-separated `<scope>:<percent>` entries, for example `project:95`. A provider-filtered budget reads `<scope>/<modelProviderId>:<percent>` | A budget crossed its warning threshold                                            |
+| `X-LangWatch-Usage-Warning`               | `realtime_unreported_sessions:<count>`, the voice sessions of this key with no usage reported, open or closed, the new one included            | A session mint, when the key has a blocking budget and 20 or more such sessions   |
 | `X-LangWatch-Params-Dropped`              | Comma-separated parameter names the parameter policy removed                                                                                  | A translated request dropped parameters                                           |
 | `X-LangWatch-Guardrails-Not-Applied`      | Reason the key's guardrails did not run, for example `realtime_session`                                                                       | Guardrails were skipped                                                           |
 | `X-LangWatch-Session-Id`                  | LangWatch id of the voice session a mint opened                                                                                               | Realtime session mints                                                            |
 | `X-LangWatch-Provider`                    | Provider that returned the error                                                                                                              | The gateway forwards a provider error                                             |
 | `X-Langwatch-Models-Discovery-Incomplete` | Providers that contributed no models, with the reason                                                                                         | `GET /v1/models` returned a partial list                                          |
+
+The count in `X-LangWatch-Usage-Warning` covers the current period of the key's blocking budget, 31 days at most. With a budget per end user, it covers that end user's sessions. See [Voice sessions with no usage report](/ai-gateway/budgets#voice-sessions-with-no-usage-report).
 
 ## Debugging a single request
 
@@ -171,7 +175,7 @@ sum by (code) (rate(gateway_client_rejects_total{vk_id="<vk-id>"}[15m]))
 | `gateway_realtime_session_limit_blocks_total` | counter | none                | Mints refused because a key already held its maximum open sessions. A rise means the cap is too low for the key's traffic, or its sessions stay open. The key is in the trace and the log line                         |
 | `gateway_realtime_registry_errors_total`      | counter | `operation`         | Failed calls to the voice-session record, by `reserve`, `correlate`, `release` or `usage`. A `reserve` failure refuses the mint; a `correlate` failure costs the session its exact join to the vendor's report         |
 | `gateway_voice_sessions_supervised`           | gauge   | `kind`              | Brokered voice calls this pod meters from its own server-side socket, by `live` or `realtime`. Media does not pass through the pod |
-| `gateway_voice_sessions_ended_total`          | counter | `kind`, `reason`    | Supervised calls that ended. `reason` is `vendor_closed`, `budget_exceeded`, `key_revoked`, `sideband_lost`, `drain` or `session_closed`. Every reason but `vendor_closed` is the gateway ending the call |
+| `gateway_voice_sessions_ended_total`          | counter | `kind`, `reason`    | Supervised calls that ended. `reason` is `vendor_closed`, `budget_exceeded`, `key_revoked`, `sideband_lost`, `drain`, `session_closed` or `event_refused`. Every reason but `vendor_closed` is the gateway ending the call |
 | `gateway_voice_usage_reports_total`           | counter | `outcome`           | Usage reports sent for supervised calls. `outcome` is `recorded`, `duplicate`, `closed`, `already_closed`, `error` or `dropped`. `error` is retried; `dropped` is usage lost because one call's retry queue was full |
 
 ### Control plane

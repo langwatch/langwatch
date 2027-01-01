@@ -39,15 +39,23 @@ Topic clustering is moving to an [online evaluation](/evaluations/online-evaluat
 
 A single trace of the last 30 days with a conversation id is enough to pick conversations, and the evaluation's daily runs then read only traces that carry one: traces without a conversation id get no topic from those runs. That choice is made once, when the evaluation is created; traces that gain or lose a conversation id later do not change it.
 
-When the move reaches your project:
+Your project moves when topic clustering gave a topic to at least one of its traces in the last 30 days. When the move reaches your project:
 
 - The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
 - Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
-- The topics of the last 30 days show up as results of the evaluation, written right after it is created. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
+- The topics of the last 30 days show up as results of the evaluation, written in the background after it is created. An installation writes about 1,500 of them a minute, for 5 minutes and then not again for the rest of the hour, so a long history takes days. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
 - Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
 
 Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it.
 
 Traces the evaluation does not label keep their topic and subtopic. Its first window can start shortly before it was created, so a trace from just before the move can get a new topic, and every trace the evaluation labels has no subtopic. On conversations, the topic is shown on the last trace of each conversation.
 
-The daily clustering stops for your project at the same moment. The topic clustering settings page then links to the **Topics** online evaluation instead of offering **Run topic clustering**. If you delete or disable that evaluation, the daily clustering starts again at its next scheduled run. Until the move reaches your project, the daily clustering keeps running as before. On self-hosted, the move waits until the `release_online_evaluations_editor` flag is on.
+The daily clustering stops for your project at the same moment. The topic clustering settings page then links to the **Topics** online evaluation instead of offering **Run topic clustering**. If you delete or disable that evaluation, or turn the `release_online_evaluations_editor` flag off, the daily clustering starts again at its next scheduled run.
+
+Until the move reaches your project, the daily clustering keeps running as before. A project with no topics in the last 30 days gets no **Topics** evaluation from the move. It moves later, once its traces get topics, or you can add **Topics** from the templates yourself.
+
+An earlier version also created a **Topics** evaluation for projects that never used topics. LangWatch removes it when it never gave a result, was not changed, no automation or other online evaluation follows it, and the project's traces show that topics were not in use. It stays when the project has no traces of the last 30 days, or when older traces may have been deleted by its data retention.
+
+LangWatch does not remove it while the `release_online_evaluations_editor` flag is off for the project.
+
+On self-hosted, projects move in the hours after the upgrade, once every process runs the new version. To keep the daily clustering for now, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` before you upgrade.

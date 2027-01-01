@@ -27,7 +27,7 @@ Feature: Evaluator as evaluation target
 
   @unimplemented
   Scenario: Add existing evaluator as target
-    Given evaluator "Sentiment Check" of type "langevals/sentiment" exists
+    Given evaluator "Sentiment Check" of type "langevals/llm_boolean" exists
     When I click "+ Add"
     And I select "Evaluator"
     And I select evaluator "Sentiment Check"
