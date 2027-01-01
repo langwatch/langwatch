@@ -1,6 +1,7 @@
 import type {
   EnabledGuardrailMonitor,
   MonitorBatchSchedule,
+  MonitorPlace,
   Monitor,
   MonitorCreateInput,
   MonitorEnabledGuardrailInput,
@@ -13,11 +14,16 @@ import type {
   MonitorToggleInput,
   MonitorUpdateInput,
   MonitorWithEvaluator,
-  MonitorModelCount,
+  MonitorsOfEvaluatorInput,
+  MonitorModelRunQuery,
+  MonitorPromptConditionsQuery,
   MonitorUsageCount,
   MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
+
+import type { MonitorModelRunRow, MonitorOwnModelRow } from "../rules/monitor-model-count.rules.ts";
+import type { MonitorPromptRow } from "../rules/monitor-prompt-conditions.rules.ts";
 
 /** What a write holds the row to: the upgrade's move sets a query and keeps the revision. */
 export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
@@ -25,9 +31,14 @@ export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
 /** The rows a monitor is stored in, as the feature reads and writes them. */
 export interface MonitorRepository {
   findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
+  findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]>;
+  /** The guardrails that run one evaluator, on or off, read at one moment. */
+  findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]>;
   findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]>;
   /** Enabled per-message batch monitors with a query and a readable schedule, across projects. */
   findBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
+  /** Enabled per-message monitors that run on arriving traces, across projects, by id. */
+  findOnMessagePlaces(input: { afterId?: string; limit: number }): Promise<MonitorPlace[]>;
   findEnabledGuardrails(input: MonitorEnabledGuardrailInput): Promise<EnabledGuardrailMonitor[]>;
   findById(input: { id: string; projectId: string }): Promise<MonitorWithEvaluator | undefined>;
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
@@ -41,7 +52,7 @@ export interface MonitorRepository {
   }): Promise<MonitorStoredQuerySetting[]>;
   /** The monitor already holding this name in the project, if one does. */
   findIdByName(input: { projectId: string; name: string }): Promise<string | undefined>;
-  /** Switches it on or off; switching it on clears a pause the monitor recorded itself. */
+  /** Switches it on or off, or neither; switching it on clears a pause it recorded itself. */
   setEnabled(input: MonitorToggleInput): Promise<void>;
   /**
    * Disables a monitor still enabled at `revision` (its `updatedAt`), recording when and why it
@@ -85,6 +96,8 @@ export interface MonitorRepository {
     }>;
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
+    /** True switches the monitor off at a new revision, so a save that read it on is refused. */
+    switchOff?: true;
   }): Promise<boolean>;
   /** Ends that mark, keeping `updatedAt`; false when the monitor changed or carries another. */
   clearCapped(input: {
@@ -142,6 +155,10 @@ export interface MonitorRepository {
   ): Promise<Monitor>;
   /** The usage report's count; the caller never passes an empty project list. */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
-  /** Monitors that run one of the models from their own settings, not a saved evaluator's. */
-  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
+  /** Monitors whose own settings name one of the models, whether or not those settings run. */
+  findNamingModels(input: { models: readonly string[] }): Promise<MonitorOwnModelRow[]>;
+  /** Enabled evaluations and guardrails naming the models or the evaluators, oldest first. */
+  findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRunRow[]>;
+  /** Monitors with a `{%` in their own settings, enabled or not, by id. */
+  findWithPromptTags(input: MonitorPromptConditionsQuery): Promise<MonitorPromptRow[]>;
 }

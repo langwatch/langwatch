@@ -3,7 +3,7 @@ import { InlineCode } from "@langwatch/design-system/inline-code";
 import { Box, Button, HStack, Text, VStack, Wrap } from "@langwatch/design-system/primitives";
 import { modelProviderIcons } from "@langwatch/design-system/provider-icons";
 import { ProviderScopeChips } from "@langwatch/design-system/provider-scope-chips";
-import { isShutDownModel } from "@langwatch/model-provider-contract";
+import { isPickableCatalogModel } from "@langwatch/model-provider-contract";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
@@ -12,7 +12,7 @@ import type {
   OrgModelProvider,
 } from "../../model/eligible-model-providers.ts";
 
-/** The models a key may be limited to; one its provider shut down stays only while ticked. */
+/** The models a key may be limited to; one no picker offers stays only while ticked. */
 function providerModels(
   provider: OrgModelProvider | undefined,
   modelsAllowed: readonly string[],
@@ -20,7 +20,7 @@ function providerModels(
   if (!provider) return [];
   const registry = (provider.models ?? []).filter((model) => {
     const wireId = `${provider.provider}/${model}`;
-    return !isShutDownModel(wireId) || modelsAllowed.includes(wireId);
+    return isPickableCatalogModel(wireId) || modelsAllowed.includes(wireId);
   });
   const custom = (provider.customModels ?? []).map((m) => m.modelId);
   return [...new Set([...registry, ...custom])];

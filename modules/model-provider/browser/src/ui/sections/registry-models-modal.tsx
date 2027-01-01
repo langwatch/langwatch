@@ -8,7 +8,7 @@ import {
   getPickableProviderModelOptions,
 } from "@langwatch/model-provider-contract";
 import { Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 type RegistryModelsModalProps = {
   open: boolean;
@@ -41,37 +41,17 @@ export function RegistryModelsModal({
 }: RegistryModelsModalProps) {
   const [search, setSearch] = useState("");
 
-  const chatModels = useMemo(
-    () =>
-      providerModels
-        ? optionsFor(providerModels, "chat")
-        : getPickableProviderModelOptions(provider, "chat"),
-    [provider, providerModels],
-  );
-
-  const embeddingModels = useMemo(
-    () =>
-      providerModels
-        ? optionsFor(providerModels, "embedding")
-        : getPickableProviderModelOptions(provider, "embedding"),
-    [provider, providerModels],
-  );
-
-  const filteredChatModels = useMemo(() => {
-    if (!search.trim()) return chatModels;
-    const term = search.toLowerCase();
-    return chatModels.filter(
-      (m) => m.value.toLowerCase().includes(term) || m.label.toLowerCase().includes(term),
-    );
-  }, [chatModels, search]);
-
-  const filteredEmbeddingModels = useMemo(() => {
-    if (!search.trim()) return embeddingModels;
-    const term = search.toLowerCase();
-    return embeddingModels.filter(
-      (m) => m.value.toLowerCase().includes(term) || m.label.toLowerCase().includes(term),
-    );
-  }, [embeddingModels, search]);
+  const chatModels = providerModels
+    ? optionsFor(providerModels, "chat")
+    : getPickableProviderModelOptions(provider, "chat");
+  const embeddingModels = providerModels
+    ? optionsFor(providerModels, "embedding")
+    : getPickableProviderModelOptions(provider, "embedding");
+  const term = search.trim().toLowerCase();
+  const matches = (model: ModelOption) =>
+    !term || model.value.toLowerCase().includes(term) || model.label.toLowerCase().includes(term);
+  const filteredChatModels = chatModels.filter(matches);
+  const filteredEmbeddingModels = embeddingModels.filter(matches);
 
   const handleClose = () => {
     setSearch("");
@@ -100,7 +80,7 @@ export function RegistryModelsModal({
 
         {filteredChatModels.length > 0 && (
           <VStack gap={2} align="stretch">
-            <SmallLabel>Chat Models</SmallLabel>
+            <SmallLabel>Chat models ({filteredChatModels.length})</SmallLabel>
             <Card variant="frame" padding="sm">
               <Box maxHeight="200px" overflowY="auto">
                 {filteredChatModels.map((model) => (
@@ -115,7 +95,7 @@ export function RegistryModelsModal({
 
         {filteredEmbeddingModels.length > 0 && (
           <VStack gap={2} align="stretch">
-            <SmallLabel>Embedding Models</SmallLabel>
+            <SmallLabel>Embedding models ({filteredEmbeddingModels.length})</SmallLabel>
             <Card variant="frame" padding="sm">
               <Box maxHeight="200px" overflowY="auto">
                 {filteredEmbeddingModels.map((model) => (

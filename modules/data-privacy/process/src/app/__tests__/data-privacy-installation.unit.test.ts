@@ -32,6 +32,7 @@ function process(role: "api" | "worker", googleCredentials?: string) {
         nodeEnvironment: undefined,
         isSaas: true,
         langevalsEndpoint: undefined,
+        enablePresidio: undefined,
         piiRedactionModelEndpoint: undefined,
         modelDataResidency: "any" as const,
       },

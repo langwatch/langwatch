@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 import { computeSpanCost } from "../../features/span/rules/trace-span-cost-matching.rules.ts";
 
 // Catalog rates under test (model-catalog.overlay.json): flash v2 $0.05/1k
-// chars, gpt-4o-transcribe $2.50/$10.00 per million tokens, gpt-transcribe
+// chars, gpt-4o-transcribe $6 audio in and $10 out per million tokens, gpt-transcribe
 // $0.0045/min, gpt-realtime $4/$16 text and $32/$64 audio per million tokens.
 // Scribe is synced weekly, so its rate is read rather than pinned.
 const FLASH_PER_CHAR = 4e-5;
 const SCRIBE_PER_SECOND = llmModels.models["elevenlabs/scribe_v1"]!.pricing.inputCostPerSecond!;
-const TRANSCRIBE_AUDIO_IN = 2.5e-6;
+const TRANSCRIBE_AUDIO_IN = 6e-6;
 const TRANSCRIBE_OUT = 1e-5;
 const GPT_TRANSCRIBE_PER_SECOND = 7.5e-5;
 const REALTIME_TEXT_IN = 4e-6;

@@ -2,7 +2,8 @@ Feature: Any evaluation answers as a guardrail
   `POST /api/guardrails/{evaluator}/evaluate` and an evaluate call with `as_guardrail` gate a live
   request on one boolean. While a project has release_online_evaluations_editor on, the guardrail
   answers within its deadline and passes only content its evaluator judged (ADR-282). With the flag
-  off every call answers as before: see evaluate-door-failure-modes.feature.
+  off every call answers as before: see evaluate-door-failure-modes.feature. A check or a judge the
+  server cannot run never passes, whatever the flag says (ADR-292).
 
   Background:
     Given a project with release_online_evaluations_editor on
@@ -38,10 +39,10 @@ Feature: Any evaluation answers as a guardrail
     Then the judge is handed the variable beside the image, and the contexts as they were sent
 
   @unit
-  Scenario: With the flag off a judge outside the app is handed what it always was
+  Scenario: With the flag off a judge still reads the variables its prompt names
     Given a project with release_online_evaluations_editor off
     When a guardrail call sends a variable the judge's prompt names
-    Then langevals is sent the judge's own fields alone
+    Then the judge reads the prompt with the variable filled in
 
   @unit
   Scenario: A judge whose prompt does not name the conversation still reads it
@@ -60,6 +61,13 @@ Feature: Any evaluation answers as a guardrail
   Scenario: A judge or a PII check with nothing to read does not pass
     When a guardrail call sends no content to an LLM judge or to PII detection
     Then it answers passed false with code "evaluator_missing_field"
+
+  @integration
+  Scenario: An evaluator that requires no field does not pass with nothing to read
+    Given a built-in evaluator whose fields are all optional
+    When a guardrail call sends no variables, a misspelled one, blank text or only thread_id
+    Then it answers passed false with code "evaluator_missing_field"
+    And the evaluator is not run
 
   @integration
   Scenario: thread_id fills the conversation from stored traces
@@ -113,15 +121,61 @@ Feature: Any evaluation answers as a guardrail
   Scenario: Tool calls the key may not see stay out of the conversation
     Given a project that hides tool calls from the API key
     And a thread whose stored turn holds the user's question and a tool result
+    When the traces of that thread are read for that key
+    Then the question is in what was read
+    And the tool result is not
+
+  @unit
+  Scenario: A conversation with content the key may not see is not read for a judge
+    Given a project that hides tool calls from the API key
+    And a thread whose stored turn holds the user's question and a tool result
     When its conversation is read for that key
-    Then the question is in the turn
-    And the tool result is in no part of what the evaluator reads
+    Then the answer is that it is hidden, with no part of the thread
+
+  @unit
+  Scenario: A hidden tool step does not refuse an evaluator that reads only the turns
+    Given a project that hides tool calls from the API key
+    And a thread with a tool step, whose questions and answers the key may see
+    When its conversation is read for an evaluator that takes only the turns
+    Then it gets the turns
+    And an evaluator that reads the transcript is answered that it is hidden
+
+  @unit
+  Scenario: A turn stored between the two reads is not taken for hidden content
+    Given a project that hides tool calls from the API key
+    And a thread with no tool call
+    When a new turn is stored while its conversation is read for that key
+    Then it gets the turns
+
+  @unit
+  Scenario: A key that may not see tool calls still reads a thread without any
+    Given a project that hides tool calls from the API key
+    When it reads the conversation of a thread with no tool call
+    Then it gets the turns
+
+  @integration
+  Scenario: A guardrail does not judge a conversation its key cannot read in full
+    Given a thread with content hidden from the API key
+    When a guardrail call sends its thread_id
+    Then it answers passed false with code "evaluator_skipped" and says why
+    And the evaluator is not run
 
   @integration
   Scenario: Reading a stored conversation asks for traces:view
     Given an API key without traces:view
-    When a guardrail call sends thread_id
-    Then it answers 403 and no evaluator runs
+    When a guardrail call sends thread_id to an evaluator that reads the conversation
+    Then it answers passed false with code "permission_denied" and no evaluator runs
+
+  @integration
+  Scenario: A thread_id that is not read asks for no permission
+    Given an API key without traces:view
+    When a call sends thread_id with the flag off, beside its own conversation, or to an evaluator that reads none
+    Then the evaluator runs as it would without thread_id
+
+  @integration
+  Scenario: A thread_id that is not a conversation id does not pass
+    When a guardrail call sends a number or blank text as thread_id
+    Then it answers passed false with code "validation_error"
 
   @integration
   Scenario: A saved evaluator and its label are addressed in the path
@@ -150,6 +204,26 @@ Feature: Any evaluation answers as a guardrail
     Given an evaluator that answers an error, throws, or skips
     When a guardrail call runs it
     Then it answers 200 with passed false, a code and the reason
+
+  @integration
+  Scenario: A guardrail whose evaluator gave no verdict does not pass
+    Given an evaluator that answers no pass, fail, score or label
+    When a guardrail call runs it
+    Then it answers passed false with code "evaluator_no_verdict"
+    And with the flag off it answers passed true as before
+
+  @integration
+  Scenario: A guardrail on a category evaluator without failing categories passes
+    Given an evaluator that answers only a category, a saved sentiment check included
+    And no category is set to fail
+    When a guardrail call runs it
+    Then it answers passed true with the category as its label
+    But with failing categories set it answers passed false for each of those
+
+  @integration
+  Scenario: A guardrail whose evaluator answered only a score passes
+    When a guardrail call runs an evaluator that answers a score and no pass or fail
+    Then it answers passed true with the score
 
   @integration
   Scenario: A guardrail that names no evaluator does not pass
@@ -238,3 +312,17 @@ Feature: Any evaluation answers as a guardrail
     Given a project with release_online_evaluations_editor off
     When a guardrail whose evaluator errors is called
     Then it answers passed true
+
+  @integration
+  Scenario: A code or workflow evaluator guardrail that got no free slot does not pass
+    Given a code or workflow evaluator whose code never started, as too many code runs were in progress
+    When a guardrail call runs it, with release_online_evaluations_editor on or off
+    Then it answers 200 with passed false and says to try again
+
+  # The engine makes a run wait for a free slot for half of this time at most,
+  # so the busy answer comes before the guardrail's own timeout.
+  @integration
+  Scenario: A guardrail names its own time limit to the engine
+    Given a guardrail with a code or workflow evaluator
+    When it is called over the evaluate API or by the gateway
+    Then the evaluator is told what is left of the 28 seconds, or the gateway's own limit

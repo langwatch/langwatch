@@ -24,7 +24,11 @@ import {
 } from "@langwatch/trace-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { automationPeerSubscribers } from "../../__tests__/fixtures/pipeline-test-harness.ts";
+import {
+  automationPeerSubscribers,
+  inertPeerReactions,
+} from "../../__tests__/fixtures/pipeline-test-harness.ts";
+import { settlementTrigger } from "../../__tests__/fixtures/settlement.fixtures.ts";
 import {
   failingResultsPlan,
   fixedQueryFlag,
@@ -42,6 +46,7 @@ import type { AutomationEvaluationTraceSummary } from "../../services/automation
 import { AutomationEvaluationSubscriberService } from "../../services/automation-evaluation-subscriber.service.ts";
 import type { AutomationEvaluationTriggerFilter } from "../../services/automation-evaluation-trigger-filter.service.ts";
 import { recordTriggerMatchDedupeId } from "../automation.pipeline.ts";
+import { handleGraphTriggerActivity } from "../graph-trigger-activity.subscriber.ts";
 
 const logged = await vi.hoisted(async () => {
   const { createTestLogger } = await import("@langwatch/test-harness");
@@ -129,6 +134,22 @@ describe("automation's peer subscribers", () => {
     });
   });
 
+  describe("when the queue asks which lanes are limited", () => {
+    /** @scenario "The jobs an evaluation's result starts in another pipeline are limited" */
+    it("limits its lanes for an evaluation's result, going first, and no other lane", () => {
+      const limited = [...routed().subscribers]
+        .filter(([, subscriber]) => subscriber.options?.limitedSlots)
+        .map(([name, subscriber]) => [name, subscriber.options?.limitedSlots]);
+
+      expect(Object.fromEntries(limited)).toEqual({
+        "automations.evaluationCompletedTriggerMatch": "first",
+        "automations.evaluationReportedTriggerMatch": "first",
+        "automations.evaluationCompletedGraphActivity": "first",
+        "automations.evaluationReportedGraphActivity": "first",
+      });
+    });
+  });
+
   describe("when trace's span event is delivered twice", () => {
     /** @scenario "A trace's span event wakes trace trigger matching, the same on redelivery" */
     it("hands trace matching the same trace, type and instant both times", async () => {
@@ -185,18 +206,20 @@ describe("automation's peer subscribers", () => {
   });
 
   describe.each([
-    { lane: "traceSpanGraphActivity", type: SPAN_RECEIVED_EVENT_TYPE, data: {} },
+    { lane: "traceSpanGraphActivity", type: SPAN_RECEIVED_EVENT_TYPE, data: {}, input: {} },
     {
       lane: "traceOriginGraphActivity",
       type: ORIGIN_RESOLVED_EVENT_TYPE,
       data: { origin: "application", reason: "root" },
+      input: {},
     },
     {
       lane: "evaluationCompletedGraphActivity",
       type: EVALUATION_COMPLETED_EVENT_TYPE,
       data: { evaluationId: "eval-1", status: "processed" },
+      input: { createdAt: NOW },
     },
-  ])("when $type reaches $lane twice", ({ lane, type, data }) => {
+  ])("when $type reaches $lane twice", ({ lane, type, data, input }) => {
     /** @scenario "Project activity wakes the graph-alert sweep, the same on redelivery" */
     it("sweeps the project's graph triggers with the same inputs both times", async () => {
       const calls = await deliverTwice({
@@ -206,9 +229,44 @@ describe("automation's peer subscribers", () => {
 
       const expected = {
         reaction: "graph",
-        input: { event: { occurredAt: NOW }, context: { tenantId: "project-1" } },
+        input: { event: { occurredAt: NOW, ...input }, context: { tenantId: "project-1" } },
       };
       expect(calls).toEqual([expected, expected]);
+    });
+  });
+
+  describe.each([
+    { lane: "evaluationReportedGraphActivity", type: EVALUATION_REPORTED_EVENT_TYPE },
+    { lane: "evaluationCompletedGraphActivity", type: EVALUATION_COMPLETED_EVENT_TYPE },
+  ])("when a batch result dated sixteen hours ago reaches $lane", ({ lane, type }) => {
+    /** @scenario "A batch result checks graph alerts at once, whatever period it is dated in" */
+    it("checks the project's graph alerts", async () => {
+      const checked: string[] = [];
+      const activity = createApiFixture<AutomationGraphActivity>({
+        getActiveGraphTriggersForProject: async () => [settlementTrigger("SEND_EMAIL")],
+        evaluateGraphTrigger: async (input) => {
+          checked.push(input.triggerId);
+          return { ...input, status: "not_breached", value: 0 };
+        },
+      });
+      const subscribers = automationPeerSubscribers({
+        ...inertPeerReactions,
+        handleEvaluationGraphTriggerActivity: (activityEvent, context) =>
+          handleGraphTriggerActivity(activity, activityEvent, context),
+      });
+      const writtenAt = Date.now();
+      const data = { evaluationId: "eval-1", evaluatorId: "e", evaluatorType: "t" };
+      const dated = {
+        ...event({ type, aggregateId: "eval-1", data: { ...data, status: "processed" } }),
+        occurredAt: writtenAt - 16 * 60 * 60 * 1000,
+        createdAt: writtenAt,
+      };
+
+      await subscribers
+        .get(`automations.${lane}`)
+        ?.handle(dated, { tenantId: "project-1", aggregateId: "eval-1" });
+
+      expect(checked).toHaveLength(1);
     });
   });
 

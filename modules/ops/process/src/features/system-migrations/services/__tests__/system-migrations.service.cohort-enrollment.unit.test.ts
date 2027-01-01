@@ -68,6 +68,7 @@ function serviceWith({
     runPass: vi.fn(),
     requestPass: vi.fn(),
     hasTenantAwaitingRedrive: vi.fn(),
+    hasSkippedStepReady: vi.fn(),
     runTargetedPass: vi.fn(),
   });
   return { service, findCohortEligibleOrganizations, createMany, audit };

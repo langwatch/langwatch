@@ -25,6 +25,10 @@ import {
   reasonOf,
   withoutUserInfo,
 } from "../../../rules/checkup-text.rules.ts";
+import {
+  USAGE_REPORT_MISSING_COUNTS,
+  missingCountsOf,
+} from "../../../rules/usage-report-outcome.rules.ts";
 import { CheckupMigrationsService } from "./checkup-migrations.service.ts";
 import { CheckupPaidService } from "./checkup-paid.service.ts";
 
@@ -388,6 +392,16 @@ export class CheckupService {
       usageReport.getEndpoint(),
     ]);
     const host = hostOf(endpoint);
+    const missingCounts = missingCountsOf(identity?.lastReportError);
+    if (missingCounts.length > 0) {
+      return {
+        outcome: "refused",
+        code: USAGE_REPORT_MISSING_COUNTS,
+        detail: `The last report to ${host} went without: ${missingCounts.join(", ").replaceAll("_", " ")}.`,
+        fix: 'Search the worker log for "usage report" to see why.',
+        docsPath: CHECKUP_DOCS.telemetry,
+      };
+    }
     if (identity?.lastReportError) {
       return {
         outcome: "refused",

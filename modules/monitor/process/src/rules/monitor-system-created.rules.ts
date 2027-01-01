@@ -4,6 +4,7 @@
  * @see modules/monitor/specs/monitor-service.feature
  */
 import {
+  MONITOR_MOVED_CONVERSATION_QUERY,
   withoutQueryOnlyPrecondition,
   type Monitor,
   type MonitorSchedule,
@@ -50,6 +51,24 @@ export function repurposesMonitor({
       canonical(withoutQueryOnlyPrecondition(existing.preconditions)) ||
     (write.schedule !== undefined && !sameSchedule(write.schedule, existing.schedule ?? null))
   );
+}
+
+/**
+ * Whether a write leaves a query LangWatch wrote as it is stored, so the save asks no reader's
+ * access for it: the topic evaluation's until a member repurposes it, and the one a conversation
+ * evaluation was moved onto. The same text sent for any other evaluation is the member's own.
+ */
+export function keepsSystemStatement({
+  existing,
+  write,
+}: {
+  existing: Monitor | undefined;
+  write: Repurposing;
+}): boolean {
+  if (!existing?.query) return false;
+  if (existing.systemCreated === true) return !repurposesMonitor({ existing, write });
+  if (existing.query !== MONITOR_MOVED_CONVERSATION_QUERY) return false;
+  return write.query === undefined || write.query === existing.query;
 }
 
 function sameSchedule(left: MonitorSchedule | null, right: MonitorSchedule | null): boolean {

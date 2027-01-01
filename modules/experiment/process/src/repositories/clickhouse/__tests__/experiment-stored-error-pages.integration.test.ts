@@ -45,6 +45,7 @@ function measured() {
       query: (request) =>
         client.query({ ...request, settings: { ...request.settings, log_comment: comment } }),
       command: (request) => client.command(request),
+      mutate: (request) => client.mutate(request),
       insert: (request) => client.insert(request),
     },
   });

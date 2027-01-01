@@ -11,7 +11,7 @@ Share links: creating, resolving and revoking them, and the retention pin an act
 | Classification | core (`modules/catalogue.json`)                                                               |
 | Subjects       | share                                                                                         |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                      |
-| Api token      | `ShareApi` = `moduleApi<ShareApi>()("share")`, `contract/src/share.api.ts:43` (14 operations) |
+| Api token      | `ShareApi` = `moduleApi<ShareApi>()("share")`, `contract/src/share.api.ts:44` (14 operations) |
 | Other token    | `SharePictureApi`, `process/src/transport/share-picture.rest.ts:20`                           |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                    |
 

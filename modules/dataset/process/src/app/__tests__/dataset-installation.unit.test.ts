@@ -6,6 +6,7 @@
  */
 import type { FeatureRestHost, FeatureTrpcHost } from "@langwatch/api";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi, DatasetNotFoundError } from "@langwatch/dataset-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { bootInstalledProcess } from "@langwatch/process";
@@ -41,6 +42,7 @@ function process(
       testPeer({ token: EntitlementApi, instance: createDatasetTestEntitlement() }),
       testPeer({ token: StoredObjectApi, instance: createApiFixture<StoredObjectApi>() }),
       testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
+      testPeer({ token: DataRetentionApi, instance: createApiFixture<DataRetentionApi>() }),
     ],
   });
 }

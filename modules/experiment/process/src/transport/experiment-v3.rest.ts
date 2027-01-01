@@ -59,6 +59,7 @@ export interface ExperimentV3RestApi {
   saveWorkbenchStateBySlug: ExperimentModule["saveWorkbenchStateBySlug"];
   listWorkbenchVersionsBySlug: ExperimentModule["listWorkbenchVersionsBySlug"];
   executeWorkbenchRun: ExperimentModule["executeWorkbenchRun"];
+  followWorkbenchRun: ExperimentModule["followWorkbenchRun"];
   listRunsPage: ExperimentModule["listRunsPage"];
   pollRun: ExperimentModule["pollRun"];
   readRunResults: ExperimentModule["readRunResults"];

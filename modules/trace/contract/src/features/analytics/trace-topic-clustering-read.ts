@@ -90,6 +90,12 @@ export interface TraceTopicAssignmentPage {
   next: [number, string] | undefined;
 }
 
+/** Whether a window has traces, and whether any of them has a topic at its latest version. */
+export interface TraceTopicPresence {
+  hasTraces: boolean;
+  hasTopics: boolean;
+}
+
 /** Whether any trace of `[occurredSinceMs, now)` carries a conversation id. */
 export interface TraceConversationPresence {
   hasConversations: boolean;

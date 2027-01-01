@@ -49,7 +49,14 @@ export function makeLiveSender({
     const config = table.backends[call.backend];
     if (!fixture || !config) return { conforms: false };
     if (!isInstantEvalJudgeLlmKind(call.kind)) {
-      return sendLiveToDecision({ call, fixture, config, key: keys[call.kind], withDispatcher });
+      return sendLiveToDecision({
+        call,
+        fixture,
+        config,
+        key: keys[call.kind],
+        gatewayBaseUrl: setup.gatewayBaseUrl,
+        withDispatcher,
+      });
     }
     const fit = fitOfFixture(fixture);
     const question = fit.outcome === "fits" ? fit.question : undefined;

@@ -63,7 +63,7 @@ export class EvaluationConversationMarkService {
           tenantId: data.tenantId,
           evaluatorId: data.evaluatorId,
           traceId: data.traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Could not read the runs on a conversation's end trace; the claim alone decides",
       );

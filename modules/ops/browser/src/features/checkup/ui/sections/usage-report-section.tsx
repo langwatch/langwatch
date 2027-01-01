@@ -8,7 +8,7 @@ import { ExternalLink, Send } from "lucide-react";
 
 import { CheckupSection, CheckupSectionRow } from "../elements/checkup-section.tsx";
 
-const DOCS_URL = "https://docs.langwatch.ai/self-hosting/data-and-telemetry";
+const DOCS_URL = "https://langwatch.ai/docs/self-hosting/data-and-telemetry";
 
 /** The switches a report change names; each is an opt-out. */
 export type UsageReportSwitchChange = {

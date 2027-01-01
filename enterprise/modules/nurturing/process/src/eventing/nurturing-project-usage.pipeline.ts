@@ -119,6 +119,7 @@ import {
   SPAN_RECEIVED_EVENT_TYPE,
   type SpanReceivedEventData,
   spanReceivedEventDataSchema,
+  SYNTHETIC_TRACE_SPAN_NAMES,
   TRACE_FAILED_EVENT_TYPE,
   TRACE_RECEIVED_EVENT_TYPE,
   traceFailedEventDataSchema,
@@ -360,9 +361,9 @@ function extractAttribute(
   return value ? value : undefined;
 }
 
-/** What the trace-day count reads of a span: whether it is a root, and its origins; no body. */
+/** What the trace-day count reads of a span: whether it is a trace's root, and its origins. */
 export type NurturingTraceSpanData = Readonly<{
-  span: Pick<SpanReceivedEventData["span"], "parentSpanId">;
+  span: Pick<SpanReceivedEventData["span"], "parentSpanId"> & { name?: string };
   /** The explicit origin, the span's own before its resource's, as trace hoists it. */
   origin?: string;
   /** The span's own `langwatch.origin.kind`, the one key trace hoists governance ingest by. */
@@ -373,11 +374,11 @@ const traceSpanDataSchema = z
   .object({
     span: spanReceivedEventDataSchema.shape.span
       .pick({ parentSpanId: true })
-      .extend({ attributes: originAttributesSchema }),
+      .extend({ name: z.string().optional(), attributes: originAttributesSchema }),
     resource: z.object({ attributes: originAttributesSchema }).nullish(),
   })
-  .transform(({ span: { parentSpanId, attributes }, resource }): NurturingTraceSpanData => ({
-    span: { parentSpanId },
+  .transform(({ span: { parentSpanId, name, attributes }, resource }): NurturingTraceSpanData => ({
+    span: { parentSpanId, ...(name !== undefined && { name }) },
     origin:
       extractAttribute(attributes, ORIGIN_ATTRIBUTE) ??
       extractAttribute(resource?.attributes, ORIGIN_ATTRIBUTE),
@@ -397,9 +398,12 @@ function isGovernanceIngest(originKind: string | undefined): boolean {
   return originKind === GOVERNANCE_ORIGIN_KIND_VALUE;
 }
 
-/** A root span: one per trace, the only span the trace-day count takes. */
-export function isRootSpan(data: NurturingTraceSpanData): boolean {
-  return !data.span.parentSpanId;
+/**
+ * A root span: one per trace, the only span the trace-day count takes. Feedback has no parent
+ * either, but is an event on a trace that is already counted.
+ */
+export function isRootSpan({ span }: NurturingTraceSpanData): boolean {
+  return !span.parentSpanId && !SYNTHETIC_TRACE_SPAN_NAMES.has(span.name ?? "");
 }
 
 /** A customer's trace: its root span, unless a sample's, Langy's own turn or governance ingest. */
@@ -443,7 +447,7 @@ const NO_LAST_EVENT_OCCURRED_AT = "LastEventOccurredAt";
 
 /**
  * One project's traces per UTC day of append, from trace's span_received (§9): a customer root
- * span is one trace. Child, sample, Langy and governance-ingest spans mint no job (the enqueue
+ * span is one trace. Child, feedback, sample, Langy and governance spans mint no job (the enqueue
  * filter), and apply skips any a replay hands it. A redelivered batch folds once; a root span
  * stored again under a new event id counts again (issue 9378). Counts every organization's
  * traces: the read gates them.
@@ -1438,6 +1442,7 @@ export function nurturingEvaluationReportedDaysMap(
         bulkAppend: (days) => evaluationDays.recordDays(days),
       },
       options: {
+        limitedSlots: "first",
         groupKeyFn: evaluationDayGroupOf,
         coalesceMaxBatch: EVALUATION_DAY_COALESCE_MAX_BATCH,
       },

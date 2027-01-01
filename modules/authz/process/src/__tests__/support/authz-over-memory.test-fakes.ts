@@ -34,6 +34,8 @@ export type AuthzOverMemory = {
     roleKey: string;
     scope: { type: AuthzMemoryGrantRow["scopeType"]; id: string };
   }) => void;
+  /** Ends every role bound to a person in an organization. */
+  revokeRoles: (input: { organizationId: string; userId: string }) => void;
   /** A personal project alone in its team; a null owner is one the records do not name. */
   placePersonalProject: (input: {
     projectId: string;
@@ -167,6 +169,13 @@ function seatingOver({ memory }: { memory: AuthzMemoryStore }): MemorySeating {
       });
     },
     bindRole: ({ userId, ...input }) => bind({ ...input, principal: { type: "USER", id: userId } }),
+    revokeRoles: ({ organizationId, userId }) => {
+      for (const grant of memory.grants) {
+        if (grant.organizationId === organizationId && grant.principalId === userId) {
+          grant.revokedAt = nowInstant();
+        }
+      }
+    },
     placePersonalProject: ({ projectId, teamId, organizationId, ownerUserId }) => {
       placeOrganization(organizationId);
       const personal = { isPersonal: true, ownerUserId };

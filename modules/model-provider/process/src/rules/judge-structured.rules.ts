@@ -4,7 +4,9 @@ import {
   cacheUsageAttributesOf,
   customRateAttributesOf,
   estimateModelCost,
+  EvaluatorConfigError,
   inputAudioUsageAttributesOf,
+  isCodexModel,
   isModelCostUnpriced,
   JUDGE_AUDIO_MEDIA_TYPES,
   type JudgeMediaKind,
@@ -30,6 +32,16 @@ import { disjointInputTokensOf } from "./vercel-provider-usage.rules.ts";
 type ProviderOptions = NonNullable<SystemModelMessage["providerOptions"]>;
 /** The longest `prompt_cache_key` sent as it is; a longer one is sent as its digest. */
 const PROMPT_CACHE_KEY_MAX = 64;
+
+/** Refuses a judge whose model call has no proxy to go through; Codex is called without it. */
+export function refuseMissingNlpService(model: string): void {
+  if (isCodexModel(model)) return;
+  throw new EvaluatorConfigError(
+    "The NLP service is needed for LLM judges, and this LangWatch server runs without it. " +
+      "Ask whoever runs the server to add the NLP service.",
+    { meta: { reason: "nlp_service_not_configured", model } },
+  );
+}
 
 /** The Anthropic cache marker that keeps the prefix for `ttl` (ADR-249). */
 function breakpointOf(ttl: JudgePromptCacheTtl): ProviderOptions {

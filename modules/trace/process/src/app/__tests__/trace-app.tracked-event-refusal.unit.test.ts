@@ -48,5 +48,20 @@ describe("TraceModule.trackEventFromRequest", () => {
       );
       expect(loggerSpies.error).not.toHaveBeenCalled();
     });
+
+    /** @scenario "Text that arrived from outside is logged by its length" */
+    it("leaves the body out of the line", async () => {
+      loggerSpies.warn.mockClear();
+
+      await expect(
+        app().trackEventFromRequest({
+          projectId: "project_1",
+          raw: JSON.stringify({ event_type: 3, event_details: { said: "zq7marka" } }),
+        }),
+      ).rejects.toBeInstanceOf(TrackedEventInvalidError);
+
+      const [fields] = loggerSpies.warn.mock.calls[0] ?? [];
+      expect(Object.keys(fields as object)).toEqual(["error", "projectId"]);
+    });
   });
 });

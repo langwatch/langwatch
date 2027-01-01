@@ -31,6 +31,12 @@
       "path": "../../evaluation/process/tsconfig.build.json"
     },
     {
+      "path": "../../evaluator/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../monitor/process/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/process-stores/tsconfig.build.json"
     }
   ],
