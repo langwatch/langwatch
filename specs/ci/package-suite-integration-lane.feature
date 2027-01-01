@@ -338,7 +338,7 @@ Feature: A package's integration suite runs in CI when it declares one
 
     @unit
     Scenario: A run that a newer merge cancelled does not count for Slack
-      Given a newer merge cancelled a langwatch-app-ci run on main
+      Given a newer merge cancelled a langwatch-app-ci run on main before its Slack job
       When the newer run ends with a red package-suites shard
       Then the cancelled run posted nothing
       And the red shard is compared with the finished run before the cancelled one

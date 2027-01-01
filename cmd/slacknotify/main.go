@@ -8,7 +8,7 @@
 // -workflow defaults to the running workflow's file, from GITHUB_WORKFLOW_REF.
 // COMMIT_SUBJECT and COMMIT_AUTHOR come from a push event; any other event
 // falls back to the checked-out commit.
-// It reads GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA, GH_TOKEN,
+// It reads GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_JOB, GITHUB_SHA, GH_TOKEN,
 // SLACK_RELEASE_NOTIFICATION_WEBHOOK_URL, COMMIT_SUBJECT and COMMIT_AUTHOR.
 //
 // Spec: specs/ci/package-suite-integration-lane.feature
@@ -49,7 +49,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	subject, _, _ := strings.Cut(slacknotify.Checkout{Dir: "."}.Or(ctx, os.Getenv("COMMIT_SUBJECT"), "%s"), "\n")
 	result, err := n.Notify(ctx, slacknotify.Run{
-		Repository: os.Getenv("GITHUB_REPOSITORY"), Workflow: *workflow, RunID: runID, Job: *job,
+		Repository: os.Getenv("GITHUB_REPOSITORY"), Workflow: *workflow, RunID: runID, Job: *job, Poster: os.Getenv("GITHUB_JOB"),
 		SHA: os.Getenv("GITHUB_SHA"), Subject: subject, Author: slacknotify.Checkout{Dir: "."}.Or(ctx, os.Getenv("COMMIT_AUTHOR"), "%an"),
 	})
 	cancel()
