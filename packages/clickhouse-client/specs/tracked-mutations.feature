@@ -124,15 +124,6 @@ Feature: A long delete is sent once and waited for across retries
       When it is asked for
       Then the call fails with the server's reason and does not say it still runs
 
-    # The server cancels a part when merges are stopped or its partition is dropped, runs it again
-    # by itself, and lists the cancellation as the delete's fail reason until the part is done.
-    @unit
-    Scenario: A delete whose part the server cancelled still runs
-      Given the server lists a cancelled part as the reason a delete has not finished
-      When the delete is asked for again
-      Then the answer is that it still runs
-      But a delete with another fail reason beside it is a failure with that reason
-
     @unit
     Scenario: A delete that runs for more than a day is a failure
       Given the server still lists a delete that was sent more than a day ago

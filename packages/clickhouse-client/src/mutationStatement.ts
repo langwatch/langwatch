@@ -57,16 +57,6 @@ export function markOf(mutation: TrackedMutation | RequestedMutation): string {
   return `${MARK_PREFIX}${digest.slice(0, 32)}`;
 }
 
-/**
- * How the server describes a part it cancelled, as when merges are stopped or a partition is
- * dropped. It runs that part again by itself and keeps the reason listed until the part is done.
- */
-const PART_CANCELLED = /^Code: 236\b/;
-
-/** A listed `latest_fail_reason`, or "" when the server will still finish it by itself. */
-export const mutationFailReason = (listed: string): string =>
-  PART_CANCELLED.test(listed) ? "" : listed;
-
 /** Running while any replica still applies one of these, and done once none does. */
 export function stateOf({
   covering,
@@ -81,7 +71,7 @@ export function stateOf({
   const ages = (running.length > 0 ? running : covering).map((row) => Number(row.ageSeconds));
   const ageMs = Math.max(0, Math.min(...ages)) * 1_000;
   if (running.length > 0) {
-    const failReason = running.map((row) => mutationFailReason(row.failReason)).find(Boolean) ?? "";
+    const failReason = running.find((row) => row.failReason !== "")?.failReason ?? "";
     return { kind: "running", ageMs, failReason };
   }
   if (covering.length === 0) return { kind: "absent" };

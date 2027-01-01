@@ -234,14 +234,6 @@ Feature: An operator puts stored rows on their project's retention without losin
     When the repair waits for it
     Then it stops with the table, the partition and the reason
 
-  # ClickHouse runs a cancelled part again by itself and lists the cancellation until it is done.
-  @unit
-  Scenario: An update whose part the server cancelled is waited for
-    Given ClickHouse lists a cancelled part as the reason an update has not finished
-    When the repair looks at the update
-    Then the update still runs and can finish
-    But any other listed reason says it cannot
-
   @unit
   Scenario: Rows stored below the setting while the update ran are raised once more
     Given a short row is stored in a partition while its update runs

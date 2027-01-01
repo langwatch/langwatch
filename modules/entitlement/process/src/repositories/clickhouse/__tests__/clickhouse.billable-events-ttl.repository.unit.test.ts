@@ -43,13 +43,7 @@ describe("ClickHouseBillableEventsTtlRepository.findTtlMutations", () => {
 
     it("parses is_done into a boolean and keeps the other fields", async () => {
       const { repository } = repositoryOver([
-        // A cancelled part, which the server runs again by itself.
-        {
-          mutationId: "mutation_2",
-          isDone: 0,
-          partsToDo: 3,
-          latestFailReason: "Code: 236. DB::Exception: Cancelled mutating parts. (ABORTED)",
-        },
+        { mutationId: "mutation_2", isDone: 0, partsToDo: 3, latestFailReason: "" },
         { mutationId: "mutation_1", isDone: 1, partsToDo: 0, latestFailReason: "disk full" },
       ]);
 
