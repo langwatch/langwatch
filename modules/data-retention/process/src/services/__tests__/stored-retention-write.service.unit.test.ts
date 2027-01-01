@@ -4,14 +4,21 @@
  * @see modules/data-retention/specs/data-retention-service.feature
  */
 import type { RetentionAppliedToExistingDataEventData } from "@langwatch/data-retention-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import type { StoredRetentionPaceService } from "../stored-retention-pace.service.ts";
 import { StoredRetentionWriteService } from "../stored-retention-write.service.ts";
+
+/** Every rewrite starts at once. */
+const unpaced = createApiFixture<Pick<StoredRetentionPaceService, "run">>({
+  run: ({ rewrite }) => rewrite(),
+});
 
 function writer() {
   const sent: RetentionAppliedToExistingDataEventData[] = [];
   const service = StoredRetentionWriteService.create({
-    pace: { run: ({ rewrite }) => rewrite() },
+    pace: unpaced,
     retention: {
       triggerRetroactiveUpdate: async () => ({ tables: ["stored_spans"] }),
       raiseStoredRetention: async () => ({ tables: ["stored_spans"], retentionDays: 90 }),
@@ -63,7 +70,7 @@ describe("StoredRetentionWriteService", () => {
   describe("when the facts pipeline is not registered", () => {
     it("refuses before rewriting anything", async () => {
       const service = StoredRetentionWriteService.create({
-        pace: { run: ({ rewrite }) => rewrite() },
+        pace: unpaced,
         retention: {
           triggerRetroactiveUpdate: async () => {
             throw new Error("must not rewrite");

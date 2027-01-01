@@ -3,6 +3,9 @@ import { z } from "zod";
 
 const clusterRowsSchema = z.array(z.object({ cluster: z.string(), hosts: z.coerce.number() }));
 const replicaRowsSchema = z.array(z.object({ replicas: z.coerce.number() }));
+const uncoveredRowsSchema = z.array(z.object({ uncovered: z.coerce.number() }));
+/** ClickHouse's ACCESS_DENIED: this user has no grant to read over a cluster. */
+const accessDeniedSchema = z.object({ code: z.literal("497") });
 
 /** `cluster` is null on a server of one replica, which answers for itself. */
 export type ServerReplicas = Readonly<{ cluster: string | null; count: number }>;
@@ -12,7 +15,15 @@ type SystemRead = (input: { table: string; sql: string }) => Promise<unknown[]>;
 /** `currentDatabase()` read on another replica names that session's own database. */
 export const THIS_DATABASE = "(SELECT currentDatabase())";
 
-/** The widest cluster this server is in, which must reach every replica of its tables. */
+/** This installation has no cluster that reads every replica. One that is away is not this. */
+export class NoClusterOfReplicasError extends Error {
+  constructor({ replicas }: { replicas: number }) {
+    super(`No cluster reaches all ${replicas} replicas of this server`);
+    this.name = "NoClusterOfReplicasError";
+  }
+}
+
+/** The widest cluster this server is in, which must reach every replica of each of its tables. */
 export async function findServerReplicas({ read }: { read: SystemRead }): Promise<ServerReplicas> {
   const [held] = replicaRowsSchema.parse(
     await read({
@@ -35,10 +46,41 @@ export async function findServerReplicas({ read }: { read: SystemRead }): Promis
       `,
     }),
   );
-  if (!widest || widest.hosts < replicas) {
-    throw new Error(`No cluster reaches all ${replicas} replicas of this server`);
+  if (!widest || widest.hosts < replicas) throw new NoClusterOfReplicasError({ replicas });
+  if (!(await coversEveryTable({ cluster: widest.cluster, read }))) {
+    throw new NoClusterOfReplicasError({ replicas });
   }
   return { cluster: widest.cluster, count: replicas };
+}
+
+/** Enough hosts can still be other servers: each table's replicas are looked for by name. */
+async function coversEveryTable({
+  cluster,
+  read,
+}: {
+  cluster: string;
+  read: SystemRead;
+}): Promise<boolean> {
+  try {
+    const [found] = uncoveredRowsSchema.parse(
+      await read({
+        table: "system.replicas",
+        sql: `
+          SELECT toUInt32(countIf(reached < registered)) AS uncovered
+          FROM (
+            SELECT uniqExact(replica_name) AS reached, max(total_replicas) AS registered
+            FROM clusterAllReplicas(${quoted(cluster)}, system.replicas)
+            WHERE database = ${THIS_DATABASE}
+            GROUP BY table, zookeeper_path
+          )
+        `,
+      }),
+    );
+    return found?.uncovered === 0;
+  } catch (error) {
+    if (accessDeniedSchema.validate(error)) return false;
+    throw error;
+  }
 }
 
 /** A read of each replica's own answer; one that is away fails it. */

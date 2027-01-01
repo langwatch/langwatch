@@ -14,8 +14,8 @@ Feature: Stored-retention changes start a few at a time on the shared ClickHouse
 
   The limit is counted at the start of each change, and one change adds at most
   one update to a table. So a table goes past 30 only when a change is still
-  starting five minutes on, or a server does not list the last update yet: by one
-  each time. An operator's own updates are counted but not held back.
+  starting five minutes on, a server does not list the last update yet, or a
+  project moves between servers while its change starts: by one each time. An operator's own updates are counted but not held back.
 
   An organization on its own ClickHouse server never waits for another's changes.
 
@@ -47,6 +47,18 @@ Feature: Stored-retention changes start a few at a time on the shared ClickHouse
     Given a server of three replicas
     When the project's traces are raised
     Then the look for rows and the count of unfinished updates each ask all three
+
+  @unit
+  Scenario: A replica that is away leaves the unfinished updates uncounted
+    Given a server of three replicas, one of them away
+    When the unfinished retention updates are counted
+    Then the count fails, so a change waits
+
+  @unit
+  Scenario: Servers that cannot be asked together are counted on the one reached
+    Given an installation of three replicas without a cluster that reads them all
+    When the unfinished retention updates are counted
+    Then the replica that is reached answers alone
 
   @integration
   Scenario: Unfinished updates are counted over every project
@@ -106,6 +118,13 @@ Feature: Stored-retention changes start a few at a time on the shared ClickHouse
     When another worker asks for it
     Then it is refused until the first gives it back or its time runs out
     And a worker whose time ran out cannot give back another's
+
+  @unit
+  Scenario: Redis that does not answer holds no change up
+    Given Redis keeps the calls of the lease waiting
+    When a worker asks for the right to start a change, or gives it back
+    Then the call fails within seconds
+    And a right that arrives late is given back
 
   @integration
   Scenario: Waiting changes all apply in the end

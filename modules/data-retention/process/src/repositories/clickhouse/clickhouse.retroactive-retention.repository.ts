@@ -32,6 +32,7 @@ import {
 import {
   everyReplicaOf,
   findServerReplicas,
+  NoClusterOfReplicasError,
   quoted,
   THIS_DATABASE,
 } from "./clickhouse.server-replicas.mapper.ts";
@@ -278,7 +279,8 @@ export class ClickHouseRetroactiveRetentionRepository implements RetroactiveRete
 
   /**
    * A replica lists every update of a replicated table but is done with each at its own time, so
-   * one counts until all are. Where they cannot be asked together, the one reached answers alone.
+   * one counts until all are. A replica that is away fails the count; where no cluster reads them
+   * all, the one reached answers alone.
    */
   async countUnfinishedRewrites(input: ClickHouseTarget): Promise<number> {
     const route = { tenantId: "", ...input };
@@ -300,14 +302,13 @@ export class ClickHouseRetroactiveRetentionRepository implements RetroactiveRete
       });
       return runningRowsSchema.parse(rows)[0]?.running ?? 0;
     };
-    try {
-      const replicas = await findServerReplicas({
-        read: (read) => this.readSystem({ ...route, ...read }),
-      });
-      return await countOn(everyReplicaOf({ replicas, table: "system.mutations" }));
-    } catch {
-      return countOn("system.mutations");
-    }
+    const replicas = await findServerReplicas({
+      read: (read) => this.readSystem({ ...route, ...read }),
+    }).catch((error: unknown) => {
+      if (error instanceof NoClusterOfReplicasError) return { cluster: null, count: 1 };
+      throw error;
+    });
+    return countOn(everyReplicaOf({ replicas, table: "system.mutations" }));
   }
 
   private async readSystem(input: {

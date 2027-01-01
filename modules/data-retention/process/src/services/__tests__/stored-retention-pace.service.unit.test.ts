@@ -3,6 +3,8 @@
  * Which stored-retention change may start on the shared ClickHouse servers, and when.
  * @see modules/data-retention/specs/retention-rewrite-pace.feature
  */
+import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryRetentionRewriteLeaseRepository } from "../../repositories/memory/memory.retention-rewrite-lease.repository.ts";
@@ -12,6 +14,8 @@ import {
   StoredRetentionRewriteDeferredError,
 } from "../stored-retention-pace.service.ts";
 
+type PaceOptions = Parameters<typeof StoredRetentionPaceService.create>[0];
+
 function pacer({
   unfinished = 0,
   maxUnfinished,
@@ -19,20 +23,20 @@ function pacer({
 }: {
   unfinished?: number;
   maxUnfinished?: number;
-  lease?: Parameters<typeof StoredRetentionPaceService.create>[0]["lease"];
+  lease?: PaceOptions["lease"];
 } = {}) {
   const server = { unfinished };
-  const warnings: string[] = [];
+  const { logger, lines } = createTestLogger();
   const pace = StoredRetentionPaceService.create({
-    retroactive: {
+    retroactive: createApiFixture<PaceOptions["retroactive"]>({
       getProjectTarget: async () => ({}),
       countUnfinishedRewrites: async () => server.unfinished,
-    },
+    }),
     lease,
     ...(maxUnfinished === undefined ? {} : { maxUnfinished }),
-    logger: { warn: (...input: unknown[]) => void warnings.push(String(input[1])) },
+    logger,
   });
-  return { pace, server, warnings };
+  return { pace, server, lines };
 }
 
 describe("StoredRetentionPaceService", () => {
@@ -72,9 +76,10 @@ describe("StoredRetentionPaceService", () => {
 
       expect(asked.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
       expect(rewrite).toHaveBeenCalledTimes(1);
-      await expect(pace.run({ projectId: "project-2", rewrite })).rejects.toThrow(
-        "1 are unfinished on one table, of at most 1",
-      );
+      await expect(pace.run({ projectId: "project-2", rewrite })).rejects.toMatchObject({
+        name: "StoredRetentionRewriteDeferredError",
+        startsSoon: false,
+      });
     });
   });
 
@@ -100,13 +105,12 @@ describe("StoredRetentionPaceService", () => {
 
   describe("when the lease store does not answer", () => {
     it("starts nothing and says so", async () => {
-      const { pace, warnings } = pacer({
-        lease: {
+      const { pace, lines } = pacer({
+        lease: createApiFixture<PaceOptions["lease"]>({
           acquire: async () => {
             throw new Error("connection lost");
           },
-          release: async () => {},
-        },
+        }),
       });
       const rewrite = vi.fn(async () => {});
 
@@ -114,23 +118,23 @@ describe("StoredRetentionPaceService", () => {
         StoredRetentionRewriteDeferredError,
       );
       expect(rewrite).not.toHaveBeenCalled();
-      expect(warnings).toEqual([expect.stringContaining("the lease cannot be read")]);
+      expect(lines.findLine("warn", "the lease cannot be read")).toBeDefined();
     });
 
     it("keeps the outcome of a change that started when only the release fails", async () => {
-      const { pace, warnings } = pacer({
-        lease: {
+      const { pace, lines } = pacer({
+        lease: createApiFixture<PaceOptions["lease"]>({
           acquire: async () => true,
           release: async () => {
             throw new Error("connection lost");
           },
-        },
+        }),
       });
 
       await expect(
         pace.run({ projectId: "project-1", rewrite: async () => "started" }),
       ).resolves.toBe("started");
-      expect(warnings).toEqual([expect.stringContaining("was not released")]);
+      expect(lines.findLine("warn", "was not released")).toBeDefined();
     });
   });
 });
