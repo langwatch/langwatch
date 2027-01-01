@@ -16,6 +16,7 @@ Feature: CI pulls Docker Hub images through a mirror
     Given a workflow job that runs docker pull, run or build, the package suites, or the ClickHouse start script
     Then an earlier step uses the docker-hub-mirror action or logs in to Docker Hub
     And a docker command that names a mirror.gcr.io image needs neither
+    And neither does one that names our own image at latest, which the mirror can serve stale
 
   @unit
   Scenario: An image builder pulls through the mirror or logs in to Docker Hub

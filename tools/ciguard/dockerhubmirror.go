@@ -27,7 +27,9 @@ var (
 	dockerPullCommand = regexp.MustCompile(`\bdocker\s+(?:pull|run|build)\s[^\n]*`)
 	// dockerPullScript matches the repository's script that starts a container itself.
 	dockerPullScript = regexp.MustCompile(`\bstart-clickhouse-with-storage-policy\.sh\b`)
-	namesRegistry    = regexp.MustCompile(`^(?:[^/]*[.:][^/]*|localhost|\$\{.*)/`)
+	// ownLatestImage is one of our own images at its moving tag, which the mirror can serve stale.
+	ownLatestImage = regexp.MustCompile(`\slangwatch/[a-z-]+:latest\b`)
+	namesRegistry  = regexp.MustCompile(`^(?:[^/]*[.:][^/]*|localhost|\$\{.*)/`)
 )
 
 // DockerHubMirrorProblems reports every job that pulls from Docker Hub past the mirror: a
@@ -123,6 +125,6 @@ func pullsFromDockerHub(step *ciscan.Step) bool {
 			command = script
 		}
 
-		return !strings.Contains(command, dockerHubMirrorHost+"/")
+		return !strings.Contains(command, dockerHubMirrorHost+"/") && !ownLatestImage.MatchString(command)
 	})
 }

@@ -135,8 +135,12 @@ jobs:
       - name: Start the datastores and langevals in the background
         timeout-minutes: 1
         run: |
-          # Docker Hub stands in when the mirror does not answer.
-          fetch() { docker pull -q "$image" || { docker pull -q "${image#mirror.gcr.io/}" && docker tag "${image#mirror.gcr.io/}" "$image"; }; }
+          # Docker Hub and the mirror stand in for each other. Our own images come from Docker Hub
+          # first, as the mirror can hold an older `latest`.
+          fetch() {
+            case "$image" in mirror.gcr.io/*) other="${image#mirror.gcr.io/}" ;; *) other="mirror.gcr.io/$image" ;; esac
+            docker pull -q "$image" || { docker pull -q "$other" && docker tag "$other" "$image"; }
+          }
           pull() { for image; do (for _ in 1 2 3; do fetch && break; sleep 5; done) & done; wait; }
           {
             pull mirror.gcr.io/library/postgres:16 mirror.gcr.io/library/redis:alpine mirror.gcr.io/clickhouse/clickhouse-server:26.8.36.3
@@ -153,16 +157,16 @@ jobs:
               --health-interval 2s --health-timeout 5s --health-retries 60 \
               mirror.gcr.io/clickhouse/clickhouse-server:26.8.36.3 &
             wait
-            pull mirror.gcr.io/langwatch/opensearch-lite:latest mirror.gcr.io/langwatch/langevals:latest
+            pull langwatch/opensearch-lite:latest langwatch/langevals:latest
             docker run -d --name opensearch -p 9201:9200 \
               -e discovery.type=single-node -e DISABLE_SECURITY_PLUGIN=true -e "OPENSEARCH_JAVA_OPTS=-Xms256m -Xmx256m" \
               -e cluster.routing.allocation.disk.threshold_enabled=false -e bootstrap.memory_lock=false -e node.store.allow_mmap=false \
               --health-cmd "curl -s http://localhost:9200 || exit 1" --health-interval 5s --health-timeout 30s --health-retries 60 \
-              mirror.gcr.io/langwatch/opensearch-lite:latest &
+              langwatch/opensearch-lite:latest &
             docker run -d --name langevals -p 5564:5562 -e DISABLE_EVALUATORS_PRELOAD=true \
               --health-cmd "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5562/healthcheck')\" || exit 1" \
               --health-interval 5s --health-timeout 10s --health-retries 60 --health-start-period 30s \
-              mirror.gcr.io/langwatch/langevals:latest &
+              langwatch/langevals:latest &
             wait
           } > "$RUNNER_TEMP/datastores.log" 2>&1 < /dev/null &
 

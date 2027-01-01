@@ -63,6 +63,8 @@ func TestPullsRunAfterTheMirrorAction(t *testing.T) {
 		})
 	}
 	assert.Empty(t, dockerHubProblems(t, "    steps:\n      - run: |\n          pull() { docker pull -q \"$image\"; }\n          docker run -d --name db mirror.gcr.io/library/postgres:16\n"))
+	assert.Empty(t, dockerHubProblems(t, "    steps:\n      - run: docker run -d langwatch/langevals:latest\n"))
+	assert.NotEmpty(t, dockerHubProblems(t, "    steps:\n      - run: docker run -d langwatch/langevals:1.2\n"))
 }
 
 // @scenario "An image builder pulls through the mirror or logs in to Docker Hub"
