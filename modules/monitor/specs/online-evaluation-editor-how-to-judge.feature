@@ -1495,6 +1495,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And a trace row adds nothing to its trace
 
   @unit
+  Scenario: A conversation row shows what was said, not the steps between
+    Given a conversation read with the tools its turns used, listed or named in a line
+    Then its row shows the last user message alone
+    And the opened row shows the steps apart, between the messages
+
+  @unit
   Scenario: The default prompt puts each variable under its own label
     When the member picks LLM judge at trace level
     Then the default prompt states the task first, then "Input:" over {{input}} and "Output:" over {{output}}

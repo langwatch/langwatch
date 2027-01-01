@@ -101,6 +101,43 @@ describe("testRowReadingOf", () => {
   });
 });
 
+describe("a transcript with the agent's work", () => {
+  const transcriptWith = (work: string) =>
+    [
+      "# Conversation `c-1`",
+      "## Turn 1",
+      "**User:**",
+      "",
+      "A refund?",
+      "",
+      work,
+      "",
+      "**Assistant:**",
+      "",
+      "Done.",
+    ].join("\n");
+  const LISTED = "**Steps:**\n\n- 10:00:00 tool issue_refund({}) → {}";
+
+  /** @scenario "A conversation row shows what was said, not the steps between" */
+  it.each([
+    ["listed", LISTED, "- 10:00:00 tool issue_refund({}) → {}"],
+    ["named in a line", "_Used 1 tool: issue_refund_", "issue_refund"],
+  ])("keeps steps %s apart from the message before them", (_, work, steps) => {
+    const conversation = transcriptWith(work);
+    expect(
+      testRowReadingOf({ conversationId: "c-1", variables: { conversation }, filterTexts: [] }),
+    ).toEqual({ input: "A refund?" });
+    expect(readableVariableOf(conversation)).toEqual({
+      kind: "turns",
+      turns: [
+        { role: "user", text: "A refund?" },
+        { role: "steps", text: steps },
+        { role: "assistant", text: "Done." },
+      ],
+    });
+  });
+});
+
 describe("readableVariableOf", () => {
   /** @scenario "An opened Test it row reads its variables for a person" */
   it("reads a transcript as its messages with their roles", () => {
