@@ -1,4 +1,4 @@
-import { normalizeEventName } from "./telemetry/coding-agent-normalization.ts";
+import { isCodingAgentRecord, normalizeEventName } from "./telemetry/coding-agent-normalization.ts";
 
 // Mapping of log attributes to content categories, shared between read-path
 // enrichment and API redaction to prevent policy bypass; keyed on canonical
@@ -11,6 +11,18 @@ import { normalizeEventName } from "./telemetry/coding-agent-normalization.ts";
  * needs input and output; `all` needs tool calls too and is the fail-closed catch-all.
  */
 export type LogContentCategory = "input" | "output" | "tool_input" | "tool_output" | "both" | "all";
+
+/** The policy categories a content key follows; each must be open to read it. */
+export const LOG_CONTENT_GATES: Readonly<
+  Record<LogContentCategory, readonly ("input" | "output" | "tools")[]>
+> = {
+  input: ["input"],
+  output: ["output"],
+  tool_input: ["input", "tools"],
+  tool_output: ["output", "tools"],
+  both: ["input", "output"],
+  all: ["input", "output", "tools"],
+};
 
 /** One content-bearing attribute and the visibility it follows. */
 export interface LogContentKey {
@@ -40,9 +52,11 @@ const TOOL_FREE_TEXT: LogContentCategory = "all";
  * {@link UNKNOWN_EVENT_CONTENT_KEYS}.
  */
 const CONTENT_KEYS_BY_EVENT: Readonly<Record<string, readonly LogContentKey[]>> = {
-  // The user's own words. claude/codex/gemini all spell it `prompt`.
+  // The user's own words. claude/codex/gemini all spell it `prompt`; claude
+  // repeats it as `prompt_text`.
   user_prompt: [
     { key: "prompt", category: "input" },
+    { key: "prompt_text", category: "input" },
     { key: BODY_ATTR, category: "input" },
   ],
   // The assistant's reply, as claude's dedicated event.
@@ -52,8 +66,11 @@ const CONTENT_KEYS_BY_EVENT: Readonly<Record<string, readonly LogContentKey[]>> 
   ],
   // The request side of a model call: claude's `api_request_body` carries the
   // raw Messages JSON, the bare `api_request` is its cost anchor and normally
-  // carries no body at all.
-  api_request: [{ key: BODY_ATTR, category: "input" }],
+  // carries no body at all. gemini puts the request on `request_text`.
+  api_request: [
+    { key: "request_text", category: "input" },
+    { key: BODY_ATTR, category: "input" },
+  ],
   // The response side. gemini puts the reply on `response_text`; claude's
   // `api_response_body` aliases here and carries the raw payload on `body`.
   api_response: [
@@ -104,6 +121,19 @@ const CONTENT_KEYS_BY_RAW_EVENT: Readonly<Record<string, readonly LogContentKey[
   api_request_body: [{ key: BODY_ATTR, category: "input" }],
 };
 
+/** Free text agents put on events of any kind: error messages, hook runs, routing notes. */
+export const AGENT_EVENT_FREE_TEXT_KEYS: readonly string[] = [
+  "error.message",
+  "error_message",
+  "reasoning",
+  "system_prompt",
+  "hook_definitions",
+  "hook_input",
+  "hook_output",
+  "stdout",
+  "stderr",
+];
+
 /** Every content key any known event uses, `body` trailing. */
 const ALL_CONTENT_KEYS: readonly string[] = [
   ...new Set(
@@ -111,6 +141,7 @@ const ALL_CONTENT_KEYS: readonly string[] = [
       .flatMap((entries) => entries.map((entry) => entry.key))
       .filter((key) => key !== BODY_ATTR),
   ),
+  ...AGENT_EVENT_FREE_TEXT_KEYS,
   BODY_ATTR,
 ];
 
@@ -130,7 +161,9 @@ function pickContentKeys(eventName: string): readonly LogContentKey[] | undefine
   if (canonical !== null && CONTENT_KEYS_BY_EVENT[canonical]) {
     return CONTENT_KEYS_BY_EVENT[canonical];
   }
-  return CONTENT_KEYS_BY_RAW_EVENT[eventName];
+  return Object.hasOwn(CONTENT_KEYS_BY_RAW_EVENT, eventName)
+    ? CONTENT_KEYS_BY_RAW_EVENT[eventName]
+    : undefined;
 }
 
 /**
@@ -142,6 +175,11 @@ export function logContentKeys(eventName: string): readonly LogContentKey[] {
   return pickContentKeys(eventName) ?? UNKNOWN_EVENT_CONTENT_KEYS;
 }
 
+/** Whether the tables say which keys of an event hold content, so nothing has to be guessed. */
+export function hasKnownContentKeys(eventName: string): boolean {
+  return pickContentKeys(eventName) !== undefined;
+}
+
 /**
  * What read-path enrichment probes for an event's content payload: the FIRST
  * key present. An unrecognised event keeps the plain `body` fallback rather
@@ -149,4 +187,36 @@ export function logContentKeys(eventName: string): readonly LogContentKey[] {
  */
 export function contentAttrKeys(eventName: string): readonly string[] {
   return pickContentKeys(eventName)?.map((entry) => entry.key) ?? [BODY_ATTR];
+}
+
+/**
+ * Event names only a coding agent sends, so they identify one whatever the scope says. Spelled as
+ * sent: another spelling of the same event, such as `slash_command`, can be an application's.
+ */
+const AGENT_ONLY_EVENTS: ReadonlySet<string> = new Set([
+  "user_prompt",
+  "assistant_response",
+  "tool_result",
+  "tool_decision",
+  "subtask_invoked",
+  "session_context",
+  "langwatch.session_context",
+  "api_request_body",
+  "api_response_body",
+]);
+
+/**
+ * Whether a log record is a coding agent's. Neither the service name nor a word in the scope is
+ * enough: a company's own service or logger can be called `support-copilot` or `gemini_client`.
+ */
+export function isCodingAgentLog({
+  scopeName,
+  eventName,
+}: {
+  scopeName: string;
+  eventName: string;
+}): boolean {
+  return (
+    isCodingAgentRecord({ scopeName, recordName: eventName }) || AGENT_ONLY_EVENTS.has(eventName)
+  );
 }

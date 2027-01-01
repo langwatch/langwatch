@@ -3,7 +3,7 @@
  * The one home: what it draws with Langy and without, and its wait on Langy's gate.
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const gates = {
@@ -28,6 +28,13 @@ vi.mock("../../../../behavior/home-api.ts", () => ({
       getActivePlan: { useQuery: () => ({ data: gates.activePlan }) },
     },
   },
+}));
+vi.mock("../../legacy-key-refusal-notice.tsx", () => ({
+  LegacyKeyRefusalNotice: ({ onCreateKey }: { onCreateKey: () => void }) => (
+    <button type="button" data-testid="legacy-key-refusal-notice-asked" onClick={onCreateKey}>
+      Create a personal key
+    </button>
+  ),
 }));
 vi.mock("../../../../behavior/lent-peers.tsx", () => ({
   PendingJoinRequests: () => null,
@@ -73,8 +80,18 @@ import { HomePage, HomeScreen } from "../home-screen.tsx";
 
 /** The narrowest host the page can be drawn against: the org, and Langy's gate from `gates`. */
 class StubProjectHomeHost extends ProjectHomeHost {
+  readonly navigated: string[] = [];
+
+  constructor(private readonly isPersonal?: boolean) {
+    super();
+  }
   project(): ProjectHomeProject | undefined {
-    return { id: "project-1", name: "Acme App", slug: "acme-app" };
+    return {
+      id: "project-1",
+      name: "Acme App",
+      slug: "acme-app",
+      ...(this.isPersonal !== void 0 ? { isPersonal: this.isPersonal } : {}),
+    };
   }
   organization(): ProjectHomeOrganization | undefined {
     return { id: "org-1", name: "Acme" };
@@ -100,12 +117,14 @@ class StubProjectHomeHost extends ProjectHomeHost {
   reducedMotion(): boolean {
     return true;
   }
-  navigate(): void {}
+  navigate(to: string): void {
+    this.navigated.push(to);
+  }
 }
 
-const homeTree = () => (
+const homeTree = (isPersonal?: boolean, host = new StubProjectHomeHost(isPersonal)) => (
   <DesignSystemProvider forcedTheme="light">
-    <ProjectHomeHostProvider value={new StubProjectHomeHost()}>
+    <ProjectHomeHostProvider value={host}>
       <HomePage />
     </ProjectHomeHostProvider>
   </DesignSystemProvider>
@@ -114,6 +133,32 @@ const homeTree = () => (
 const renderHome = () => render(homeTree());
 
 afterEach(cleanup);
+
+describe("HomePage and the old key notice", () => {
+  /** @scenario "The home asks for the notice only when its project may be personal" */
+  it("asks nothing on a shared project, and asks on a personal one or one not yet read", () => {
+    render(homeTree(false));
+    expect(screen.queryByTestId("legacy-key-refusal-notice-asked")).toBeNull();
+    cleanup();
+
+    render(homeTree(true));
+    expect(screen.getByTestId("legacy-key-refusal-notice-asked")).toBeDefined();
+    cleanup();
+
+    render(homeTree());
+    expect(screen.getByTestId("legacy-key-refusal-notice-asked")).toBeDefined();
+  });
+
+  /** @scenario "The home's button opens a personal key for its own project" */
+  it("leads the notice's button to the API keys page, open on this project's personal key", () => {
+    const host = new StubProjectHomeHost(true);
+    render(homeTree(true, host));
+
+    fireEvent.click(screen.getByTestId("legacy-key-refusal-notice-asked"));
+
+    expect(host.navigated).toEqual(["/settings/api-keys?personalKeyFor=project-1"]);
+  });
+});
 
 describe("HomePage", () => {
   beforeEach(() => {

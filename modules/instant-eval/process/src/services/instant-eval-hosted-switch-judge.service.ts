@@ -49,7 +49,7 @@ export class InstantEvalHostedSwitchJudgeService implements InstantEvalJudgeChan
     request: InstantEvalClassifyRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalJudgement> {
-    if (await this.isHostedOff(request.projectId)) {
+    if (await this.isHostedOff(request)) {
       return instantEvalSkipped("classifier_not_configured");
     }
     return this.hosted.classify(request, signal);
@@ -67,8 +67,11 @@ export class InstantEvalHostedSwitchJudgeService implements InstantEvalJudgeChan
   }
 
   /** A project in no organization is named by no organization rule, so it is not off. */
-  private async isHostedOff(projectId: string): Promise<boolean> {
-    const organizationId = await this.peers.findOrganizationId(projectId);
+  private async isHostedOff({
+    projectId,
+    organizationId: named,
+  }: Pick<InstantEvalClassifyRequest, "projectId" | "organizationId">): Promise<boolean> {
+    const organizationId = named ?? (await this.peers.findOrganizationId(projectId));
     if (organizationId === undefined) return false;
     return this.peers.isHostedOff({ projectId, organizationId });
   }

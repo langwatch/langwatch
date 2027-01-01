@@ -13,6 +13,7 @@
  * Spec: specs/ai-governance/puller-framework/copilot-studio-dataverse.feature
  */
 
+import { NODE_LOG_SERIALIZERS } from "@langwatch/observability";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError, z } from "zod";
 
@@ -28,13 +29,20 @@ let responseQueue: { status: number; body: unknown }[] = [];
 let warnings: string[] = [];
 let errors: string[] = [];
 
+/** `JSON.stringify` prints an Error as `{}`; the application's own serialiser shows its text. */
+function asWritten(_key: string, value: unknown): unknown {
+  return value instanceof Error ? NODE_LOG_SERIALIZERS.error(value) : value;
+}
+
 /**
  * Serialise a log call's arguments so a redaction assertion can see all of
  * them. `String()` on the structured context object yields "[object Object]",
  * which hides the one argument a secret could travel in.
  */
 function captured(args: unknown[]): string {
-  return args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" ");
+  return args
+    .map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg, asWritten)))
+    .join(" ");
 }
 let transcripts: TranscriptTable | null = null;
 
@@ -1035,6 +1043,7 @@ describe("given the pull goes wrong", () => {
     // however badly the failure path leaked it. The log line is where the
     // reason actually travels, and the source page shows it.
     expect(errors.join("\n")).toContain("copilot studio dataverse pull failed");
+    expect(errors.join("\n")).toContain("(HTTP 401)");
     expect(errors.join("\n")).not.toContain(CREDENTIALS.clientSecret);
     expect(JSON.stringify(result)).not.toContain(CREDENTIALS.clientSecret);
   });

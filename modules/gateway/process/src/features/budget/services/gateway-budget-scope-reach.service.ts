@@ -53,6 +53,17 @@ export class GatewayBudgetScopeReachService {
     };
   }
 
+  /** The given keys whose traffic the scope covers. */
+  keyIdsInScope(input: {
+    candidates: GatewayKeyReachCandidate[];
+    traceProjects: TraceDestinationProject[];
+    scope: GatewayBudgetScope;
+  }): string[] {
+    return this.keyReach(input.candidates, input.traceProjects)
+      .filter((key) => this.matches({ budget: input.scope, key }))
+      .map((key) => key.virtualKeyId);
+  }
+
   private keyReach(
     candidates: GatewayKeyReachCandidate[],
     projects: TraceDestinationProject[],

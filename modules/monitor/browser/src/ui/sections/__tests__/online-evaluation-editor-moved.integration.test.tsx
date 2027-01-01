@@ -5,9 +5,16 @@
  * what it says the judge reads, what Test it sends, and what an unchanged save writes back.
  * @see modules/monitor/specs/online-evaluation-editor-moved.feature
  */
+import {
+  UiHostServicesContextProvider,
+  type UiHostServices,
+} from "@langwatch/browser-host/capabilities";
+import { uiDeclarations } from "@langwatch/browser-host/declarations";
+import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import { ModelSelectorToken, type ModelSelectorProps } from "@langwatch/model-provider-client";
 import { MONITOR_MOVED_QUERY } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -55,6 +62,9 @@ vi.mock("@langwatch/dataset-client", () => ({
   ),
 }));
 
+vi.mock("@langwatch/gateway-client", () => ({
+  gatewayClient: { gatewayGuardrails: { list: { useQuery: () => ({ data: [] }) } } },
+}));
 vi.mock("../../../behavior/monitor-api.ts", async () =>
   (await import("./online-evaluation-editor-api.fixture.ts")).monitorApiModule(),
 );
@@ -71,10 +81,37 @@ async function pause() {
   });
 }
 
-async function open(monitor: unknown) {
+/** The model picker the editor borrows, as a text box. */
+function LentSelector({ model, onChange }: ModelSelectorProps) {
+  return (
+    <input
+      aria-label="Judge model"
+      value={model}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+}
+
+const SERVICES: UiHostServices = {
+  ...createUiHostServicesFromHost({
+    route: () => ({ params: {}, query: {} }),
+    navigate: () => void 0,
+  }),
+  declarations: uiDeclarations([
+    {
+      name: "model-provider",
+      installation: {
+        capabilities: {},
+        lends: [{ token: ModelSelectorToken, load: async () => ({ default: LentSelector }) }],
+      },
+    },
+  ]),
+};
+
+async function open(monitor: unknown, screenShown = <EditOnlineEvaluationScreen />) {
   store.saved = monitor;
   renderWithMonitorHost(
-    <EditOnlineEvaluationScreen />,
+    screenShown,
     new FakeMonitorHost({
       params: { monitorId: "monitor_1" },
       grants: GRANTS,
@@ -219,6 +256,84 @@ describe("given Backtest on a moved evaluation", () => {
   });
 });
 
+describe("given an unedited check the upgrade moved, without saved mappings", () => {
+  const prompt = "Answer true if {{output}} is in another language than {{input}}.";
+  const evaluator = judgeOf("langevals/llm_boolean", { ...PROMPT, prompt });
+  const monitor = saved({ ...JUDGE, evaluator, mappings: null }, { asksMovedQuestion: true });
+
+  /** @scenario "Test it and a backtest send a moved check what its online run sends" */
+  it("names the plain input, and lists the traces with the judge that reads it", async () => {
+    await open(monitor);
+
+    expect(screen.getByTestId("own-inputs")).toHaveTextContent("input from the trace's input");
+    expect(screen.getByTestId("own-inputs")).not.toHaveTextContent("whole trace");
+    expect(wrote("preview").at(-1)).toMatchObject({
+      mapped: { mappings: null, evaluatorId: "evaluator_saved", settings: { prompt } },
+    });
+  });
+
+  /** @scenario "Test it and a backtest send a moved check what its online run sends" */
+  it("names the whole trace once the draft changes the question", async () => {
+    await open(monitor);
+    const text = `${prompt} Be strict.`;
+    fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: text } });
+    await pause();
+
+    expect(screen.getByTestId("own-inputs")).toHaveTextContent("input from the whole trace");
+    const { mapped } = wrote("preview").at(-1) as { mapped: { settings: object } };
+    expect(mapped).not.toHaveProperty("evaluatorId");
+    expect(mapped.settings).not.toHaveProperty("prompt");
+  });
+});
+
+describe("given a moved evaluation whose prompt reads a field its mapping fills", () => {
+  const thread = { type: "thread", source: "formatted_traces" };
+  const settings = { ...PROMPT, prompt: "Were the user's questions answered? {{conversation}}" };
+  const conversation = {
+    ...JUDGE,
+    evaluator: judgeOf("langevals/llm_boolean", settings),
+    mappings: { mapping: { conversation: thread }, expansions: [] },
+  };
+
+  /** @scenario "A moved evaluation of a conversation saves with another model" */
+  it("saves with another model, and keeps its prompt, mappings and query", async () => {
+    const monitor = saved(conversation);
+    await open(
+      monitor,
+      <UiHostServicesContextProvider value={SERVICES}>
+        <EditOnlineEvaluationScreen />
+      </UiHostServicesContextProvider>,
+    );
+    expect(screen.getByTestId("own-inputs")).toHaveTextContent(
+      "conversation from the whole conversation",
+    );
+    const model = await screen.findByRole("textbox", { name: "Judge model" });
+    fireEvent.change(model, { target: { value: "openai/gpt-5-mini" } });
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")[0]).toMatchObject({
+      config: { settings: { model: "openai/gpt-5-mini", prompt: settings.prompt } },
+    });
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    const { query } = monitor;
+    expect(wrote("monitors.update")[0]).toMatchObject({ query, mappings: conversation.mappings });
+  });
+
+  /** @scenario "A moved evaluation of a conversation saves with another model" */
+  it("is still refused while the prompt reads a field nothing fills", async () => {
+    const other = { ...settings, prompt: "Is {{answer}} right? {{conversation}}" };
+    await open(saved({ ...conversation, evaluator: judgeOf("langevals/llm_boolean", other) }));
+    await save();
+
+    expect(screen.getByTestId("how-to-judge")).toHaveTextContent(
+      "The prompt reads {{answer}}, which the query does not select.",
+    );
+    expect(wrote("monitors.update")).toEqual([]);
+  });
+});
+
 describe("given a moved evaluation whose query a member edits", () => {
   /** @scenario "A variable added to a moved evaluation replaces its mappings" */
   it("names the query's variable alone and tests it without the mappings", async () => {
@@ -311,17 +426,60 @@ describe("given a moved code evaluator whose mappings hold a field it does not d
 });
 
 describe("given a moved evaluation with a kept condition", () => {
-  /** @scenario "Test it says when it does not apply the kept conditions" */
-  it("says Test it leaves the conditions out, only while there is one", async () => {
+  /** @scenario "Test it and the estimate apply the kept conditions" */
+  it("sends the condition with the list, the test, the backtest and the estimate", async () => {
     await open(saved(JUDGE, { preconditions: KEPT }));
-    expect(screen.getByTestId("test-kept-conditions")).toHaveTextContent(
-      "Test it does not apply the conditions under Only when",
-    );
+    expect(wrote("preview").at(-1)).toMatchObject({ preconditions: KEPT });
+    expect(wrote("estimate").at(-1)).toMatchObject({ preconditions: KEPT });
+
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("test")).toHaveLength(1));
+    expect(wrote("test")[0]).toMatchObject({ draft: { preconditions: KEPT } });
+
+    await user().click(screen.getByTestId("backtest-tab"));
+    await user().click(await screen.findByTestId("run-backtest"));
+    await waitFor(() => expect(wrote("backtestOnTraces")).toHaveLength(1));
+    expect(wrote("backtestOnTraces")[0]).toMatchObject({ draft: { preconditions: KEPT } });
+    expect(wrote("backtestList").at(-1)).toMatchObject({ preconditions: KEPT });
   });
 
-  /** @scenario "Test it says when it does not apply the kept conditions" */
-  it("says nothing of conditions when none was kept", async () => {
-    await open(saved(JUDGE));
-    expect(screen.queryByTestId("test-kept-conditions")).toBeNull();
+  /** @scenario "Conditions no run can read show under Only when and judge nothing" */
+  it("shows a stored {} and sends a condition no trace meets, until it is removed", async () => {
+    await open(saved(JUDGE, { preconditions: {}, preconditionsAfterQuery: true }));
+    const block = within(screen.getByTestId("only-when"));
+    expect(block.getByTestId("only-when-note")).toHaveTextContent(
+      "This condition cannot be read, so nothing is judged. Remove it to judge everything the query matches.",
+    );
+    const unmet = [{ field: "traces.error", rule: "is", value: "query_only" }];
+    expect(wrote("preview").at(-1)).toMatchObject({ preconditions: unmet });
+    expect(wrote("estimate").at(-1)).toMatchObject({ preconditions: unmet });
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual({});
+
+    await user().click(block.getByRole("button", { name: "Remove" }));
+    await pause();
+    expect(screen.queryByTestId("only-when")).toBeNull();
+    expect(wrote("preview").at(-1)).not.toHaveProperty("preconditions");
+  });
+
+  /** @scenario "Test it and the estimate apply the kept conditions" */
+  it("sends an edited value, and nothing while it is empty", async () => {
+    await open(saved(JUDGE, { preconditions: KEPT }));
+    const value = within(screen.getByTestId("only-when")).getByLabelText("Condition 1 value");
+    fireEvent.change(value, { target: { value: "gold" } });
+    await pause();
+    const edited = [{ ...KEPT[0], value: "gold" }];
+    expect(wrote("preview").at(-1)).toMatchObject({ preconditions: edited });
+    await waitFor(() => expect(wrote("estimate").at(-1)).toMatchObject({ preconditions: edited }), {
+      timeout: 3000,
+    });
+
+    fireEvent.change(value, { target: { value: "" } });
+    await pause();
+    expect(wrote("preview").at(-1)).not.toHaveProperty("preconditions");
+    await waitFor(() => expect(wrote("estimate").at(-1)).not.toHaveProperty("preconditions"), {
+      timeout: 3000,
+    });
   });
 });

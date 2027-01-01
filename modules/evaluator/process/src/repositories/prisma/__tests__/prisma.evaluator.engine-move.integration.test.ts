@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -51,9 +52,11 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => ({ kind: "available" }),
       }),
+      models: createApiFixture<ModelProviderApi>({}),
       projects: createApiFixture<ProjectApi>({}),
       flags: createApiFixture<FeatureFlagApi>({}),
       isSaas: false,
+      isOpenAiKeySet: false,
     });
     await prisma.organization.create({
       data: { id: organizationId, name: namespace, slug: namespace },

@@ -20,7 +20,12 @@ import {
   STAGING_DEPTH_REPORT_FLOOR,
 } from "./metrics.ts";
 import { isPlausibleReadyScore, MIN_PLAUSIBLE_EPOCH_MS } from "./readyScore.ts";
-import { type GroupStagingScripts, pendingGroupsKey, ROUTING_META_HELPER_LUA } from "./scripts.ts";
+import {
+  type GroupStagingScripts,
+  pendingGroupsKey,
+  ROUTING_META_HELPER_LUA,
+  tenantOfParkedEntry,
+} from "./scripts.ts";
 import { tenantIdFromGroupId } from "./storage.ts";
 
 /**
@@ -239,10 +244,11 @@ export class GroupQueueMetricsCollector {
       let parkedGroupCount = 0;
       const parkedByTenant = new Map<string, number>();
       const parkedTenants = await this.params.redisConnection.smembers(parkedTenantsKey);
-      for (const tenantId of parkedTenants) {
-        const count = await this.params.redisConnection.zcard(`${keyPrefix}parked:${tenantId}`);
+      for (const entry of parkedTenants) {
+        const count = await this.params.redisConnection.zcard(`${keyPrefix}parked:${entry}`);
         parkedGroupCount += count;
-        if (count > 0) parkedByTenant.set(tenantId, count);
+        const tenantId = tenantOfParkedEntry(entry);
+        if (count > 0) parkedByTenant.set(tenantId, (parkedByTenant.get(tenantId) ?? 0) + count);
       }
       this.logParkTransitions(parkedByTenant);
 
@@ -256,7 +262,7 @@ export class GroupQueueMetricsCollector {
       this.params.logger.debug(
         {
           queueName: this.params.queueName,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to collect group queue metrics",
       );
@@ -362,7 +368,7 @@ export class GroupQueueMetricsCollector {
       this.params.logger.debug(
         {
           queueName: this.params.queueName,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to scan blocked groups for metrics",
       );
@@ -503,7 +509,7 @@ export class GroupQueueMetricsCollector {
           {
             queueName: this.params.queueName,
             groups: batch.length,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Failed to read when blocked groups were blocked; blocked ages keep their last value",
         );
@@ -568,7 +574,7 @@ export class GroupQueueMetricsCollector {
           {
             queueName: this.params.queueName,
             groups: batch.length,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Failed to resolve group routing labels for metrics",
         );
@@ -636,7 +642,7 @@ export class GroupQueueMetricsCollector {
         {
           queueName: this.params.queueName,
           groups: groupIds.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to read group head job ages for metrics",
       );

@@ -1,3 +1,10 @@
+import {
+  DEFAULT_JUDGE,
+  type JudgeDraft,
+  judgeIssuesOf,
+  judgeOfEvaluator,
+  judgeWriteOf,
+} from "@langwatch/monitor-contract/draft";
 /**
  * Topic clustering as a pure value: written and read back as the topic clustering evaluator,
  * refused away from batch level, tested over its whole window, and its Results tab drill-down.
@@ -5,13 +12,6 @@
  */
 import { describe, expect, it } from "vitest";
 
-import {
-  DEFAULT_JUDGE,
-  judgeIssuesOf,
-  judgeOfEvaluator,
-  judgeWriteOf,
-  type JudgeDraft,
-} from "../online-evaluation-judge.ts";
 import { testBlockedReason } from "../online-evaluation-test-gate.ts";
 import {
   batchSourceSpanMsOf,
@@ -27,10 +27,7 @@ describe("given Topic clustering picked", () => {
   it("lets Test it run, since the test groups the whole window", () => {
     const reason = testBlockedReason({
       isQueryConfirmed: true,
-      hasJudgeIssues: false,
-      write: judgeWriteOf({ judge: TOPICS, variables: ["conversation"] }),
-      savedCodeEvaluatorId: undefined,
-      isCodeChanged: false,
+      hasJudgeIssues: judgeIssuesOf({ judge: TOPICS, variables: ["conversation"] }).length > 0,
     });
 
     expect(reason).toBeUndefined();

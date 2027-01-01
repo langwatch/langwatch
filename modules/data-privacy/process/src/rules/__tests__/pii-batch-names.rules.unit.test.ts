@@ -32,16 +32,16 @@ describe("withNamesAcrossTexts", () => {
   it("masks the whole name and each word that is only a name", () => {
     expect(
       masked({
-        texts: ["Mira Oldenkamp called", "Oldenkamp waits for Mira", "nothing here"],
-        names: ["Mira Oldenkamp"],
+        texts: ["Orla Tillemans called", "Tillemans waits for Orla", "nothing here"],
+        names: ["Orla Tillemans"],
       }),
     ).toEqual(["# called", "# waits for #", "nothing here"]);
   });
 
   /** @scenario "A lone name that is also an ordinary word stays in its own text" */
   it.each([
-    ["Dutch", "Mira Bakker", "Bakker and Mira Bakker met", "Bakker and # met"],
-    ["English", "Hope Oldenkamp", "Hope is left, Hope Oldenkamp", "Hope is left, #"],
+    ["Dutch", "Orla Bakker", "Bakker and Orla Bakker met", "Bakker and # met"],
+    ["English", "Hope Tillemans", "Hope is left, Hope Tillemans", "Hope is left, #"],
     ["with initials", "J.P. Visser", "Visser by J.P. Visser", "Visser by #"],
     ["with a particle", "van den Berg", "De Berg, van den Berg", "De Berg, #"],
     ["of two letters", "Bo Li", "Bo and Li met Bo Li", "Bo and Li met #"],
@@ -53,7 +53,7 @@ describe("withNamesAcrossTexts", () => {
   /** @scenario "A lone name that is also an ordinary word stays in its own text" */
   it("leaves a lone word that any text of the batch writes small", () => {
     expect(
-      masked({ texts: ["Zorbex starts", "the zorbex is off", "Mira"], names: ["Mira Zorbex"] }),
+      masked({ texts: ["Zorbex starts", "the zorbex is off", "Orla"], names: ["Orla Zorbex"] }),
     ).toEqual(["Zorbex starts", "the zorbex is off", "#"]);
   });
 
@@ -76,7 +76,7 @@ describe("withNamesAcrossTexts", () => {
   it.each([
     ["Zoe\u0308", "Zo\u00EB"],
     ["Zo\u00EB", "Zoe\u0308"],
-    ["Zoe\u0308 Oldenkamp", "Zo\u00EB Oldenkamp"],
+    ["Zoe\u0308 Tillemans", "Zo\u00EB Tillemans"],
   ])("finds %j also as %j", (found, other) => {
     expect(masked({ texts: [`${found} called`, `for ${other}`], names: [found] })).toEqual([
       "# called",
@@ -90,7 +90,7 @@ describe("withNamesAcrossTexts", () => {
     (word) => {
       const texts = [`${word} starts`, `the ${word.toLowerCase()} is off`];
 
-      expect(masked({ texts, names: [`Mira ${word}`] })).toEqual(texts);
+      expect(masked({ texts, names: [`Orla ${word}`] })).toEqual(texts);
     },
   );
 
@@ -125,8 +125,8 @@ describe("withNamesAcrossTexts", () => {
 
     expect(
       withNamesAcrossTexts({
-        texts: [{ text: "Mira Oldenkamp", findings: [own] }],
-        names: new Set(["Mira Oldenkamp"]),
+        texts: [{ text: "Orla Tillemans", findings: [own] }],
+        names: new Set(["Orla Tillemans"]),
       }),
     ).toEqual([[own]]);
   });

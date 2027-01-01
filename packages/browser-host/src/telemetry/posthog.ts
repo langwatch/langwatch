@@ -2,6 +2,8 @@ import type { ProcessWebConfig } from "@langwatch/config/public-app-config";
 import posthog from "posthog-js";
 import { useEffect, useRef } from "react";
 
+import { maskedCapture } from "./posthog-masking.ts";
+
 declare global {
   interface Window {
     posthog?: unknown;
@@ -76,9 +78,7 @@ export function usePostHog(config: PostHogPublicConfig | undefined) {
         // chunk (rrweb + replay, 50KB+) was loading eagerly as part of
         // init, competing with first paint. Its fetch alone is deferred
         // to idle via startSessionRecordingWhenIdle(); core capture stays eager.
-        session_recording: {
-          recordCrossOriginIframes: true,
-        },
+        ...maskedCapture,
         disable_session_recording: true,
         loaded: (posthog) => {
           // Explicitly exposes `window.posthog` so the PostHog toolbar can

@@ -245,6 +245,7 @@ describe("given the experiment REST families", () => {
         ]),
       ).toEqual([
         ["post", "/execute", "executeExperiment", "evaluations:manage", undefined],
+        ["post", "/execute/follow", "followExperimentRun", "evaluations:manage", undefined],
         ["post", "/abort", "abortExperimentRun", "evaluations:manage", undefined],
       ]);
     });

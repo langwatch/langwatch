@@ -145,6 +145,7 @@ describe("the real-browser test lane", () => {
         "modules/experiment/browser",
         "modules/gateway/browser",
         "modules/model-provider/browser",
+        "modules/monitor/browser",
         "modules/navigation/browser",
         "modules/organization/browser",
         "modules/project/browser",

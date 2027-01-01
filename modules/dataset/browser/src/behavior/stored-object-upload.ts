@@ -27,7 +27,7 @@ export class PresignedUploadFailedError extends Error {
 }
 
 const MEDIA_TYPE_FALLBACK = "application/octet-stream";
-const DIRECT_UPLOAD_DOCS = "https://docs.langwatch.ai/self-hosting/upgrade-dataset-storage";
+const DIRECT_UPLOAD_DOCS = "https://langwatch.ai/docs/self-hosting/upgrade-dataset-storage";
 
 /** The host a signed URL points at; never its query, which carries the signature. */
 function uploadHostOf(uploadUrl: string): string {

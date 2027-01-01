@@ -121,6 +121,7 @@ function world({
       resolveOrganizationToken: () =>
         Promise.resolve({ ok: false, reason: "unusable_credential" } as const),
       markUsed: () => {},
+      recordLegacyKeyRefusal: () => Promise.resolve(),
     },
     featureFlags,
     cliProjects: { getCliAccessProject: refuseEverything },
@@ -169,6 +170,7 @@ function world({
         void lines.push({ level: "info", fields, message }),
       warn: (fields: Record<string, unknown>, message: string) =>
         void lines.push({ level: "warn", fields, message }),
+      error: () => {},
     } as never,
   };
 
@@ -754,7 +756,7 @@ describe("the legacy key of a personal project", () => {
           tips: [
             "On a personal project, only a personal key made by the project's owner works; a service key is refused there",
           ],
-          docs_url: "https://docs.langwatch.ai/platform/api-keys",
+          docs_url: "https://langwatch.ai/docs/platform/api-keys",
         });
         expect(metaOf(body)).toEqual(permission ? { permission } : {});
         expect(closedAsks).toEqual([[PROJECT.id]]);

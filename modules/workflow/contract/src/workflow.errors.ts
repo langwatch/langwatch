@@ -79,7 +79,13 @@ export class WorkflowExecutionFailedError extends HandledError {
   constructor(
     options: {
       reasons?: readonly Error[];
-      meta?: { upstreamStatus?: number; errorType?: string };
+      meta?: {
+        upstreamStatus?: number;
+        errorType?: string;
+        /** Of a run refused for its size, which a code evaluator names to its author. */
+        bytes?: number;
+        limitBytes?: number;
+      };
     } = {},
   ) {
     super("workflow_execution_failed", "The workflow failed to run.", {
@@ -89,6 +95,22 @@ export class WorkflowExecutionFailedError extends HandledError {
     });
     this.name = "WorkflowExecutionFailedError";
   }
+}
+
+/** This process was started with no execution engine, so nothing it is asked to run can run. */
+export class WorkflowEngineNotConfiguredError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "WorkflowEngineNotConfiguredError";
+  }
+}
+
+/** Whether a run threw because this server has no engine: it names none, or an unknown host. */
+export function isWorkflowEngineMissing(error: unknown): boolean {
+  if (error instanceof WorkflowEngineNotConfiguredError) return true;
+  if (!(error instanceof Error) || error.message !== "fetch failed") return false;
+  const { cause } = error;
+  return cause instanceof Error && "code" in cause && cause.code === "ENOTFOUND";
 }
 
 /** The execution engine did not answer a synchronous dispatch before its deadline. */

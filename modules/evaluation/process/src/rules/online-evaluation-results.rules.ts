@@ -12,6 +12,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
+import { canReadEvaluationContent, type Protections } from "@langwatch/trace-contract";
 
 import type {
   FailureReason,
@@ -346,6 +347,47 @@ export function pointsOver({
   }));
 }
 
+export function groupBuckets<Key>({
+  buckets,
+  keyOf,
+}: {
+  buckets: readonly OnlineEvaluationResultBucket[];
+  keyOf: (bucket: OnlineEvaluationResultBucket) => Key;
+}): Map<Key, OnlineEvaluationResultBucket[]> {
+  const groups = new Map<Key, OnlineEvaluationResultBucket[]>();
+  for (const bucket of buckets) {
+    const key = keyOf(bucket);
+    groups.set(key, [...(groups.get(key) ?? []), bucket]);
+  }
+  return groups;
+}
+
+/** The Results tab's chart split by evaluator version, the one that ran first in front. */
+export function versionsOf({
+  buckets,
+  starts,
+}: {
+  buckets: readonly OnlineEvaluationResultBucket[];
+  starts: readonly number[];
+}): OnlineEvaluationResults["versions"] {
+  return [...groupBuckets({ buckets, keyOf: (bucket) => bucket.version }).entries()]
+    .map(([version, versionBuckets]) => {
+      const counts = sumCounts(versionBuckets);
+      return {
+        version,
+        firstRunAt: counts.firstRunAt,
+        lastRunAt: counts.lastRunAt,
+        totals: totalsOf({ counts, labelsShown: RESULTS_LABELS_SHOWN }),
+        series: pointsOver({
+          starts: starts.filter((start) => versionBuckets.some((bucket) => bucket.start === start)),
+          buckets: versionBuckets,
+          labelsShown: RESULTS_LABELS_SHOWN,
+        }),
+      };
+    })
+    .toSorted((left, right) => left.firstRunAt - right.firstRunAt);
+}
+
 /**
  * Days the evaluation could run in the window: from the later of the window start and its
  * creation to the end, never under one day so a new evaluation's first hour is not multiplied.
@@ -381,6 +423,17 @@ export function scoreHistogramOf(
       to: index === counts.length - 1 ? max : min + (index + 1) * width,
       count,
     })),
+  };
+}
+
+/** What the answer says it left out for a reader who may not see captured content or costs. */
+export function hiddenFieldsOf(protections: Protections): {
+  contentHidden?: true;
+  costHidden?: true;
+} {
+  return {
+    ...(canReadEvaluationContent(protections) ? {} : { contentHidden: true }),
+    ...(protections.canSeeCosts === true ? {} : { costHidden: true }),
   };
 }
 

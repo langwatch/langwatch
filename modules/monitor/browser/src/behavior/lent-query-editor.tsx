@@ -51,10 +51,12 @@ function LentQueryEditor({
   input,
   projectId,
   isBatch,
+  litLines,
 }: {
   input: StatementQueryInput;
   projectId: string | undefined;
   isBatch: boolean;
+  litLines: readonly number[];
 }): ReactNode {
   const codeBox = (
     <CodeTextarea
@@ -65,6 +67,7 @@ function LentQueryEditor({
       data-testid={input.testId}
       value={input.statement}
       onChange={input.onChange}
+      lineTone={(_line, index) => (litLines.includes(index + 1) ? "purple" : undefined)}
       spellCheck={false}
       autoCapitalize="off"
       autoCorrect="off"
@@ -82,6 +85,7 @@ function LentQueryEditor({
         onChange: input.onChange,
         parameters: queryEditorParametersOf({ isBatch }),
         markers: markersOf(input),
+        litLines,
         invalid: input.invalid,
         minLines: input.minLines,
         ariaLabel: input["aria-label"],
@@ -96,9 +100,14 @@ function LentQueryEditor({
 export function lentQueryInput({
   projectId,
   isBatch,
+  litLines,
 }: {
   projectId: string | undefined;
   isBatch: boolean;
+  /** The lines, from 1, that Langy just changed. */
+  litLines: readonly number[];
 }): StatementQueryInputRender {
-  return (input) => <LentQueryEditor input={input} projectId={projectId} isBatch={isBatch} />;
+  return (input) => (
+    <LentQueryEditor input={input} projectId={projectId} isBatch={isBatch} litLines={litLines} />
+  );
 }

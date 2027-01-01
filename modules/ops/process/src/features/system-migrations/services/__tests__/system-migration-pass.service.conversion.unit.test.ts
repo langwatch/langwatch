@@ -34,11 +34,14 @@ const MOVES = {
   "identity-d01-identifier-backfill": BACKFILL,
 } as const;
 
-function pageOf(ids: readonly string[]): TenantSource & { pendingFor: () => TenantSource } {
+function pageOf(ids: readonly string[]): TenantSource & {
+  pendingFor: () => TenantSource;
+  reopenForNewProjects: () => Promise<number>;
+} {
   const source: TenantSource = {
     findTenantIdsAfter: async ({ cursor }) => (cursor === null ? [...ids] : []),
   };
-  return { ...source, pendingFor: () => source };
+  return { ...source, pendingFor: () => source, reopenForNewProjects: async () => 0 };
 }
 
 function stepOf({
@@ -278,6 +281,19 @@ describe("converting the identity and authz migrations to their owners' steps", 
       fleet.oldWritersGone = true;
       await passes.runPass({});
       expect(await passes.hasTenantAwaitingRedrive()).toBe(false);
+    });
+
+    /** @scenario "A step that waited for an older release starts within a minute of its end" */
+    it("answers that the skipped step can run once the older image is gone, until a pass ran it", async () => {
+      const { fleet, passes } = world({ oldWritersGone: false, isSaaS: true });
+      await passes.runPass({});
+      expect(await passes.hasSkippedStepReady()).toBe(false);
+
+      fleet.oldWritersGone = true;
+      expect(await passes.hasSkippedStepReady()).toBe(true);
+
+      await passes.runPass({});
+      expect(await passes.hasSkippedStepReady()).toBe(false);
     });
   });
 

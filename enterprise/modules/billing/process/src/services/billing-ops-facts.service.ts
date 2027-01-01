@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
 import {
+  type ActiveSubscriptionFact,
   BillingFactsUnavailableError,
   BillingPriceCatalogueTooLargeError,
   type BillingFactState,
@@ -9,7 +10,7 @@ import {
   type BillingSubscriptionCount,
   type OrganizationBillingFacts,
 } from "@langwatch/enterprise-billing-contract";
-import type { Instant } from "@langwatch/time";
+import { nowInstant, type Instant } from "@langwatch/time";
 
 import type { StripePricesChannel } from "../channels/stripe-prices.channel.ts";
 import type { OverPlanRepository } from "../repositories/over-plan.repository.ts";
@@ -25,6 +26,7 @@ import {
   pricingModelCodeOf,
   taxBehaviorOf,
 } from "../rules/billing-ops-facts.rules.ts";
+import { isPlanPausedForRecovery } from "../rules/payment-recovery.rules.ts";
 import type { OrganizationPricingService } from "./organization-pricing.service.ts";
 import type { StripeErrorTranslator } from "./stripe-error-translator.service.ts";
 
@@ -87,6 +89,26 @@ export class BillingOpsFactsService {
       lastCancelledAt: cancelledEnds.length === 0 ? null : Math.max(...cancelledEnds),
       overPlanSince: marks[0]?.since.epochMilliseconds ?? null,
     };
+  }
+
+  /** @throws {BillingFactsUnavailableError} off LangWatch Cloud */
+  async findActiveSubscriptions({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<readonly ActiveSubscriptionFact[]> {
+    this.requireCloud();
+    const rows = await this.deps.subscriptions.findForOrganization(organizationId);
+    return rows
+      .filter(({ status }) => factStateOf(status) === "active")
+      .map(({ plan, paymentRecoveryStartedAt }) => ({
+        plan: factPlanOf(plan),
+        pausedForPayment: isPlanPausedForRecovery({
+          startedAt: paymentRecoveryStartedAt,
+          plan,
+          now: nowInstant(),
+        }),
+      }));
   }
 
   /** @throws {BillingFactsUnavailableError} off LangWatch Cloud */

@@ -3,6 +3,7 @@
  * the ingestion keys the CLI mints.
  */
 
+import { PERSONAL_KEY_FOR_QUERY_KEY } from "@langwatch/api-key-client";
 import type { ApiKeyListEntry, ApiKeyTrpcGrant } from "@langwatch/api-key-contract";
 import type { WireOf } from "@langwatch/api/web";
 import { EmptyValue } from "@langwatch/design-system/empty-value";
@@ -30,6 +31,7 @@ import { Key, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { apiKeyApi } from "../../behavior/api-key-api.ts";
+import { LegacyKeyRefusalNotice } from "../../behavior/lent-legacy-key-refusal-notice.tsx";
 import { type LegacyProjectKey, useLegacyKeys } from "../../behavior/use-legacy-keys.ts";
 import { apiKeyRowAnchorId } from "../../model/api-key-anchor.ts";
 import { maskedKeyHint } from "../../model/api-key-details.ts";
@@ -109,7 +111,7 @@ const KEY_COLUMN_WIDTHS = [320, 120, 228, 176, 104, 110, 56] as const;
 const KEY_COLUMNS = KEY_COLUMN_WIDTHS.length;
 const KEY_TABLE_MIN_WIDTH = `${KEY_COLUMN_WIDTHS.reduce((sum, width) => sum + width, 0)}px`;
 
-const API_KEYS_DOCS_HREF = "https://docs.langwatch.ai/platform/api-keys";
+const API_KEYS_DOCS_HREF = "https://langwatch.ai/docs/platform/api-keys";
 
 function NoMatchingKeysRow({ onClearFilters }: { onClearFilters: () => void }) {
   return (
@@ -358,6 +360,38 @@ function LegacyKeyTableRow({
   );
 }
 
+/**
+ * A refusal notice's key, read from the address so the home's button opens it too: a personal one,
+ * for the personal project the notice is about (project ADR-002).
+ */
+function usePersonalKeyFromAddress(
+  host: Pick<ReturnType<typeof useApiKeyHost>, "setQuery">,
+  query: Readonly<Record<string, string | undefined>>,
+) {
+  const projectId = query[PERSONAL_KEY_FOR_QUERY_KEY];
+  const prefill = useMemo(
+    () =>
+      projectId
+        ? {
+            name: "Personal key",
+            description: "",
+            scopeId: projectId,
+            keyType: "personal" as const,
+          }
+        : null,
+    [projectId],
+  );
+  const write = (next: string | undefined) =>
+    host.setQuery({ ...query, [PERSONAL_KEY_FOR_QUERY_KEY]: next });
+  return {
+    prefill,
+    open: (id: string) => write(id),
+    close: () => {
+      if (projectId) write(void 0);
+    },
+  };
+}
+
 export default function ApiKeysScreen() {
   const host = useApiKeyHost();
   const scope = host.scope();
@@ -412,6 +446,8 @@ export default function ApiKeysScreen() {
       }),
     [reading.query, filterAvailable],
   );
+
+  const personalKey = usePersonalKeyFromAddress(host, reading.query);
 
   const handleScopeFilterChange = (next: ScopeFilterValue) => {
     const write = scopeFilterAddressWrite(next, {
@@ -620,6 +656,16 @@ export default function ApiKeysScreen() {
         </Text>
 
         <LegacyProjectKeyBanner keys={legacyKeys.keys} onRevoke={setLegacyKeyToRevoke} />
+        {/* Only a personal project's owner is ever due: no call for a shared project's key. */}
+        {legacyKeys.keys
+          .filter((legacyKey) => legacyKey.isPersonal)
+          .map((legacyKey) => (
+            <LegacyKeyRefusalNotice
+              key={legacyKey.projectId}
+              projectId={legacyKey.projectId}
+              onCreateKey={() => personalKey.open(legacyKey.projectId)}
+            />
+          ))}
 
         <VStack gap={8} width="full" align="stretch">
           {/* Personal + service keys (ingestSourceType == null); the page heading titles them. */}
@@ -694,7 +740,10 @@ export default function ApiKeysScreen() {
         </VStack>
 
         <CreateApiKeyDrawer
-          isOpen={(isCreateOpen || legacyReplacement !== null) && !newToken}
+          isOpen={
+            (isCreateOpen || legacyReplacement !== null || personalKey.prefill !== null) &&
+            !newToken
+          }
           isCreating={createMutation.isPending}
           myBindings={myBindings}
           orgProjects={availableProjects}
@@ -703,13 +752,19 @@ export default function ApiKeysScreen() {
           organizationName={scope.organizationName}
           currentTeamId={scope.teamId}
           currentProjectId={scope.projectId}
-          prefill={legacyReplacement ?? undefined}
+          prefill={legacyReplacement ?? personalKey.prefill ?? undefined}
           notice={legacyReplacement ? <LegacyKeyRevokedNotice /> : undefined}
           onClose={() => {
             setLegacyReplacement(null);
+            personalKey.close();
             onCreateClose();
           }}
-          onCreate={(input) => handleCreate(input, () => setLegacyReplacement(null))}
+          onCreate={(input) =>
+            handleCreate(input, () => {
+              setLegacyReplacement(null);
+              personalKey.close();
+            })
+          }
         />
 
         <EditApiKeyDrawer

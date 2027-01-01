@@ -50,7 +50,7 @@ function slackWebhookInvalid(): InvalidActionParamsError {
 }
 
 /** The connection a claim state holds, when it holds one (active and on a connection). */
-function claimedConnectionIds(state: SlackClaimState | undefined): string[] {
+export function claimedConnectionIds(state: SlackClaimState | undefined): string[] {
   if (!state?.active) return [];
   const fields = slackSaveFieldsSchema.safeParse(state.actionParams ?? {});
   const id = fields.success ? fields.data.slackIntegrationId?.trim() : undefined;

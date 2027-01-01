@@ -65,6 +65,24 @@ function refuseSentOverHidden(input: {
   if (isSentOverHidden(input)) throw new TraceEditHiddenValueUnclearError({ field: input.field });
 }
 
+/** A deleted span has no editor to undo a change in: what is stored is kept instead. */
+function refuseSpanSentOverHidden({
+  isDeleted,
+  fields,
+  sent,
+  shown,
+}: {
+  isDeleted: boolean;
+  fields: TraceEditSpanField[];
+  sent: TraceEditSpanPatch;
+  shown: TraceEditSpanPatch | undefined;
+}): void {
+  if (isDeleted) return;
+  for (const field of fields) {
+    refuseSentOverHidden({ field, sent: sent[field], shown: shown?.[field] });
+  }
+}
+
 function indexBySpanId(spans: TraceEditSpanPatch[]): Map<string, TraceEditSpanPatch> {
   return new Map(spans.map((spanPatch) => [spanPatch.spanId, spanPatch]));
 }
@@ -124,14 +142,17 @@ function spansWithWithheldEdits({
   incoming,
   stored,
   readable,
+  deletedSpanIds,
 }: {
   incoming: TraceEditSpanPatch[];
   stored: TraceEditSpanPatch[];
   readable: TraceEditSpanPatch[];
+  deletedSpanIds: string[];
 }): { value: TraceEditSpanPatch[]; isRestored: boolean } {
   const storedSpans = indexBySpanId(stored);
   const readableSpans = indexBySpanId(readable);
   const savedSpanIds = new Set(incoming.map((spanPatch) => spanPatch.spanId));
+  const deleted = new Set(deletedSpanIds);
   let isRestored = false;
 
   const withheldFieldsOf = (storedSpan: TraceEditSpanPatch) =>
@@ -151,10 +172,12 @@ function spansWithWithheldEdits({
     if (!storedSpan || fields.length === 0) {
       return incomingSpan;
     }
-    const shownSpan = readableSpans.get(incomingSpan.spanId);
-    for (const field of fields) {
-      refuseSentOverHidden({ field, sent: incomingSpan[field], shown: shownSpan?.[field] });
-    }
+    refuseSpanSentOverHidden({
+      isDeleted: deleted.has(incomingSpan.spanId),
+      fields,
+      sent: incomingSpan,
+      shown: readableSpans.get(incomingSpan.spanId),
+    });
 
     isRestored = true;
 
@@ -306,6 +329,7 @@ export function restoreWithheldEdits({
     incoming: incoming.spans,
     stored: stored.spans,
     readable: readable.spans,
+    deletedSpanIds: incoming.deletedSpanIds,
   });
   const traceEdits = traceEditsWithWithheld({
     incoming: incoming.trace,

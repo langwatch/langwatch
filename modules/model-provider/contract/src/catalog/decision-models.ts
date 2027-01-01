@@ -402,6 +402,22 @@ const GEMINI_DECISION_GATEWAY_PRICE = {
   usdPerMillionInputTokens: 0.1,
   usdPerMillionOutputTokens: 0,
 };
+/**
+ * Decision models the AI gateway relays that no picker offers, priced for spend
+ * rating. `names` are what a call may name: the model, and the deployment names it usually gets.
+ */
+export const GATEWAY_ONLY_DECISION_MODELS: readonly Readonly<{
+  provider: string;
+  names: readonly string[];
+  gatewayPrice: NonNullable<DecisionModelEntry["gatewayPrice"]>;
+}>[] = [
+  {
+    provider: "azure",
+    names: ["Microsoft-Decision-1.1", "microsoft-decision-1.1", "decision-1.1"],
+    /** Azure's highest Data Zone price; a Global deployment costs 0.042. */
+    gatewayPrice: { usdPerMillionInputTokens: 0.05, usdPerMillionOutputTokens: 0 },
+  },
+];
 /** OpenRouter's Decisions route takes the System One body; it is still under `/api/alpha`. */
 const OPENROUTER_DECISIONS = "https://openrouter.ai/api/alpha/decisions";
 
@@ -613,6 +629,35 @@ export function isDecisionModelId(id: string): boolean {
 /** Whether a stored column value runs on the organization's own key. */
 export function isOwnDecisionModelId(id: string): boolean {
   return isDecisionModelId(id) && !isLangWatchDecisionModelId(id);
+}
+
+/** The decision model a retired check asks, or none: a chat model judges it. */
+export type DefaultJudgeModel =
+  | Readonly<{ kind: "decision"; model: string }>
+  | Readonly<{ kind: "project_model" }>;
+
+/**
+ * What a retired check asks (ADR-286): the decision model the project runs Instant Evals on, else
+ * on a self-hosted install the first one its own keys run, else a chat model. On the hosted
+ * product only a ready model of the project's own counts, so no text goes to LangWatch Instant.
+ */
+export function defaultJudgeModelOf({
+  isSaas,
+  column,
+  available,
+}: {
+  isSaas: boolean;
+  /** What the project's Instant Evals run on. */
+  column: Readonly<{ kind: "langwatch" }> | Readonly<{ kind: string; model: string }>;
+  available: readonly { value: string; onlyIfPicked?: true }[];
+}): DefaultJudgeModel {
+  const isAsked = !isSaas || column.kind === "own";
+  if ("model" in column && isAsked) return { kind: "decision", model: column.model };
+  if (isSaas) return { kind: "project_model" };
+  const own = available.find(
+    ({ value, onlyIfPicked }) => isOwnDecisionModelId(value) && !onlyIfPicked,
+  );
+  return own ? { kind: "decision", model: own.value } : { kind: "project_model" };
 }
 
 /** Whether an id names one of LangWatch's hosted decision models, under any of its ids. */

@@ -35,6 +35,11 @@ const DEFAULT_MODELS = {
   features: [],
 };
 
+// The Default models section asks the judge preview flag; off here.
+vi.mock("@langwatch/feature-flag-client", () => ({
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
+
 vi.mock("../../../behavior/model-provider-api.ts", () => ({
   modelProviderApi: {
     useUtils: () => ({ modelProvider: { invalidate: vi.fn() } }),

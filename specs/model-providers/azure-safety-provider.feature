@@ -1,7 +1,7 @@
 Feature: Azure Safety model provider
-  As a user who wants to run Azure Content Safety, Prompt Injection, or Jailbreak evaluators
-  I want to configure my own Azure Content Safety subscription
-  So that safety evaluations run against my Azure account and I'm billed directly by Microsoft
+  As a user with saved Azure Content Safety, Prompt Injection or Jailbreak evaluators
+  I want to keep my own Azure Content Safety keys on the project
+  So that those evaluators keep running, as a judge on my decision model (ADR-288)
 
   # Registry-level pieces are bound to `registry.azure-safety.unit.test.ts`.
   # Remaining @unimplemented scenarios describe the model provider drawer

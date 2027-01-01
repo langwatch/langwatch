@@ -204,6 +204,38 @@ Feature: Model Provider Configuration
     Then the provider is stored with endpoint B and only what I typed
 
   @integration
+  Scenario: Changing a Vertex AI location or project asks for the key again
+    Given I have "vertex_ai" provider configured with a key, project "acme" and location "europe-west4"
+    When a save changes the location or the project and does not carry the key
+    Then the save is refused with "model_provider_key_required_for_new_endpoint"
+    And the stored provider is unchanged
+
+  @integration
+  Scenario: A save that leaves the credential fields as they were keeps the key
+    Given I have a "vertex_ai" provider configured
+    When I rename it or change its models in the drawer, or save it over the API without the key
+    Then no key is asked for
+    And the stored key, location and project stay as they were
+
+  @integration
+  Scenario: A typed Vertex AI key has to be a service account key
+    When I type a "vertex_ai" key that is not a service account key, and save
+    Then the drawer asks for the service account key JSON and nothing is stored
+    And a save over the API is refused the same way, also when it sends the mask for a new provider
+
+  @unit @integration
+  Scenario: A Vertex AI location or project has Google Cloud's format
+    When a save carries a Vertex AI location or project with a space, a slash or another character Google does not use
+    Then the save is refused naming the field and nothing is stored
+    But every location Google offers, "global", "us" and "eu" are accepted
+
+  @unit
+  Scenario: The format of a stored Vertex AI location and project is checked when the provider runs
+    Given a stored "vertex_ai" provider whose location or project does not have Google Cloud's format
+    When a model call, an evaluation or a scenario runs with it
+    Then the run is refused as an invalid provider
+
+  @integration
   Scenario: Switching Azure to its API gateway removes the direct key and endpoint
     Given I have "azure" provider configured with an API key and an endpoint
     When I switch the provider to its API gateway and save

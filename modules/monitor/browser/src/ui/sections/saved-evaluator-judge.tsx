@@ -15,21 +15,23 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SearchInput } from "@langwatch/design-system/search-input";
+import {
+  type JudgeDraft,
+  type SavedEvaluator,
+  savedKindOf,
+} from "@langwatch/monitor-contract/draft";
 import { ExternalLink, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { refreshEvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import type { JudgeDraft } from "../../model/online-evaluation-judge.ts";
 import {
   offeredEvaluatorsOf,
   savedEvaluatorHref,
   savedEvaluatorOf,
-  savedKindOf,
-  type SavedEvaluator,
   type SavedEvaluatorRow,
-} from "../../model/online-evaluation-saved-evaluator.ts";
+} from "../../model/online-evaluation-evaluator-picker.ts";
 import { EditorRow } from "../elements/editor-row.tsx";
 import type { UsesVersion } from "./version-history-dialog.tsx";
 
@@ -228,6 +230,7 @@ export function SavedEvaluatorJudge({
   judge,
   variables,
   onChange,
+  onRead,
   error,
   note,
   uses,
@@ -238,6 +241,8 @@ export function SavedEvaluatorJudge({
   /** What the query gives the judge. */
   variables: readonly string[];
   onChange: (judge: JudgeDraft) => void;
+  /** The picked evaluator as it is now, once it was edited elsewhere. */
+  onRead: (saved: SavedEvaluator) => void;
   error: string | undefined;
   note: string | undefined;
   uses: UsesVersion;
@@ -261,7 +266,7 @@ export function SavedEvaluatorJudge({
   const latest = listed && savedEvaluatorOf(listed);
   const isStale = latest !== undefined && JSON.stringify(latest) !== JSON.stringify(saved);
   useEffect(() => {
-    if (isStale) pick(latest);
+    if (isStale) onRead(latest);
   });
 
   return (

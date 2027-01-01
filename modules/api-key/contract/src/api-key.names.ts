@@ -2,6 +2,12 @@
 export const LANGY_SESSION_API_KEY_NAME = "Langy session";
 
 /**
+ * Name of the ownerless key a team conversation's turns run on. The stored mark tells it from a
+ * customer's key, so its removals wait for a click even when nothing else is known about it.
+ */
+export const LANGY_TEAM_API_KEY_NAME = "Langy team conversation";
+
+/**
  * Name of the short-lived key put in a code agent's sandbox. The runs of one
  * project share it and it expires by itself, so the same listing rule as the
  * Langy session key applies.
@@ -61,6 +67,7 @@ export const HIDDEN_SYSTEM_KEY_NAMES: readonly string[] = [
 /** Names a customer may not give a new key; existing customer keys under them stay theirs. */
 export const RESERVED_SYSTEM_KEY_NAMES: readonly string[] = [
   ...HIDDEN_SYSTEM_KEY_NAMES,
+  LANGY_TEAM_API_KEY_NAME,
   WORKFLOW_RUN_API_KEY_NAME,
   TRACE_EXPORT_API_KEY_NAME,
   CHECKUP_CANARY_API_KEY_NAME,
@@ -74,6 +81,17 @@ export function isStaffAccessApiKey(key: {
   isSystemManaged?: boolean | undefined;
 }): boolean {
   return key.isSystemManaged === true && STAFF_ACCESS_KEY_NAMES.includes(key.name);
+}
+
+/** Whether a key is a team conversation's: system-managed, no person's, under the team key name. */
+export function isLangyTeamApiKey(key: {
+  name: string;
+  userId: string | null;
+  isSystemManaged?: boolean | undefined;
+}): boolean {
+  return (
+    key.isSystemManaged === true && key.userId === null && key.name === LANGY_TEAM_API_KEY_NAME
+  );
 }
 
 /** A key LangWatch minted for itself: hidden from listings and never updated or revoked by hand. */

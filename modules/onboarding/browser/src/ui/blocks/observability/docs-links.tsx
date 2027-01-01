@@ -17,7 +17,7 @@ export function DocsLinks({ docs, label }: DocsLinksProps): React.ReactElement |
   return (
     <HStack gap={3} color="fg.muted" fontSize="xs" justify="flex-start" align="center" pt={1}>
       {docs.internal && (
-        <Link href={`https://docs.langwatch.ai${docs.internal}`} isExternal>
+        <Link href={`https://langwatch.ai/docs${docs.internal}`} isExternal>
           <HStack gap={1} _hover={{ color: "fg" }} transition="color 0.2s">
             <Icon size="xs">
               <BookOpen size={12} />

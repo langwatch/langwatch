@@ -4,6 +4,7 @@
  * Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
 import type * as ClickHouse from "@clickhouse/client";
+import type * as Migrations from "@langwatch/clickhouse-migrations";
 import { ClickHouseOrganizationCopy } from "@langwatch/clickhouse-migrations";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -23,6 +24,12 @@ vi.mock("@clickhouse/client", async (importOriginal) => ({
   }),
 }));
 
+const migrate = vi.hoisted(() => vi.fn(async (_input: { url: string; appUrl?: string }) => {}));
+vi.mock("@langwatch/clickhouse-migrations", async (importOriginal) => ({
+  ...(await importOriginal<typeof Migrations>()),
+  migrateClickHouseEndpoint: migrate,
+}));
+
 const database = {
   client: {
     organization: { findUnique: async () => ({ id: "org_1" }) },
@@ -31,7 +38,15 @@ const database = {
 };
 
 /** The options the task makes its copy with, for one organization of one project. */
-async function copyOptionsFor({ kind }: { kind: "managed" | "self-run" }) {
+async function copyOptionsFor({
+  kind,
+  environment = {},
+  args = [],
+}: {
+  kind: "managed" | "self-run";
+  environment?: Record<string, string>;
+  args?: string[];
+}) {
   const create = vi.spyOn(ClickHouseOrganizationCopy, "create");
   vi.spyOn(process.stdout, "write").mockReturnValue(true);
   await clickhouseCopyOrganization({
@@ -42,10 +57,11 @@ async function copyOptionsFor({ kind }: { kind: "managed" | "self-run" }) {
         CLICKHOUSE_STAGED_URL__acme__org_1: "https://u:p@own.invalid:8443/langwatch",
         CLICKHOUSE_SERVER_KIND__acme__org_1: kind,
         CLICKHOUSE_COPY_TARGET_ADDRESS: "own.invalid:9440",
+        ...environment,
       },
       connections: { database: database as never },
     },
-    args: ["--org", "org_1", "--label", "acme"],
+    args: ["--org", "org_1", "--label", "acme", ...args],
   });
   return create.mock.calls[0]?.[0];
 }
@@ -71,6 +87,24 @@ describe("given a staged server for one organization", () => {
 
       expect(options?.push).toBeUndefined();
       expect(options?.access.address).toContain("shared.invalid");
+    });
+
+    /** @scenario "Tasks sign in to a managed server as its administrator" */
+    it("migrates the target as its administrator and hands over the app's own URL", async () => {
+      vi.spyOn(ClickHouseOrganizationCopy.prototype, "copy").mockRejectedValue(new Error("stop"));
+      const admin = "https://admin:p@own.invalid:8443/langwatch";
+
+      await expect(
+        copyOptionsFor({
+          kind: "managed",
+          environment: { CLICKHOUSE_ADMIN_URL__acme__org_1: admin },
+          args: ["--dry-run=false"],
+        }),
+      ).rejects.toThrow("stop");
+
+      expect(migrate).toHaveBeenCalledWith(
+        expect.objectContaining({ url: admin, appUrl: "https://u:p@own.invalid:8443/langwatch" }),
+      );
     });
   });
 });

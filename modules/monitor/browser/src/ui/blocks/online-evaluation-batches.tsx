@@ -8,15 +8,22 @@ import { ListTable } from "@langwatch/design-system/list-table";
 import { Badge, Text } from "@langwatch/design-system/primitives";
 import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
 
-import { batchStatusOf, batchWindowOf } from "../../model/online-evaluation-batch-words.ts";
+import {
+  batchItemsHeaderOf,
+  batchStatusOf,
+  batchWindowOf,
+} from "../../model/online-evaluation-batch-words.ts";
 
 export function OnlineEvaluationBatchList({
   batches,
+  query,
   timeZone,
   emptyText,
 }: {
   /** Newest window first, as the server sends them. */
   batches: readonly OnlineEvaluationBatch[];
+  /** The statement whose items the windows count. */
+  query: string | null | undefined;
   timeZone: string;
   /** What shows before the first window. */
   emptyText: string;
@@ -37,7 +44,9 @@ export function OnlineEvaluationBatchList({
           <ListTable.Row>
             <ListTable.ColumnHeader width="34%">Window</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="14%">Status</ListTable.ColumnHeader>
-            <ListTable.ColumnHeader width="52%">Judged</ListTable.ColumnHeader>
+            <ListTable.ColumnHeader width="52%">
+              {batchItemsHeaderOf({ query, batches })}
+            </ListTable.ColumnHeader>
           </ListTable.Row>
         </ListTable.Header>
         <ListTable.Body>

@@ -123,7 +123,7 @@ Feature: Langy shows where a link goes before it leaves LangWatch
         | /my-project/messages/abc             | inside  |
         | messages/abc                         | inside  |
         | https://app.langwatch.ai/my-project  | inside  |
-        | https://docs.langwatch.ai/introduction | inside |
+        | https://langwatch.ai/docs/introduction | inside |
         | https://LANGWATCH.AI/pricing         | inside  |
         | #section                             | ignored |
 

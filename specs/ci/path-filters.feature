@@ -106,9 +106,25 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     And its aggregator still reports success for the required check
     And the push to main and the nightly run analyse the whole tree
 
-  Scenario: Push to main always runs all workflows
+  @unit
+  Scenario: A push to main runs every product check
     When a commit is pushed to the main branch
-    Then all workflows run regardless of which files changed
+    Then every workflow pr.yml calls starts, whichever files changed
+    And only the evaluator, MCP server, Go SDK and TypeScript SDK workflows diff the push and skip jobs it does not reach
+
+  # No required check comes from a workflow filtered in on.paths, so a commit
+  # that cannot change its verdict starts no run on main either.
+  @unit
+  Scenario: A push to main starts a path-filtered workflow only for its own paths
+    Given a workflow declares "paths" under both "pull_request" and "push"
+    When a pushed commit changes none of them
+    Then that workflow starts no run
+
+  @unit
+  Scenario: A path pull requests are checked on and main is not is reported
+    When a workflow's "on.push.paths" leaves out one of its "on.pull_request.paths"
+    Then the push-paths guard names the workflow and the path
+    And a push with no paths, or with more of them, passes
 
   # ============================================================================
   # Live ingest coverage
@@ -134,26 +150,59 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     Then that filter is declared as an output of the change detector and forced true on non-diff events
 
   # ============================================================================
-  # Dependency scanners are path-gated, secret and SAST scanners are not
+  # Dependency scanners are path-gated, secret scanners are not
   # ============================================================================
 
-  Scenario: A PR with no Go changes does not run the Go advisory scanner
-    When a PR changes no Go source and no Go module manifest
-    Then govulncheck does not run
-    And gitleaks, trufflehog and semgrep still run
+  @unit
+  Scenario: A pull request with no Go changes does not run the Go advisory scanner
+    When a pull request changes no Go source and no Go module manifest
+    Then dependency-scanners.yml does not run govulncheck
+    And gitleaks and trufflehog still run
 
-  Scenario: A PR with no Python manifest changes does not run the Python advisory scanner
-    When a PR changes no requirements file and no pyproject
-    Then pip-audit does not run
-    And gitleaks, trufflehog and semgrep still run
+  @unit
+  Scenario: A Go change runs the Go advisory scanner before and after merge
+    When a pull request or a push to main changes Go source, a Go module manifest or dependency-scanners.yml
+    Then govulncheck runs and a reachable vulnerability fails it
 
-  Scenario: The scheduled scan runs every scanner
+  @unit
+  Scenario: The scheduled scan runs every dependency scanner
+    When the weekly dependency-scanners cron fires
+    Then govulncheck and pip-audit both run regardless of which files changed
+
+  # CodeQL reads TypeScript, Python and workflow files, not SQL.
+  @unit
+  Scenario: The SQL migrations are scanned every week
     When the weekly code-scanners cron fires
-    Then govulncheck and pip-audit both run regardless of which files changed
+    Then semgrep reads every ClickHouse migration
+    And a hard-coded database name fails it
 
-  Scenario: A merge queue entry runs every scanner
-    When a change enters the merge queue
-    Then govulncheck and pip-audit both run regardless of which files changed
+  @unit
+  Scenario: The scan script's own tests run when the script changes
+    When a pull request changes neither the secrets scan script, nor its test, nor code-scanners.yml
+    Then the scoping tests are skipped and gitleaks and trufflehog still scan
+    And a push, a merge queue entry and the weekly run always run the scoping tests
+
+  # ============================================================================
+  # Image builds
+  # ============================================================================
+
+  @unit
+  Scenario: A pull request builds the gateway and langyagent images only for what defines them
+    When a pull request changes Go or TypeScript source but no Dockerfile, Go manifest or CLI generation script
+    Then go-services builds no image
+    And publish-docker-ecr.yml builds each image on main when one of its inputs changed
+
+  @unit
+  Scenario: A pull request that changes only the lockfile renders no chart
+    When a pull request changes only pnpm-lock.yaml or package.json
+    Then langwatch-chart does not start
+    And the push to main renders the chart and runs both kind legs
+
+  @unit
+  Scenario: An image change without a chart change runs one kind leg
+    When a pull request changes the app Dockerfile and nothing under charts/
+    Then the infra leg installs that image
+    And the overlays leg runs on the push to main
 
   # ============================================================================
   # Safety invariants
