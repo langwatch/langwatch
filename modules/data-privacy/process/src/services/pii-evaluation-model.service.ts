@@ -172,11 +172,7 @@ export class PiiEvaluationModelService {
     });
     if (routing === "aborted")
       return this.#evaluationFailed({ input, call: { projectId }, reason: "timeout" });
-    if (routing.kind === "plan_required") {
-      const { kind: outcome, organizationId } = routing;
-      this.#tallyRefusal({ input, organizationId, outcome });
-      throw new PiiModelPlanRequiredError({ selfHosted: this.selfHosted });
-    }
+    if (routing.kind === "plan_required") throw this.#planRequired({ input, routing });
     if (routing.kind === "not_paid") return this.#notPaid({ input, routing });
     if (routing.kind !== "model") {
       return this.#evaluationFailed({ input, call: { projectId }, reason: routing.kind });
@@ -381,6 +377,18 @@ export class PiiEvaluationModelService {
   }): Extract<PiiEvaluationOnModel, { kind: "not_paid" }> {
     this.#tallyRefusal({ input, organizationId, outcome: reason });
     return { kind: "not_paid", reason };
+  }
+
+  /** Counted too: the use of an organization whose checks were only ever refused. */
+  #planRequired({
+    input,
+    routing: { kind: outcome, organizationId },
+  }: {
+    input: PiiEvaluationOnModelInput;
+    routing: Extract<EvaluationRouting, { kind: "plan_required" }>;
+  }): PiiModelPlanRequiredError {
+    this.#tallyRefusal({ input, organizationId, outcome });
+    return new PiiModelPlanRequiredError({ selfHosted: this.selfHosted });
   }
 
   #tallyRefusal({

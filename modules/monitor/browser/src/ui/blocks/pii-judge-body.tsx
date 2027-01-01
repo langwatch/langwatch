@@ -129,17 +129,19 @@ function RedactionNote({
 
 /** What runs without the PII model, or what is missing for it, with the way to it. */
 function PiiUnavailableNote({
-  unavailable: { reason, howToEnable, upgrade: isUpgrade, link } = {},
+  unavailable,
   runsSimpleCheck,
   upgrade: { askAdmin, ...plan },
 }: {
   /** Absent where the simple check runs with nothing to enable. */
-  unavailable: Partial<EvaluatorUnavailability> | undefined;
+  unavailable: EvaluatorUnavailability | undefined;
   runsSimpleCheck: boolean;
   upgrade: PlanUpgrade;
 }) {
   const host = useMonitorHost();
-  const next = isUpgrade && askAdmin ? askAdmin : howToEnable;
+  const isUpgrade = unavailable?.upgrade;
+  const link = unavailable?.link;
+  const next = isUpgrade && askAdmin ? askAdmin : unavailable?.howToEnable;
   return (
     <Alert.Root
       status={runsSimpleCheck ? "info" : "warning"}
@@ -148,7 +150,9 @@ function PiiUnavailableNote({
     >
       <Alert.Indicator />
       <Alert.Content>
-        <Alert.Title>{runsSimpleCheck ? "This runs the free simple check." : reason}</Alert.Title>
+        <Alert.Title>
+          {runsSimpleCheck ? "This runs the free simple check." : unavailable?.reason}
+        </Alert.Title>
         <Alert.Description>
           {runsSimpleCheck ? PII_MODEL_FINDS_MORE : next}
           {runsSimpleCheck && isUpgrade && askAdmin && ` ${askAdmin}`}

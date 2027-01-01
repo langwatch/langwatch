@@ -19,7 +19,7 @@ const CHECK = {
   minThreshold: 0.5,
 };
 
-const setNow = (moment: Temporal.Instant) => vi.setSystemTime(moment.epochMilliseconds);
+const setNow = (moment: typeof START) => vi.setSystemTime(moment.epochMilliseconds);
 
 // Each organization is asked once the price started, unless the case says otherwise.
 beforeEach(() => {
