@@ -86,10 +86,7 @@ interface MonitorAgreement {
   compared: number;
 }
 
-type MonitorStoredVerdict = Pick<
-  MonitorTestVerdict,
-  "status" | "passed" | "score" | "label" | "details"
->;
+type MonitorStoredVerdict = Pick<MonitorTestVerdict, "status" | "passed" | "score" | "label">;
 
 export interface MonitorTestResult extends MonitorTestSpending {
   window: { from: string; to: string };
