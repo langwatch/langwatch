@@ -50,6 +50,7 @@ function serviceFailingWith(error: unknown) {
     }),
     reportedEvents,
     failures,
+    retiredJudges: { askedModelOf: async () => ({}) },
   });
   return { service, lines, retried };
 }
@@ -87,6 +88,7 @@ describe("given an online evaluation that fails", () => {
         code: "evaluator_execution_error",
         errorType: "EvaluatorExecutionError",
         upstreamStatus: 500,
+        error: { type: "EvaluatorExecutionError", stack: expect.any(String) },
       });
     });
   });

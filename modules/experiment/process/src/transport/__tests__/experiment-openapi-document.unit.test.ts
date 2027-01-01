@@ -128,8 +128,12 @@ describe("given the experiment families mounted for description only", () => {
     });
 
     /** @scenario "The session-only execution endpoints stay unpublished" */
-    it("leaves execute and abort out of the document", () => {
-      for (const path of ["/api/experiments/execute", "/api/experiments/abort"]) {
+    it("leaves execute, follow and abort out of the document", () => {
+      for (const path of [
+        "/api/experiments/execute",
+        "/api/experiments/execute/follow",
+        "/api/experiments/abort",
+      ]) {
         expect(document.paths[path]).toBeUndefined();
         expect(document.paths[publishedAt(path)]).toBeUndefined();
       }

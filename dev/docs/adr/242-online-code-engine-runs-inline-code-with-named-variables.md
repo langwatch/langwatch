@@ -29,11 +29,13 @@
 
 ## Decision
 
-1. **Routing.** An online run's monitor reference carries the resolved version's engine. When it
-   is inline code, the run is not a guardrail, and the project has the flag on, the evaluation
-   module asks `EvaluatorApi.executeCode` for an engine run (`engineRun: { timeoutMs }`). The
+1. **Routing.** An online run's monitor reference carries the resolved version's engine. When the
+   version stores it as inline code, the run is not a guardrail, and the project has the flag on,
+   the evaluation module asks `EvaluatorApi.executeCode` for an engine run (`engineRun: { timeoutMs }`). The
    flag off or unreadable, a guardrail, the evaluate API, a dataset or scenario run, and workflow
-   code run as before.
+   code run as before. So does a version that stores no engine, saved before the flag was on: its
+   engine is derived from its legacy fields (`isEngineDerived`), and the checks apply from its
+   next save.
 2. **Where it runs.** The engine run takes the same path as every code evaluator: the version's
    code, its declared inputs as the variables, the NLP engine's code block. Nothing new executes
    customer code, and no sandbox is weakened or added.
@@ -73,8 +75,8 @@ worker for ten minutes. It is a constant, not a setting, until someone needs ano
 ## Consequences
 
 - A code evaluator that relied on a missing variable reading as empty, or on `"true"` being read
-  as true, fails its online runs once the flag is on, with an error saying which variable or
-  field to fix.
+  as true, fails its online runs once it is saved with the flag on, with an error saying which
+  variable or field to fix. An upgrade alone changes no saved code evaluator.
 - Workflow evaluators keep running online on their workflow's latest version; they cannot become
   templates.
 - A run's `Engine` column already reads `code` for inline code and nothing for a workflow.

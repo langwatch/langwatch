@@ -183,7 +183,7 @@ def sync_detailed(
     | PostApiGuardrailsByEvaluatorEvaluateResponse499
     | PostApiGuardrailsByEvaluatorEvaluateResponse504
 ]:
-    """Run an evaluator as a guardrail
+    r"""Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so check `passed` and let the request through only when it is
@@ -192,8 +192,14 @@ def sync_detailed(
     on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
     evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
     `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection. PII detection that is not paid for
-    is skipped with `passed: true` either way, and its text goes through unchecked.
+    or failed evaluator answers `passed: true`, except PII detection that failed, any evaluator that ran
+    out of time, and one this server cannot run, such as a judge or code without the NLP service, which
+    answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504
+    `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read
+    `passed`. PII detection that is not paid for or has no PII model on the server, or whose guardrails
+    are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text
+    goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys
+    were never set up. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -236,7 +242,7 @@ def sync(
     | PostApiGuardrailsByEvaluatorEvaluateResponse504
     | None
 ):
-    """Run an evaluator as a guardrail
+    r"""Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so check `passed` and let the request through only when it is
@@ -245,8 +251,14 @@ def sync(
     on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
     evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
     `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection. PII detection that is not paid for
-    is skipped with `passed: true` either way, and its text goes through unchecked.
+    or failed evaluator answers `passed: true`, except PII detection that failed, any evaluator that ran
+    out of time, and one this server cannot run, such as a judge or code without the NLP service, which
+    answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504
+    `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read
+    `passed`. PII detection that is not paid for or has no PII model on the server, or whose guardrails
+    are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text
+    goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys
+    were never set up. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -283,7 +295,7 @@ async def asyncio_detailed(
     | PostApiGuardrailsByEvaluatorEvaluateResponse499
     | PostApiGuardrailsByEvaluatorEvaluateResponse504
 ]:
-    """Run an evaluator as a guardrail
+    r"""Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so check `passed` and let the request through only when it is
@@ -292,8 +304,14 @@ async def asyncio_detailed(
     on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
     evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
     `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection. PII detection that is not paid for
-    is skipped with `passed: true` either way, and its text goes through unchecked.
+    or failed evaluator answers `passed: true`, except PII detection that failed, any evaluator that ran
+    out of time, and one this server cannot run, such as a judge or code without the NLP service, which
+    answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504
+    `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read
+    `passed`. PII detection that is not paid for or has no PII model on the server, or whose guardrails
+    are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text
+    goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys
+    were never set up. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -334,7 +352,7 @@ async def asyncio(
     | PostApiGuardrailsByEvaluatorEvaluateResponse504
     | None
 ):
-    """Run an evaluator as a guardrail
+    r"""Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so check `passed` and let the request through only when it is
@@ -343,8 +361,14 @@ async def asyncio(
     on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
     evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
     `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection. PII detection that is not paid for
-    is skipped with `passed: true` either way, and its text goes through unchecked.
+    or failed evaluator answers `passed: true`, except PII detection that failed, any evaluator that ran
+    out of time, and one this server cannot run, such as a judge or code without the NLP service, which
+    answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504
+    `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read
+    `passed`. PII detection that is not paid for or has no PII model on the server, or whose guardrails
+    are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text
+    goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys
+    were never set up. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):

@@ -6,7 +6,7 @@ The server half of [data-retention](../README.md). Data retention: the retention
 
 ## Installation
 
-`defineProcessModule("data-retention").withRepositories(dataRetentionRepositories).withApi(DataRetentionModule).withTransports(dataRetentionTrpcTransport).withEventing(dataRetentionSeatPolicyEventing).withEventing(dataRetentionFactsEventing).withEventing(retentionExtensionEventing).withEventing(retentionStorageReportEventing).withEventing(retentionDriftEventing).withTasks(…).withMigrations(…)`, `src/data-retention.module.ts:24`.
+`defineProcessModule("data-retention").withRepositories(dataRetentionRepositories).withApi(DataRetentionModule).withTransports(dataRetentionTrpcTransport).withEventing(dataRetentionSeatPolicyEventing).withEventing(dataRetentionFactsEventing).withEventing(retentionExtensionEventing).withEventing(retentionStorageReportEventing).withEventing(retentionDriftEventing).withTasks(…).withMigrations(…)`, `src/data-retention.module.ts:28`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The callable server boundary for retention policy, pins, and metering.
 
-Peers call these through the token, declared at `../contract/src/data-retention.api.ts:34`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-retention.api.ts:35`; nothing else in this package is public.
 
 #### `getPlatformDefaultRetentionDays`
 
@@ -48,6 +48,14 @@ The system write, for a plan change that resets an organization's window.
 
 ```typescript
 setForScope(input: { organizationId: string; scope: ScopeAssignment; category: RetentionCategory; retentionDays: number; }): Promise<RetentionPolicy>;
+```
+
+#### `applyGrowthRetention`
+
+Gives an organization whose Growth plan starts without a payment the retention a paid start gives: the days Growth includes where no organization rule is set. Every rule it has stays.
+
+```typescript
+applyGrowthRetention(input: { organizationId: string }): Promise<void>;
 ```
 
 #### `pin`
@@ -110,6 +118,14 @@ Raises one ClickHouse target's id index rows to each tenant's current retention,
 
 ```typescript
 raiseIdIndexRetention(input: IdIndexRetentionRaiseInput): Promise<{ tables: string[] }>;
+```
+
+#### `countStoredRetention`
+
+Each named project's stored rows per table and stamped days, beside its setting now. Reads every partition of every table with a retention column, so it takes a bounded set of projects. What is not read by `deadlineAtMs` is named in `unread`.
+
+```typescript
+countStoredRetention(input: { projectIds: readonly string[]; deadlineAtMs: number; }): Promise<StoredRetentionReport>;
 ```
 
 #### `getTotalStorageBytes`
@@ -452,6 +468,7 @@ Run by the tasks process, before serve.
 | -------------------------- | ---------------------------- | ----------------------------------------------- |
 | `retention-storage-report` | `RetentionStorageReportTask` | `src/tasks/retention-storage-report.task.ts:15` |
 | `retention-drift-check`    | `RetentionDriftCheckTask`    | `src/tasks/retention-drift-check.task.ts:14`    |
+| `stored-retention-repair`  | `StoredRetentionRepairTask`  | `src/tasks/stored-retention-repair.task.ts:22`  |
 
 ## Configuration
 

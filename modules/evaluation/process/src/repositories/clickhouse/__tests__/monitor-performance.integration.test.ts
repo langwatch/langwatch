@@ -148,6 +148,29 @@ function callerSeeds(): SeededEvaluation[] {
 
 const conversationMonitorId = `${tenantId}-conversation`;
 
+/** A Topics evaluation whose runs only failed or were skipped, and one its move sent a label to. */
+const failingMonitorId = `${tenantId}-failing`;
+const labelledMonitorId = `${tenantId}-labelled`;
+
+function topicsSeeds(): SeededEvaluation[] {
+  const at = currentStartMs + DAY_MS + DAY_MS / 2;
+  const run = (evaluatorId: string, seed: Partial<SeededEvaluation>): SeededEvaluation => ({
+    traceId: `${evaluatorId}-trace-${generate("test").toString()}`,
+    traceOccurredAtMs: at,
+    scheduledAtMs: at,
+    evaluatorId,
+    score: null,
+    passed: null,
+    origin: "online",
+    ...seed,
+  });
+  return [
+    run(failingMonitorId, { status: "error" }),
+    run(failingMonitorId, { status: "skipped" }),
+    run(labelledMonitorId, { label: "Billing", origin: "backfill" }),
+  ];
+}
+
 /** One conversation judged three times on one day: failed, failed, then passed. */
 function conversationSeeds(): SeededEvaluation[] {
   const at = currentStartMs + DAY_MS + DAY_MS / 2;
@@ -180,6 +203,7 @@ describe.skipIf(!clickHouseUrl)("online evaluation monitor performance", () => {
         ...categorySeeds(),
         ...callerSeeds(),
         ...conversationSeeds(),
+        ...topicsSeeds(),
       ],
     });
     const routed = countingQueryClient(clickHouse);
@@ -262,6 +286,19 @@ describe.skipIf(!clickHouseUrl)("online evaluation monitor performance", () => {
       },
     ]);
     expect(every[0]?.current).toBeCloseTo(1 / 3, 5);
+  }, 60_000);
+
+  /** @scenario "Errors and skips of a Topics evaluation are not results" */
+  it("reads no result of a monitor whose runs only failed or were skipped", async () => {
+    const performance = await readPerformance([
+      { id: failingMonitorId, isGuardrail: false },
+      { id: labelledMonitorId, isGuardrail: false },
+    ]);
+
+    expect(performance.map(({ monitorId, current }) => [monitorId, current])).toEqual([
+      [failingMonitorId, null],
+      [labelledMonitorId, 1],
+    ]);
   }, 60_000);
 
   /** @scenario "A classifier's stored results read as a distribution" */

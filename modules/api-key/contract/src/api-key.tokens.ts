@@ -74,6 +74,8 @@ const resolvedApiKeyTokenSchemaDefinition = z.discriminatedUnion("type", [
       ingestSourceType: z.string().nullable(),
       ingestionTemplateId: z.string().nullable(),
       isLangySessionKey: z.boolean().optional(),
+      /** A team conversation's key (ADR-232): no person owns it, and its removals need a click. */
+      isLangyTeamKey: z.boolean().optional(),
       /** An ownerless key minted for a run nobody started: its calls act as the system. */
       isUnattendedRunKey: z.boolean().optional(),
       /** An approved staff agent's key (ADR-202): every request it makes passes the staff gate. */
@@ -112,6 +114,7 @@ const organizationApiKeyResolutionSchemaDefinition = z.discriminatedUnion("ok", 
           userId: z.string().min(1).nullable(),
           organizationId: z.string().min(1),
           isLangySessionKey: z.boolean().optional(),
+          isLangyTeamKey: z.boolean().optional(),
           isStaffAccessKey: z.boolean().optional(),
         })
         .strict(),

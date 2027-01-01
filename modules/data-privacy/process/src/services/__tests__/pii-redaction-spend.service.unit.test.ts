@@ -153,7 +153,7 @@ describe("PiiRedactionSpendService", () => {
         requestId: attempts[0]?.requestId,
         priceNanoUsd: 500_000,
         errorName: "Error",
-        errorMessage: "queue unreachable",
+        error: new Error("queue unreachable"),
       });
     });
   });
@@ -173,9 +173,9 @@ describe("PiiRedactionSpendService", () => {
         requestId: expect.stringMatching(/^piiredaction_/),
         priceNanoUsd: 500_000,
         errorName: "Error",
-        errorMessage: "queue unreachable",
+        error: new Error("queue unreachable"),
         outboxErrorName: "Error",
-        outboxErrorMessage: "timeout exceeded when trying to connect",
+        outboxError: new Error("timeout exceeded when trying to connect"),
         fact: attempts[0],
       });
     });

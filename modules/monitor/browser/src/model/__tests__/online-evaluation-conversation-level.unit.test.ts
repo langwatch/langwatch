@@ -4,38 +4,34 @@
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  */
 import { MONITOR_MOVED_CONVERSATION_QUERY } from "@langwatch/monitor-contract";
-import { describe, expect, it } from "vitest";
-
-import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
 import {
+  codeForVariables,
+  type ConditionWords,
+  CONVERSATION_DEFAULT_PROMPTS,
+  DEFAULT_CODE,
+  DEFAULT_CONVERSATION_CODE,
+  DEFAULT_CONVERSATION_QUERY_PARTS,
   DEFAULT_END_RULE,
+  DEFAULT_JUDGE,
+  defaultPartsFor,
   endRuleDraftOf,
   endRuleIssueOf,
   endRuleIssuesOf,
   endRuleOf,
-} from "../online-evaluation-end-rule.ts";
-import {
-  codeForVariables,
-  CONVERSATION_DEFAULT_PROMPTS,
-  DEFAULT_CODE,
-  DEFAULT_CONVERSATION_CODE,
-  DEFAULT_JUDGE,
-  isStarterCode,
-  withResultType,
-  type JudgeDraft,
-} from "../online-evaluation-judge.ts";
-import {
-  conditionWords,
-  type ConditionWords,
-  DEFAULT_CONVERSATION_QUERY_PARTS,
-  defaultPartsFor,
   isApplicationCondition,
+  isStarterCode,
+  type JudgeDraft,
   offeredConditionFields,
+  parseConditionWords,
   partsForLevel,
   printCondition,
   printsBack,
   printStatement,
-} from "../online-evaluation-query-words.ts";
+  withResultType,
+} from "@langwatch/monitor-contract/draft";
+import { describe, expect, it } from "vitest";
+
+import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
 
 describe("printStatement at conversation level", () => {
   /** @scenario "A conversation-level statement reads the conversations view and outputs the conversation" */
@@ -69,7 +65,7 @@ describe("conversation conditions in words", () => {
   ])("prints %o as %s and reads it back", (words, text) => {
     const printed = printCondition(words);
     expect(printed.text).toBe(text);
-    expect(conditionWords(printed)).toEqual(words);
+    expect(parseConditionWords(printed)).toEqual(words);
   });
 });
 
@@ -128,7 +124,7 @@ describe("the live application condition of a new evaluation", () => {
       "Attributes['langwatch.origin'] in ('','application')",
       "Attributes['langwatch.origin']  IN( '', 'application' )",
     ]) {
-      expect(conditionWords(customOf(text))?.field, text).toBe("application_trace");
+      expect(parseConditionWords(customOf(text))?.field, text).toBe("application_trace");
     }
   });
 

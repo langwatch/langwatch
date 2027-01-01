@@ -1,9 +1,16 @@
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type {
+  FeatureFlagApi,
+  FeatureFlagKey,
+  FeatureFlagState,
+} from "@langwatch/feature-flag-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
-import { JudgePreviewAvailabilityService } from "../../features/judge-preview/services/judge-preview-availability.service.ts";
+import {
+  JUDGE_PREVIEW_FLAG_KEY,
+  JudgePreviewAvailabilityService,
+} from "../../features/judge-preview/services/judge-preview-availability.service.ts";
 
 /**
  * LangWatch Judge (preview) availability over stand-ins: the install is Cloud or not, the
@@ -16,6 +23,8 @@ export function judgePreviewAvailabilityFixture({
   isConfigured = true,
   organizationId = "organization-1",
   flagChecks = [],
+  hostedSwitch,
+  hostedSwitchState = "on",
 }: {
   isSaas?: boolean;
   isFlagOn?: boolean;
@@ -25,6 +34,10 @@ export function judgePreviewAvailabilityFixture({
   organizationId?: string | null;
   /** Every flag read, so a suite can assert which organization it was read for. */
   flagChecks?: unknown[][];
+  /** The hosted model switch an operator turned on for the organization, if any. */
+  hostedSwitch?: FeatureFlagKey;
+  /** What that switch reads as. */
+  hostedSwitchState?: FeatureFlagState;
 } = {}): JudgePreviewAvailabilityService {
   return JudgePreviewAvailabilityService.create({
     isSaas,
@@ -37,7 +50,11 @@ export function judgePreviewAvailabilityFixture({
     featureFlags: createApiFixture<FeatureFlagApi>({
       isEnabled: async (...check) => {
         flagChecks.push(check);
-        return isFlagOn;
+        return check[0] === JUDGE_PREVIEW_FLAG_KEY && isFlagOn;
+      },
+      resolveEnabledState: async (...check) => {
+        flagChecks.push(check);
+        return check[0] === hostedSwitch ? hostedSwitchState : "off";
       },
     }),
   });

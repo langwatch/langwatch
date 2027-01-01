@@ -68,6 +68,11 @@ async function piiCaller({
       permissions: createApiFixture<AuthzApi>(),
       entitlements: createApiFixture<EntitlementApi>(),
       organizations: createApiFixture<OrganizationApi>({
+        getPiiPriceAcceptances: async () => ({
+          organizationAcceptedAt: null,
+          checksAcceptedAt: null,
+          checksSetByStaff: false,
+        }),
         isPiiRedactionModelAccepted: async () => accepted,
       }),
     },

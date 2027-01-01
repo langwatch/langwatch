@@ -180,7 +180,7 @@ export function WorkflowNodeSelectionPanel({
             <DiscordOutlineIcon size={20} />
           </PaletteLink>
           <PaletteLink
-            href="https://docs.langwatch.ai/optimization-studio/llm-nodes"
+            href="https://langwatch.ai/docs/optimization-studio/llm-nodes"
             label="Documentation"
           >
             <BookOpen size={20} />

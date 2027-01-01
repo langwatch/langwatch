@@ -48,7 +48,9 @@ function supportsReasoning(entry: LLMModelEntry): boolean {
   return REASONING_PARAMETERS.some((parameter) => entry.supportedParameters.includes(parameter));
 }
 
-function computeBlendedCostPerToken(entry: LLMModelEntry): number | null {
+type Priced = Pick<LLMModelEntry, "pricing">;
+
+function computeBlendedCostPerToken(entry: Priced): number | null {
   const pricing = entry.pricing;
   if (!pricing) return null;
   const input = pricing.inputCostPerToken ?? 0;
@@ -57,11 +59,12 @@ function computeBlendedCostPerToken(entry: LLMModelEntry): number | null {
   return input * 0.75 + output * 0.25;
 }
 
-export function isRankableByPrice(entry: LLMModelEntry): boolean {
+export function isRankableByPrice(entry: Priced): boolean {
   return computeBlendedCostPerToken(entry) !== null;
 }
 
-function priceOf(entry: LLMModelEntry): number {
+/** What a model costs per token, three read for each one written; 0 where no price is known. */
+export function blendedPriceOf(entry: Priced): number {
   return computeBlendedCostPerToken(entry) ?? 0;
 }
 
@@ -96,13 +99,16 @@ function tierOrderedRest(
 ): LLMModelEntry[] {
   const candidates = catalog.filter((entry) => !exclude.has(entry.id)).filter(isRankableByPrice);
   if (tier === "reasoning") {
-    return candidates.filter(supportsReasoning).toSorted((a, b) => priceOf(b) - priceOf(a));
+    return candidates
+      .filter(supportsReasoning)
+      .toSorted((a, b) => blendedPriceOf(b) - blendedPriceOf(a));
   }
   if (tier === "fast") {
-    return candidates.toSorted((a, b) => priceOf(a) - priceOf(b));
+    return candidates.toSorted((a, b) => blendedPriceOf(a) - blendedPriceOf(b));
   }
   return candidates.toSorted(
-    (a, b) => priceOf(b) - priceOf(a) || (b.contextLength ?? 0) - (a.contextLength ?? 0),
+    (a, b) =>
+      blendedPriceOf(b) - blendedPriceOf(a) || (b.contextLength ?? 0) - (a.contextLength ?? 0),
   );
 }
 

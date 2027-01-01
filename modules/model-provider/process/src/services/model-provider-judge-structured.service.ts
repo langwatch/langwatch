@@ -39,6 +39,7 @@ import {
   judgeTemperatureOptionOf,
   judgeUsageOf,
   isTemperatureRefused,
+  refuseMissingNlpService,
   unreadableMediaKindsOf,
   unsendableAudioMediaTypesOf,
 } from "../rules/judge-structured.rules.ts";
@@ -269,6 +270,8 @@ type JudgeStructuredDependencies = {
   execution: Pick<ModelProviderExecutionHandleService, "resolveWithModel">;
   aiCallFailures: AiCallFailureService;
   costRules: JudgeCostRules;
+  /** True on a server without the NLP service, whose proxy carries the model call. */
+  isNlpServiceMissing?: boolean;
   logger: Logger;
   /** How many temperature refusals are remembered; unset, the last 1000. */
   temperatureRefusalLimit?: number;
@@ -289,6 +292,7 @@ export class ModelProviderJudgeStructuredService {
   private readonly execution: JudgeStructuredDependencies["execution"];
   private readonly aiCallFailures: AiCallFailureService;
   private readonly costRules: JudgeCostRules;
+  private readonly isNlpServiceMissing: boolean;
   private readonly logger: Logger;
   private readonly temperatureRefusalLimit: number;
   /** The project and model pairs that refused a temperature, oldest first. */
@@ -298,6 +302,7 @@ export class ModelProviderJudgeStructuredService {
     this.execution = dependencies.execution;
     this.aiCallFailures = dependencies.aiCallFailures;
     this.costRules = dependencies.costRules;
+    this.isNlpServiceMissing = dependencies.isNlpServiceMissing ?? false;
     this.logger = dependencies.logger;
     this.temperatureRefusalLimit =
       dependencies.temperatureRefusalLimit ?? TEMPERATURE_REFUSAL_LIMIT;
@@ -318,6 +323,7 @@ export class ModelProviderJudgeStructuredService {
       ),
     );
     const { handle, model, dialect } = resolved;
+    if (this.isNlpServiceMissing) refuseMissingNlpService(model);
     const answered = await this.aiCallFailures.wrapAiCall({ ...feature, model }, async () => {
       refuseUnsendableMedia({ model, messages });
       const wire = judgeVerdictWireOf(model);

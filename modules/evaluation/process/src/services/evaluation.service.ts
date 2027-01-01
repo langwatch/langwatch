@@ -19,6 +19,7 @@ import {
   type EvaluationRunLookup,
   type EvaluatorOutcomeCount,
   type EvaluatorOutcomeCountQuery,
+  type ProjectLastEvaluation,
   type EvaluatorProjectUsageList,
   type EvaluatorProjectUsageQuery,
   type EvaluatorTypeUsage,
@@ -32,6 +33,7 @@ import {
   type EvaluationOutcomePage,
   type EvaluationOutcomesQuery,
   type EvaluationInputs,
+  type TraceEvaluationData,
   OFFLOADED_INPUTS_MARKER_KEY,
   readStoredEvaluationInputs,
 } from "@langwatch/evaluation-contract";
@@ -140,11 +142,22 @@ export class EvaluationService {
 
   async resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>> {
     const run = await this.findRunByEvaluationId(input);
-    if (run === null || run.inputs === null) return {};
+    return this.readStoredInputs({ tenantId: input.tenantId, inputs: run?.inputs });
+  }
+
+  /** Stored inputs with the offloaded ones read back; none where there is nothing to read. */
+  async readStoredInputs({
+    tenantId,
+    inputs: stored,
+  }: {
+    tenantId: string;
+    inputs: Record<string, unknown> | null | undefined;
+  }): Promise<Record<string, unknown>> {
+    if (!stored) return {};
     // A batch item read that failed is thrown, so the job retries rather than writing no inputs.
     const inputs = await this.options.inputResolution.resolveInputsForBackgroundJob({
-      tenantId: input.tenantId,
-      inputs: run.inputs,
+      tenantId,
+      inputs: stored,
     });
 
     // An offload that could not be read back is gone, not a set of variables.
@@ -162,6 +175,27 @@ export class EvaluationService {
         entry: "EvaluationService.findRunsByTraceId",
       }),
       traceId,
+    });
+  }
+
+  /** Every run on any of these traces; without its inputs, which are heavy, unless asked for. */
+  async findRunsOfTraces({
+    tenantId,
+    traceIds,
+    withInputs,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+    withInputs: boolean;
+  }): Promise<TraceEvaluationData[]> {
+    if (traceIds.length === 0) return [];
+    return this.options.repository.findTraceEvaluations({
+      authorization: await this.ownProof({
+        projectId: tenantId,
+        entry: "EvaluationService.findRunsOfTraces",
+      }),
+      traceIds,
+      withoutInputs: !withInputs,
     });
   }
 
@@ -245,6 +279,10 @@ export class EvaluationService {
 
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]> {
     return this.evaluatorOutcomes.countEvaluatorOutcomes(input);
+  }
+
+  findLastEvaluations(input: EvaluatorOutcomeCountQuery): Promise<ProjectLastEvaluation[]> {
+    return this.evaluatorOutcomes.findLastEvaluations(input);
   }
 
   countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]> {

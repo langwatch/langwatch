@@ -35,6 +35,7 @@ import {
   unmatchedFate,
 } from "../../../rules/evaluation-microbatch.rules.ts";
 import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
+import { EvaluationRunCallerService } from "../../../services/evaluation-run-caller.service.ts";
 import {
   EvaluationMicrobatchConversationRunService,
   MicrobatchRunHaltedError,
@@ -59,6 +60,7 @@ type EvaluationMicrobatchRunDeps = Readonly<{
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
     | "resolveSavedBackgroundQueryProtections"
+    | "resolveSystemStatementProtections"
     | "assertLangWatchQLWithinBounds"
     | "validateLangWatchQL"
     | "hydrateLangWatchQLTextPage"
@@ -94,6 +96,7 @@ export class EvaluationMicrobatchRunService {
   private readonly conversations: EvaluationMicrobatchConversationRunService;
   private readonly upstream: EvaluationMicrobatchUpstreamService;
   private readonly refusals: EvaluationMicrobatchRefusalService;
+  private readonly callers: EvaluationRunCallerService;
 
   private constructor(private readonly deps: EvaluationMicrobatchRunDeps) {
     this.refusals = EvaluationMicrobatchRefusalService.create({
@@ -108,6 +111,7 @@ export class EvaluationMicrobatchRunService {
       refusals: this.refusals,
       send: (input) => this.send(input),
     });
+    this.callers = EvaluationRunCallerService.create({ analytics: deps.analytics });
     this.upstream = EvaluationMicrobatchUpstreamService.create({ analytics: deps.analytics });
   }
 
@@ -128,7 +132,7 @@ export class EvaluationMicrobatchRunService {
       return;
     }
     let caller: Promise<LangWatchQLRunCaller> | undefined;
-    const callerOf = () => (caller ??= this.callerOf(projectId));
+    const callerOf = () => (caller ??= this.callers.asProject({ projectId }));
     for (const monitorId of monitorIds) {
       const key = { projectId, monitorId };
       try {
@@ -142,13 +146,13 @@ export class EvaluationMicrobatchRunService {
       } catch (error) {
         if (error instanceof MicrobatchRunHaltedError) {
           logger.warn(
-            { projectId, monitorId, error: error.message },
+            { projectId, monitorId, error },
             "The project's micro-batch run stopped before it could read; its traces stay due",
           );
           break;
         }
         logger.error(
-          { projectId, monitorId, error: error instanceof Error ? error.message : String(error) },
+          { projectId, monitorId, error },
           "An online evaluation's micro-batch run failed; its traces stay queued",
         );
       }
@@ -169,7 +173,7 @@ export class EvaluationMicrobatchRunService {
       return standing.organization;
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project runs the micro-batch; its traces stay queued",
       );
       return false;
@@ -206,14 +210,6 @@ export class EvaluationMicrobatchRunService {
           }
         : {}),
     };
-  }
-
-  private async callerOf(projectId: string): Promise<LangWatchQLRunCaller> {
-    const [project, protections] = await Promise.all([
-      this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-      this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId }),
-    ]);
-    return { project, protections };
   }
 
   /** Up to a few passes of the oldest due traces; a pass short of the size ends the run. */
@@ -283,7 +279,7 @@ export class EvaluationMicrobatchRunService {
         {
           ...key,
           traces: traces.length,
-          error: failure instanceof Error ? failure.message : failure,
+          error: failure,
         },
         "An online evaluation's micro-batch pass failed; its traces count one tick",
       );
@@ -358,7 +354,7 @@ export class EvaluationMicrobatchRunService {
           {
             ...key,
             traceId: trace.entry.data.traceId,
-            error: error instanceof Error ? error.message : error,
+            error,
           },
           "A micro-batch match could not be sent; it is sent again on the next tick",
         );
@@ -370,7 +366,10 @@ export class EvaluationMicrobatchRunService {
     return { sent: sent.length, unsent: unsent.length };
   }
 
-  /** The page pass of a statement over the traces as the project, hydrated with its calls. */
+  /**
+   * The page pass of a statement over the traces as the project, hydrated with its calls. The one
+   * the move wrote names only ids, so it is read as the system and no privacy rule stops it.
+   */
   private async readPage({
     sql,
     traces,
@@ -386,7 +385,7 @@ export class EvaluationMicrobatchRunService {
   }): Promise<LangWatchQLTextPage> {
     let caller: LangWatchQLRunCaller;
     try {
-      caller = await callerOf();
+      caller = await this.callers.forStatement({ sql, caller: await callerOf() });
       await this.deps.analytics.assertLangWatchQLWithinBounds({ projectId: caller.project.id });
     } catch (error) {
       throw new MicrobatchRunHaltedError(error);
@@ -427,7 +426,7 @@ export class EvaluationMicrobatchRunService {
       return new Set(existing);
     } catch (error) {
       logger.warn(
-        { ...key, error: error instanceof Error ? error.message : error },
+        { ...key, error },
         "Could not read which micro-batch traces are projected; they count one tick",
       );
       return new Set();

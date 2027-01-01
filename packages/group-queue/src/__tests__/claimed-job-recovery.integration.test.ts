@@ -124,6 +124,32 @@ describe("GroupQueue claimed-job recovery", () => {
     });
   });
 
+  describe("given a worker that dies with a job that keeps its place", () => {
+    /** @scenario "A job that keeps its place comes back first after its worker died" */
+    it("claims it again before an older job staged meanwhile", async () => {
+      const q = freshQueue();
+      await q.scripts.stage(stageJob("rebuild", 500));
+      const claimed = await q.scripts.dispatch({ nowMs: 1_000, activeTtlSec: 1 });
+      const claim = {
+        groupId: "g1",
+        stagedJobId: "rebuild",
+        claimToken: claimed!.claimToken,
+        heldScoreMs: 50,
+      };
+      expect(await q.scripts.holdPlace(claim)).toBe(true);
+      await q.scripts.stage(stageJob("live", 100));
+      await waitForExpiry(q.activeKey("g1"));
+
+      const again = await q.scripts.dispatch({ nowMs: 3_000, activeTtlSec: 60 });
+
+      expect(again?.stagedJobId).toBe("rebuild");
+      expect(await redis.zrange(`${q.keyPrefix}group:g1:jobs`, 0, -1)).toEqual(["live"]);
+      // The worker that lost the claim changes nothing in the record of the one that has it.
+      expect(await q.scripts.holdPlace({ ...claim, heldScoreMs: 1 })).toBe(false);
+      expect(await redis.hget(q.claimedKey("g1"), "s:rebuild")).toBe("50");
+    });
+  });
+
   describe("given a worker that claims a job, drains two siblings into its batch and dies", () => {
     /** @scenario "A batch claimed by a dead worker comes back in order" */
     it("claims the three jobs again in their original order with the counter conserved", async () => {

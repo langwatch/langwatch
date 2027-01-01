@@ -62,6 +62,20 @@ export abstract class TraceClusteringSampleRepository {
     limit: number;
   }): Promise<TraceTopicAssignmentRow[]>;
 
+  /** Whether `[windowStartMs, windowEndMs)` has any trace that is not removed. */
+  abstract hasTraces(input: {
+    tenantId: string;
+    windowStartMs: number;
+    windowEndMs: number;
+  }): Promise<boolean>;
+
+  /** Whether any trace in `[windowStartMs, windowEndMs)` has a topic at its latest version. */
+  abstract hasTopics(input: {
+    tenantId: string;
+    windowStartMs: number;
+    windowEndMs: number;
+  }): Promise<boolean>;
+
   /** Whether any trace in `[windowStartMs, windowEndMs)` carries a conversation id. */
   abstract hasConversations(input: {
     tenantId: string;

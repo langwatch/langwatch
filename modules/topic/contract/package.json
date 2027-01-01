@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./config": {
+      "types": "./dist/topic.config.d.ts",
+      "default": "./src/topic.config.ts"
     }
   },
   "scripts": {
@@ -20,6 +24,7 @@
     "test": "vitest run --fsModuleCache"
   },
   "dependencies": {
+    "@langwatch/config": "workspace:*",
     "@langwatch/module": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
     "zod": "catalog:"

@@ -12,15 +12,17 @@ import {
 import { EventUtils } from "@langwatch/eventing";
 import { KSUID_LAYOUTS, type KsuidLayout } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 import {
-  firstUsableAnchor,
   isStorageAnchoredVersion,
   TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
 } from "@langwatch/trace-contract";
 import { z } from "zod";
 
+import {
+  storageAnchorAsStored,
+  wholeNumbersAsStored,
+} from "../../rules/trace-summary-stored-values.rules.ts";
 import {
   TraceSummaryProjectionRepository,
   type TraceSummaryProjectionEntry,
@@ -89,8 +91,11 @@ interface TraceSummaryFieldsBase {
 
 const TABLE_NAME = "trace_summaries" as const;
 
-/** Goose 00130's column, read as NULL ("v1-legacy") until the tenant's target has it (NO-HOLDS). */
-const ID_LAYOUT_COLUMN = { IdLayout: "CAST(NULL AS Nullable(String))" } as const;
+/** Goose 00130 and 00154 columns, read as NULL while the tenant's target lacks them (NO-HOLDS). */
+const LATE_COLUMNS = {
+  IdLayout: "CAST(NULL AS Nullable(String))",
+  FirstSpanArrivedAtMs: "CAST(NULL AS Nullable(UInt64))",
+} as const;
 
 const logger = createLogger("langwatch:trace:trace-summary-repository");
 
@@ -124,16 +129,6 @@ type ClickHouseSummaryWriteRecord = Omit<
   LastEventOccurredAt: Date;
 };
 
-/**
- * OccurredAt partition value with fallback chain; validated on every write.
- */
-function storageAnchorForWrite(data: TraceSummaryData): number {
-  return firstUsableAnchor({
-    candidates: [data.storageAnchorMs, data.createdAt],
-    now: nowInstant().epochMilliseconds,
-  });
-}
-
 interface ClickHouseSummaryRecord extends TraceSummaryFieldsBase {
   ProjectionId: string;
   Version: string;
@@ -148,6 +143,8 @@ interface ClickHouseSummaryRecord extends TraceSummaryFieldsBase {
   EarliestSpanStartMs?: number | string;
   /** KSUID byte layout of ProjectionId; NULL on rows written before goose 00130. */
   IdLayout: KsuidLayout | null;
+  /** When the first span arrived, epoch ms; NULL when not known (goose 00154). */
+  FirstSpanArrivedAtMs: number | null;
   _retention_days: number;
 }
 
@@ -200,6 +197,7 @@ const summaryReadRowSchema = z.looseObject({
   HasAnnotation: chBoolean.nullable(),
   TraceName: chString,
   IdLayout: z.enum(KSUID_LAYOUTS).nullable().optional(),
+  FirstSpanArrivedAtMs: chNumber.nullable().optional(),
 });
 
 const summaryReadRowsSchema = z.array(summaryReadRowSchema);
@@ -462,7 +460,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
     idBound: IdBoundOptions;
   }): Promise<TraceSummaryRead | null> {
     const client = this.reader(authorization);
-    const idLayout = await this.idLayoutColumn({ authorization });
+    const lateColumns = await this.lateColumns({ authorization });
     // IN-tuple dedup over the ReplacingMergeTree: the inner SELECT scans
     // only (TenantId, TraceId, UpdatedAt) — small, sparse — to find the
     // latest version, then the outer SELECT pulls the heavy columns
@@ -519,7 +517,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
           t.AnnotationIds AS AnnotationIds,
           t.HasAnnotation AS HasAnnotation,
           t.TraceName AS TraceName,
-          ${idLayout}
+          ${lateColumns}
         FROM ${TABLE_NAME} AS t
         WHERE ${tenantSet()}
           AND t.TraceId = {traceId:String}
@@ -546,13 +544,9 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
     return { ...this.fromClickHouseRecord(row), tenantId: row.TenantId };
   }
 
-  /** The IdLayout select for the proof's own target; a cross-owner proof names the column. */
-  private async idLayoutColumn({
-    authorization,
-  }: {
-    authorization: Authorization;
-  }): Promise<string> {
-    const input = { table: TABLE_NAME, alias: "t", columns: ID_LAYOUT_COLUMN };
+  /** The late columns' select for the proof's own target; a cross-owner proof names them. */
+  private async lateColumns({ authorization }: { authorization: Authorization }): Promise<string> {
+    const input = { table: TABLE_NAME, alias: "t", columns: LATE_COLUMNS };
     const client = await Promise.resolve()
       .then(() => this.options.resolveClient(ownProjectIdOf({ authorization, reads: "traces" })))
       .catch(() => undefined);
@@ -610,6 +604,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       updatedAt: record.UpdatedAtMs,
       LastEventOccurredAt: Number(record.LastEventOccurredAt ?? 0),
       idLayout: record.IdLayout ?? "v1-legacy",
+      firstSpanArrivedAt: record.FirstSpanArrivedAtMs ?? undefined,
     };
   }
 
@@ -626,6 +621,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
     retentionDays: number;
   }): ClickHouseSummaryWriteRecord {
     const idLayout = data.idLayout ?? "v1-legacy";
+    const whole = wholeNumbersAsStored(data);
     return {
       ProjectionId: createTraceSummaryProjectionId({
         tenantId,
@@ -640,7 +636,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       // OccurredAt is the storage / partition / TTL anchor (ADR-087). The span
       // timing baseline is persisted separately so a late earlier-starting span
       // cannot move this address.
-      OccurredAt: new Date(storageAnchorForWrite(data)),
+      OccurredAt: new Date(storageAnchorAsStored(data)),
       EarliestSpanStartMs: data.occurredAt,
       CreatedAt: new Date(data.createdAt),
       UpdatedAt: new Date(data.updatedAt),
@@ -650,11 +646,10 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       ComputedIOSchemaVersion: data.computedIOSchemaVersion,
       ComputedInput: data.computedInput,
       ComputedOutput: data.computedOutput,
-      TimeToFirstTokenMs:
-        data.timeToFirstTokenMs != null ? Math.round(data.timeToFirstTokenMs) : null,
-      TimeToLastTokenMs: data.timeToLastTokenMs != null ? Math.round(data.timeToLastTokenMs) : null,
-      TotalDurationMs: Math.round(data.totalDurationMs),
-      TokensPerSecond: data.tokensPerSecond != null ? Math.round(data.tokensPerSecond) : null,
+      TimeToFirstTokenMs: whole.timeToFirstTokenMs,
+      TimeToLastTokenMs: whole.timeToLastTokenMs,
+      TotalDurationMs: whole.totalDurationMs,
+      TokensPerSecond: whole.tokensPerSecond,
       SpanCount: data.spanCount,
       ContainsErrorStatus: data.containsErrorStatus ? 1 : 0,
       ContainsOKStatus: data.containsOKStatus ? 1 : 0,
@@ -685,6 +680,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       HasAnnotation: data.annotationIds.length > 0 ? 1 : 0,
       TraceName: data.traceName,
       IdLayout: idLayout,
+      FirstSpanArrivedAtMs: data.firstSpanArrivedAt ?? null,
       _retention_days: retentionDays,
     };
   }

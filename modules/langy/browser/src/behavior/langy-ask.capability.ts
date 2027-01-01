@@ -3,9 +3,19 @@ import type { LangyAskRequest, LangyDraftAbout } from "@langwatch/langy-contract
 
 import { followScreen, isOnScreen, maySeed, type SeededDraft } from "../model/langy-draft-scope.ts";
 import { useLangyPageContextStore } from "./langy-page-context.store.ts";
-import { PAGE_STARTED_VISIBILITY, useLangyStore } from "./langy.store.ts";
+import {
+  isFirstSendWaitingOnNewChat,
+  PAGE_STARTED_VISIBILITY,
+  shownFirstSendId,
+  useLangyStore,
+} from "./langy.store.ts";
 
 type Seed = Pick<LangyAskRequest, "draft" | "about" | "context">;
+
+/** Whether the new chat on screen belongs to a first send still waiting for its ids. */
+function belongsToWaitingSend(langy: ReturnType<typeof useLangyStore.getState>): boolean {
+  return isFirstSendWaitingOnNewChat(langy) || shownFirstSendId(langy) !== null;
+}
 
 /** Puts a draft in the composer unless the reader started writing; returns the seed kept. */
 function seedDraft({
@@ -19,6 +29,8 @@ function seedDraft({
 }): SeededDraft | null {
   const langy = useLangyStore.getState();
   if (!draft || !maySeed({ composer: langy.draft, seeded })) return seeded;
+  // A new chat whose first send waits for its ids belongs to that send: the page starts its own.
+  if (belongsToWaitingSend(langy)) langy.startPageChat();
   langy.setDraft(draft);
   // A new chat this page seeds is started from the page; an open conversation ignores the pick.
   if (langy.activeConversationId === null) langy.setDraftVisibility(PAGE_STARTED_VISIBILITY);
@@ -100,8 +112,11 @@ export function createLangyAsk(): LangyAsk {
       }
 
       // After the ask: `askLangy` resets conversation-scoped state, so the
-      // attachment belongs to the conversation being started, not the last one.
-      const chipIds = (request.context ?? []).flatMap((item) => attachAskContext(item));
+      // attachment belongs to the conversation being started, not the last one. A chat whose
+      // first send still waits is that send's, so it takes none of the page (ADR-232, d10).
+      const joinsWaitingSend = belongsToWaitingSend(useLangyStore.getState());
+      const context = joinsWaitingSend ? [] : (request.context ?? []);
+      const chipIds = context.flatMap((item) => attachAskContext(item));
       // A seed that replaced an untouched one takes over the chips that one chose.
       if (seeded !== null && seeded !== before) {
         seeded = { ...seeded, chipIds: [...(before?.chipIds ?? []), ...chipIds] };

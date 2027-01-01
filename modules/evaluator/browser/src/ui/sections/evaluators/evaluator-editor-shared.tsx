@@ -23,10 +23,13 @@ import { WorkflowCardDisplay } from "@langwatch/design-system/workflow-card";
 import { evaluatorClient } from "@langwatch/evaluator-client";
 import { type EvaluatorOutputs } from "@langwatch/evaluator-client";
 import {
-  AVAILABLE_EVALUATORS,
+  type EvaluatorDefinition,
   type EvaluatorTypes,
   evaluatorSettingsSchemaFor,
+  findEvaluatorDefinitions,
   getEvaluatorDefaultSettings,
+  isLlmJudgeEvaluator,
+  savedEvaluatorSettingsOf,
   savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
 import type {
@@ -149,7 +152,7 @@ export type EvaluatorEditorController = {
   form: UseFormReturn<EvaluatorFormValues>;
   evaluatorId: string | undefined;
   evaluatorType: string | undefined;
-  evaluatorDef: (typeof AVAILABLE_EVALUATORS)[keyof typeof AVAILABLE_EVALUATORS] | undefined;
+  evaluatorDef: EvaluatorDefinition | undefined;
   effectiveEvaluatorDef: { requiredFields?: string[]; optionalFields?: string[] } | undefined;
   isLoadingEvaluator: boolean;
   workflowCard:
@@ -318,9 +321,7 @@ export function useEvaluatorEditorController(
     (complexProps.evaluatorType as string | undefined) ??
     loadedEvaluatorType;
 
-  const evaluatorDef = evaluatorType
-    ? AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes]
-    : undefined;
+  const [evaluatorDef] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];
 
   const effectiveEvaluatorDef = useMemo(
     () => effectiveFieldsOf(evaluatorQuery.data?.fields, evaluatorDef),
@@ -1273,7 +1274,7 @@ function savedValuesOf(evaluator: { name: string; config: unknown }): EvaluatorF
     name: evaluator.name,
     settings: savedSettingsForEditing({
       evaluatorType: config?.evaluatorType,
-      settings: config?.settings,
+      settings: savedEvaluatorSettingsOf(config).settings,
     }),
   };
 }
@@ -1307,11 +1308,9 @@ function hasSettingsFields(settingsSchema: unknown): boolean {
   return settingsSchema instanceof z.ZodObject && Object.keys(settingsSchema.shape).length > 0;
 }
 
-/** LLM-judged evaluators (bar answer-match) make the user name the check themselves. */
+/** An LLM judge makes the user name the check themselves. */
 function mustChooseName(evaluatorType: string | undefined): boolean {
-  return Boolean(
-    evaluatorType?.startsWith("langevals/llm_") && evaluatorType !== "langevals/llm_answer_match",
-  );
+  return evaluatorType !== undefined && isLlmJudgeEvaluator(evaluatorType);
 }
 
 function defaultNameFor(evaluatorDef: { name: string } | undefined, mustChoose: boolean): string {

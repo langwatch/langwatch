@@ -19,7 +19,7 @@ vi.resetModules();
 
 const { RumApi } = await import("@langwatch/rum-contract");
 const { rumProcessModule } = await import("../../rum.module.ts");
-const { COLLECTOR_ENDPOINT, exportWith, rumInstallation, TELEMETRY_ENDPOINT } =
+const { APP_BASE_URL, COLLECTOR_ENDPOINT, exportWith, rumInstallation, TELEMETRY_ENDPOINT } =
   await import("./rum.fixture.ts");
 
 function stubCollector() {
@@ -38,7 +38,13 @@ function sentTo(collector: ReturnType<typeof stubCollector>) {
   };
 }
 
-const report = { body: exportWith(1), session: "s", callerAddress: null };
+const report = {
+  body: exportWith(1),
+  origin: APP_BASE_URL,
+  referer: undefined,
+  fetchSite: undefined,
+  callerAddress: null,
+};
 
 const deprecations = () =>
   logged.warn.mock.calls.filter(([, message]) => String(message).includes("deprecated"));

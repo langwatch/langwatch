@@ -53,8 +53,8 @@ describe("given the dictionary", () => {
     it("declares exactly the fields the schema version stands for", () => {
       // A field added or removed is a schema version bump, and this is the
       // number that makes somebody notice they owe one.
-      expect(USAGE_FIELDS).toHaveLength(110);
-      expect(USAGE_REPORT_SCHEMA_VERSION).toBe(6);
+      expect(USAGE_FIELDS).toHaveLength(114);
+      expect(USAGE_REPORT_SCHEMA_VERSION).toBe(7);
     });
   });
 
@@ -230,6 +230,43 @@ describe("given ops health from an install older or newer than the upgrade summa
     expect(older.data?.ops_health).not.toHaveProperty("upgrade");
     expect(newer.success).toBe(true);
     expect(newer.data?.ops_health?.upgrade).toEqual(upgrade);
+  });
+});
+
+describe("given online evaluation counts from an install older or newer than this receiver", () => {
+  const report = { event: "daily_usage_stats", instance_id: "install-1" };
+  const counts = {
+    online_evaluation_runs_7d: 12,
+    online_evaluation_errors_7d: 5,
+    online_evaluations_skipped_7d: 3,
+    online_evaluations_by_engine_7d: {
+      llm_judge: { runs: 10, errors: 5, skipped: 3 },
+      an_engine_from_the_future: { runs: 2, errors: 0, skipped: 0 },
+    },
+  };
+
+  /** @scenario "A report with or without the online evaluation counts is accepted" */
+  it("accepts both, and keeps the counts where they were sent", () => {
+    const older = usageReportBodySchema.safeParse(report);
+    const newer = usageReportBodySchema.safeParse({ ...report, ...counts });
+
+    expect(older.success).toBe(true);
+    expect(older.data).not.toHaveProperty("online_evaluation_runs_7d");
+    expect(newer.data).toMatchObject(counts);
+  });
+
+  /** @scenario "Text in the online evaluation counts never leaves the receiver" */
+  it("keeps an engine's counts and drops any text sent beside them", () => {
+    const parsed = usageReportBodySchema.safeParse({
+      ...report,
+      online_evaluations_by_engine_7d: {
+        llm_judge: { runs: 1, errors: 1, skipped: 0, error: "the judge said: secret" },
+      },
+    });
+
+    expect(parsed.data?.online_evaluations_by_engine_7d).toEqual({
+      llm_judge: { runs: 1, errors: 1, skipped: 0 },
+    });
   });
 });
 

@@ -35,6 +35,14 @@ description = "Vendored disposable email domains are domain names, not credentia
 targetRules = ["generic-api-key"]
 paths = ['''^modules/organization/process/src/rules/disposable-email-domains\.generated\.json$''']
 
+# The word lists of the in-process name check, compressed and written as base64. Stretches of
+# base64 read as a key by chance. Scoped to `generic-api-key` and to this one file, so every
+# provider-specific rule still applies to it.
+[[allowlists]]
+description = "Compressed word lists of names and places, not credentials"
+targetRules = ["generic-api-key"]
+paths = ['''^modules/data-privacy/process/src/rules/pii-name-words\.generated\.ts$''']
+
 # Two entries stood here and both are gone, because their subjects are.
 #
 # The first allowed the sequential-hex fixture `0123456789abcdef0123456789abcdef`

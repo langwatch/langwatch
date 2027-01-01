@@ -63,6 +63,27 @@ describe("JudgePreviewModelParametersService", () => {
     });
   });
 
+  /** @scenario "A scenario run on LangWatch Judge is told to retry while a switch cannot be read" */
+  it("fails the run before it starts, saying to run it again, while a switch cannot be read", async () => {
+    const parameters = JudgePreviewModelParametersService.create({
+      availability: judgePreviewAvailabilityFixture({
+        isSaas: true,
+        isFlagOn: true,
+        hostedSwitch: "instant_evals_hosted_disabled",
+        hostedSwitchState: "unreadable",
+      }),
+      langwatchEndpoint: "https://app.langwatch.test/",
+    });
+
+    await expect(
+      parameters.prepare({ projectId: PROJECT_ID, runKey: "run-key-1" }),
+    ).resolves.toMatchObject({
+      success: false,
+      reason: "preparation_error",
+      message: expect.stringContaining("Run it again"),
+    });
+  });
+
   /** @scenario "An endpoint on an install with no own address is refused" */
   it("refuses when the installation's own address is not configured", async () => {
     await expect(prepare({ langwatchEndpoint: "" })).resolves.toMatchObject({

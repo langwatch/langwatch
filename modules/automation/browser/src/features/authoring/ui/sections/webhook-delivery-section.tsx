@@ -55,7 +55,7 @@ function DeliveriesBody({
           {
             kind: "docs",
             label: "How webhook delivery works",
-            href: "https://docs.langwatch.ai/features/webhooks",
+            href: "https://langwatch.ai/docs/features/webhooks",
           },
         ]}
       />

@@ -2,9 +2,24 @@
  * The shapes the `evaluations.*` tRPC door takes and answers with. Door
  * specific: nothing here is part of the callable capability's own vocabulary.
  */
-import { evaluatorEngineSchema, evaluatorsSchema } from "@langwatch/evaluator-contract";
+import {
+  askedScoreRangeOf,
+  codeEvaluatorConfigSchema,
+  decisionDraftQuestionsSchema,
+  decisionDraftReasonsSchema,
+  type DecisionQuestion,
+  DECISION_QUESTIONS_MAX,
+  type DecisionReasons,
+  evaluatorEngineSchema,
+  type EvaluatorJudgeResultType,
+  evaluatorJudgeResultTypeSchema,
+  evaluatorsSchema,
+  isRetiredEvaluatorType,
+} from "@langwatch/evaluator-contract";
+import { INSTANT_EVAL_CLASSIFIER_LIMITS } from "@langwatch/instant-eval-judge-contract";
 import type { Named } from "@langwatch/module";
 import { Temporal } from "@langwatch/time";
+import { checkPreconditionsSchema } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { evaluationInputsPreviewSchema } from "./evaluation-inputs-preview.ts";
@@ -60,10 +75,10 @@ export const evaluationRunMappingsSchema: EvaluationRunMappingsSchema =
   evaluationRunMappingsSchemaDefinition;
 export type EvaluationRunMappings = z.infer<typeof evaluationRunMappingsSchema>;
 
-/** Which evaluator a re-score names: a built-in id, or a project's own. */
+/** Which evaluator a re-score names: a built-in id, a retired one or a project's own. */
 const evaluationRunEvaluatorTypeSchemaDefinition = z.union([
   evaluatorsSchema.keyof(),
-  z.string().refine((value) => value.startsWith("custom/")),
+  z.string().refine((value) => value.startsWith("custom/") || isRetiredEvaluatorType(value)),
 ]);
 export interface EvaluationRunEvaluatorTypeSchema extends Named<
   typeof evaluationRunEvaluatorTypeSchemaDefinition
@@ -77,6 +92,9 @@ const runTraceEvaluationInputSchemaDefinition = z.object({
   traceId: z.string(),
   settings: z.looseObject({}),
   mappings: evaluationRunMappingsSchema,
+  /** The saved judge the settings come from, for the fields a moved check still needs. */
+  evaluatorId: z.string().optional(),
+  evaluatorVersion: z.number().int().optional(),
 });
 export interface RunTraceEvaluationInputSchema extends Named<
   typeof runTraceEvaluationInputSchemaDefinition
@@ -168,6 +186,23 @@ const onlineEvaluationDraftSchemaDefinition = z
     mappings: evaluationRunMappingsSchema.optional(),
     /** The saved version a code evaluator runs; absent, its latest. */
     evaluatorVersion: z.number().int().positive().nullable().optional(),
+    /** The saved evaluator a judge under test edits or is, whose required fields it keeps. */
+    evaluatorId: z.string().min(1).optional(),
+    /**
+     * The saved evaluator the draft edits or picked, whose corrected examples the judge under test
+     * reads as its online runs do (ADR-283): at `label`, else the latest.
+     */
+    examplesOf: z
+      .object({
+        evaluatorId: z.string().min(1),
+        label: z.string().min(1).max(64).optional(),
+      })
+      .strict()
+      .optional(),
+    /** The code as the member edited it, run in place of the saved version's. */
+    code: codeEvaluatorConfigSchema.optional(),
+    /** The conditions a match must also meet, as a live run checks them; never at batch level. */
+    preconditions: checkPreconditionsSchema.optional(),
     /** At batch level, the schedule whose latest closed window a test reads; absent, a day. */
     schedule: z
       .object({
@@ -213,6 +248,7 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
     level: onlineEvaluationDraftSchemaDefinition.shape.level.default("trace"),
     query: onlineEvaluationDraftSchemaDefinition.shape.query,
     schedule: onlineEvaluationDraftSchemaDefinition.shape.schedule,
+    preconditions: onlineEvaluationDraftSchemaDefinition.shape.preconditions,
     /** The draft's own mappings and evaluator, listed when the query selects no variable. */
     mapped: z
       .object({
@@ -220,6 +256,8 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
         mappings: evaluationRunMappingsSchema,
         /** The judge's model and max_tokens, which size how much of a trace it reads. */
         settings: z.record(z.string(), z.unknown()).optional(),
+        /** The saved judge, sent with its prompt in the settings where the upgrade wrote it. */
+        evaluatorId: z.string().min(1).optional(),
       })
       .strict()
       .optional(),
@@ -254,6 +292,8 @@ const onlineEvaluationTestPreviewSchemaDefinition = z.object({
   traces: z.array(onlineEvaluationTestPreviewTraceSchema),
   /** Whether the query matched more traces than the preview lists. */
   hasMore: z.boolean(),
+  /** The matches the conditions were checked on, when others went unchecked and too few met. */
+  checkedMatches: z.number().int().positive().optional(),
 });
 export interface OnlineEvaluationTestPreviewSchema extends Named<
   typeof onlineEvaluationTestPreviewSchemaDefinition
@@ -359,6 +399,54 @@ export const onlineEvaluationBacktestResultSchema: OnlineEvaluationBacktestResul
   onlineEvaluationBacktestResultSchemaDefinition;
 export type OnlineEvaluationBacktestResult = z.infer<typeof onlineEvaluationBacktestResultSchema>;
 
+/** An unsaved evaluator run on rows the member typed, edited or picked. */
+const evaluatorTestInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    /** The evaluator alone: a row holds its variables, so there is no query to read. */
+    draft: onlineEvaluationDraftSchemaDefinition.omit({
+      level: true,
+      query: true,
+      mappings: true,
+      schedule: true,
+    }),
+    rows: z
+      .array(
+        z
+          .object({
+            /** Names the row in the answer. */
+            id: z.string().min(1).max(200),
+            variables: z.record(z.string().min(1), z.unknown()),
+            /** The answer the member expects; null or empty, the row is not compared. */
+            expected: z.string().nullable().default(null),
+            /** The trace the row was read from: an LLM judge also gets its files. */
+            traceId: z.string().min(1).max(200).optional(),
+            /** The text a changed variable had in that trace, whose files stay with it. */
+            captured: z.record(z.string().min(1), z.string()).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(ONLINE_EVALUATION_BACKTEST_MAX_ROWS),
+  })
+  .strict();
+export interface EvaluatorTestInputSchema extends Named<
+  typeof evaluatorTestInputSchemaDefinition
+> {}
+export const evaluatorTestInputSchema: EvaluatorTestInputSchema =
+  evaluatorTestInputSchemaDefinition;
+export type EvaluatorTestInput = z.input<typeof evaluatorTestInputSchema>;
+
+const evaluatorTestResultSchemaDefinition = onlineEvaluationBacktestResultSchemaDefinition.omit({
+  rowCount: true,
+});
+export interface EvaluatorTestResultSchema extends Named<
+  typeof evaluatorTestResultSchemaDefinition
+> {}
+export const evaluatorTestResultSchema: EvaluatorTestResultSchema =
+  evaluatorTestResultSchemaDefinition;
+export type EvaluatorTestResult = z.infer<typeof evaluatorTestResultSchema>;
+
 /**
  * An unsaved online evaluation run on the latest traces (conversations, at conversation level)
  * its query matched in the window, or on the listed ones it names. Given the saved evaluation's
@@ -447,6 +535,25 @@ export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "pii",
 ] as const;
 
+/** The most questions one decision call asks: the verdict, the extra questions and a reason. */
+export const DECISION_ASKS_MAX = DECISION_QUESTIONS_MAX + 2;
+
+/**
+ * The verdict's answers as a draft holds them: up to as many as the judge asks, and unlike a
+ * saved one's, a name may still be blank.
+ */
+const estimateCategoriesSchema = z
+  .array(
+    z
+      .object({ name: z.string().max(10_000), description: z.string().max(10_000).optional() })
+      .strict(),
+  )
+  .max(INSTANT_EVAL_CLASSIFIER_LIMITS.maxCategoryOptions);
+/** The verdict's scale; a run fills in a bound left out and asks a wide one as ten levels. */
+const estimateRangeSchema = z
+  .object({ min: z.number().optional(), max: z.number().optional() })
+  .strict();
+
 /** The engine a draft is priced as. */
 const onlineEvaluationEstimateEngineSchemaDefinition = z
   .object({
@@ -455,10 +562,49 @@ const onlineEvaluationEstimateEngineSchemaDefinition = z
     model: z.string().min(1).max(200).optional(),
     /** The judge's prompt, counted into every call. */
     prompt: z.string().max(100_000).optional(),
-    /** Questions a decision model asks in one request: the verdict, four extra and the reasons. */
-    questions: z.number().int().min(1).max(6).optional(),
+    questions: z
+      .number()
+      .int()
+      .min(1)
+      .max(DECISION_ASKS_MAX)
+      .optional()
+      .describe(
+        "How many questions a Decision model asks: the verdict, its extra questions and a reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.",
+      ),
+    resultType: evaluatorJudgeResultTypeSchema
+      .optional()
+      .describe("What a Decision model's verdict question answers; absent, pass or fail."),
+    range: estimateRangeSchema
+      .optional()
+      .describe("A score verdict's lowest and highest score; unset, a bound reads as 0 or 1."),
+    categories: estimateCategoriesSchema.optional().describe("A category verdict's answers."),
+    extraQuestions: decisionDraftQuestionsSchema
+      .optional()
+      .describe("The questions a Decision model asks beside its verdict, each in its own words."),
+    reasons: decisionDraftReasonsSchema
+      .optional()
+      .describe("The reasons a Decision model picks from when the check fails."),
+    examplesBytes: z
+      .number()
+      .int()
+      .min(0)
+      .max(10_000_000)
+      .optional()
+      .describe(
+        "The size in bytes of the corrected examples the judge reads before each result; it adds to every call's cost.",
+      ),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ questions, extraQuestions, reasons }) =>
+      questions === undefined ||
+      (extraQuestions === undefined && reasons === undefined) ||
+      questions === 1 + (extraQuestions?.length ?? 0) + (reasons ? 1 : 0),
+    {
+      path: ["questions"],
+      message: "Count the verdict, each of extraQuestions and the reasons, or leave this out.",
+    },
+  );
 export interface OnlineEvaluationEstimateEngineSchema extends Named<
   typeof onlineEvaluationEstimateEngineSchemaDefinition
 > {}
@@ -466,12 +612,66 @@ export const onlineEvaluationEstimateEngineSchema: OnlineEvaluationEstimateEngin
   onlineEvaluationEstimateEngineSchemaDefinition;
 export type OnlineEvaluationEstimateEngine = z.infer<typeof onlineEvaluationEstimateEngineSchema>;
 
+type EstimateAsks = Pick<
+  OnlineEvaluationEstimateEngine,
+  "questions" | "resultType" | "range" | "categories" | "extraQuestions" | "reasons"
+>;
+
+const isNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+/** The answers a judge's settings list, with any entry that names none left out. */
+function categoriesOf(value: unknown): NonNullable<EstimateAsks["categories"]> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item: unknown) => {
+    const { name, description } = (item ?? {}) as Record<string, unknown>;
+    if (typeof name !== "string") return [];
+    return [{ name, ...(typeof description === "string" ? { description } : {}) }];
+  });
+}
+
+/** A stored score question past ten levels is asked on ten, so its price is asked for on ten. */
+function askedQuestionOf(question: DecisionQuestion): DecisionQuestion {
+  if (question.kind !== "score") return question;
+  return { ...question, range: askedScoreRangeOf(question.range) };
+}
+
+/**
+ * What a decision model judge asks, as its estimate names it, so a call is priced from the same
+ * questions it sends (ADR-243). The editor, a backfill and the defaults read build it here.
+ */
+export function onlineEvaluationEstimateAsksOf({
+  engine: { resultType, questions = [], reasons },
+  settings,
+}: {
+  engine: Readonly<{
+    resultType: EvaluatorJudgeResultType;
+    questions?: readonly DecisionQuestion[] | undefined;
+    reasons?: DecisionReasons | undefined;
+  }>;
+  /** The judge's settings: a score's `min` and `max`, a category's `categories`. */
+  settings: Readonly<Record<string, unknown>> | null | undefined;
+}): EstimateAsks {
+  const { min, max, categories } = settings ?? {};
+  const range = { ...(isNumber(min) ? { min } : {}), ...(isNumber(max) ? { max } : {}) };
+  return {
+    questions: 1 + questions.length + (reasons ? 1 : 0),
+    resultType,
+    ...(resultType === "score" && Object.keys(range).length > 0 ? { range } : {}),
+    ...(resultType === "category" ? { categories: categoriesOf(categories) } : {}),
+    ...(questions.length > 0 ? { extraQuestions: questions.map(askedQuestionOf) } : {}),
+    ...(reasons ? { reasons: reasons.options } : {}),
+  };
+}
+
 /** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */
 const onlineEvaluationEstimateInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1),
     level: z.enum(["trace", "conversation", "batch"]),
     query: z.string().trim().min(1).max(20_000),
+    /** The conditions a match must also meet, as a live run checks them; never at batch level. */
+    preconditions: checkPreconditionsSchema.optional(),
     /** The share of matches judged, 0 to 1; absent judges every match. */
     sample: z.number().min(0).max(1).optional(),
     engine: onlineEvaluationEstimateEngineSchema,
@@ -519,7 +719,14 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
       costPerDayUsd: z.number().min(0).nullable(),
       pricing: z
         .object({
+          /** Closed: a published client refuses a value it does not know; `detail` tells more. */
           basis: z.enum(["model_rate", "decision_rate", "no_model_call", "unpriced"]),
+          detail: z
+            .enum(["routed_judge_price", "own_model", "own_unavailable", "hosted_off"])
+            .optional()
+            .describe(
+              "What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider. own_unavailable: unpriced because that model can't run, its provider being off, missing or without a key. hosted_off: unpriced because LangWatch's hosted models are off for the organization, so a run is skipped.",
+            ),
           /** Input tokens one call sends, as priced; null when no model is called. */
           tokensPerCall: z.number().int().min(0).nullable(),
           /** Measured from sampled matches, or the default size when none could be read. */
