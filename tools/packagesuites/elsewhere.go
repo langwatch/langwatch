@@ -106,7 +106,7 @@ func (c stepCommand) runs(script string) bool {
 // valueOptions take the next word as their value, which is no file the run is narrowed to. An
 // option that narrows it to a folder, such as --dir, is left out.
 var valueOptions = []string{
-	"--config", "-c", "--outputFile", "--reporter", "--coverage", "--exclude", "--bail", "--retry",
+	"--config", "-c", "--outputFile", "--reporter", "--coverage", "--bail", "--retry",
 	"--maxWorkers", "--pool", "--environment", "--mode", "--testTimeout", "--hookTimeout", "--filter", "-F",
 }
 
@@ -114,12 +114,25 @@ var valueOptions = []string{
 // option nor an option's value. After an option not in valueOptions, only a path is taken for one.
 func namesFiles(arguments []string) bool {
 	previous := ""
-	for _, word := range arguments {
+	for i := 0; i < len(arguments); i++ {
+		word := arguments[i]
+		// A redirection changes the shell's output, not the test arguments.
+		if redirect, takesTarget := outputRedirection(word); redirect {
+			if takesTarget {
+				i++
+			}
+			continue
+		}
 		option := previous
 		previous = word
 		switch {
-		case word == "|" || strings.Contains(word, ">"):
+		case word == "|":
 			return false
+		case word == "--exclude" || strings.HasPrefix(word, "--exclude="):
+			return true
+		case word == "--coverage.enabled":
+			previous = ""
+			continue
 		case strings.HasPrefix(word, "-"), strings.HasPrefix(word, "$"):
 			continue
 		case takesValue(option):
@@ -132,6 +145,21 @@ func namesFiles(arguments []string) bool {
 		}
 	}
 	return false
+}
+
+// outputRedirection recognizes a shell output redirect, optionally with a file
+// descriptor or an attached target. A separate target is not a test filter.
+func outputRedirection(word string) (redirect, takesTarget bool) {
+	operator := strings.TrimLeft(word, "0123456789")
+	operator = strings.TrimPrefix(operator, "&")
+	if !strings.HasPrefix(operator, ">") {
+		return false, false
+	}
+	target := strings.TrimPrefix(operator, ">")
+	target = strings.TrimPrefix(target, ">")
+	target = strings.TrimPrefix(target, "&")
+	target = strings.TrimPrefix(target, "|")
+	return true, target == ""
 }
 
 // takesValue is whether the option's value is the next word. A dotted option, such as
