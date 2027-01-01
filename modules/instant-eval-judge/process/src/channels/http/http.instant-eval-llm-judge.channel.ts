@@ -428,7 +428,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       isOperatorGatewayKey: isGateway,
     });
     if (isGateway && isKeyRefusal(status)) {
-      this.logger.error({ wire, status }, operatorKeyRefusalLogOf({ isBudgetExceeded }));
+      this.logger.error({ wire, status }, operatorKeyRefusalLogOf({ status, isBudgetExceeded }));
     }
     const refusal = this.skip({ wire, reason, status });
     if (kind !== "retry") return refusal;

@@ -304,15 +304,25 @@ export function isProviderKeyInvalidBody(body: unknown): boolean {
   );
 }
 
-/** What an operator reads when the gateway refuses LangWatch's own key, by who has to fix what. */
+/**
+ * What an operator reads when a call on LangWatch's own gateway key is refused, by who has to fix
+ * what: the gateway's 402 is a spent budget only as `budget_exceeded`, any other 402 is relayed
+ * from the model provider, whose account is out of credit while the key itself works.
+ */
 export function operatorKeyRefusalLogOf({
+  status,
   isBudgetExceeded,
 }: {
+  status: number;
   isBudgetExceeded: boolean;
 }): string {
-  return isBudgetExceeded
-    ? "Instant Evals gateway key reached LangWatch's own budget; every hosted model call fails until it is raised"
-    : "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed";
+  if (isBudgetExceeded) {
+    return "Instant Evals gateway key reached LangWatch's own budget; every hosted model call fails until it is raised";
+  }
+  if (status === 402) {
+    return "Instant Evals model provider refused LangWatch's account behind the gateway, payment required; its calls fail until the account has credit";
+  }
+  return "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed";
 }
 
 /** Only the gateway's own error code is read off its refusal, never the message or the rest. */
