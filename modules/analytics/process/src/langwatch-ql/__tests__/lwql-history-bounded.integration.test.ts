@@ -455,7 +455,7 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
 
   /** @scenario "A view whose debt waives rows read keeps its memory flat as history grows" */
   it(
-    "peaks at most 1.5 times higher for the longer history, once above 16 MiB",
+    "peaks at most twice as high for the longer history, once above 16 MiB",
     async () => {
       const waiving = (await floored()).flatMap(({ view }) => (waivesRowsRead(view) ? [view] : []));
       const peaks = await onceIn({

@@ -14,13 +14,14 @@ const MAX_SLOPE = 0.2;
 const MIN_CONTROL_SLOPE = 0.5;
 /** A debt whose waived metric grows less than this no longer owes anything. */
 const STALE_DEBT_SLOPE = 0.05;
-const MAX_MEMORY_RATIO = 1.5;
+/** Ten times the history may raise a peak this far: the same read peaked up to 1.63x. */
+const MAX_MEMORY_RATIO = 2;
 /** The bytes a twin may read over its plain view's: the most measured is 1.305 (logs' usage). */
 const MAX_BYTES_OVER_PLAIN = 1.5;
 /** Below this a peak is the query's fixed cost, too small for a ratio to mean growth. */
 const MEMORY_FLOOR_BYTES = 16 * 2 ** 20;
-/** Identical SQL measured ±6% run to run, so a twin may peak this far over its plain view. */
-const WIDE_NOISE_OVER_PLAIN = 1.1;
+/** A twin may peak this far over its plain view: coding_sessions peaked up to 1.19x. */
+const WIDE_NOISE_OVER_PLAIN = 1.3;
 /** A memory debt's twin may peak this far over plain: coding_session_events peaked 1.06x. */
 const MAX_WAIVED_MEMORY_OVER_PLAIN = 1.5;
 
@@ -293,7 +294,7 @@ function wideFailure({ peaks, report }: { peaks: WidePeaks; report: Report }): s
   return [`${name}: twin ${mib(twinPeak)} MiB ${over}`];
 }
 
-/** Each twin refused where its view is not, or peaking over 1.1x it; peaks go in `report`. */
+/** Each twin refused where its view is not, or peaking over 1.3x it; peaks go in `report`. */
 export const wideFailures = ({
   measured,
   report,

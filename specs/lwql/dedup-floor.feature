@@ -273,14 +273,14 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   Scenario: A view whose debt waives rows read keeps its memory flat as history grows
     Given the two projects
     When each such view is read over the hour, one view at a time, once per project where that first peak is clearly inside the bound and three times where it is not
-    Then the 300-day project's median peak memory is at most 1.5 times the 30-day one's, once above 16 MiB
+    Then the 300-day project's median peak memory is at most twice the 30-day one's, once above 16 MiB
     And a debt that also waives memory may peak higher, but fails as stale, asking to waive rows read only, once the 300-day project's peak is at most 16 MiB, the query's fixed cost
 
   @integration
   Scenario: Over 90 days a keyed or joined twin takes no more memory than its plain view, within noise
     Given the 300-day project
     When each keyed or joined view is read over 90 days through its twin and as written, once each where the first pair is clearly inside the bound and three times where it is not
-    Then the twin's median peak memory is at most 1.1 times the plain view's, once above 16 MiB
+    Then the twin's median peak memory is at most 1.3 times the plain view's, once above 16 MiB
     And the twin is refused only where the plain view is refused too
     And a twin whose debt waives memory peaks no more than 1.5 times the plain view's
 

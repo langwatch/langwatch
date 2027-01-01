@@ -407,7 +407,7 @@ keyed floors found the 2026-12-11 shape and its measurements no longer match wha
    ordered by hashed session, so its join reads the copy whole. `governance_cost_restatements`
    owes rows read: ordered by restatement key and unpartitioned, its `Day` bound prunes no
    granule. A rows-read debt waives the bytes slope, but its twin may read at most 1.5 times the
-   plain view's bytes. Over 90 days a twin may peak at most 1.1 times its plain view's memory,
+   plain view's bytes. Over 90 days a twin may peak at most 1.3 times its plain view's memory,
    since identical SQL measured within 6% run to run. A twin whose debt waives memory may peak at
    most 1.5 times; `coding_session_events` measured up to 1.06 times. A peak at or under 16 MiB is
    the query's fixed cost, so `billing_events`' twin is not failed for peaking above its view

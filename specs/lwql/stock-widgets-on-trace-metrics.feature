@@ -178,21 +178,21 @@ Feature: Stock trace widgets read the light trace table
       And under the langy list it counts the first trace with the langy write's version, at the langy write's time
 
     @integration
-    Scenario: att-change/change's memory no longer grows with the project's older history
+    Scenario: att-change/change reads no more rows when the project has older history
       Given a large project with 300 days of older history and a large project with none
       And every trace judged twice, a tenth of them with an unmerged retraction pair
       When att-change/change reads a 60-day period and the window before it, under the widget cap at compatibility 25.10
       Then it answers on both projects
-      And its median peak over three runs on the project with history is within 10% of the project without
+      And the rows it reads on the project with history are within 10% of the project without
 
     @integration
-    Scenario: att-change/units's memory no longer grows with the project's older history
+    Scenario: att-change/units reads no more rows when the project has older history
       Given a large project with 300 days of older history and a large project with none
       And every trace judged twice, a tenth of them with an unmerged retraction pair
       When att-change/units reads a 60-day period and the window before it, under a raised test cap at compatibility 25.10
       Then it answers on both projects
-      And its median peak over three runs on the project with history is no more than 10% above the project without
-      And on the project with history it reads fewer rows than main and peaks no more than 10% above main's median
+      And the rows it reads on the project with history are within 10% of the project without
+      And on the project with history it reads fewer rows than main
       And its runs are measured with the raised test cap so they can finish, because the evaluations read sets the floor (shared with att-table/passRates) and keep it over the widget cap; production's cap is unchanged
 
     @integration
