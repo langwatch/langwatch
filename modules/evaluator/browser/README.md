@@ -25,7 +25,7 @@ A URL marked (route table) is joined from `apps/ui/src/shell/ui-route-table.ts`;
 | Drawer                         | Opens                                                                   | Opened from                                             |
 | ------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------- |
 | `evaluatorList`                | `src/ui/sections/evaluator-list-drawer.tsx`                             | experiment, scenario                                    |
-| `evaluatorCategorySelector`    | `src/ui/sections/evaluators/evaluator-category-selector-drawer.tsx`     | monitor, navigation, workflow                           |
+| `evaluatorCategorySelector`    | `src/ui/sections/evaluators/evaluator-category-selector-drawer.tsx`     | navigation, workflow                                    |
 | `evaluatorEditor`              | `src/ui/sections/evaluators/evaluator-editor-drawer.tsx`                | experiment, langy, monitor, navigation, scenario, trace |
 | `codeEvaluatorEditor`          | `src/ui/sections/evaluators/code-evaluator-editor-drawer.tsx`           | experiment, scenario                                    |
 | `workflowSelectorForEvaluator` | `src/ui/sections/evaluators/workflow-selector-for-evaluator-drawer.tsx` | –                                                       |
