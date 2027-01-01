@@ -74,3 +74,8 @@ Feature: Structured outputs section in the prompt editor
     When I press Enter the new name is committed once
     And when I press Escape the old name is kept and focus returns to the name
 
+  @integration
+  Scenario: Saving a nullable JSON Schema output from the editor
+    Given the prompt has an integer JSON Schema output named "count"
+    When I change its type to integer or null with a minimum of zero and save
+    Then the editor applies the full schema directly to "count"

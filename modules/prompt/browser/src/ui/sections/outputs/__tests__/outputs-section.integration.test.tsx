@@ -10,8 +10,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Output, OutputsSection } from "../outputs-section.tsx";
 
 vi.mock("../../../elements/workflow/code/workflow-code-editor.tsx", () => ({
-  WorkflowCodeEditor: ({ code }: { code: string }) => (
-    <textarea aria-label="JSON schema" readOnly value={code} />
+  WorkflowCodeEditor: ({ code, setCode }: { code: string; setCode: (code: string) => void }) => (
+    <textarea
+      aria-label="JSON schema"
+      value={code}
+      onChange={(event) => setCode(event.target.value)}
+    />
   ),
 }));
 
@@ -23,6 +27,30 @@ const renderSection = (outputs: Output[], onChange = vi.fn()) => {
 describe("OutputsSection", () => {
   afterEach(() => {
     cleanup();
+  });
+
+  describe("given an existing JSON Schema output", () => {
+    describe("when the user makes the output nullable", () => {
+      /** @scenario "Saving a nullable JSON Schema output from the editor" */
+      it("saves the type list and constraints without a wrapper", async () => {
+        const user = userEvent.setup();
+        const output: Output = {
+          identifier: "count",
+          type: "json_schema",
+          json_schema: { type: "integer" },
+        };
+        const { onChange } = renderSection([output]);
+        const schema = { type: ["integer", "null"], minimum: 0 };
+
+        await user.click(screen.getByTestId("edit-json-schema-count"));
+        const editor = await screen.findByRole("textbox", { name: "JSON schema" });
+        await user.clear(editor);
+        await user.paste(JSON.stringify(schema));
+        await user.click(screen.getByRole("button", { name: "Save" }));
+
+        expect(onChange).toHaveBeenCalledWith([{ ...output, json_schema: schema }]);
+      });
+    });
   });
 
   describe("given the prompt has the default single output of type str", () => {
