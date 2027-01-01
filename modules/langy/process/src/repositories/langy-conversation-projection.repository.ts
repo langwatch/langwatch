@@ -160,6 +160,15 @@ export abstract class LangyConversationRepository {
   }): Promise<LangyConversationResumeState>;
 
   /**
+   * The turn in flight now, whoever asks: for a caller that already holds the conversation, as a
+   * key bound to it does. Null when none runs, or the conversation is missing or archived.
+   */
+  abstract findCurrentTurnId(params: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<string | null>;
+
+  /**
    * True when this user has sent a turn on this conversation: a turn receipt
    * exists for the triple, written at admission time before any event is
    * folded — the one signal a create is in flight before its projection lands.

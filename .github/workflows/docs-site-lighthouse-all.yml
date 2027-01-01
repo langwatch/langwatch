@@ -1,17 +1,17 @@
 name: docs-site-lighthouse-all
 
 # Lighthouse (desktop and mobile) and the static search checks on every
-# published docs page, merged into the run summary and an artifact, nightly and
-# on demand. Informational: never a gate, no aggregator, not required, so it
+# published docs page, merged into the run summary and an artifact, every Monday
+# and on demand. Informational: never a gate, no aggregator, not required, so it
 # does not run on pull requests (20 jobs a push).
-# The budgets gate only the representative pages in docs-site.yml's audit job.
+# docs-site.yml's audit job holds representative pages to the budgets on main.
 # Each page runs once; a page under 0.9 runs twice more and reports the median:
 # one run on a shared runner swings a page's TBT from 0 to over a second.
 # Same scripts: run.ts --all-pages --shard, then all-pages.ts merges the shards.
 
 on:
   schedule:
-    - cron: "17 5 * * *"
+    - cron: "17 5 * * 1"
   workflow_dispatch:
 
 permissions:

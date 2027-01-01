@@ -39,6 +39,7 @@ function pipelineOver({
     app: {
       probeLwqlAccessModelOwner: async () => "config_store",
       refreshLwqlAccessModelAnswer: async () => undefined,
+      keepLwqlReaderProfile: () => Promise.resolve(),
       convergeLwqlAccessModel: async () => undefined,
       findLwqlAppOwnedDrift: async () => ({ clickHouse: [], postgres: [], isKeyMapMissing: false }),
       convergeLwqlAppOwnedObjects: async () => undefined,

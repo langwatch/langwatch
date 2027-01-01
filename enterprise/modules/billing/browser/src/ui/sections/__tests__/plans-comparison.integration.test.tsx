@@ -203,7 +203,7 @@ describe("PlansComparisonPage", () => {
 
         const link = screen.getByTestId("billable-events-docs-link");
         expect(link).toHaveTextContent("What counts as an event?");
-        expect(link).toHaveAttribute("href", "https://docs.langwatch.ai/pricing/billable-events");
+        expect(link).toHaveAttribute("href", "https://langwatch.ai/docs/pricing/billable-events");
         expect(link).toHaveAttribute("target", "_blank");
       });
     });

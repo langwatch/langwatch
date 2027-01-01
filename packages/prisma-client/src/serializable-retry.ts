@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-const MAX_SERIALIZATION_ATTEMPTS = 4;
+const MAX_SERIALIZATION_ATTEMPTS = 6;
 
-/** The first retry's wait window in ms; it doubles each round (10, 20, 40). */
-const RETRY_WAIT_BASE_MS = 10;
+/** The first retry's wait window in ms; it doubles each round (20, 40, 80, 160, 320). */
+const RETRY_WAIT_BASE_MS = 20;
 
 /** What the retry needs from the outside world, so a test can hold it still. */
 export interface SerializationRetryDeps {
@@ -30,9 +30,9 @@ export function isSerializationConflict(error: unknown): boolean {
 }
 
 /**
- * Runs a SERIALIZABLE transaction again when it lost a race, and only then:
- * four attempts, a random wait from a doubling window between them so two
- * losers do not restart in lockstep (#8200, specs/identity/authentication-settings.feature).
+ * Runs a SERIALIZABLE transaction again when it lost a race, and only then (#8200,
+ * specs/identity/authentication-settings.feature). A loser loses again while the winner is still
+ * open, so the random waits together have to outlast a slow transaction.
  */
 export async function withSerializationRetry<T>(
   run: () => Promise<T>,

@@ -3,9 +3,10 @@
  * the routed flags where the leaf says the questions route (ADR-190 decisions 13, 14 and 18).
  * @see specs/lwql/eval-functions.feature
  */
-import type {
-  InstantEvalJudgeApi,
-  InstantEvalQuestion,
+import {
+  estimateInstantEvalRequestTokens,
+  type InstantEvalJudgeApi,
+  type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,7 @@ import { InstantEvalSearchRoutingService } from "../instant-eval-search-routing.
 const SEARCH_FLAG = "release_instant_evals_search_router";
 const ROUTED_FLAG = "release_instant_evals_routed";
 const EVERY_CALL_FLAG = "release_instant_evals_routed_every_call";
+const CLASSIFIER_ONLY_FLAG = "instant_evals_hosted_classifier_only";
 const YES_NO: InstantEvalQuestion = { id: "q", kind: "boolean", instructions: "is it rude" };
 const SCORE: InstantEvalQuestion = {
   id: "s",
@@ -88,6 +90,16 @@ describe("InstantEvalSearchRoutingService", () => {
     });
   });
 
+  /** @scenario "A run and an evaluator of the organization are priced unrouted" */
+  it("routes no query or run of an organization kept on the hosted classifier", async () => {
+    const { routing } = routingWith({
+      on: [SEARCH_FLAG, ROUTED_FLAG, EVERY_CALL_FLAG, CLASSIFIER_ONLY_FLAG],
+    });
+
+    expect(await routing.isQueryRouted(ask)).toBe(false);
+    expect(await routing.isRunRouted(ask)).toBe(false);
+  });
+
   /** @scenario "With the search router flag off a judged query sends no route" */
   it("is off where both flags are off", async () => {
     const { routing } = routingWith({});
@@ -128,6 +140,66 @@ describe("InstantEvalSearchRoutingService", () => {
 
     expect(await routing.isQueryRouted(score)).toBe(true);
     expect(await routing.isRunRouted(score)).toBe(true);
+  });
+
+  /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
+  it("reads a query's bounds for every kind, and gives none where the leaf cannot say", async () => {
+    const { routing, routedSearchCall } = routingWith({});
+    const request = {
+      projectId: "project-1",
+      requests: [{ text: "hello", questions: [SCORE] }],
+    };
+
+    expect(await routing.getQueryBounds(request)).toEqual({
+      outcome: "bounded",
+      oneRequestNanoUsd: 1_000,
+    });
+    routedSearchCall.mockResolvedValueOnce({ outcome: "unrouted" });
+    expect(await routing.getQueryBounds(request)).toEqual({ outcome: "unbounded" });
+    routedSearchCall.mockRejectedValueOnce(new Error("leaf down"));
+    expect(await routing.getQueryBounds(request)).toEqual({ outcome: "unbounded" });
+  });
+
+  /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
+  it("takes the dearest request, not the one with the longest text", async () => {
+    const { routing, routedSearchCall } = routingWith({});
+    routedSearchCall.mockImplementation(async ({ questions }) => ({
+      outcome: "routed",
+      ceilingNanoUsd: questions.length * 1_000,
+    }));
+
+    const bounds = await routing.getQueryBounds({
+      projectId: "project-1",
+      requests: [
+        { text: "short", questions: Array.from({ length: 5 }, () => YES_NO) },
+        { text: "long ".repeat(500), questions: [YES_NO] },
+      ],
+    });
+
+    expect(bounds).toMatchObject({ outcome: "bounded", oneRequestNanoUsd: 5_000 });
+  });
+
+  /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
+  it("adds up what an LLM asked first reads, and the classifier's cut of the rest", async () => {
+    const { routing, routedSearchCall } = routingWith({});
+    routedSearchCall.mockImplementation(async ({ questions }) => ({
+      outcome: "routed",
+      ceilingNanoUsd: 1_000,
+      ...(questions[0]?.kind === "score" ? { judgedTokens: 90_000 } : {}),
+    }));
+
+    const bounds = await routing.getQueryBounds({
+      projectId: "project-1",
+      requests: [
+        { text: "long", questions: [SCORE] },
+        { text: "short", questions: [YES_NO] },
+      ],
+    });
+
+    expect(bounds).toMatchObject({
+      judgedTokens:
+        90_000 + estimateInstantEvalRequestTokens({ text: "short", questions: [YES_NO] }),
+    });
   });
 
   /** @scenario "A judged query or run is routed where no hosted classifier can answer" */

@@ -25,6 +25,8 @@ const logger = createLogger("langwatch:billing:lifecycle");
 /** Attempts at a real usage-billing fact before billing logs it lost (ADR-174 decision 17). */
 export const USAGE_BILLING_SEND_ATTEMPTS = 3;
 const USAGE_BILLING_FIRST_PAUSE_MS = 200;
+/** Attempts at the started fact: Stripe never re-sends it, and retention at upgrade rides on it. */
+export const SUBSCRIPTION_STARTED_SEND_ATTEMPTS = 3;
 
 const pauseFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -105,15 +107,21 @@ export class BillingLifecycleAnnouncerService {
       hasSubscription: () => true,
     });
     await this.usageBillingChanged({ organizationId });
-    await this.#record(organizationId, async (commands) => {
-      const memberUserIds = await this.deps.organizations.findActiveMemberIds(organizationId);
-      await commands.recordSubscriptionStarted.send({
-        tenantId: organizationId,
-        occurredAt: nowInstant().epochMilliseconds,
-        ...input,
-        memberUserIds,
-      });
-    });
+    // One instant for every attempt: the fact is keyed by it, so a retry never records a second.
+    const occurredAt = nowInstant().epochMilliseconds;
+    await this.#record(
+      organizationId,
+      async (commands) => {
+        const memberUserIds = await this.deps.organizations.findActiveMemberIds(organizationId);
+        await commands.recordSubscriptionStarted.send({
+          tenantId: organizationId,
+          occurredAt,
+          ...input,
+          memberUserIds,
+        });
+      },
+      SUBSCRIPTION_STARTED_SEND_ATTEMPTS,
+    );
   }
 
   /**
@@ -406,14 +414,26 @@ export class BillingLifecycleAnnouncerService {
   async #record(
     organizationId: string,
     send: (commands: EventingCommands<BillingLifecyclePipeline>) => Promise<void>,
+    attempts = 1,
   ): Promise<void> {
-    try {
-      if (!this.#commands) {
-        throw new Error("billing_lifecycle pipeline senders are not connected yet");
+    const pause = this.deps.pause ?? pauseFor;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      try {
+        if (!this.#commands) {
+          throw new Error("billing_lifecycle pipeline senders are not connected yet");
+        }
+        await send(this.#commands);
+        return;
+      } catch (error) {
+        if (attempt === attempts) {
+          (this.deps.logger ?? logger).error(
+            { error, organizationId },
+            "a billing lifecycle event was not recorded",
+          );
+          return;
+        }
+        await pause(USAGE_BILLING_FIRST_PAUSE_MS * 2 ** (attempt - 1));
       }
-      await send(this.#commands);
-    } catch (error) {
-      logger.error({ error, organizationId }, "a billing lifecycle event was not recorded");
     }
   }
 }

@@ -1,8 +1,8 @@
 Feature: Audit the built documentation for search, agents and page quality
 
   Every docs change is held to the same bar before it ships: each published
-  page can be found, cited and read by people, search engines and agents, and
-  representative pages stay fast and accessible. Budgets live in one committed
+  page can be found, cited and read by people, search engines and agents. On
+  main, representative pages are held to speed and accessibility budgets. Budgets live in one committed
   file, so raising or relaxing the bar is a reviewed change.
 
   @unit

@@ -38,7 +38,11 @@ const PROJECT = {
 /** An in-memory key store: tokens it knows resolve, everything else is unusable. */
 class KeyStore implements Pick<
   ApiKeyApi,
-  "findResolvedToken" | "resolveOrganizationToken" | "markUsed" | "getOrgProjects"
+  | "findResolvedToken"
+  | "resolveOrganizationToken"
+  | "markUsed"
+  | "getOrgProjects"
+  | "recordLegacyKeyRefusal"
 > {
   readonly used: string[] = [];
 
@@ -70,12 +74,21 @@ class KeyStore implements Pick<
     );
   }
 
+  readonly refused: string[] = [];
+
+  async recordLegacyKeyRefusal({ projectId }: { projectId: string }): Promise<void> {
+    this.refused.push(projectId);
+  }
+
   markUsed({ id }: { id: string }): void {
     this.used.push(id);
   }
 }
 
-function doorOver(store: KeyStore): ApiRestCredentialsService {
+function doorOver(
+  store: KeyStore,
+  { closedPersonal = false }: { closedPersonal?: boolean } = {},
+): ApiRestCredentialsService {
   const peers: ApiRestCredentialPeers = {
     apiKeys: store,
     authz: {
@@ -84,7 +97,9 @@ function doorOver(store: KeyStore): ApiRestCredentialsService {
       hasProjectPermission: () => Promise.reject(new Error("the key door asks no permission")),
       listApiKeyBindings: () => Promise.reject(new Error("the key door asks no permission")),
       getScope: () => Promise.reject(new Error("the key door reads no scope")),
-      findClosedPersonalProjects: async () => new Set(),
+      // As authz answers a key that names nobody: a personal project is closed to it.
+      findClosedPersonalProjects: async ({ projectIds }) =>
+        new Set(closedPersonal ? projectIds : []),
     },
     featureFlags: KEEPS_FULL_ACCESS,
     cliProjects: {
@@ -269,6 +284,19 @@ describe("the key door", () => {
               },
             },
           ],
+          [
+            "sk-lw-org-langy-team",
+            {
+              ok: true,
+              resolved: {
+                type: "apiKey-org",
+                apiKeyId: "key-langy-team",
+                userId: null,
+                organizationId: "org-2",
+                isLangyTeamKey: true,
+              },
+            },
+          ],
         ]),
       ),
     );
@@ -287,6 +315,14 @@ describe("the key door", () => {
       });
 
       expect(credential.principal).toMatchObject({ isLangySessionKey: true });
+    });
+
+    it("carries the mark of a team conversation's key", async () => {
+      const credential = await orgDoor.identifyKey({
+        request: request({ authorization: "Bearer sk-lw-org-langy-team" }),
+      });
+
+      expect(credential.principal).toMatchObject({ isLangyTeamKey: true });
     });
   });
 
@@ -756,5 +792,30 @@ describe("given an API key whose ceiling does not hold the route's permission", 
       expect(warnings.every((line) => line.level === 40)).toBe(true);
       expect(warnings[1]).toMatchObject({ apiKeyId: "key-project", suppressedRefusals: 2 });
     });
+  });
+});
+
+describe("given a personal project's own old key on a route that names its project", () => {
+  const personal = { ...PROJECT, isPersonal: true, ownerUserId: "ada" };
+  const credential = {
+    project: personal,
+    resolved: { type: "legacyProjectKey" as const, project: personal },
+    markUsed: () => {},
+  };
+
+  /** @scenario "A refusal of a route that names its project is remembered too" */
+  it("refuses it and passes the refusal on to be remembered", async () => {
+    const store = new KeyStore(new Map(), new Map());
+    const door = doorOver(store, { closedPersonal: true });
+
+    const decision = await door.authorizeProjectRoute({
+      credential,
+      permission: "scenarios:create",
+      projectId: personal.id,
+      route: "POST /api/scenario-events",
+    });
+
+    expect(decision.permitted).toBe(false);
+    expect(store.refused).toEqual([personal.id]);
   });
 });

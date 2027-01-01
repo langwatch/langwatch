@@ -91,6 +91,9 @@ type Options struct {
 	RunnerPath string
 	// DefaultTimeout caps execution when the request doesn't specify one.
 	DefaultTimeout time.Duration
+	// MaxConcurrentRuns caps how many runs may be in progress at once. A
+	// non-positive number means the default runLimitOf works out.
+	MaxConcurrentRuns int
 	// EnvAllowlist names the environment variables propagated into the
 	// user-code subprocess. Anything not named here is withheld — the
 	// runner never inherits the pod environment, so AWS credentials, the
@@ -193,6 +196,8 @@ type Executor struct {
 	// where there is no channel and the payload goes on stdin.
 	payload *payloadChannel
 	egress  *egressProxy
+	// slots bounds how many runs are in progress at once.
+	slots *runSlots
 	// confined: the platform accepts the seccomp filter that makes the egress
 	// proxy the only way out. Independent of how runs are torn down.
 	confined bool
@@ -266,38 +271,15 @@ func disabledMessage(exposure string) string {
 // Options.RunnerPath when a dev run overrides them. Neither is ever written to
 // disk; both travel to the interpreter over argv and in the payload.
 func New(opts Options) (*Executor, error) {
-	if opts.Python == "" {
-		opts.Python = "python3"
-	}
-	if opts.DefaultTimeout == 0 {
-		// Counterpart: NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_DEFAULT_SECONDS in
-		// platform/app/src/server/nlpgo/timeouts.ts, which the platform's client
-		// falls back to when the operator names no ceiling. Change both together.
-		opts.DefaultTimeout = 600 * time.Second
-	}
-	// Secure default: a nil allowlist means "the caller didn't opt out of
-	// the safe default", NOT "inherit everything". A non-nil empty slice is
-	// respected as an explicit "pass nothing".
-	if opts.EnvAllowlist == nil {
-		opts.EnvAllowlist = defaultEnvAllowlist
-	}
-	runnerSource := runnerPySource
-	fakeDspySource := fakeDspyPySource
-	if opts.RunnerPath != "" {
-		loaded, err := os.ReadFile(opts.RunnerPath)
-		if err != nil {
-			return nil, fmt.Errorf("codeblock: read runner %q: %w", opts.RunnerPath, err)
-		}
-		runnerSource = loaded
-		// The stand-in travels in the payload the runner reads, so an
-		// override of the runner is an override of the pair. A dev checkout
-		// that carries only the runner keeps the embedded stand-in.
-		sibling := filepath.Join(filepath.Dir(opts.RunnerPath), "fake_dspy.py")
-		if loaded, err := os.ReadFile(sibling); err == nil {
-			fakeDspySource = loaded
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("codeblock: read fake_dspy %q: %w", sibling, err)
-		}
+	return newExecutor(opts, os.DirFS("/"))
+}
+
+// newExecutor is New with the file tree the container's CPU limit is read from.
+func newExecutor(opts Options, root fs.FS) (*Executor, error) {
+	opts = withDefaults(opts)
+	runnerSource, fakeDspySource, err := loadRunnerSources(opts.RunnerPath)
+	if err != nil {
+		return nil, err
 	}
 	// From here on this process spawns user code, so it takes on being the
 	// reaper for the descendants that detach from an execution, and takes its
@@ -342,8 +324,53 @@ func New(opts Options) (*Executor, error) {
 		scratchRoot:    scratchRoot,
 		payload:        channel,
 		egress:         egress,
+		slots:          newRunSlots(runLimitOf(root, runtimeAPI != "", opts.MaxConcurrentRuns)),
 		confined:       confined,
 	}, nil
+}
+
+// withDefaults fills in the options the caller left out.
+func withDefaults(opts Options) Options {
+	if opts.Python == "" {
+		opts.Python = "python3"
+	}
+	if opts.DefaultTimeout == 0 {
+		// Counterpart: NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_DEFAULT_SECONDS in
+		// platform/app/src/server/nlpgo/timeouts.ts, which the platform's client
+		// falls back to when the operator names no ceiling. Change both together.
+		opts.DefaultTimeout = 600 * time.Second
+	}
+	// Secure default: a nil allowlist means "the caller didn't opt out of
+	// the safe default", NOT "inherit everything". A non-nil empty slice is
+	// respected as an explicit "pass nothing".
+	if opts.EnvAllowlist == nil {
+		opts.EnvAllowlist = defaultEnvAllowlist
+	}
+	return opts
+}
+
+// loadRunnerSources returns the runner and its fake dspy stand-in: the embedded
+// copies, or the files a dev run names with path.
+func loadRunnerSources(path string) (runner, fakeDspy []byte, err error) {
+	if path == "" {
+		return runnerPySource, fakeDspyPySource, nil
+	}
+	runner, err = os.ReadFile(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("codeblock: read runner %q: %w", path, err)
+	}
+	// The stand-in travels in the payload the runner reads, so an
+	// override of the runner is an override of the pair. A dev checkout
+	// that carries only the runner keeps the embedded stand-in.
+	sibling := filepath.Join(filepath.Dir(path), "fake_dspy.py")
+	fakeDspy, err = os.ReadFile(sibling)
+	if errors.Is(err, os.ErrNotExist) {
+		return runner, fakeDspyPySource, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("codeblock: read fake_dspy %q: %w", sibling, err)
+	}
+	return runner, fakeDspy, nil
 }
 
 // scratchRootMode is write and execute for the owner, and nothing else. The
@@ -496,6 +523,25 @@ type Error struct {
 	// Message it holds nothing the code printed, so it can be logged. It is
 	// never read from the result file, which the code can write.
 	Exit string `json:"-"`
+	// NotStarted says why the run never started, "" for one that did. Only this
+	// package sets it, never the result file, so an exception class of the
+	// customer's own cannot pass for it.
+	NotStarted NotStarted `json:"-"`
+}
+
+// NotStarted is why a run ended before its interpreter started.
+type NotStarted string
+
+const (
+	// NotStartedBusy marks a run no slot came free for in time.
+	NotStartedBusy NotStarted = "busy"
+	// NotStartedCanceled marks a run whose caller went away while it waited.
+	NotStartedCanceled NotStarted = "canceled"
+)
+
+// notStarted is the result of a run whose code never ran.
+func notStarted(why NotStarted) *Result {
+	return &Result{Error: &Error{Type: RunnerErrorType, Message: "the code did not start: " + string(why), NotStarted: why}}
 }
 
 // TimeoutType and RunnerErrorType are the only two Error.Type values this
@@ -524,6 +570,12 @@ func (e *Executor) DefaultTimeout() time.Duration {
 	return e.opts.DefaultTimeout
 }
 
+// MaxConcurrentRuns reports how many runs may be in progress at once. Exported
+// for the same reason as DefaultTimeout.
+func (e *Executor) MaxConcurrentRuns() int {
+	return e.slots.limit
+}
+
 // egressSocket names the proxy the runner routes through, or nothing where the
 // platform refuses the seccomp filter that makes it the only way out (AWS
 // Lambda). There the network is bounded by the function's own network
@@ -537,11 +589,11 @@ func (e *Executor) egressSocket() string {
 
 // egressRun registers the execution with the proxy when the runner will route
 // through it; its token travels in the payload, never in the environment.
-func (e *Executor) egressRun() (string, func(), error) {
+func (e *Executor) egressRun(slot *runSlot) (string, func(), error) {
 	if !e.confined {
 		return "", func() {}, nil
 	}
-	return e.egress.openRun()
+	return e.egress.openRun(slot)
 }
 
 // childEnv builds the environment handed to the user-code subprocess from
@@ -622,6 +674,19 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 	if req.Timeout > 0 && req.Timeout < timeout {
 		timeout = req.Timeout
 	}
+
+	slot, ok := e.slots.acquire(ctx, patienceOf(ctx, timeout))
+	if ok {
+		defer slot.end()
+	}
+	if ctx.Err() != nil {
+		return notStarted(NotStartedCanceled), nil
+	}
+	if !ok {
+		return notStarted(NotStartedBusy), nil
+	}
+	// The run's own limit starts with its turn, so a wait never makes code that
+	// fits it time out. The caller's deadline, on ctx, still bounds both.
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -648,7 +713,7 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		return nil, err
 	}
 
-	egressToken, endEgress, err := e.egressRun()
+	egressToken, endEgress, err := e.egressRun(slot)
 	if err != nil {
 		return nil, err
 	}

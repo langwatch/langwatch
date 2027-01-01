@@ -54,6 +54,7 @@ export const listEvaluatorsCommand = async (): Promise<CommandResult | void> => 
         const evaluatorType = config?.evaluatorType ?? evaluator.type ?? "—";
 
         return {
+          ID: evaluator.id,
           Name: evaluator.name,
           Slug: evaluator.slug ?? chalk.gray("—"),
           Type: evaluatorType,
@@ -63,7 +64,7 @@ export const listEvaluatorsCommand = async (): Promise<CommandResult | void> => 
 
       formatTable({
         data: tableData,
-        headers: ["Name", "Slug", "Type", "Updated"],
+        headers: ["ID", "Name", "Slug", "Type", "Updated"],
         colorMap: {
           Name: chalk.cyan,
           Slug: chalk.green,

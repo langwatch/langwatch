@@ -8,6 +8,7 @@ import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DashboardApi } from "@langwatch/dashboard-contract";
+import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EventingCommands, ProcessStore } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
@@ -100,6 +101,8 @@ export class InsightModule implements InsightApiContract {
     auditLog: AuditLogApi,
     /** Whether the organisation holds a confirmed member, asked where mail is sent (ADR-220). */
     organizations: OrganizationApi,
+    /** Each project's retention, which its insight event rows are stamped with. */
+    retention: DataRetentionApi,
     notifications: NotificationService,
   };
 
@@ -146,6 +149,10 @@ export class InsightModule implements InsightApiContract {
 
   static create(setup: InsightSetup): InsightModule {
     const { repositories, dependencies, channels, config } = setup;
+    const retention = {
+      resolve: (tenantId: string) =>
+        dependencies.retention.getResolvedForProject({ projectId: tenantId }),
+    };
     const commands = InsightCommandsService.create();
     const dailyRunCommands = InsightDailyRunCommandsService.create();
     const rollout = InsightRolloutService.create({
@@ -201,6 +208,7 @@ export class InsightModule implements InsightApiContract {
       pipeline: buildInsightPipeline({
         insightStore: repositories.insightProjection,
         readerStore: repositories.insightReaderProjection,
+        retention,
       }),
       dailySchedules: InsightDailyScheduleService.create({
         schedules: repositories.dailySchedules,
@@ -223,6 +231,7 @@ export class InsightModule implements InsightApiContract {
           commands: dailyRunCommands,
           projects: dependencies.projects,
         }),
+        retention,
       }),
       runs,
     });

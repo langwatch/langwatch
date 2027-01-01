@@ -17,13 +17,19 @@ import {
   createRunSlotQueue,
   RUNS_IN_FLIGHT,
 } from "../../../behavior/experiments/run-slot-queue.ts";
+import { useCompareToggle } from "../../../behavior/experiments/use-compare-toggle.ts";
 import { useCopyExperiment } from "../../../behavior/experiments/use-copy-experiment.ts";
 import { useCreateExperiment } from "../../../behavior/experiments/use-create-experiment.ts";
 import { useDeleteExperiment } from "../../../behavior/experiments/use-delete-experiment.ts";
 import { useExperimentListControls } from "../../../behavior/experiments/use-experiment-list-view.ts";
+import { useExperimentSelection } from "../../../behavior/experiments/use-experiment-selection.ts";
 import { useNarrowedExperiments } from "../../../behavior/experiments/use-narrowed-experiments.ts";
 import { useVisibleExperiments } from "../../../behavior/experiments/use-visible-experiments.ts";
 import { SetupWithAgentButton } from "../../../behavior/lent-setup-with-agent-button.tsx";
+import {
+  listedPickIds,
+  refreshedPicks,
+} from "../../../model/experiments/experiment-compare-selection.ts";
 import { kindOptions, NO_FILTERS } from "../../../model/experiments/experiment-list-filter.ts";
 import { NARROWED_PAGE_SIZE } from "../../../model/experiments/experiment-list-pages.ts";
 import {
@@ -36,7 +42,9 @@ import { CopyExperimentDialog } from "../../../ui/elements/experiments/copy-expe
 import { CreateExperimentButton } from "../../../ui/elements/experiments/create-experiment-button.tsx";
 import { PAGE_SIZE_OPTIONS, useNavigationFooter } from "../../../ui/elements/navigation-footer.tsx";
 import { FullWidthListPageContent } from "../../../ui/elements/ui/layouts/full-width-list-page-content.tsx";
+import { ExperimentCompareBar } from "../../blocks/experiments/experiment-compare-bar.tsx";
 import { ExperimentListToolbar } from "../../blocks/experiments/experiment-list-toolbar.tsx";
+import { ExperimentCompareView } from "./experiment-compare-view.tsx";
 import { ExperimentListBody } from "./experiment-list-body.tsx";
 import { ExperimentListHeader } from "./experiment-list-header.tsx";
 import { ExperimentListRowSection } from "./experiment-list-row.tsx";
@@ -67,6 +75,10 @@ function experimentsPageState(
   return "list";
 }
 
+/** The rows are not there yet: the first read, or a new page while the old rows are held. */
+const isReadingRows = (experiments: ExperimentsListQuery) =>
+  experiments.isLoading || (experiments.isFetching && experiments.isPlaceholderData);
+
 function RunsCutNote({ narrowed, rows }: { narrowed: boolean; rows: ExperimentListRow[] }) {
   if (!narrowed || !runsMayBeCut({ rows })) return null;
   return (
@@ -92,6 +104,8 @@ export function ExperimentsPage() {
     pageSize: navigationFooter.pageSize,
     onPageSizeChange: navigationFooter.changePageSize,
   });
+  const selection = useExperimentSelection({ projectId: project?.id ?? "" });
+  const compare = useCompareToggle({ projectId: project?.id ?? "" });
   const runSlots = useMemo(() => createRunSlotQueue(RUNS_IN_FLIGHT), []);
   const { narrowed } = controls;
   const [experimentToDelete, setExperimentToDelete] = useState<{
@@ -156,6 +170,17 @@ export function ExperimentsPage() {
   };
 
   if (!project) return null;
+  if (compare.comparing) {
+    return (
+      <ExperimentCompareView
+        projectId={project.id}
+        projectSlug={project.slug}
+        experiments={refreshedPicks({ picks: selection.selected, listed: loaded ?? [] })}
+        listedIds={listedPickIds({ picks: selection.selected, listed: loaded ?? [] })}
+        onBack={compare.close}
+      />
+    );
+  }
 
   const pageState = experimentsPageState(experiments);
 
@@ -223,8 +248,7 @@ export function ExperimentsPage() {
                 <ListTable width="full" loading={pageState === "loading"}>
                   <ExperimentListHeader />
                   <Table.Body>
-                    {experiments.isLoading ||
-                    (experiments.isFetching && experiments.isPlaceholderData) ? (
+                    {isReadingRows(experiments) ? (
                       <ListTable.LoadingRows rows={5} columns={LIST_COLUMN_COUNT} />
                     ) : (
                       <ExperimentListBody
@@ -242,6 +266,11 @@ export function ExperimentsPage() {
                             projectId={project.id}
                             projectSlug={project.slug}
                             runSlots={runSlots}
+                            selection={{
+                              checked: selection.has(experiment.id),
+                              full: selection.full,
+                              onChange: () => selection.toggle(experiment),
+                            }}
                             permissions={permissionsOf()}
                             open={openIds.includes(experiment.id)}
                             onToggle={() => toggleOpen(experiment.id)}
@@ -305,6 +334,12 @@ export function ExperimentsPage() {
               )}
             </>
           )}
+          <ExperimentCompareBar
+            ref={compare.compareButton}
+            count={selection.selected.length}
+            onCompare={compare.open}
+            onClear={selection.clear}
+          />
         </VStack>
       </FullWidthListPageContent>
       {copyDialogState && (
@@ -345,7 +380,10 @@ export function ExperimentsPage() {
               projectId: project?.id ?? "",
               experimentId: experimentToDelete.id,
             },
-            { onSettled: () => setExperimentToDelete(null) },
+            {
+              onSuccess: () => selection.drop(experimentToDelete.id),
+              onSettled: () => setExperimentToDelete(null),
+            },
           );
         }}
       />

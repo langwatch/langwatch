@@ -1,11 +1,22 @@
 /**
- * What How to judge runs on, in the words Langy is asked with: a prompt, code, the kinds of
- * personal data, or the query. Pure.
+ * What How to judge runs on, in the words Langy is asked with: a prompt, code, a
+ * check's choices, the kinds of personal data, or the query. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
-import { judgePromptText, type JudgeDraft } from "./online-evaluation-judge.ts";
-import { PII_ENTITY_CHOICES, type PiiJudge } from "./online-evaluation-pii.ts";
 
+import {
+  EXACT_CHECK_LABELS,
+  EXACT_MATCH_CHOICES,
+  type ExactCheckKind,
+  type ExactChecks,
+  isExactCheck,
+  type JudgeDraft,
+  judgePromptText,
+  PII_ENTITY_CHOICES,
+  type PiiJudge,
+  TEXT_RULE_FIELDS,
+  TEXT_RULE_KINDS,
+} from "@langwatch/monitor-contract/draft";
 export type JudgedOn = Readonly<{
   /** The line over `text` in the question. */
   heading: string;
@@ -18,6 +29,30 @@ function piiWordsOf(pii: PiiJudge): string {
   const kinds = PII_ENTITY_CHOICES.filter(({ key }) => pii.entities.includes(key));
   const names = kinds.map(({ label }) => label).join(", ") || "none";
   return `Kinds of personal data: ${names}\nLowest confidence: ${pii.minThreshold}`;
+}
+
+/** The check in words: what Exact match overlooks, or each rule on a line. */
+export function exactWordsOf({
+  check,
+  checks,
+}: {
+  check: ExactCheckKind;
+  checks: ExactChecks;
+}): string {
+  if (check === "exact_match") {
+    const choices = EXACT_MATCH_CHOICES.map(
+      ({ key, label }) => `${label}: ${checks.match[key] ? "yes" : "no"}`,
+    );
+    return choices.join("\n");
+  }
+  const labelOf = (choices: readonly { value: string; label: string }[], value: string) =>
+    choices.find((choice) => choice.value === value)?.label ?? value;
+  return checks.rules
+    .map(
+      ({ field, rule, value }) =>
+        `${labelOf(TEXT_RULE_FIELDS, field)} ${labelOf(TEXT_RULE_KINDS, rule)} "${value}"`,
+    )
+    .join("\n");
 }
 
 /** What the engine picked reads its verdict from; the query for one with no words of its own. */
@@ -33,6 +68,14 @@ export function judgedOnOf({
   }
   if (judge.engine === "code") {
     return { heading: "The judge's code:", text: judge.code, change: "the code" };
+  }
+  if (isExactCheck(judge.engine)) {
+    const name = EXACT_CHECK_LABELS[judge.engine];
+    return {
+      heading: `${name} checks:`,
+      text: exactWordsOf({ check: judge.engine, checks: judge.exact }),
+      change: `what ${name} checks`,
+    };
   }
   if (judge.engine === "pii") {
     return {

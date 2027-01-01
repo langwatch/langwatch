@@ -26,7 +26,7 @@ const PAGE_SIZE = 50;
 const AUTOMATIONS_DOCS = {
   kind: "docs",
   label: "How notifications are set up",
-  href: "https://docs.langwatch.ai/features/automations",
+  href: "https://langwatch.ai/docs/features/automations",
 } as const;
 
 export default function EmailSuppressionsScreen() {

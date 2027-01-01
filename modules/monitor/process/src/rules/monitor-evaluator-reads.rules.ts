@@ -3,9 +3,12 @@
  * checkType that evaluation is saved with. A run missing one is an error (QueryVariableMissing).
  * @see modules/monitor/specs/online-evaluation-query-api.feature
  */
+import { onlineEvaluationEstimateAsksOf } from "@langwatch/evaluation-contract";
 import {
   evaluatorTypeAliasOfVersion,
   type EvaluatorWithFields,
+  judgeTextOf,
+  optionalPromptVariablesOf,
   PII_DETECTION_EVALUATOR,
   promptVariablesOf,
   readEvaluatorEngine,
@@ -23,10 +26,14 @@ const recordOf = (value: unknown): Record<string, unknown> =>
 const JUDGE_CONTENT_VARIABLES = ["input", "output", "contexts"];
 
 /** A judge's settings: the nested ones when it has any, else the older top-level fields. */
-function judgeOf(config: unknown): { model?: string; prompt?: string } {
+function judgeSettingsOf(config: unknown): Record<string, unknown> {
   const fields = recordOf(config);
   const nested = recordOf(fields.settings);
-  const settings = Object.keys(nested).length > 0 ? nested : fields;
+  return Object.keys(nested).length > 0 ? nested : fields;
+}
+
+function judgeOf(config: unknown): { model?: string; prompt?: string } {
+  const settings = judgeSettingsOf(config);
   return {
     ...(typeof settings.model === "string" ? { model: settings.model } : {}),
     ...(typeof settings.prompt === "string" ? { prompt: settings.prompt } : {}),
@@ -65,19 +72,28 @@ export function monitorEvaluatorReadsOf(
     case "llm_judge":
     case "decision": {
       const judge = judgeOf(evaluator.config);
-      const named = promptVariablesOf(judge.prompt ?? "");
-      const variables = named.filter(
-        (name) => engine.kind === "decision" || name !== SYSTEM_INSTRUCTIONS_VARIABLE,
-      );
+      const prompt =
+        engine.kind === "llm_judge"
+          ? judgeTextOf(judgeSettingsOf(evaluator.config))
+          : (judge.prompt ?? "");
+      const named = promptVariablesOf(prompt);
+      const optional = optionalPromptVariablesOf(prompt);
+      const required = named.filter((name) => !optional.includes(name));
+      const isFromQuery = (name: string) =>
+        engine.kind === "decision" || name !== SYSTEM_INSTRUCTIONS_VARIABLE;
       const questions =
         engine.kind === "decision"
-          ? { questions: 1 + (engine.questions?.length ?? 0) + (engine.reasons ? 1 : 0) }
+          ? onlineEvaluationEstimateAsksOf({ engine, settings: judgeSettingsOf(evaluator.config) })
           : {};
       return {
         checkType,
-        ...(named.length > 0
-          ? { variables, needsAll: true }
-          : { variables: JUDGE_CONTENT_VARIABLES, needsAll: false }),
+        // Names a condition can do without are not needed: one of them, or the content, will do.
+        ...(required.length > 0
+          ? { variables: required.filter(isFromQuery), needsAll: true }
+          : {
+              variables: [...new Set([...JUDGE_CONTENT_VARIABLES, ...named.filter(isFromQuery)])],
+              needsAll: false,
+            }),
         engine: { kind: engine.kind, ...judge, ...questions },
       };
     }

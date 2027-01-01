@@ -1,4 +1,5 @@
 import {
+  LOG_CONTENT_GATES,
   type LogContentCategory,
   logContentKeys,
   normalizeEventName,
@@ -742,6 +743,37 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
   );
 }
 
+/** The fields copied out of one attribute, and what each reads as when a rule hides it. */
+const COPIED_FIELDS = [
+  { field: "conversationId", attribute: "gen_ai.conversation.id", hidden: null },
+  { field: "userId", attribute: "langwatch.user_id", hidden: null },
+  { field: "serviceName", attribute: "service.name", hidden: "" },
+  { field: "models", attribute: "metadata.model", hidden: [] },
+  { field: "model", attribute: "metadata.model", hidden: null },
+] as const;
+
+/**
+ * A copied field is left out rather than replaced, as the app links by its value. A session row,
+ * which has no trace id, keeps the conversation it is grouped by.
+ */
+function hideCopiedFields({
+  redacted,
+  protections,
+}: {
+  redacted: Record<string, unknown>;
+  protections: V2Protections;
+}): void {
+  const matchers = compileAttributePatterns(
+    (protections.hiddenAttributes ?? []).map((rule) => rule.pattern),
+  );
+  if (matchers.length === 0) return;
+  for (const { field, attribute, hidden } of COPIED_FIELDS) {
+    if (field === "conversationId" && redacted.traceId === undefined) continue;
+    const isHidden = matchesAnyAttributePattern(attribute, matchers);
+    if (isHidden && redacted[field] !== undefined) redacted[field] = hidden;
+  }
+}
+
 /**
  * The raw chat-array attributes still carry the hidden system/tool turns (they are
  * input/output-category keys, untouched by the attribute rules), so an expanded attribute could
@@ -867,6 +899,7 @@ function redactV2Dto<T extends RedactableV2Dto>({
   };
 
   dropRedactedMediaRefs(redacted, { inputRedacted, outputRedacted });
+  hideCopiedFields({ redacted, protections });
   redactHiddenAttributes({ redacted, dto, protections, contentPrivacy, isProtectedSpan });
   stripHiddenTurnsFromCarriers({ redacted, roles, stripToolCalls, contentPrivacy });
   const carriers = redacted as T & V2RedactionFlags & ContentCarriers;
@@ -1146,19 +1179,6 @@ function canSeeToolCalls(protections: LogVisibility): boolean {
   return protections.contentCategories?.tools?.canSee ?? true;
 }
 
-/**
- * The gates each content category needs open. A tool call's arguments need input and its result
- * output, each with tool calls, as on a tool-call span.
- */
-const CATEGORY_GATES: Readonly<Record<LogContentCategory, readonly ContentCategory[]>> = {
-  input: ["input"],
-  output: ["output"],
-  tool_input: ["input", "tools"],
-  tool_output: ["output", "tools"],
-  both: ["input", "output"],
-  all: ["input", "output", "tools"],
-};
-
 /** Whether one content gate is open for this viewer. */
 function isGateOpen(gate: ContentCategory, protections: LogVisibility): boolean {
   if (gate === "input") return protections.canSeeCapturedInput === true;
@@ -1168,7 +1188,7 @@ function isGateOpen(gate: ContentCategory, protections: LogVisibility): boolean 
 
 /** Whether one content category is visible: every gate it needs is open. */
 function canSeeCategory(category: LogContentCategory, protections: LogVisibility): boolean {
-  return CATEGORY_GATES[category].every((gate) => isGateOpen(gate, protections));
+  return LOG_CONTENT_GATES[category].every((gate) => isGateOpen(gate, protections));
 }
 
 /**
@@ -1225,7 +1245,7 @@ function findClosedGates(
   category: LogContentCategory,
   protections: LogVisibility,
 ): ContentCategory[] {
-  return CATEGORY_GATES[category].filter((gate) => !isGateOpen(gate, protections));
+  return LOG_CONTENT_GATES[category].filter((gate) => !isGateOpen(gate, protections));
 }
 
 /**

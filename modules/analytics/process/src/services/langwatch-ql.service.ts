@@ -29,7 +29,6 @@ import {
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
-  assertNoUnsupportedTableModifiers,
   isScopingWindow,
   readableMemberWindows,
   scopeLangWatchQL,
@@ -375,17 +374,14 @@ export class LangWatchQLService {
       ...(timeWindow ? { timeWindow } : {}),
       awaitingTimeWindow: validation.awaitingTimeWindow,
     });
-    // An unwindowed pass is not scoped, so the FINAL/SAMPLE refusal runs here too.
-    const runSql = window
-      ? scopeLangWatchQL({
-          sql,
-          database,
-          views: this.views,
-          memberWindows: [{ projectId: project.id, from: window.fromMs }],
-          projectIds: [project.id],
-        })
-      : sql;
-    if (!window) assertNoUnsupportedTableModifiers({ sql, views: this.views, database });
+    const runSql = scopeLangWatchQL({
+      sql,
+      database,
+      views: this.views,
+      ...(window ? { memberWindows: [{ projectId: project.id, from: window.fromMs }] } : {}),
+      projectIds: [project.id],
+      hiddenAttributes: protections.hiddenAttributes,
+    });
     return lwqlPassRun.runAs({
       executor: this.route.getExecutor({ executor: routed, tenantIds: [project.id], kind: "pass" }),
       sql: runSql,

@@ -23,9 +23,12 @@ const triggers = (text: string): string[] => {
 const ABSORBED: Record<string, string[]> = {
   "codebase-health.yml": ["workflow_dispatch"],
   "migration-compat.yml": ["pull_request", "workflow_dispatch"],
-  "npx-server-smoke.yml": ["workflow_dispatch", "push"],
-  "gateway-matrix.yaml": ["workflow_dispatch", "pull_request"],
+  "npx-server-smoke.yml": ["workflow_dispatch"],
+  "gateway-matrix.yaml": ["workflow_dispatch"],
 };
+
+/** The Monday schedule, the one that also runs the flaky-test hunt. */
+const WEEKLY = "0 1 * * 1";
 
 const LEVEL = { none: 0, read: 1, write: 2 } as const;
 
@@ -88,20 +91,35 @@ void describe("given the nightly workflow", () => {
 
   void describe("when its triggers are read", () => {
     /** @scenario "The nightly starts at 01:00 UTC and can be started by hand" */
-    void it("is scheduled at 01:00 UTC and can be dispatched", () => {
+    void it("is scheduled at 01:00 UTC on each day once and can be dispatched", () => {
       assert.deepEqual(triggers(nightly).toSorted(), ["schedule", "workflow_dispatch"]);
-      assert.match(nightly, /^ {4}- cron: "0 1 \* \* \*"$/m);
+      const crons = [...nightly.matchAll(/^ {4}- cron: "(.+)"$/gm)].map((match) => match[1]);
+      assert.deepEqual(crons, [WEEKLY, "0 1 * * 0,2-6"]);
+    });
+
+    /** @scenario "The flaky-test hunt runs on Mondays and on a manual run" */
+    void it("starts the hunt and its report from the Monday schedule only", () => {
+      const gate = `github.event_name != 'schedule' || github.event.schedule == '${WEEKLY}'`;
+      const jobs = jobBlocks(nightly.split("\n"));
+      for (const id of ["flaky-hunt", "flaky-report"]) {
+        const block = jobs.find(({ name }) => name === id)?.lines.join("\n") ?? "";
+        assert.ok(block.includes(gate), `${id} does not wait for Monday`);
+      }
     });
   });
 
   void describe("when the workflows it absorbed are read", () => {
     /** @scenario "The older nightly workflows run inside it and no longer schedule themselves" */
-    void it("calls each, none schedules itself, and each keeps its other triggers", () => {
+    void it("calls each, none schedules itself, and each keeps only its other triggers", () => {
       for (const [name, kept] of Object.entries(ABSORBED)) {
         const own = triggers(read(name));
         assert.ok(own.includes("workflow_call"), `${name} is not reusable`);
         assert.ok(!own.includes("schedule"), `${name} still schedules itself`);
-        for (const trigger of kept) assert.ok(own.includes(trigger), `${name} lost ${trigger}`);
+        assert.deepEqual(
+          own.filter((trigger) => trigger !== "workflow_call").toSorted(),
+          kept,
+          `${name} starts on its own for something else`,
+        );
         assert.match(
           nightly,
           new RegExp(`uses: \\./\\.github/workflows/${name.replace(".", "\\.")}$`, "m"),
@@ -112,14 +130,14 @@ void describe("given the nightly workflow", () => {
 
   void describe("when the concurrency settings are read", () => {
     /** @scenario "A nightly run never cancels another run" */
-    void it("has no cancelling group, and a called one cancels only for a pull request or push", () => {
+    void it("has no cancelling group, and a called one cancels only for a pull request", () => {
       assert.doesNotMatch(nightly, /^concurrency:/m);
       assert.doesNotMatch(nightly, /cancel-in-progress: true/);
       for (const name of Object.keys(ABSORBED)) {
         const setting = /^ {2}cancel-in-progress: (.+)$/m.exec(read(name))?.[1] ?? "false";
-        const onlyForPullRequestsOrPushes =
-          setting === "false" || /github\.event_name == '(pull_request|push)'/.test(setting);
-        assert.ok(onlyForPullRequestsOrPushes, `${name} cancels with ${setting}`);
+        const onlyForPullRequests =
+          setting === "false" || setting.includes("github.event_name == 'pull_request'");
+        assert.ok(onlyForPullRequests, `${name} cancels with ${setting}`);
       }
     });
   });

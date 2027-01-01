@@ -3,6 +3,7 @@ import { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { RestIdentity } from "@langwatch/api/hosting";
 import { BearerIdentity } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import {
   DigestApi,
   type DigestApi as DigestApiContract,
@@ -75,6 +76,8 @@ export class DigestModule implements DigestApiContract {
     entitlement: EntitlementApi,
     /** `release_weekly_digest_enabled`, read per organization when planning and sending (ADR-006). */
     featureFlags: FeatureFlagApi,
+    /** Each project's retention, which its weekly facts are stamped with. */
+    retention: DataRetentionApi,
   };
   static readonly config = digestConfig;
   /** Unsubscribe links are signed with auth's session key, as automation's are (ADR-031). */
@@ -205,6 +208,10 @@ export class DigestModule implements DigestApiContract {
           sends: repositories.sends,
           userWeeks: repositories.userWeeks,
         }),
+        retention: {
+          resolve: (tenantId) =>
+            dependencies.retention.getResolvedForProject({ projectId: tenantId }),
+        },
       }),
       sendPipeline: buildDigestSendPipeline({ runner: sends, weeks }),
     });

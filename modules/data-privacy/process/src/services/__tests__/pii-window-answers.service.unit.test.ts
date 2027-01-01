@@ -9,7 +9,7 @@ import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
 import { PiiWindowAnswersService } from "../pii-window-answers.service.ts";
 
-const WINDOW = "Kind regards 🙂 Mira Oldenkamp";
+const WINDOW = "Kind regards 🙂 Orla Tillemans";
 const NAME = { entity_type: "PERSON", start: 16, end: 30, score: 0.9 };
 const SCOPE = { projectId: "project-1", entities: ["PERSON"] };
 
@@ -37,7 +37,7 @@ describe("PiiWindowAnswersService", () => {
     const { time, keep, recall } = setup();
     await keep();
 
-    expect(WINDOW.slice(NAME.start, NAME.end)).toBe("Mira Oldenkamp");
+    expect(WINDOW.slice(NAME.start, NAME.end)).toBe("Orla Tillemans");
     expect(await recall()).toEqual(new Map([[WINDOW, [NAME]]]));
     expect((await recall({ ...SCOPE, projectId: "project-2" })).size).toBe(0);
     expect((await recall({ ...SCOPE, entities: ["PERSON", "LOCATION"] })).size).toBe(0);
@@ -55,9 +55,9 @@ describe("PiiWindowAnswersService", () => {
     expect((await recall()).size).toBe(0);
 
     await keep();
-    await windows.keep({ scope: SCOPE, answers: new Map([["Mira", []]]) });
+    await windows.keep({ scope: SCOPE, answers: new Map([["Orla", []]]) });
     expect((await recall()).size).toBe(1);
-    expect(await lines.recall({ scope, texts: ["Mira"] })).toEqual([undefined]);
+    expect(await lines.recall({ scope, texts: ["Orla"] })).toEqual([undefined]);
   });
 
   /** @scenario "Kept stretch answers hold no text" */

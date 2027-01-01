@@ -15,7 +15,7 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
 import {
-  onlineEvaluationEstimateCredential,
+  onlineEvaluationReaderCredential,
   onlineEvaluationEstimateRest,
 } from "../online-evaluation-estimate.rest.ts";
 
@@ -84,9 +84,7 @@ function mount({
     app: () => app,
     credential: "project",
     onError: canonicalErrorResponse,
-    middlewareContext: [
-      bindMiddlewareContext(onlineEvaluationEstimateCredential, () => CREDENTIAL),
-    ],
+    middlewareContext: [bindMiddlewareContext(onlineEvaluationReaderCredential, () => CREDENTIAL)],
   });
   const post = (body: unknown) =>
     hono.fetch(
@@ -109,6 +107,50 @@ describe("POST /api/v1/monitors/estimate", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(COUNTED);
     expect(api.asked).toEqual([[{ ...DRAFT, projectId: "project_1" }, { credential: CREDENTIAL }]]);
+  });
+
+  describe("when the draft keeps conditions", () => {
+    /** @scenario "The REST estimate counts only the matches the conditions let through" */
+    it("asks for the estimate with them", async () => {
+      const api = mount();
+      const preconditions = [{ field: "input", rule: "contains", value: "refund" }];
+
+      const response = await api.post({ ...DRAFT, preconditions });
+
+      expect(response.status).toBe(200);
+      expect(api.asked).toMatchObject([[{ projectId: "project_1", preconditions }, {}]]);
+    });
+
+    /** @scenario "The REST estimate counts only the matches the conditions let through" */
+    it.each(["spans.media", "traces.name", "nope"])(
+      "refuses one on %s, which no run reads, names the fields and counts nothing",
+      async (field) => {
+        const api = mount();
+
+        const response = await api.post({
+          ...DRAFT,
+          preconditions: [{ field, rule: "contains", value: "image" }],
+        });
+
+        expect(response.status).toBe(422);
+        expect(JSON.stringify(await response.json())).toContain("metadata.labels");
+        expect(api.asked).toEqual([]);
+      },
+    );
+
+    /** @scenario "The REST estimate counts only the matches the conditions let through" */
+    it("leaves the conditions of a batch unread, as a batch run does", async () => {
+      const api = mount();
+
+      const response = await api.post({
+        ...DRAFT,
+        level: "batch",
+        preconditions: [{ field: "traces.name", rule: "contains", value: "checkout" }],
+      });
+
+      expect(response.status).toBe(200);
+      expect(api.asked).toHaveLength(1);
+    });
   });
 
   describe("when the query cannot be counted", () => {

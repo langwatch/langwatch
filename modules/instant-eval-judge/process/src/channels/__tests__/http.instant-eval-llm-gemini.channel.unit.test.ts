@@ -182,7 +182,13 @@ describe("HttpInstantEvalLlmJudgeChannel on a Gemini backend", () => {
 
       const answer = await llm().call(toolCall);
 
-      expect(answer).toEqual({ outcome: "skipped", reason, inputTokens: 0, outputTokens: 0 });
+      expect(answer).toEqual({
+        outcome: "skipped",
+        reason,
+        isRetryable: true,
+        inputTokens: 0,
+        outputTokens: 0,
+      });
       expect(sent).toHaveLength(1);
     });
 
