@@ -96,6 +96,21 @@ Feature: A dataset trigger on a query appends the columns its query selects
       When a matched trace is dispatched to the dataset
       Then the row is added with notes empty
 
+  Rule: A follow-up's columns leave out what a privacy rule hides
+
+    @unit
+    Scenario: A mapped trace field hidden by a privacy rule leaves its column empty
+      Given an online evaluation's follow-up maps the trace's output, a restricted attribute and the trace id
+      And the project hides trace output and that attribute
+      When a matched trace is dispatched to the dataset
+      Then the row holds the trace id, with the output and the attribute's column empty
+
+    @unit
+    Scenario: The evaluation's variables stay empty in a mapping when trace content is restricted
+      Given a mapping fills columns from the matched result and from the evaluation's variables
+      When the project hides trace output, or restricts an attribute
+      Then the row holds the matched result, with the variables' columns empty
+
   Rule: A sample rate keeps a stable share of matches
 
     @unit

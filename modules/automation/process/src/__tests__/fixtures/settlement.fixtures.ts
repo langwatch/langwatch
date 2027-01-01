@@ -475,6 +475,7 @@ class SettlementObservability extends AutomationSettlementObservability {
 export function createSettlementFixture(
   trigger: TriggerSummary,
   holds: Pick<AutomationHolds, "isHeld"> = NOTHING_HELD,
+  mapper: AutomationDatasetMapper = new SettlementMapper(),
 ): {
   service: AutomationSettlementDispatchService;
   automation: SettlementAutomationService;
@@ -513,7 +514,7 @@ export function createSettlementFixture(
     automation,
     projects,
     traces,
-    mapper: new SettlementMapper(),
+    mapper,
     writer,
     queryRows,
     evaluations,

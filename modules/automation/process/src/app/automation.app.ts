@@ -795,6 +795,7 @@ export class AutomationModule implements AutomationApi {
           queryRows: TriggerQueryRowsService.create({
             analytics: dependencies.analytics,
             evaluations: dependencies.evaluations,
+            traces: dependencies.traces,
             refusals,
           }),
           evaluations: dependencies.evaluations,

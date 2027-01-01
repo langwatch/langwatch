@@ -22,6 +22,7 @@ import { datasetRowIdOf } from "../../../rules/trace-fire-reuse.rules.ts";
 import {
   splitMatchedResultColumns,
   type TriggerDatasetCell,
+  withHiddenCellsEmpty,
   withMatchedResultCells,
 } from "../../../rules/trigger-dataset-row.rules.ts";
 import { isLabelSupersededByPass } from "../../../rules/trigger-label.rules.ts";
@@ -342,11 +343,13 @@ export class AutomationPersistActionService {
       : [{}];
     if (entries.length === 0) return false;
 
+    const followsEvaluation = Boolean(input.trigger.monitorId) || fromResult.size > 0;
+    const traceCells = followsEvaluation ? entries.map(withHiddenCellsEmpty) : entries;
     const rows =
       fromResult.size === 0
-        ? entries
+        ? traceCells
         : withMatchedResultCells({
-            entries,
+            entries: traceCells,
             results: await this.findMatchedResults(input),
             fromResult,
           });
@@ -385,6 +388,7 @@ export class AutomationPersistActionService {
       tenantId: input.tenantId,
       traceId: input.traceId,
       occurredAtMs: input.occurredAtMs ?? nowEpochMs(),
+      hidesRestrictedVariables: true,
     });
   }
 

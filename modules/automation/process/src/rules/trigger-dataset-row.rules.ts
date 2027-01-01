@@ -110,6 +110,21 @@ export function withEvaluationVariables(input: {
   return { ...datasetCellsOf(input.inputs), ...input.cells };
 }
 
+/** How a trace read shows a whole value its reader may not see. */
+const HIDDEN_VALUE = /^\[REDACTED\](?: \(visible to .+\))?$/s;
+
+/** A row whose hidden values are empty, in place of the text that stands for them. */
+export function withHiddenCellsEmpty(
+  cells: Readonly<Record<string, TriggerDatasetCell>>,
+): Record<string, TriggerDatasetCell> {
+  return Object.fromEntries(
+    Object.entries(cells).map(([column, cell]) => [
+      column,
+      typeof cell === "string" && HIDDEN_VALUE.test(cell) ? "" : cell,
+    ]),
+  );
+}
+
 /** A saved mapping apart: the columns read off the trace, and those the matched result fills. */
 export function splitMatchedResultColumns<
   Entry extends Readonly<{ source: string; key?: string | undefined }>,

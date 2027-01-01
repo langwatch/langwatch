@@ -13,6 +13,7 @@ import {
 import type { EvaluationApi, EvaluationRunData } from "@langwatch/evaluation-contract";
 import { DispatchError } from "@langwatch/eventing";
 import { nowInstant } from "@langwatch/time";
+import { REDACTED_MARKER, type TraceApi } from "@langwatch/trace-contract";
 
 import { TRIGGER_MICROBATCH_WINDOW_LEAD_MS } from "../../../rules/automation-microbatch.rules.ts";
 import {
@@ -36,6 +37,7 @@ type QueryRowsAnalytics = Pick<
   | "hydrateLangWatchQLTextPage"
 >;
 type QueryRowsEvaluations = Pick<EvaluationApi, "resolveRunInputs" | "findRunsByTraceId">;
+type QueryRowsTraces = Pick<TraceApi, "hideRestrictedContent">;
 
 /**
  * The dataset rows a rows statement gives one matched trace: the statement read as the project for
@@ -46,6 +48,7 @@ export class TriggerQueryRowsService {
     private readonly deps: Readonly<{
       analytics: QueryRowsAnalytics;
       evaluations: QueryRowsEvaluations;
+      traces: QueryRowsTraces;
       refusals: AutomationQueryRefusals;
     }>,
   ) {}
@@ -53,6 +56,7 @@ export class TriggerQueryRowsService {
   static create(deps: {
     analytics: QueryRowsAnalytics;
     evaluations: QueryRowsEvaluations;
+    traces: QueryRowsTraces;
     /** Pauses a trigger whose query the privacy settings refuse. */
     refusals: AutomationQueryRefusals;
   }): TriggerQueryRowsService {
@@ -64,6 +68,8 @@ export class TriggerQueryRowsService {
     tenantId: string;
     traceId: string;
     occurredAtMs: number;
+    /** Leaves the evaluation's variables empty where a privacy rule restricts trace content. */
+    hidesRestrictedVariables?: boolean;
   }): Promise<Record<string, TriggerDatasetCell>[]> {
     const plan = input.trigger.matchPlan;
     const query = input.trigger.query ?? "";
@@ -88,8 +94,36 @@ export class TriggerQueryRowsService {
           evaluationId,
         });
 
-        return withEvaluationVariables({ cells, inputs });
+        return withEvaluationVariables({
+          cells,
+          inputs: input.hidesRestrictedVariables
+            ? await this.hideRestrictedVariables({ projectId: input.tenantId, inputs })
+            : inputs,
+        });
       }),
+    );
+  }
+
+  /** A variable does not say which part of the trace it holds, so any restriction empties it. */
+  private async hideRestrictedVariables(input: {
+    projectId: string;
+    inputs: Readonly<Record<string, unknown>>;
+  }): Promise<Record<string, unknown>> {
+    const contents = Object.entries(input.inputs).map(([name, value]) => ({
+      name,
+      value,
+      derivedText: name,
+    }));
+    const readable = await this.deps.traces.hideRestrictedContent({
+      projectId: input.projectId,
+      contents,
+      marker: REDACTED_MARKER,
+    });
+    return Object.fromEntries(
+      readable.map(({ name, value, derivedText }) => [
+        name,
+        derivedText === REDACTED_MARKER ? "" : value,
+      ]),
     );
   }
 

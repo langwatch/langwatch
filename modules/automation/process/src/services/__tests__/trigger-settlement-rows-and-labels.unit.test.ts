@@ -9,9 +9,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createSettlementFixture,
   settlementContext,
+  settlementTrace,
   settlementTrigger,
 } from "../../__tests__/fixtures/settlement.fixtures.ts";
-import { failingResultsPlan, tracesRowsPlan } from "../../__tests__/testing.ts";
+import { failingResultsPlan, NOTHING_HELD, tracesRowsPlan } from "../../__tests__/testing.ts";
+import { DatasetTraceMapperService } from "../dataset-trace-mapper.service.ts";
 
 const rowsQuery = {
   query: "SELECT TraceId, CapturedInput, TotalCost FROM traces WHERE TotalCost > 1",
@@ -189,6 +191,49 @@ describe("a dataset trigger on evaluations with a column mapping", () => {
     await persist(fixture);
 
     expect(appendedRecords(fixture)).toEqual([{ id: "trigger-1-trace-1-0", notes: "" }]);
+  });
+
+  /** @scenario "A mapped trace field hidden by a privacy rule leaves its column empty" */
+  it("writes an empty cell for a hidden output and a restricted attribute", async () => {
+    const mapping = {
+      trace: { source: "trace_id" },
+      answer: { source: "output" },
+      step: { source: "spans", key: "answer", subkey: "output" },
+      email: { source: "metadata", key: "email" },
+      plan: { source: "metadata", key: "plan" },
+    };
+    const fixture = createSettlementFixture(
+      settlementTrigger("ADD_TO_DATASET", {
+        monitorId: "monitor_1",
+        actionParams: { datasetId: "dataset-1", datasetMapping: { mapping, expansions: [] } },
+      }),
+      NOTHING_HELD,
+      DatasetTraceMapperService.create(),
+    );
+    const trace = settlementTrace("trace-1");
+    // The trace as its own read answers it: no output, and a text in place of what is hidden.
+    fixture.traces.records.set("trace-1", {
+      ...trace,
+      metadata: { email: "[REDACTED] (visible to Admins)", plan: "pro" },
+      spans: trace.spans.map((span) => ({
+        ...span,
+        name: "answer",
+        output: { type: "text", value: "[REDACTED]" },
+      })),
+    });
+
+    await persist(fixture);
+
+    expect(appendedRecords(fixture)).toEqual([
+      {
+        id: "trigger-1-trace-1-0",
+        trace: "trace-1",
+        answer: "",
+        step: "",
+        email: "",
+        plan: "pro",
+      },
+    ]);
   });
 });
 

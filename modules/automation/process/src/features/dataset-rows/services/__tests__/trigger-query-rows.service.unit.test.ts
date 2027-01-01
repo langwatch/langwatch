@@ -4,8 +4,10 @@ import { TRIGGER_EVALUATION_ORIGIN_GUARD } from "@langwatch/automation-contract"
 import type { EvaluationApi, EvaluationRunData } from "@langwatch/evaluation-contract";
 import { isCapacityRefusal, isDispatchError } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { contentRestriction } from "../../../../__tests__/fixtures/content-restriction.fixture.ts";
 import {
   refuseHiddenTools,
   TOOLS_RESTRICTED_PROJECT,
@@ -63,6 +65,8 @@ function serviceOver(input: {
   /** What the privacy settings do with trace output; shown when unsaid. */
   output?: "hidden" | "unreadable";
   refusals?: AutomationQueryRefusals;
+  /** What the privacy settings hide of a text whose place in the trace is unknown. */
+  restriction?: Parameters<typeof contentRestriction>[0];
 }) {
   const reads: Hydration[] = [];
   const inputReads: { evaluationId: string }[] = [];
@@ -94,6 +98,9 @@ function serviceOver(input: {
         return input.inputs ?? {};
       },
       findRunsByTraceId: async () => input.runs ?? [],
+    }),
+    traces: createApiFixture<TraceApi>({
+      hideRestrictedContent: contentRestriction(input.restriction ?? { restricted: false }),
     }),
     refusals: input.refusals ?? NO_QUERY_REFUSALS,
   });
@@ -210,6 +217,40 @@ describe("TriggerQueryRowsService", () => {
         output: '{"text":"nothing"}',
       },
     ]);
+  });
+
+  describe("given a column mapping reads the matched result", () => {
+    const readMapped = (restriction: Parameters<typeof contentRestriction>[0]) =>
+      serviceOver({
+        rows: [{ TraceId: "trace-1", EvaluationId: "eval-1", Passed: false }],
+        inputs: { input: "what is up", contact: "someone@example.com" },
+        restriction,
+      }).service.findSelectedRows({
+        trigger: {
+          id: "trigger-1",
+          query: "SELECT TraceId, EvaluationId, Passed FROM evaluations WHERE Passed = 0",
+          matchPlan: failingResultsPlan("monitor_1"),
+        },
+        tenantId: "project-1",
+        traceId: "trace-1",
+        occurredAtMs: 100_000_000,
+        hidesRestrictedVariables: true,
+      });
+    const result = { TraceId: "trace-1", EvaluationId: "eval-1", Passed: 0 };
+
+    /** @scenario "The evaluation's variables stay empty in a mapping when trace content is restricted" */
+    it.each([
+      ["the output is hidden", { restricted: true }],
+      ["an attribute is restricted", { restricted: false, hiddenMetadata: ["contact"] }],
+    ])("leaves the variables empty when %s", async (_case, restriction) => {
+      expect(await readMapped(restriction)).toEqual([{ ...result, input: "", contact: "" }]);
+    });
+
+    it("keeps the variables when nothing is restricted", async () => {
+      expect(await readMapped({ restricted: false })).toEqual([
+        { ...result, input: "what is up", contact: "someone@example.com" },
+      ]);
+    });
   });
 
   /** @scenario "Each row of an evaluations query carries its own evaluation's variables" */
