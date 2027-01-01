@@ -8,6 +8,7 @@ import {
   type EvaluatorFailureCause,
   getEvaluatorDataForParams,
   GUARDRAIL_CONVERSATION_VARIABLE,
+  type GuardrailCheckDirection,
   type GuardrailConversation,
   type GuardrailConversationInput,
   passesEvaluatorDataThrough,
@@ -362,4 +363,15 @@ export function guardrailNotJudgedBody({
     ...(meta === undefined ? {} : { meta }),
     passed: false,
   };
+}
+
+/** A guardrail called over REST or an SDK; the gateway names the direction it checks. */
+export function isApiGuardrailRun({
+  isGuardrail,
+  guardrailDirection,
+}: Readonly<{
+  isGuardrail?: boolean | undefined;
+  guardrailDirection?: GuardrailCheckDirection | undefined;
+}>): boolean {
+  return isGuardrail === true && guardrailDirection === undefined;
 }

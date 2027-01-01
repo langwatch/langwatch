@@ -52,7 +52,8 @@ Feature: Guardrails Drawer
     And the Go and cURL snippets should post to "/api/evaluations/evaluators/pii-check-abc12/evaluate"
     Because the evaluate route reads a bare slug as a monitor slug and answers 404 "Evaluator not found"
 
-  # The three scenarios below ride release_online_evaluations_editor (ADR-282).
+  # The four scenarios below ride release_online_evaluations_editor. The evaluate route reads a
+  # thread_id only with release_guardrails_block_unjudged on, which is off by default (ADR-282).
   Scenario: The snippets send the variables the evaluator reads
     Given release_online_evaluations_editor is on
     And I selected an LLM judge whose prompt names {{output}} and {{order}}
@@ -60,10 +61,16 @@ Feature: Guardrails Drawer
     Then every snippet sends "output" and "order"
 
   Scenario: An evaluator that reads the conversation is sent a thread
-    Given release_online_evaluations_editor is on
+    Given release_online_evaluations_editor and release_guardrails_block_unjudged are on
     And I selected an LLM judge whose prompt names {{conversation}}
     Then every snippet sends the thread's id instead of a conversation
     And it sends the newest message as "input", because a thread holds only stored messages
+
+  Scenario: Without the blocking rule the snippets send the conversation itself
+    Given release_online_evaluations_editor is on and release_guardrails_block_unjudged is off
+    And I selected an LLM judge whose prompt names {{conversation}}
+    Then every snippet sends "conversation" as a list of turns, each with an input and an output
+    And it sends no thread's id, which the evaluate route does not read
 
   Scenario: A Deterministic evaluator shows why it cannot be a guardrail
     Given release_online_evaluations_editor is on
@@ -172,6 +179,7 @@ Feature: Guardrails Drawer
   @unit
   Scenario: The snippets read a judge that is written as messages
     Given a judge whose settings hold both messages and a prompt
+    And release_guardrails_block_unjudged is on
     When the code is shown
     Then it sends the variables the messages name, not the prompt's
     And it sends the thread's id when the messages name {{conversation}}
@@ -179,6 +187,7 @@ Feature: Guardrails Drawer
   @unit
   Scenario: The snippets send the newest message beside the thread
     Given a judge whose prompt names {{conversation}}
+    And release_guardrails_block_unjudged is on
     When the code is shown
     Then it sends "input" beside the thread's id
     And it adds no "input" when the prompt already names {{input}} or {{output}}

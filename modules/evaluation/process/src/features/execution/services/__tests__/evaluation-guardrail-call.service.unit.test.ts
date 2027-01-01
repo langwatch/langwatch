@@ -66,7 +66,8 @@ function serviceOver(
   const principals: unknown[] = [];
   const service = EvaluationGuardrailCallService.create({
     evaluators: createApiFixture(),
-    flag: { isOn: async () => true },
+    blockFlag: { isOn: async () => true },
+    editorFlag: { isOn: async () => true },
     traces: createApiFixture<TraceApi>({
       resolveApiKeyProtections: async ({ principal }) => {
         principals.push(principal);

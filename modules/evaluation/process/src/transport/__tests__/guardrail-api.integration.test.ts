@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * Guardrail calls while release_online_evaluations_editor is on (ADR-282), over the real router.
+ * Guardrail calls while release_guardrails_block_unjudged is on (ADR-282), over the real router.
  * @see ../../../../specs/guardrail-api.feature
  */
 import {
@@ -99,6 +99,7 @@ function door({
         findModelForFeature: async () => null,
         resolveSavedEvaluator: async () => JUDGE,
         guardrailCallsFailClosed: async () => isOn,
+        refusesStoredResults: async () => isOn,
         getGuardrailEvaluatorType: async ({ evaluatorType }) => evaluatorType,
         ...overrides,
         runEvaluator,

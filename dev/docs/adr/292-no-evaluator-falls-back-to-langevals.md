@@ -14,7 +14,7 @@
 
 ## Decision
 
-1. **The flag no longer decides where a judge runs.** It still decides what it says elsewhere: the editor, the extra questions of a judge on a decision model, and whether a guardrail call with no verdict passes (ADR-282). An LLM judge reads the corrections saved with its evaluator and the files of the trace whatever the flag says.
+1. **The flag no longer decides where a judge runs.** It still decides what it says elsewhere: the editor and the extra questions of a judge on a decision model. Whether a guardrail call with no verdict passes is decided by `release_guardrails_block_unjudged` (ADR-282). An LLM judge reads the corrections saved with its evaluator and the files of the trace whatever the flag says.
 2. **A judge saved with no engine runs as the judge its type and settings name.** Such an online evaluation was saved by an earlier release.
 3. **The competitor blocklist is answered in our process**, as exact match and plain basic rules are. It is the one check of the sandbox a streamed chunk has a use for. Names our process does not compare as Python does stay in the sandbox.
 4. **A check that cannot run is an error.** Its text names what is wrong: the settings, a streamed chunk, no NLP service, code switched off, no Python, or a missing library. The gateway shows that text.

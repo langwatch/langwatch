@@ -62,6 +62,25 @@ describe("guardrailVariablesOf", () => {
       expect(guardrailVariablesOf({ config }).variables).toEqual(["output"]);
     });
 
+    /** @scenario "Without the blocking rule the snippets send the conversation itself" */
+    it("sends the conversation and no thread where the route reads none", () => {
+      const config = { settings: { prompt: "Judge {{conversation}} for {{tone}}" } };
+
+      expect(guardrailVariablesOf({ config }, { sendsTurns: true })).toEqual({
+        variables: ["conversation", "tone"],
+        hasThread: false,
+      });
+      expect(
+        guardrailVariablesOf(
+          { config: null, fields: [field("conversation")] },
+          { sendsTurns: true },
+        ),
+      ).toEqual({ variables: ["conversation"], hasThread: false });
+      expect(guardrailVariablesOf({ config: null }, { sendsTurns: true }).variables).toEqual([
+        "input",
+      ]);
+    });
+
     it("sends only the thread to an evaluator that takes the conversation as a field", () => {
       expect(guardrailVariablesOf({ config: null, fields: [field("conversation")] })).toEqual({
         variables: [],
@@ -129,6 +148,24 @@ describe("guardrailSnippetOf", () => {
 
   it.each(LANGUAGES)("sends the thread's id in %s", (language) => {
     expect(snippet(language, [], true)).toMatch(/thread_id=|threadId,|"thread_id":/);
+  });
+
+  /** @scenario "Without the blocking rule the snippets send the conversation itself" */
+  it("sends the conversation as a list of turns", () => {
+    const turn = '{"input": "user message", "output": "agent reply"}';
+    const { data } = JSON.parse(
+      /<<EOF\n([\s\S]*?)\nEOF/.exec(snippet("bash", ["conversation"]))![1]!,
+    );
+
+    expect(data).toEqual({
+      conversation: [{ input: "user message", output: "agent reply" }],
+    });
+    expect(snippet("go", ["conversation"])).toContain(`llmStep([]map[string]string{${turn}})`);
+    expect(snippet("typescript", ["conversation"])).toContain(
+      "llmStep(conversation: { input?: string; output?: string }[])",
+    );
+    expect(snippet("python", ["conversation"])).toContain("def llm_step(conversation: list):");
+    expect(snippet("python", ["conversation"])).toContain(`oldest first: [${turn}]`);
   });
 
   /** @scenario "Variables get names each language accepts" */

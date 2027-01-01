@@ -42,7 +42,7 @@ The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledge
 
 ### The online evaluations editor is on by default
 
-After this upgrade, every project gets the online evaluations editor. Your saved online evaluations keep running on the traces they ran on before. Ten things change:
+After this upgrade, every project gets the online evaluations editor. Your saved online evaluations keep running on the traces they ran on before, and guardrail calls over the API and the SDKs answer as before. These things change:
 
 - **Online evaluations get a query.** The new editor chooses traces with a query, so the upgrade gives one to every online evaluation it can move. Your "Only when" conditions still apply. Read [Before you roll back](#before-you-roll-back-turn-off-the-online-evaluations-editor) before you return to an older version.
 - **LLM judges run in LangWatch itself.** Their model calls go through the NLP service (`langwatch_nlp`), with the model and provider you already configured.
@@ -51,9 +51,7 @@ After this upgrade, every project gets the online evaluations editor. Your saved
 
   If an earlier version gave a project a **Topics** evaluation that never had a result, the upgrade removes it. It stays when a member changed it, when an automation or another online evaluation follows it, when the project has no traces of the last 30 days, or when older traces may have been deleted by data retention. The upgrade does not remove it while the editor is off for the project.
 - **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
-- **A guardrail that could not judge blocks.** A guardrail call over the API or an SDK whose evaluator fails, times out or misses a variable now answers `passed: false`, within 30 seconds. Most evaluators answered `passed: true` before. If your application blocks on `passed: false`, it refuses every message while the model provider is down. Read `status` to tell a failure from a verdict. See [Guardrails on Your Own Evaluators](/evaluations/guardrails/code-integration#guardrails-on-your-own-evaluators).
-
-  A guardrail whose judge runs on a model address that LangWatch refuses blocks too, with the editor on or off. Its `hint` says that the address is not allowed. Correct the address, or [allow it](/self-hosting/configuration/environment-variables) in `ALLOWED_PROXY_HOSTS` if it is a private one. Link-local and cloud metadata addresses, such as `169.254.169.254`, cannot be allowed.
+- **A guardrail on a refused model address blocks.** A guardrail whose judge runs on a model address that LangWatch refuses answers `passed: false`, with the editor on or off. Its `hint` says that the address is not allowed. Correct the address, or [allow it](/self-hosting/configuration/environment-variables) in `ALLOWED_PROXY_HOSTS` if it is a private one. Link-local and cloud metadata addresses, such as `169.254.169.254`, cannot be allowed.
 - **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running. While the editor's flag is off, budgets and daily caps do not stop online evaluations.
 - **Older checks become a judge and cost one question.** Saved BLEU and ROUGE checks become a judge you can edit. So do Azure and OpenAI Moderation checks whose keys are set up. Each run costs what [one question](/features/instant-evals/limits-and-cost) costs, and its score is 1 or 0. Check the charts and automations that read the old scores. [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) lists every check that moves and its result.
 

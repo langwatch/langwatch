@@ -28,10 +28,14 @@ vi.mock("@langwatch/browser-host/drawer", () => ({
 }));
 
 let editorFlag = false;
+let blockFlag = false;
+const FLAGS: Record<string, () => boolean> = {
+  release_online_evaluations_editor: () => editorFlag,
+  release_guardrails_block_unjudged: () => blockFlag,
+};
 vi.mock("@langwatch/browser-host/feature-flag", () => ({
   useUiFlags: () => ({
-    flag: ({ name }: { name: string }) =>
-      name === "release_online_evaluations_editor" ? editorFlag : undefined,
+    flag: ({ name }: { name: string }) => FLAGS[name]?.(),
   }),
 }));
 
@@ -61,6 +65,7 @@ describe("GuardrailsDrawer", () => {
     clearGuardrailsDrawerState();
     registeredOnSelect = undefined;
     editorFlag = false;
+    blockFlag = false;
   });
 
   afterEach(() => {
@@ -198,11 +203,22 @@ describe("GuardrailsDrawer", () => {
 
     /** @scenario "An evaluator that reads the conversation is sent a thread" */
     it("sends the thread's id for a prompt that names the conversation", async () => {
+      blockFlag = true;
       await open(judgeAsking("Did the agent help? {{conversation}}"));
 
       await waitFor(() => expect(document.body.textContent).toContain("thread_id=thread_id"));
       expect(document.body.textContent).not.toContain('"conversation"');
       expect(document.body.textContent).toContain('"input": user_input');
+    });
+
+    /** @scenario "Without the blocking rule the snippets send the conversation itself" */
+    it("sends the conversation where the route reads no thread", async () => {
+      await open(judgeAsking("Did the agent help? {{conversation}}"));
+
+      await waitFor(() =>
+        expect(document.body.textContent).toContain('"conversation": conversation'),
+      );
+      expect(document.body.textContent).not.toContain("thread_id");
     });
 
     /** @scenario "A Deterministic evaluator shows why it cannot be a guardrail" */

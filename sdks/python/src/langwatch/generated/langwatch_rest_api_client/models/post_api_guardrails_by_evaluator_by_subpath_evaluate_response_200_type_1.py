@@ -27,8 +27,8 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1:
         details (str | Unset): Why the evaluator declined to score this input
         cost (PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1Cost | Unset): What the attempt cost, when
             the evaluator spent money before declining to score
-        passed (bool | Unset): In guardrail mode, false while online evaluations run on the new editor, since nothing
-            was judged; true before it and for a guardrail that is switched off
+        passed (bool | Unset): In guardrail mode, true, also for a guardrail that is switched off; false in a project
+            with `release_guardrails_block_unjudged` on, since nothing was judged
     """
 
     status: Literal["skipped"]

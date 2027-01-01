@@ -97,7 +97,7 @@ const atGateway: Run = ({ service, saved, sent }) => {
     data: { type: "default", data },
   });
 };
-/** A guardrail over the API with the editor on: a judge gets the conversation beside its fields. */
+/** A guardrail over the API that blocks what was not judged: a judge gets the conversation too. */
 const failsClosed: Run = ({ service, saved, sent }) => {
   const data = guardrailDataOf({ checkType: saved.evaluatorType, settings: saved.settings, sent });
   return service.executeForData({ ...lineage, ...saved, isGuardrail: true, data });
@@ -154,7 +154,9 @@ async function endOf({
   // The hosted product never judged moderation, before or after.
   const isSaas = ![saved.evaluatorType, ...writtenFor].includes("openai/moderation");
   const trace = traceOf(sent);
-  const { service, sent: asked } = setup({ writtenFor, isSaas, isEditorOn, trace, isJudgeDown });
+  const options = { writtenFor, isSaas, isEditorOn, trace, isJudgeDown };
+  const { service, sent: asked, switches } = setup(options);
+  switches.isBlocking = isEditorOn;
   const ended = await run({ service, saved, sent }).then(
     (result) => {
       const applied = failOnApplied({

@@ -106,6 +106,7 @@ export function setup({
     getExecutionProviders: async () => ({}),
     judgeStructured: async ({ schema, model = MODEL, messages, system }) => {
       sent.push(JSON.stringify({ model, system, messages }));
+      if (switches.judgeError) throw switches.judgeError;
       if (isJudgeDown) throw new Error("the judge is down");
       const object = schema.parse(verdictFor(schema, ["other", "neutral"]));
       const usage = {
@@ -118,6 +119,8 @@ export function setup({
       return { object, model, usage, costUsd: 0 };
     },
   });
+  /** A test sets these afterwards: the blocking flag (ADR-282), and what each model call throws. */
+  const switches: { isBlocking: boolean; judgeError?: Error | undefined } = { isBlocking: false };
   const service = EvaluationExecutionService.create({
     decisionModels: models,
     projectModels: { findModelToCall: async () => MODEL },
@@ -155,11 +158,12 @@ export function setup({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects,
+    guardrailBlockFlag: { isOn: async () => switches.isBlocking },
     privacy: createApiFixture<DataPrivacyApi>(),
     media: judgeFiles(),
     editorFlag: { isOn: async () => isEditorOn },
   });
-  return { service, sent };
+  return { service, sent, switches };
 }
 
 export type Saved = {

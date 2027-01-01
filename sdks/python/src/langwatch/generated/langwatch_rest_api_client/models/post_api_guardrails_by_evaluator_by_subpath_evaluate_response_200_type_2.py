@@ -35,8 +35,9 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2:
         meta (PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2Meta | Unset): What the code needs to be
             acted on, such as the missing field
         hint (str | Unset): What to do about it
-        passed (bool | Unset): In guardrail mode, false while online evaluations run on the new editor and always for
-            PII detection; true otherwise, so a failure does not block
+        passed (bool | Unset): In guardrail mode, false for PII detection, a timeout and an evaluator this server cannot
+            run, and for every evaluator in a project with `release_guardrails_block_unjudged` on; true otherwise, so a
+            failure does not block
     """
 
     status: Literal["error"]

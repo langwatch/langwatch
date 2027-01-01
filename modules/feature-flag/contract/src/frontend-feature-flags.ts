@@ -103,6 +103,9 @@ export const FRONTEND_FEATURE_FLAGS = [
   // The online evaluation editor's page and its entry on the online evaluations page
   // (modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature).
   "release_online_evaluations_editor",
+  // The guardrail drawer's code sends a thread's id only while the evaluate route reads it
+  // (specs/monitors/guardrails-drawer.feature).
+  "release_guardrails_block_unjudged",
   // The ops console offers Agent access only while this system flag is on (ADR-202).
   "ops_agent_access_enabled",
 ] as const;

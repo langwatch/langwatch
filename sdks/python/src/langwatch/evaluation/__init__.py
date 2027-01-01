@@ -183,7 +183,8 @@ def evaluate(
             passed=False is kept, whatever a retry meets, and so is the refusal of a thread the
             API key may not read.
         thread_id: A guardrail whose evaluator reads the conversation is given this thread's
-            stored turns. The API key needs traces:view. Also send the newest message in data.
+            stored turns, in a project with release_guardrails_block_unjudged on; any other
+            ignores it. The API key needs traces:view. Also send the newest message in data.
             Evaluators that read the whole conversation need the full list, newest turn
             included, as data["conversation"], which replaces the stored turns.
 
@@ -274,7 +275,8 @@ async def async_evaluate(
             passed=False is kept, whatever a retry meets, and so is the refusal of a thread the
             API key may not read.
         thread_id: A guardrail whose evaluator reads the conversation is given this thread's
-            stored turns. The API key needs traces:view. Also send the newest message in data.
+            stored turns, in a project with release_guardrails_block_unjudged on; any other
+            ignores it. The API key needs traces:view. Also send the newest message in data.
             Evaluators that read the whole conversation need the full list, newest turn
             included, as data["conversation"], which replaces the stored turns.
 

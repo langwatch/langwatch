@@ -22,6 +22,8 @@ import { instantEvalJudgeInputsOf } from "../../../rules/instant-eval-judge-disp
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 
 type EvaluationDecisionMediaDeps = Readonly<{
+  /** Read instead of `isOn` for a guardrail called over REST or an SDK (ADR-282). */
+  guardrailBlockFlag?: { isOn(projectId: string): Promise<boolean> } | undefined;
   media: Pick<EvaluationJudgeMediaService, "read">;
 }>;
 
@@ -39,8 +41,9 @@ export class EvaluationDecisionMediaService {
 
   private constructor(private readonly deps: EvaluationDecisionMediaDeps) {}
 
-  /** `isOn` and `resolve` are asked only for a run that holds a file. */
+  /** The flags and `resolve` are asked only for a run that holds a file. */
   async read({
+    isApiGuardrail = false,
     projectId,
     data,
     prompt,
@@ -50,6 +53,7 @@ export class EvaluationDecisionMediaService {
     resolve,
     signal,
   }: {
+    isApiGuardrail?: boolean;
     projectId: string;
     data: Record<string, unknown>;
     prompt: string;
@@ -65,7 +69,10 @@ export class EvaluationDecisionMediaService {
     const names = [...llmJudgeFieldNamesOf({ prompt }), ...named.map(({ name }) => name)];
     const scan = judgeMediaScanOf({ data, names, traceMedia });
     const { found } = scan;
-    if (found.length === 0 || !(await isOn())) return { kind: "read", view: NO_FILES };
+    const isRead = isApiGuardrail
+      ? async () => (await this.deps.guardrailBlockFlag?.isOn(projectId)) ?? false
+      : isOn;
+    if (found.length === 0 || !(await isRead())) return { kind: "read", view: NO_FILES };
     const resolved = await resolve();
     // A model that cannot run answers with its own refusal, which no file changes.
     if (resolved.kind === "own_unavailable") return { kind: "read", view: NO_FILES };

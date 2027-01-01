@@ -27,13 +27,20 @@ function movedFrom(
   types: string[],
   {
     isEditorOn = true,
+    isBlocking = isEditorOn,
     projectModelOf = async () => ({ kind: "none" }),
-  }: { isEditorOn?: boolean; projectModelOf?: () => Promise<ProjectModelChoice> } = {},
+  }: {
+    isEditorOn?: boolean;
+    /** Whether guardrails over REST and the SDKs block what was not judged (ADR-282). */
+    isBlocking?: boolean;
+    projectModelOf?: () => Promise<ProjectModelChoice>;
+  } = {},
 ) {
   const findRetiredTypes = vi.fn(async () => types);
   const service = EvaluationMovedJudgeService.create({
     evaluators: { findRetiredTypes },
     editorFlag: { isOn: async () => isEditorOn },
+    guardrailBlockFlag: { isOn: async () => isBlocking },
     retired: { projectModelOf },
   });
   /** The settings a run reaches its judge with, and what it answers. */
@@ -194,6 +201,19 @@ describe("EvaluationMovedJudgeService", () => {
 
     expect(await moved.skipsOf({ trace })).toEqual([]);
     expect(moved.findRetiredTypes).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The new editor does not change what a guardrail answers" */
+  it("reads the blocking flag for a guardrail of the API, and the editor's for the gateway", async () => {
+    const types = ["langevals/llm_answer_match"];
+    const editorOnly = movedFrom(types, { isEditorOn: true, isBlocking: false });
+    const blockingOnly = movedFrom(types, { isEditorOn: false, isBlocking: true });
+
+    expect(await editorOnly.skipsOf({ isGuardrail: true })).toEqual([]);
+    await expect(blockingOnly.skipsOf({ isGuardrail: true })).rejects.toMatchObject({
+      code: "evaluator_missing_field",
+    });
+    expect(await blockingOnly.skipsOf({ guardrailDirection: "request" })).toEqual([]);
   });
 
   /** @scenario "Every question the upgrade writes reads the fields its check required" */

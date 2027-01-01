@@ -6,7 +6,7 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   A pass/fail, score or category LLM judge called over the evaluate API, the SDKs, a guardrail, a
   scenario or an experiment runs on the judge in the evaluation module (ADR-238), with the
   evaluator's own model and the project's own provider key. The request and the response keep the
-  shape callers parse today. The project's release_online_evaluations_editor decides only whether
+  shape callers parse today. The project's release_guardrails_block_unjudged decides only whether
   a guardrail call that got no verdict passes (ADR-282, ADR-292).
 
   # --- Routing ---
@@ -148,12 +148,12 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Given a judge whose model is outside the enabled and custom models of its provider
     When it is called over the evaluate API
     Then the response's hint says the model is not enabled
-    And as a guardrail it says passed false with the flag on, and passed true with it off
+    And as a guardrail it says passed false with release_guardrails_block_unjudged on, and passed true with it off
     And no judge call is made
 
   @unit
   Scenario: A guardrail whose judge fails does not pass while the flag is on
-    Given a project with release_online_evaluations_editor on
+    Given a project with release_guardrails_block_unjudged on
     When a guardrail's judge call is refused by the provider, on the guardrail or the evaluate route
     Then the response is an error with the kind and hint the caller reads today, and a code
     And it says passed false, so the request is blocked (ADR-282)
@@ -167,14 +167,14 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
 
   @unit
   Scenario: A guardrail whose judge fails lets the request through as before while the flag is off
-    Given a project with release_online_evaluations_editor off, or one whose flag read fails
+    Given a project with release_guardrails_block_unjudged off, or one whose flag read fails
     When a guardrail's judge call is refused by the provider
     Then the response is an error with the kind and hint the caller reads today and no code
     And it says passed true, so the request is not blocked
 
   @unit
   Scenario: A judge guardrail on a server with no NLP service does not pass
-    Given a project with release_online_evaluations_editor on, or off
+    Given a project with release_guardrails_block_unjudged on, or off
     And a server that names no NLP service, or one whose name does not resolve
     When a guardrail's judge is called
     Then the response is an error whose hint says that LLM judges need the NLP service

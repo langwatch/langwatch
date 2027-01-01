@@ -61,7 +61,7 @@ import { EvaluationExactCheckService } from "./evaluation-exact-check.service.ts
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationPlanReader } from "./evaluation-judge-refusal.service.ts";
-import { EvaluationJudgingService } from "./evaluation-judging.service.ts";
+import { EvaluationJudgingService, type GuardrailFlagDeps } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
@@ -80,7 +80,7 @@ import type { EvaluationRetiredEvaluatorDeps } from "./evaluation-retired-evalua
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
-export interface EvaluationExecutionDeps {
+export interface EvaluationExecutionDeps extends GuardrailFlagDeps {
   traces: Pick<TraceApi, "readTracesWithSpans" | "readThreadsTraces">;
   /** Where a field mapping's earlier evaluations are read: evaluation's own runs. */
   runs: Pick<EvaluationRunRepository, "findTraceEvaluations">;

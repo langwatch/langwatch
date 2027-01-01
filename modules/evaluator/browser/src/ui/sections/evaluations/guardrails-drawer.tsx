@@ -97,10 +97,13 @@ export function GuardrailsDrawer(props: GuardrailsDrawerProps) {
     openDrawer("evaluatorList", {});
   };
 
-  const editorOn = useUiFlags().flag(FrontendFlags.release_online_evaluations_editor) === true;
+  const flags = useUiFlags();
+  const editorOn = flags.flag(FrontendFlags.release_online_evaluations_editor) === true;
+  // The evaluate route reads a thread only for guardrails that block what was not judged.
+  const sendsTurns = flags.flag(FrontendFlags.release_guardrails_block_unjudged) !== true;
   const { variables, hasThread } =
     editorOn && selectedEvaluator
-      ? guardrailVariablesOf(selectedEvaluator)
+      ? guardrailVariablesOf(selectedEvaluator, { sendsTurns })
       : { variables: ["input"], hasThread: false };
   const cannotGuard =
     editorOn && selectedEvaluator !== null && readsStoredResults(selectedEvaluator);
