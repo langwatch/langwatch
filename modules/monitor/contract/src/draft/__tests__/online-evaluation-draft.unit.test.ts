@@ -236,6 +236,10 @@ describe("a level change", () => {
 
   describe("given an evaluation that reads the whole trace", () => {
     const WHOLE_TRACE = { name: "trace", expression: "llm_readable_trace(TraceId, 8000)" };
+    const WHOLE_CONVERSATION = {
+      name: "conversation",
+      expression: "llm_readable_thread(ConversationId, 8000)",
+    };
     const PROMPT = "Read {{trace}}.\nDid the agent promise a refund?";
 
     const readingOf = (variables: readonly NamedExpression[]) => {
@@ -265,9 +269,7 @@ describe("a level change", () => {
       const start = readingOf([WHOLE_TRACE]);
       const moved = movedTo(start, "conversation");
       const variables = moved.what.words?.parts.variables ?? [];
-      expect(variables).toEqual([
-        { name: "conversation", expression: "conversation(ConversationId)" },
-      ]);
+      expect(variables).toEqual([WHOLE_CONVERSATION]);
 
       const read = accepted({ draft: moved, level: "conversation", given: variables });
       expect(promptOver(read, ["conversation"])).toBe(
@@ -284,9 +286,7 @@ describe("a level change", () => {
     it("does so for a batch that judges conversations", () => {
       const batch = movedTo(readingOf([WHOLE_TRACE]), "batch");
       const moved = setBatchItem({ draft: batch, item: "conversation", shown: inWords(batch) });
-      expect(moved.what.words?.parts.variables).toEqual([
-        { name: "conversation", expression: "conversation(ConversationId)" },
-      ]);
+      expect(moved.what.words?.parts.variables).toEqual([WHOLE_CONVERSATION]);
     });
 
     /** @scenario "The whole trace becomes the whole conversation when the level changes" */

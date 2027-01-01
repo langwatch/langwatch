@@ -39,7 +39,7 @@ Feature: Conversation level in the online evaluation editor
   Scenario: The whole trace becomes the whole conversation when the level changes
     Given an evaluation that reads only the whole trace, as {{trace}}
     When the member picks Conversation, as a batch or not
-    Then it reads the whole conversation, and the judge question reads {{conversation}}
+    Then it reads the whole conversation with its tools, and the judge question reads {{conversation}}
     And switching back to Trace with nothing edited gives the same query and question back
     And a whole trace read beside another variable, or under another name, stays the last trace
 

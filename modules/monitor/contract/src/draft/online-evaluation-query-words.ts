@@ -926,6 +926,12 @@ export function unreadPartsFor({
   return isSaved ? { ...parts, conditions: [] } : parts;
 }
 
+/** The whole trace's counterpart: every turn of the conversation, with the tools it called. */
+const WHOLE_CONVERSATION = {
+  name: "conversation",
+  expression: "llm_readable_thread(ConversationId, 8000)",
+};
+
 /** Whether all a statement reads is the whole trace, under the name the menu gives it. */
 function readsWholeTraceOnly(variables: readonly QueryVariable[]): boolean {
   const [only, ...others] = variables;
@@ -936,7 +942,7 @@ function readsWholeTraceOnly(variables: readonly QueryVariable[]): boolean {
 /**
  * The parts a statement keeps when its level changes: the conditions the new level offers and
  * the variables its menu reads; with no variable left, the level's default ones. One that reads
- * only the whole trace reads the whole conversation, never just the trace that ended it.
+ * only the whole trace reads the whole conversation with its tools, not the trace that ended it.
  */
 export function partsForLevel({
   parts,
@@ -954,9 +960,11 @@ export function partsForLevel({
     }
     return isFieldInScope({ key: words.field, scope: level }) ? [condition] : [];
   });
-  const isWholeTrace = level === "conversation" && readsWholeTraceOnly(parts.variables);
+  if (level === "conversation" && readsWholeTraceOnly(parts.variables)) {
+    return { conditions, variables: [WHOLE_CONVERSATION] };
+  }
   const variables = parts.variables.filter(
-    (variable) => !isWholeTrace && detectVariableSource(variable, level) !== undefined,
+    (variable) => detectVariableSource(variable, level) !== undefined,
   );
   return {
     conditions,
