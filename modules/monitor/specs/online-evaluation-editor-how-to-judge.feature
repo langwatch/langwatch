@@ -979,6 +979,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the message calls the note "Why I disagree"
     And it asks Langy to make the change in the editor, where the member keeps or undoes it
     And it asks for the smallest change, so that the check still fails what it failed for other reasons
+    And it asks for a rule that names its result, so that a fast judge follows it too
 
   @integration
   Scenario: Pressing Disagree asks why, in view and ready to type

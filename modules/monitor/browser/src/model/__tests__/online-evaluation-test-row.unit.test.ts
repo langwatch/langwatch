@@ -204,6 +204,7 @@ describe("langyFeedbackQuestionOf", () => {
     expect(question).toContain("Why I disagree: It was polite.");
     expect(question).toContain("change the prompt in this editor ");
     expect(question).toContain("everything else it fails today still fails");
+    expect(question).toContain("as a rule that names its result");
   });
 
   /** @scenario "Langy is asked about what the judge runs on" */

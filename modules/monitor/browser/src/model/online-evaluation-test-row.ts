@@ -236,6 +236,7 @@ export function langyFeedbackQuestionOf({
       `Read those traces, then change ${judgedOn.change} in this editor so it judges them the way I expect.`,
       "Make the smallest change that does it: keep the rest of the check word for word,",
       "so everything else it fails today still fails.",
+      "Word the new part as a rule that names its result, like the rules already there.",
     ].join(" "),
   ].join("\n");
 }
