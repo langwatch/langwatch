@@ -926,4 +926,6 @@ export interface InstantEvalJudgeRouting {
   readonly legMs?: Readonly<Record<string, number>>;
   /** Backends a send gave up on at their time limit, by backend name: for logs, never the wire. */
   readonly timedOut?: readonly string[];
+  /** Questions each backend refused to judge, by backend name: for logs, never the wire. */
+  readonly refused?: Readonly<Record<string, number>>;
 }

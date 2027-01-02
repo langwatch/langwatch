@@ -1257,6 +1257,7 @@ const registry = {
     tips: [
       "usage.cost_usd in the answer is what the call was charged",
       "The status is 422 so clients do not retry it on their own; a retry is charged again",
+      "When the message says the model refused the text, use another model: the same one answers alike",
     ],
   },
 

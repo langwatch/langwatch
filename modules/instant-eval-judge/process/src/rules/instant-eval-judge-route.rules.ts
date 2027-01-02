@@ -384,15 +384,48 @@ export type InstantEvalJudgeLeg =
       limiterWaitMs: number;
       /** It answered some questions and ran out of time on the rest. */
       isTimedOut?: true;
+      /** The questions it refused to judge. */
+      refusedIds?: readonly string[];
     }>
   | Readonly<{
       outcome: "failed";
       reason: InstantEvalSkipReason;
       error?: unknown;
       isTimedOut?: true;
+      /** The questions it refused to judge, when it did not refuse them all. */
+      refusedIds?: readonly string[];
     }>;
 
 export type InstantEvalJudgeAnsweredLeg = Extract<InstantEvalJudgeLeg, { outcome: "answered" }>;
+
+/**
+ * The questions an answer leaves to the next fallback: with `isRestLeft` (an LLM's answer, or an
+ * escalation) every one it has no verdict on, otherwise only those it refused, and only where the
+ * question has no later step, which would ask it itself.
+ */
+export function instantEvalJudgePendingAfter({
+  pending,
+  asked,
+  leg,
+  isRestLeft,
+  hasLaterStep,
+}: {
+  pending: readonly InstantEvalQuestion[];
+  asked: readonly InstantEvalQuestion[];
+  leg: InstantEvalJudgeAnsweredLeg;
+  isRestLeft: boolean;
+  hasLaterStep: (question: InstantEvalQuestion) => boolean;
+}): readonly InstantEvalQuestion[] {
+  const isPassedOn = (question: InstantEvalQuestion) =>
+    leg.refusedIds?.includes(question.id) === true && !hasLaterStep(question);
+  return pending.filter((question) => {
+    if (leg.answers.has(question.id)) return false;
+    return isRestLeft || !asked.includes(question) || isPassedOn(question);
+  });
+}
+
+/** Per backend, the questions it refused: it is not sent them again. */
+export type InstantEvalJudgeRefusedBy = ReadonlyMap<string, ReadonlySet<string>>;
 
 /** How many models a run has asked in turn so far; two asked side by side count as one. */
 export type InstantEvalJudgeTriesState = number;
@@ -402,6 +435,8 @@ export type InstantEvalJudgeFirstLeg = Readonly<{
   primary: InstantEvalJudgeLeg;
   pairWith?: InstantEvalJudgeLeg;
   tried: InstantEvalJudgeTriesState;
+  /** Per backend, the questions it refused. */
+  refusedBy: InstantEvalJudgeRefusedBy;
 }>;
 
 /**
@@ -462,9 +497,11 @@ export function instantEvalJudgeLegsJoined({
   for (const [questionId, answer] of next.answers) {
     answers.set(questionId, { ...answer, backend: answer.backend ?? next.backend });
   }
+  const refusedIds = [...(first.refusedIds ?? []), ...(next.refusedIds ?? [])];
   return {
     ...first,
     answers,
+    ...(refusedIds.length > 0 ? { refusedIds } : {}),
     isTextTruncated: first.isTextTruncated || next.isTextTruncated,
     ...instantEvalTextFittingFieldOf([first.textFitting, next.textFitting]),
     limiterWaitMs: first.limiterWaitMs + next.limiterWaitMs,

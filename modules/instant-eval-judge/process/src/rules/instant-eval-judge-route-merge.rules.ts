@@ -17,6 +17,7 @@ import {
 
 import { instantEvalTextFittingFieldOf } from "./instant-eval-classifier-text.rules.ts";
 import type { InstantEvalJudgeRoutePlan } from "./instant-eval-judge-route.rules.ts";
+import { findInstantEvalFailureBeside } from "./instant-eval-model-refusal.rules.ts";
 
 /** The questions of one kind, in the order asked. */
 interface InstantEvalJudgeKindGroup {
@@ -116,14 +117,23 @@ export function instantEvalMergedJudgementOf({
   const verdicts = parts
     .flatMap((part) => part.judgement.verdicts)
     .toSorted((a, b) => (order.get(a.questionId) ?? 0) - (order.get(b.questionId) ?? 0));
+  const skips = parts.flatMap(({ judgement: { skippedReason: reason } }) =>
+    reason ? [{ reason }] : [],
+  );
   const skippedReason: InstantEvalSkipReason | undefined =
     verdicts.length === 0
-      ? (parts.find((part) => part.judgement.skippedReason)?.judgement.skippedReason ??
-        "classifier_failed")
+      ? (findInstantEvalFailureBeside(skips)?.reason ?? "classifier_failed")
       : undefined;
+  const answeredIds = new Set(verdicts.map((verdict) => verdict.questionId));
+  const refusedQuestionIds = new Set(
+    parts
+      .flatMap((part) => part.judgement.refusedQuestionIds ?? [])
+      .filter((id) => !answeredIds.has(id)),
+  );
   return {
     verdicts,
     ...(skippedReason ? { skippedReason } : {}),
+    ...(refusedQuestionIds.size > 0 ? { refusedQuestionIds: [...refusedQuestionIds] } : {}),
     ...(skippedReason && parts.some((part) => part.judgement.isTimedOut)
       ? { isTimedOut: true }
       : {}),
@@ -138,6 +148,18 @@ export function instantEvalMergedJudgementOf({
   };
 }
 
+function addCounts({
+  into,
+  from = {},
+}: {
+  into: Record<string, number>;
+  from?: Readonly<Record<string, number>> | undefined;
+}): void {
+  for (const [backend, count] of Object.entries(from)) {
+    into[backend] = (into[backend] ?? 0) + count;
+  }
+}
+
 function routingOf(parts: readonly InstantEvalJudgeKindPart[]): {
   routing?: InstantEvalJudgeRouting;
 } {
@@ -148,20 +170,18 @@ function routingOf(parts: readonly InstantEvalJudgeKindPart[]): {
   const flags: string[] = [];
   const legMs: Record<string, number> = {};
   const timedOut = new Set<string>();
+  const refused: Record<string, number> = {};
   let isLlmAnswered = false;
   for (const { kind, judgement } of parts) {
     if (judgement.skippedReason) flags.push(`${kind}:skipped:${judgement.skippedReason}`);
     const routing = judgement.routing;
     if (!routing) continue;
-    for (const [backend, count] of Object.entries(routing.answeredBy)) {
-      answeredBy[backend] = (answeredBy[backend] ?? 0) + count;
-    }
+    addCounts({ into: answeredBy, from: routing.answeredBy });
     escalated += routing.escalated;
     flags.push(...routing.flags.map((flag) => `${kind}:${flag}`));
-    for (const [backend, ms] of Object.entries(routing.legMs ?? {})) {
-      legMs[backend] = (legMs[backend] ?? 0) + ms;
-    }
+    addCounts({ into: legMs, from: routing.legMs });
     for (const backend of routing.timedOut ?? []) timedOut.add(backend);
+    addCounts({ into: refused, from: routing.refused });
     isLlmAnswered ||= routing.isLlmAnswered;
   }
   const { mode, slot, inputView } = first;
@@ -176,6 +196,7 @@ function routingOf(parts: readonly InstantEvalJudgeKindPart[]): {
       isLlmAnswered,
       ...(Object.keys(legMs).length > 0 ? { legMs } : {}),
       ...(timedOut.size > 0 ? { timedOut: [...timedOut] } : {}),
+      ...(Object.keys(refused).length > 0 ? { refused } : {}),
     },
   };
 }

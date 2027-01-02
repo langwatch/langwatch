@@ -131,14 +131,18 @@ export class InstantEvalJudgeDecisionLegService {
     const { inputTokens, outputTokens = 0, isUsageUnread } = judgement;
     const unread = isUsageUnread ? { isUsageUnread } : {};
     this.input.paid({ backend, inputTokens, outputTokens, ...unread });
-    if (judgement.skippedReason) return { outcome: "failed", reason: judgement.skippedReason };
+    const { skippedReason, refusedQuestionIds: refusedIds } = judgement;
+    const refused = refusedIds ? { refusedIds } : {};
+    if (skippedReason) return { outcome: "failed", reason: skippedReason, ...refused };
     const { table } = this.input;
     const answers = instantEvalDecisionAnswersOf({ questions, judgement, table });
     if (answers.size === 0) return { outcome: "failed", reason: "classifier_provider_unavailable" };
+    if (refusedIds) this.input.flag(`${backend}_partial:classifier_refused`);
     return {
       outcome: "answered",
       backend,
       answers,
+      ...refused,
       isTextTruncated: judgement.isTextTruncated,
       ...(judgement.textFitting ? { textFitting: judgement.textFitting } : {}),
       limiterWaitMs: judgement.limiterWaitMs ?? 0,

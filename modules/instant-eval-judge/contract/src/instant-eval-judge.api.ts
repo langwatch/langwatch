@@ -490,6 +490,8 @@ export const INSTANT_EVAL_SKIP_REASONS = [
   "classifier_key_invalid",
   // An own decision model's provider is down or answered unreadably; retry later (ADR-182).
   "classifier_provider_unavailable",
+  // The model answered that it will not judge this text; another model may (ADR-182).
+  "classifier_refused",
   // LangWatch's own spending limit on its hosted models is reached: an outage on LangWatch's side.
   "classifier_hosted_limit_reached",
   // A guardrail check ran out of its time before any backend answered (ADR-190 decision 18).
@@ -531,6 +533,8 @@ export interface InstantEvalJudgement {
   /** One per question asked, in the order asked. Empty when skipped. */
   readonly verdicts: readonly InstantEvalVerdict[];
   readonly skippedReason?: InstantEvalSkipReason;
+  /** Questions with no verdict because the last model asked refused the text. */
+  readonly refusedQuestionIds?: readonly string[];
   /** Set on a routed skip when a model asked for it ran out of its time. */
   readonly isTimedOut?: true;
   /** A send was given up on while it was open, so what it cost may still be charged later. */
@@ -643,8 +647,11 @@ export interface InstantEvalJudgeCompletionCall {
   readonly isEveryCallRouted?: boolean;
 }
 
-/** Why a charged completion has no answer: nothing writable, or written outside the schema. */
-export type InstantEvalCompletionIncompleteReason = "decision_unwritable" | "answer_not_in_schema";
+/** Why a charged completion has no answer: nothing writable, outside the schema, or refused. */
+export type InstantEvalCompletionIncompleteReason =
+  | "decision_unwritable"
+  | "answer_not_in_schema"
+  | "model_refused";
 
 /** Refusals that charge nothing: Instant cannot write it, no LLM is here, or none can take it. */
 export type InstantEvalCompletionRefusalCode =

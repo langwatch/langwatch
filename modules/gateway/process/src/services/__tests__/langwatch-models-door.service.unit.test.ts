@@ -133,6 +133,18 @@ function doorOver({
   return { judge, pii, call };
 }
 
+/** The judge asked a route's models, as it does for every call on Evals. */
+const ROUTED = {
+  answeredBy: {},
+  escalated: 0,
+  mode: "balanced",
+  slot: "short",
+  inputView: "full",
+  flags: [],
+  isLlmAnswered: false,
+  legMs: {},
+} as const;
+
 const systemOne = (model: string, questions: unknown[] = POLITE_AND_LANGUAGE) => ({
   model,
   text: "Thanks so much for your help, have a great day!",
@@ -299,6 +311,43 @@ describe("the LangWatch models door", () => {
         usage: { input_tokens: 900, output_tokens: 0, cost_usd: 0.0009 },
       });
     });
+  });
+
+  describe("when the model refused the text", () => {
+    /** @scenario "A System One call the model refused asks for another model" */
+    it.each([
+      ["was charged", 900, 0.0009, "usage shows what it was charged"],
+      ["charged nothing", 0, 0, "Nothing was charged"],
+    ])(
+      "answers 422 and asks for another model when it %s",
+      async (_n, inputTokens, priceUsd, paid) => {
+        const judge = judgeDouble(() => ({
+          outcome: "judged",
+          judgement: {
+            verdicts: [],
+            inputTokens,
+            isTextTruncated: false,
+            skippedReason: "classifier_refused",
+            routing: ROUTED,
+          },
+          priceUsd,
+        }));
+        const { call } = doorOver({ judge });
+
+        const answered = await call(
+          "systemone",
+          envelope({ payload: systemOne("langwatch/evals-preview") }),
+        );
+
+        expect(answered?.status).toBe(422);
+        expect(answered?.body).toMatchObject({ error: { code: "model_call_incomplete" } });
+        const said = JSON.stringify(answered?.body);
+        expect(said).toContain("the model refused it");
+        expect(said).toContain("try another model");
+        expect(said).toContain(paid);
+        expect(said).not.toMatch(/retry/i);
+      },
+    );
   });
 
   describe("when the judge is stopped at the door's deadline after paying for some legs", () => {

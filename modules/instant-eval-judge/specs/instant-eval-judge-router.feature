@@ -578,6 +578,77 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the judgement is skipped with the platform's skip reason, never a provider's text
 
   @unit
+  Scenario: A refusal goes on to the next model like any failed answer
+    Given a route whose first model refuses to judge a text
+    When the call is judged
+    Then the next model is asked the same questions, and its answer stands
+    And the model that refused is asked once, even where the table lets it retry
+    And the tokens the refusal used are billed, as the provider charges them
+
+  @unit
+  Scenario: Only the questions a model refused go on to the next one
+    Given a model that answers one question of a call and refuses the other
+    When the call is judged
+    Then the next model is asked the refused question alone
+    And this holds for a send that several kinds of question share too
+
+  @unit
+  Scenario: A refusal is counted by model, apart from an outage
+    Given a route where one model refuses a text and another is down
+    When the call is judged
+    Then the routing counts the refused questions under the model that refused them
+    And its flag names "classifier_refused", and the outage's names "classifier_provider_unavailable"
+    And the model that was down counts no refusal
+
+  @unit
+  Scenario: When every model refuses, the judgement says the text was refused
+    Given a route whose models all refuse the text
+    When the call is judged
+    Then it is skipped as "classifier_refused" and names each question without a verdict
+    But when the last model asked is down, it is skipped as "classifier_provider_unavailable"
+
+  @unit
+  Scenario: The reason a call gives does not depend on the order of its questions
+    Given a call without an answer, where one question was refused and another met an outage
+    When the call is judged
+    Then it is skipped as "classifier_provider_unavailable", whichever question came last
+    But when every question was refused, it is skipped as "classifier_refused"
+
+  @unit
+  Scenario: A model that refused a question is not asked it again
+    Given two steps of a route that share a fallback
+    When that fallback refused the question after the first step
+    Then it is not asked the question again after the second
+    But a shared fallback that was down is asked again
+
+  @unit
+  Scenario: A switched-off model leaves the refusal before it as the reason
+    Given a route whose first model refuses and whose fallback is switched off
+    When the call is judged
+    Then it is skipped as "classifier_refused" and names the question
+
+  @unit
+  Scenario: A refused question goes where its own kind's route sends it
+    Given two kinds of question that share the first send, and a later step for one of them
+    When the model refuses the question of the kind without a later step
+    Then that question goes to the model's fallback, whichever kind came first
+
+  @unit
+  Scenario: A pair's other answer settles a refused question
+    Given two models asked side by side, where one refuses a question
+    When the other model answers it
+    Then that answer stands and no fallback is asked
+    But when the other model gives no answer, the fallback is asked once
+    And a guardrail does not wait for the other model before it asks the fallback
+
+  @unit
+  Scenario: An LLM that refuses a text says so, and its tokens are billed
+    Given an LLM whose answer is a refusal, or one its provider's content filter stopped
+    When it is asked one question
+    Then the question is skipped as "classifier_refused" with the tokens the answer reports
+    And one log line counts it with the model and the reason, never the text
+
+  @unit
   Scenario: The LLM legs send one forced yes-or-no tool call and read it back
     Given an Anthropic Messages backend and an OpenAI Responses backend
     When each is asked one yes-or-no question
@@ -834,6 +905,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a guardrail on a route of three steps where no step answers
     When 12 seconds pass
     Then the check is skipped as timed out, never passed
+
+  @unit
+  Scenario: A guardrail goes on past a model that refuses the text
+    Given a guardrail on a route whose first model refuses the text
+    When the check runs
+    Then the next model is asked in the time that is left, and its answer stands
+    And when every model refuses, the check is skipped as "classifier_refused", never passed
 
   @unit
   Scenario: A model that runs out of its time says so, and a slow refusal does not

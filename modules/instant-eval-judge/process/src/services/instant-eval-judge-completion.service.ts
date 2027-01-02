@@ -127,7 +127,9 @@ export class InstantEvalJudgeCompletionService {
         const reason = judgement.skippedReason ?? "classifier_failed";
         return { outcome: "skipped", reason, ...late };
       }
-      return { outcome: "incomplete", reason: "decision_unwritable", ...spent, ...late };
+      const isRefused = judgement.skippedReason === "classifier_refused";
+      const reason = isRefused ? "model_refused" : "decision_unwritable";
+      return { outcome: "incomplete", reason, ...spent, ...late };
     }
     return { outcome: "completed", json: filled.content, route, ...spent };
   }
@@ -198,6 +200,9 @@ export class InstantEvalJudgeCompletionService {
         const { hold: refusing, spentNanoUsd: spent } = capped;
         return refusing.refusal({ spentNanoUsd: spent + BigInt(refusing.heldBesideNanoUsd) });
       }
+      if (answer.outcome === "refused" && priceUsd === 0) {
+        return { outcome: "skipped", reason: "classifier_refused", ...lateChargeOf(spend) };
+      }
       if (answer.outcome !== "answered" && priceUsd === 0) {
         const unwritten = refused(
           "llm_unavailable",
@@ -212,7 +217,9 @@ export class InstantEvalJudgeCompletionService {
           : undefined;
       if (checked?.outcome !== "valid") {
         const late = lateChargeOf(spend);
-        return { outcome: "incomplete", reason: "answer_not_in_schema", ...spent, ...late };
+        const isRefused = answer.outcome === "refused";
+        const reason = isRefused ? "model_refused" : "answer_not_in_schema";
+        return { outcome: "incomplete", reason, ...spent, ...late };
       }
       return { outcome: "completed", json: JSON.stringify(checked.json), route: "llm", ...spent };
     } finally {
@@ -235,13 +242,13 @@ export class InstantEvalJudgeCompletionService {
     hold: InstantEvalJudgeCallHoldService | undefined;
   }): Promise<
     | Readonly<{ outcome: "answered"; input: unknown; outputTokens: number }>
-    | Readonly<{ outcome: "unanswered" | "unsent"; outputTokens: number }>
+    | Readonly<{ outcome: "unanswered" | "unsent" | "refused"; outputTokens: number }>
   > {
     const name = toolNameOf(call.schema.name);
     const { projectId, spendModel, billedAs, virtualKeyId } = call;
     const payer = { organizationId, projectId, spendModel, billedAs, virtualKeyId };
     const onLateSpend = this.deps.judge.lateSpendOf({ ...payer, model: spendModel });
-    let isSent = false;
+    let outcome: "unanswered" | "unsent" | "refused" = "unsent";
     let outputTokens = 0;
     for (const backend of writers) {
       const sent = await this.send.send({
@@ -263,13 +270,15 @@ export class InstantEvalJudgeCompletionService {
         onLateSpend,
       });
       if (!sent.isSent) continue;
-      isSent = true;
+      const isRefused =
+        sent.answer?.outcome === "skipped" && sent.answer.reason === "classifier_refused";
+      outcome = isRefused ? "refused" : "unanswered";
       outputTokens += sent.answer?.outputTokens ?? 0;
       if (sent.answer?.outcome === "answered") {
         return { outcome: "answered", input: sent.answer.input, outputTokens };
       }
     }
-    return { outcome: isSent ? "unanswered" : "unsent", outputTokens };
+    return { outcome, outputTokens };
   }
 
   /** A stopped call's paid attempts, under a fresh request id; a failed write is logged. */

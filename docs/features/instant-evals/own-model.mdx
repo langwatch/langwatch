@@ -104,8 +104,9 @@ A run on your own model never falls back to LangWatch Instant (preview). Rows it
 | `classifier_not_configured`       | The provider answered 404: the account does not hold the model, or the Azure deployment does not exist      | Deploy the model, or set the deployment name on the Azure row               |
 | `classifier_rate_limited`         | The provider answered 429 on every retry                                                                    | Raise the rate limit or quota on your provider account                     |
 | `classifier_provider_unavailable` | The provider answered 5xx on every retry                                                                    | Try again later                                                             |
+| `classifier_refused`              | The model, or its provider's content filter, refused to judge the text                                      | Pick another model. The same model gives the same answer again              |
 
-Rate limits and outages are retried before the row is skipped. Refused keys and missing models are not.
+Rate limits and outages are retried before the row is skipped. Refused keys, refused texts and missing models are not.
 
 ## What changes on your own model
 

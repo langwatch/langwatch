@@ -286,6 +286,7 @@ export function completionDoorAnswerOf({
           cost_usd: answer.priceUsd,
         },
         mayStillBeCharged: answer.mayStillBeCharged,
+        isRefused: answer.reason === "model_refused",
       });
     case "refused":
       switch (answer.code) {

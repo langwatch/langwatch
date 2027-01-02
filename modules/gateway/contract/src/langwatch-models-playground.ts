@@ -121,6 +121,9 @@ export class LangwatchModelsPlaygroundNotEnabledError extends HandledError {
   }
 }
 
+/** `meta.reason` of a run whose model refused the text; the page then asks for another model. */
+export const PLAYGROUND_TEXT_REFUSED = "model_refused";
+
 /** A run the models door refused, carrying the door's own code and status (ADR-276 decision 5). */
 export class LangwatchModelsRunRefusedError extends HandledError {
   constructor({
@@ -138,7 +141,8 @@ export class LangwatchModelsRunRefusedError extends HandledError {
       httpStatus: status,
       fault: status >= 500 ? "provider" : "customer",
       ...(meta ? { meta } : {}),
-      ...remediationFor(code),
+      // The code's tips are for a model that stopped halfway; a refused text has its own copy.
+      ...(meta?.reason === PLAYGROUND_TEXT_REFUSED ? {} : remediationFor(code)),
     });
     this.name = "LangwatchModelsRunRefusedError";
   }

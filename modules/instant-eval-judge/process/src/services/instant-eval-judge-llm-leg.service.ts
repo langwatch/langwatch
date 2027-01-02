@@ -28,6 +28,7 @@ import {
 } from "../rules/instant-eval-judge-route.rules.ts";
 import { findInstantEvalLlmVerdicts } from "../rules/instant-eval-judge-sureness.rules.ts";
 import { instantEvalLlmSurenessOf } from "../rules/instant-eval-llm-sureness.rules.ts";
+import { instantEvalQuestionsReasonOf } from "../rules/instant-eval-model-refusal.rules.ts";
 import type { InstantEvalJudgeSendSpend } from "./instant-eval-judge-backend-send.service.ts";
 
 type InstantEvalJudgeLlmCall = Pick<
@@ -35,13 +36,15 @@ type InstantEvalJudgeLlmCall = Pick<
   "wire" | "model" | "timeoutMs" | "reasoningEffort" | "maxOutputTokens"
 >;
 
-/** The answers read, the last reason one is missing, and whether any ran out of time. */
+/** The answers read, the reason one is missing, and whether any ran out of time. */
 type InstantEvalJudgeLlmLegAnswers = Readonly<{
   answers: ReadonlyMap<string, InstantEvalJudgeRoutedAnswer>;
   reason: InstantEvalSkipReason;
   /** What cutting the text cost, when any question's send had it cut. */
   textFitting?: InstantEvalTextFitting;
   isTimedOut?: true;
+  /** The questions the model refused to judge. */
+  refusedIds?: readonly string[];
 }>;
 
 type InstantEvalJudgeLlmLegInput = Readonly<{
@@ -100,18 +103,20 @@ export class InstantEvalJudgeLlmLegService {
     const sent = await Promise.all(sends);
     const answers = new Map<string, InstantEvalJudgeRoutedAnswer>();
     const fittings: (InstantEvalTextFitting | undefined)[] = [];
-    let reason: InstantEvalSkipReason = "classifier_provider_unavailable";
+    const reasons: InstantEvalSkipReason[] = [];
+    const refusedIds: string[] = [];
     const isTimedOut = sent.some((answer) => answer.outcome === "skipped" && answer.isTimedOut);
     sent.forEach((answer, at) => {
       if (answer.outcome !== "answered") {
-        reason = answer.reason;
+        reasons.push(answer.reason);
+        if (answer.reason === "classifier_refused") refusedIds.push(questions[at]!.id);
         return;
       }
       fittings.push(answer.textFitting);
       const question = questions[at]!;
       const [verdict] = findInstantEvalLlmVerdicts({ question, value: answer });
       if (!verdict) {
-        reason = "classifier_failed";
+        reasons.push("classifier_failed");
         return;
       }
       const isCompared = comparedIds?.has(question.id) === true;
@@ -120,9 +125,10 @@ export class InstantEvalJudgeLlmLegService {
     });
     return {
       answers,
-      reason,
+      reason: instantEvalQuestionsReasonOf(reasons),
       ...instantEvalTextFittingFieldOf(fittings),
       ...(isTimedOut ? { isTimedOut } : {}),
+      ...(refusedIds.length > 0 ? { refusedIds } : {}),
     };
   }
 

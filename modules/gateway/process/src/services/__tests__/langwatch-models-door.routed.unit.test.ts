@@ -150,6 +150,29 @@ describe("the LangWatch models door with routed Instant", () => {
         fallback: false,
         legMs: { decisions: 640 },
         timedOut: [],
+        refused: {},
+      });
+    });
+
+    /** @scenario "A System One call the model refused asks for another model" */
+    it("logs which backend refused how many questions, and never names it in the answer", async () => {
+      const logged = vi.fn();
+      const { call } = doorOver({
+        answer: judgedVia({
+          answeredBy: { llm_fallback: 1 },
+          flags: ["decisions_failed:classifier_refused", "fallback:decisions->llm_fallback"],
+          refused: { decisions: 1 },
+        }),
+        logged,
+      });
+
+      const answered = await call("systemone", systemOne([YES_NO]));
+
+      expect(answered.status).toBe(200);
+      expect(JSON.stringify(answered.body)).not.toMatch(BACKEND_NAMES);
+      expect(logged.mock.calls[0]?.[0]).toMatchObject({
+        refused: { decisions: 1 },
+        flags: expect.arrayContaining(["decisions_failed:classifier_refused"]),
       });
     });
 

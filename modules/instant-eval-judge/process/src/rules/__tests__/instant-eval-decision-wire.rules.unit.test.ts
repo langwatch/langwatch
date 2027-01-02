@@ -231,7 +231,8 @@ describe("parseDecisionResponse", () => {
     ]);
   });
 
-  it("drops a refused question and keeps the rest", () => {
+  /** @scenario "A question the model refused leaves the other answers in place" */
+  it("marks a refused question and keeps the other answers", () => {
     const response = parseDecisionResponse({
       wire: "openai_decisions",
       body: {
@@ -242,7 +243,10 @@ describe("parseDecisionResponse", () => {
       },
     });
 
-    expect(Object.keys(response?.answers ?? {})).toEqual(["topic"]);
+    expect(response?.answers).toMatchObject({
+      polite: { type: "refusal" },
+      topic: { type: "choice", choice: "other" },
+    });
   });
 
   /** @scenario "Cloudflare's answer is read from inside its result envelope" */

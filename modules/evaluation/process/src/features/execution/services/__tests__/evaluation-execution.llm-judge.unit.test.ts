@@ -514,7 +514,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
           const result = await service.execute({ ...judgeRun, settings });
 
-          expect(result.error).toMatch(/^Anthropic: The evaluator's model provider /);
+          expect(result.error).toMatch(/^Anthropic: The evaluator's model/);
         }
       });
     });
@@ -591,7 +591,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         });
 
         expect(result.error).toBe(
-          "OpenAI: The evaluator's model provider refused the content with its content filter. Pick another model, or map a different field.",
+          "OpenAI: The evaluator's model, or its provider's content filter, refused the text. Pick another model, or map a different field.",
         );
       });
     });

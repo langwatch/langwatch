@@ -138,6 +138,7 @@ const usageSchema = z
 const usageEnvelopeSchema = z.object({ usage: usageSchema });
 
 const anthropicResponseSchema = z.object({
+  stop_reason: z.string().nullish(),
   content: z.array(
     z.object({ type: z.string(), name: z.string().optional(), input: z.unknown().optional() }),
   ),
@@ -148,7 +149,15 @@ const openAiResponseSchema = z.object({
   status: z.string().optional(),
   incomplete_details: z.object({ reason: z.string().optional() }).nullish(),
   output: z.array(
-    z.object({ type: z.string(), name: z.string().optional(), arguments: z.string().optional() }),
+    z.object({
+      type: z.string(),
+      name: z.string().optional(),
+      arguments: z.string().optional(),
+      content: z
+        .array(z.object({ type: z.string() }))
+        .optional()
+        .catch(undefined),
+    }),
   ),
   usage: usageSchema,
 });
@@ -156,6 +165,7 @@ const openAiResponseSchema = z.object({
 /**
  * The tool the model called with its arguments, or none, and the tokens billed either way. An
  * OpenAI answer the provider marked incomplete names why in `stoppedBy` (e.g. `max_output_tokens`).
+ * `isRefused`: the model or its provider's content filter declined the text.
  */
 export type InstantEvalLlmToolCallReading = Readonly<{
   inputTokens: number;
@@ -163,8 +173,26 @@ export type InstantEvalLlmToolCallReading = Readonly<{
 }> &
   (
     | Readonly<{ outcome: "called"; tool: string; input: unknown }>
-    | Readonly<{ outcome: "none"; stoppedBy?: string }>
+    | Readonly<{ outcome: "none"; stoppedBy?: string; isRefused?: true }>
   );
+
+function readAnthropicToolCall({
+  body,
+  tools,
+}: {
+  body: unknown;
+  tools: readonly string[];
+}): InstantEvalLlmToolCallReading {
+  const usage = usageOf(body);
+  const parsed = anthropicResponseSchema.safeParse(body);
+  if (!parsed.success) return { outcome: "none", ...usage };
+  const call = parsed.data.content.find(
+    (part) => part.type === "tool_use" && part.name !== undefined && tools.includes(part.name),
+  );
+  if (call?.name) return { outcome: "called", tool: call.name, input: call.input, ...usage };
+  const isRefused = parsed.data.stop_reason === "refusal";
+  return { outcome: "none", ...(isRefused ? { isRefused } : {}), ...usage };
+}
 
 /** The first call of an offered tool; a call of any other name is no answer. */
 export function readInstantEvalLlmToolCall({
@@ -176,32 +204,27 @@ export function readInstantEvalLlmToolCall({
   body: unknown;
   tools: readonly string[];
 }): InstantEvalLlmToolCallReading {
-  if (wire === "anthropic_messages") {
-    const usage = usageOf(body);
-    const parsed = anthropicResponseSchema.safeParse(body);
-    if (!parsed.success) return { outcome: "none", ...usage };
-    const call = parsed.data.content.find(
-      (part) => part.type === "tool_use" && part.name !== undefined && tools.includes(part.name),
-    );
-    if (!call?.name) return { outcome: "none", ...usage };
-    return { outcome: "called", tool: call.name, input: call.input, ...usage };
-  }
+  if (wire === "anthropic_messages") return readAnthropicToolCall({ body, tools });
   if (wire === "gemini_generate_content") {
-    const { calls, ...usage } = readInstantEvalGeminiAnswer(body);
+    const { calls, isRefused, ...usage } = readInstantEvalGeminiAnswer(body);
     const call = calls.find((one) => tools.includes(one.name));
-    if (!call) return { outcome: "none", ...usage };
+    if (!call) return { outcome: "none", ...(isRefused ? { isRefused } : {}), ...usage };
     return { outcome: "called", tool: call.name, input: call.args, ...usage };
   }
   const usage = usageOf(body);
   const parsed = openAiResponseSchema.safeParse(body);
   if (!parsed.success) return { outcome: "none", ...usage };
-  const { status, incomplete_details } = parsed.data;
+  const { status, incomplete_details, output } = parsed.data;
+  const isRefused =
+    incomplete_details?.reason === "content_filter" ||
+    output.some((item) => item.content?.some((part) => part.type === "refusal") === true);
   const none = {
     outcome: "none",
+    ...(isRefused ? { isRefused } : {}),
     ...(status === "incomplete" ? { stoppedBy: incomplete_details?.reason ?? "incomplete" } : {}),
     ...usage,
   } as const;
-  const call = parsed.data.output.find(
+  const call = output.find(
     (item) => item.type === "function_call" && item.name !== undefined && tools.includes(item.name),
   );
   if (!call?.name) return none;

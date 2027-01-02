@@ -287,6 +287,52 @@ describe("LangwatchModelsPlaygroundService.run", () => {
     });
   });
 
+  describe("given the model refused the text", () => {
+    /** @scenario "A run the model refused asks for another model and says what it was charged" */
+    it.each([
+      ["was charged", { usage: { input_tokens: 900, output_tokens: 0, cost_usd: 0.0009 } }, 0.0009],
+      ["had no charge", {}, undefined],
+    ])(
+      "says so on a run that %s, without the tips of a run cut short",
+      async (_n, usage, costUsd) => {
+        const door = {
+          ...refused(422, "model_call_incomplete"),
+          isTextRefused: true,
+        } as const;
+        const answer = vi.fn<Door["answer"]>(async () => ({
+          ...door,
+          body: { ...door.body, ...usage },
+        }));
+        const { playground } = playgroundOver({ door: createApiFixture<Door>({ answer }) });
+
+        const error: unknown = await playground.run(DECISION_RUN).catch((e: unknown) => e);
+
+        expect(error).toMatchObject({ code: "model_call_incomplete", httpStatus: 422 });
+        expect(error).toHaveProperty("meta", {
+          reason: "model_refused",
+          ...(costUsd === undefined ? {} : { costUsd }),
+        });
+        expect(error).toMatchObject({ tips: [] });
+      },
+    );
+
+    /** @scenario "A run the model refused asks for another model and says what it was charged" */
+    it("says so for a Decision answer that leaves its question open", async () => {
+      const answer = vi.fn<Door["answer"]>(async () => ({
+        status: 200,
+        headers: {},
+        body: { model: LANGWATCH_DECISION_MODEL_ID, verdicts: [], usage: { cost_usd: 0.00002 } },
+        isTextRefused: true,
+      }));
+      const { playground } = playgroundOver({ door: createApiFixture<Door>({ answer }) });
+
+      await expect(playground.run(DECISION_RUN)).rejects.toMatchObject({
+        code: "model_call_incomplete",
+        meta: { costUsd: 0.00002, reason: "model_refused" },
+      });
+    });
+  });
+
   describe("given the door answers a charged call the page cannot read", () => {
     it("throws model_call_incomplete naming the charged cost", async () => {
       const answer = vi.fn<Door["answer"]>(async () => ({

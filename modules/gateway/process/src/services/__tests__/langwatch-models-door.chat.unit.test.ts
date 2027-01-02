@@ -425,6 +425,41 @@ describe("the models door on chat completions", () => {
     });
   });
 
+  /** @scenario "A chat completion the model refused asks for another model" */
+  it("says the model refused the text, beside what it was charged", async () => {
+    const { call } = doorOver({
+      answer: {
+        outcome: "incomplete",
+        reason: "model_refused",
+        inputTokens: 900,
+        outputTokens: 40,
+        priceUsd: 0.001,
+      },
+    });
+
+    const answered = await call("chat", chatBody({ schema: REASONING_SCHEMA }));
+
+    expect(answered.status).toBe(422);
+    expect(errorCodeOf(answered.body)).toBe("model_call_incomplete");
+    expect(answered.body).toMatchObject({
+      error: { message: expect.stringContaining("the model refused it, so try another model") },
+      usage: { input_tokens: 900, output_tokens: 40, cost_usd: 0.001 },
+    });
+  });
+
+  /** @scenario "A chat completion the model refused asks for another model" */
+  it("asks for another model, never a retry, when the refusal had no charge", async () => {
+    const { call } = doorOver({ answer: { outcome: "skipped", reason: "classifier_refused" } });
+
+    const answered = await call("chat", chatBody({ schema: REASONING_SCHEMA }));
+
+    expect(answered.status).toBe(422);
+    expect(errorCodeOf(answered.body)).toBe("model_call_incomplete");
+    expect(JSON.stringify(answered.body)).toContain("Nothing was charged; try another model");
+    expect(JSON.stringify(answered.body)).not.toMatch(/retry/i);
+    expect(answered.body).not.toHaveProperty("usage");
+  });
+
   /** @scenario "The PII model is not answered on chat completions or Responses" */
   it.each([
     ["chat", chatBody({ model: "langwatch/pii-redaction-1" })],

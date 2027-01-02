@@ -12,6 +12,7 @@ import {
   type GatewayBlockedBudget,
   LangwatchModelsPlaygroundNotEnabledError,
   LangwatchModelsRunRefusedError,
+  PLAYGROUND_TEXT_REFUSED,
   type PlaygroundRunInput,
   type PlaygroundRunResult,
 } from "@langwatch/gateway-contract";
@@ -107,18 +108,19 @@ export class LangwatchModelsPlaygroundService {
     const latencyMs = Math.max(0, this.#now() - startedAt);
     if (answered.status !== 200) {
       const { code, message } = answered.body.error;
+      const { isTextRefused } = answered;
       if (code === PAID_ONLY_REFUSAL_CODE) throw new LangwatchModelsPlaygroundNotEnabledError();
       const usage = answered.body.usage;
       throw new LangwatchModelsRunRefusedError({
         code,
         status: answered.status,
         message,
-        ...(usage ? { meta: { costUsd: usage.cost_usd } } : {}),
+        ...runMetaOf({ costUsd: usage?.cost_usd, isTextRefused }),
       });
     }
     const read = playgroundAnswerOf({ input, body: answered.body, latencyMs });
     if (read.outcome === "answered") return read.result;
-    throw unreadableAnswer({ costUsd: read.costUsd });
+    throw unreadableAnswer({ costUsd: read.costUsd, isTextRefused: answered.isTextRefused });
   }
 
   /** The request limit before the budgets, as the gateway; a store outage never refuses a run. */
@@ -185,17 +187,24 @@ export class LangwatchModelsPlaygroundService {
   }
 }
 
+type RunMeta = Readonly<{ costUsd: number | undefined; isTextRefused: true | undefined }>;
+
+/** What the page tells of a run without an answer: its charge, and whether the model refused. */
+function runMetaOf({ costUsd, isTextRefused }: RunMeta): { meta?: Record<string, unknown> } {
+  const meta = {
+    ...(costUsd === undefined ? {} : { costUsd }),
+    ...(isTextRefused ? { reason: PLAYGROUND_TEXT_REFUSED } : {}),
+  };
+  return Object.keys(meta).length > 0 ? { meta } : {};
+}
+
 /** A charged 200 the page cannot read: the door's own incomplete code, naming what was charged. */
-function unreadableAnswer({
-  costUsd,
-}: {
-  costUsd: number | undefined;
-}): LangwatchModelsRunRefusedError {
+function unreadableAnswer(run: RunMeta): LangwatchModelsRunRefusedError {
   return new LangwatchModelsRunRefusedError({
     code: "model_call_incomplete",
     status: 422,
     message: "LangWatch models could not finish this run; its cost shows what it was charged",
-    ...(costUsd === undefined ? {} : { meta: { costUsd } }),
+    ...runMetaOf(run),
   });
 }
 

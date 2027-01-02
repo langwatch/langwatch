@@ -27,6 +27,14 @@ import type {
   InstantEvalJudgeGuardrailTriesService,
 } from "./instant-eval-judge-guardrail-tries.service.ts";
 
+/** For one model of a pair: what it refused and the other model answered, so it is settled. */
+export type InstantEvalJudgeBeside = Readonly<{
+  settledAfter: (input: {
+    questions: readonly InstantEvalQuestion[];
+    leg: Leg;
+  }) => Promise<ReadonlySet<string>>;
+}>;
+
 /** A backend asked these questions, then its fallbacks but those in `skip`. */
 export type InstantEvalJudgeQuestionsAsk = InstantEvalJudgeAsk &
   Readonly<{
@@ -35,6 +43,10 @@ export type InstantEvalJudgeQuestionsAsk = InstantEvalJudgeAsk &
     compared?: InstantEvalJudgeCompared;
     /** A later step's: the backends that already answered a question, not asked it again. */
     answeredBy?: InstantEvalJudgeAnsweredBy;
+    /** A first send's: the questions a later step of their plan asks; `next` decides if absent. */
+    laterStepIds?: ReadonlySet<string> | undefined;
+    /** A pair's. */
+    beside?: InstantEvalJudgeBeside;
     /** A later step's: the full trace, which a decision model judges in place of the view. */
     text?: string;
   }>;

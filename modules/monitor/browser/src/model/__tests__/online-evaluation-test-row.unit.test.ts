@@ -20,6 +20,13 @@ describe("skipWordsOf", () => {
   });
 
   /** @scenario "A skip reason reads in plain words" */
+  it("asks for another model where the model refused the text, never for a retry", () => {
+    expect(skipWordsOf("Skipped: classifier_refused")).toBe(
+      "The model gave no answer for this text. Try another model.",
+    );
+  });
+
+  /** @scenario "A skip reason reads in plain words" */
   it("reads details naming no known reason as they are, and none as a fallback", () => {
     expect(skipWordsOf("The trace was deleted.")).toBe("The trace was deleted.");
     expect(skipWordsOf("some_unknown_reason")).toBe("some_unknown_reason");

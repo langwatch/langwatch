@@ -149,6 +149,22 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     And the refusal's usage carries the cost that was charged
 
   @unit
+  Scenario: A System One call the model refused asks for another model
+    Given a call on Evals, or a routed call on Instant, whose last model refused the text
+    When the client POSTs /v1/systemone
+    Then the response is 422 with code "model_call_incomplete"
+    And its message says the model refused the text and to try another model, never to retry
+    And it names the cost that was charged, or says nothing was
+    And the door's log line counts the refused questions by backend
+
+  @unit
+  Scenario: A plain Instant call answers 200 and leaves a refused question out
+    Given a call on Instant that one model answers, and that model refused some or all questions
+    When the client POSTs /v1/systemone
+    Then the response is 200 with the verdicts of the other questions and the usage
+    And a refused question has no verdict in it
+
+  @unit
   Scenario: A System One call stopped at the door's time limit names what it was charged
     Given the judge router paid for some of its calls before the door's time limit
     When the client POSTs /v1/systemone

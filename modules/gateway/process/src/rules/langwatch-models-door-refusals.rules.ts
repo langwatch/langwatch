@@ -5,6 +5,7 @@
  */
 import { type AppErrorCode, type GoErrorCode, HandledError } from "@langwatch/handled-error";
 import {
+  type InstantEvalJudgement,
   type InstantEvalJudgeRefusalCode,
   InstantEvalJudgeStoppedError,
   type InstantEvalSkipReason,
@@ -14,18 +15,23 @@ import {
 const LANGWATCH_MODELS_REFUSAL_STATUSES = [400, 402, 403, 404, 409, 413, 422, 429, 503] as const;
 export type RefusalStatus = (typeof LANGWATCH_MODELS_REFUSAL_STATUSES)[number];
 
+/** For the Models Playground alone: the model refused the text. Never on the wire. */
+type TextRefused = Readonly<{ isTextRefused?: true }>;
+
 /** One door answer: the status, the JSON body and the headers the gateway relays. */
-export type LangwatchModelsDoorAnswer =
-  | Readonly<{
-      status: 200;
-      headers: Readonly<Record<string, string>>;
-      body: Readonly<Record<string, unknown>>;
-    }>
-  | Readonly<{
-      status: RefusalStatus;
-      headers?: Readonly<Record<string, string>>;
-      body: { error: { type: string; code: string; message: string }; usage?: SystemOneUsage };
-    }>;
+export type LangwatchModelsDoorAnswer = TextRefused &
+  (
+    | Readonly<{
+        status: 200;
+        headers: Readonly<Record<string, string>>;
+        body: Readonly<Record<string, unknown>>;
+      }>
+    | Readonly<{
+        status: RefusalStatus;
+        headers?: Readonly<Record<string, string>>;
+        body: { error: { type: string; code: string; message: string }; usage?: SystemOneUsage };
+      }>
+  );
 
 export type SystemOneUsage = Readonly<{
   input_tokens: number;
@@ -38,7 +44,8 @@ export type PublicRefusal = Readonly<{
   status: RefusalStatus;
   code: AppErrorCode | GoErrorCode;
   message: string;
-}>;
+}> &
+  TextRefused;
 
 export const NOT_ANSWERED: PublicRefusal = {
   status: 503,
@@ -108,6 +115,15 @@ export const BALANCE_UNREAD: PublicRefusal = {
     "LangWatch models could not read this organization's credit balance; nothing was charged, retry soon",
 };
 
+/** A model read the text and declined it: the same call gives the same, so 422 and no "retry". */
+const MODEL_REFUSED: PublicRefusal = {
+  status: 422,
+  code: "model_call_incomplete",
+  message:
+    "LangWatch models gave no answer for this text: the model refused it. Nothing was charged; try another model",
+  isTextRefused: true,
+};
+
 /**
  * A skip that charged nothing so far: a call that may still be charged says that first, a busy or
  * oversized one says so, anything else may be retried.
@@ -126,6 +142,7 @@ export function unchargedSkipRefusal({
   if (reason === "classifier_input_too_large") {
     return { status: 413, code: "payload_too_large", message: "the text is too long" };
   }
+  if (reason === "classifier_refused") return MODEL_REFUSED;
   return NOT_ANSWERED;
 }
 
@@ -133,19 +150,60 @@ export function unchargedSkipRefusal({
 export function incompleteAnswer({
   usage,
   mayStillBeCharged,
+  isRefused = false,
 }: {
   usage: SystemOneUsage;
   mayStillBeCharged?: boolean | undefined;
+  /** The model answered that it will not judge this text. */
+  isRefused?: boolean;
 }): LangwatchModelsDoorAnswer {
   const code = "model_call_incomplete";
+  const why = isRefused
+    ? "LangWatch models gave no answer for this text: the model refused it, so try another model"
+    : "LangWatch models could not finish this call";
   const message = mayStillBeCharged
-    ? "LangWatch models could not finish this call; usage shows what it was charged so far, and a model that did not answer in time may still be charged"
-    : "LangWatch models could not finish this call; usage shows what it was charged";
-  return { status: 422, body: { error: { type: code, code, message }, usage } };
+    ? `${why}; usage shows what it was charged so far, and a model that did not answer in time may still be charged`
+    : `${why}; usage shows what it was charged`;
+  const body = { error: { type: code, code, message }, usage };
+  return { status: 422, body, ...(isRefused ? { isTextRefused: true } : {}) };
 }
 
-export function publicRefusal({ status, code, message }: PublicRefusal): LangwatchModelsDoorAnswer {
-  return refusal(status, code, message);
+/**
+ * Every question of one plain Instant call refused. That call answers 200 and leaves the questions
+ * without an answer, as it does for some of them; a routed call, which had more to ask, is a 422.
+ */
+export function isPlainCallRefused(
+  judgement: Pick<InstantEvalJudgement, "skippedReason" | "routing">,
+): boolean {
+  return judgement.skippedReason === "classifier_refused" && judgement.routing === undefined;
+}
+
+/** A judgement without a verdict: what it was charged is named, or that nothing was. */
+export function skippedAnswerOf({
+  reason,
+  mayStillBeCharged,
+  usage,
+}: {
+  reason: InstantEvalSkipReason;
+  mayStillBeCharged?: boolean | undefined;
+  usage: SystemOneUsage;
+}): LangwatchModelsDoorAnswer {
+  if (usage.cost_usd <= 0)
+    return publicRefusal(unchargedSkipRefusal({ reason, mayStillBeCharged }));
+  return incompleteAnswer({
+    usage,
+    mayStillBeCharged,
+    isRefused: reason === "classifier_refused",
+  });
+}
+
+export function publicRefusal({
+  status,
+  code,
+  message,
+  isTextRefused,
+}: PublicRefusal): LangwatchModelsDoorAnswer {
+  return { ...refusal(status, code, message), ...(isTextRefused ? { isTextRefused } : {}) };
 }
 
 export function refusal(

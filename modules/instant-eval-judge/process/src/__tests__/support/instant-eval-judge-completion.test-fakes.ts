@@ -141,6 +141,7 @@ export const written = (input: unknown): InstantEvalLlmToolCallAnswer => ({
 export function completionHarness({
   probability = 0.995,
   decisionFails = false,
+  decisionRefuses = false,
   llmVerdict = true,
   toolCall = () => written({ verdict: "fail", reasoning: "The policy says 30 days." }),
   table = completionRouteTable(),
@@ -154,6 +155,8 @@ export function completionHarness({
   isSearchRoutable?: boolean;
   /** Every decision backend answers nothing and bills nothing. */
   decisionFails?: boolean;
+  /** Every decision backend refuses the text, and bills it. */
+  decisionRefuses?: boolean;
   /** The decision backend's answer: a probability, or a choice by its label. */
   decision?: Readonly<{ probability: number }> | Readonly<{ label: string }>;
   /** A real channel (over a stand-in socket) in place of the scripted one. */
@@ -183,6 +186,10 @@ export function completionHarness({
   };
   const decide = async ({ questions }: { questions: readonly { id: string }[] }) => {
     if (decisionFails) return { verdicts: [], inputTokens: 0, isTextTruncated: false };
+    if (decisionRefuses) {
+      const skippedReason = "classifier_refused" as const;
+      return { verdicts: [], skippedReason, inputTokens: 600, isTextTruncated: false };
+    }
     return decideWith({ questions });
   };
   const decideWith = ({ questions }: { questions: readonly { id: string }[] }) => ({

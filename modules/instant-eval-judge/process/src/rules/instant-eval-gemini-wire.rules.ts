@@ -73,10 +73,20 @@ export function instantEvalGeminiBodyOf({
   };
 }
 
+/** The ends Gemini gives an answer its own filters blocked. */
+const BLOCKED_FINISHES: ReadonlySet<string> = new Set([
+  "SAFETY",
+  "PROHIBITED_CONTENT",
+  "BLOCKLIST",
+  "SPII",
+]);
+
 const responseSchema = z.object({
+  promptFeedback: z.object({ blockReason: z.string().optional() }).optional().catch(undefined),
   candidates: z
     .array(
       z.object({
+        finishReason: z.string().optional().catch(undefined),
         content: z
           .object({
             parts: z
@@ -110,6 +120,8 @@ const usageEnvelopeSchema = z.object({
 type GeminiReading = Readonly<{
   /** The first candidate's function calls, in order; none when the body is unreadable. */
   calls: readonly Readonly<{ name: string; args: unknown }>[];
+  /** Its filters blocked the text or the answer. */
+  isRefused?: true;
   inputTokens: number;
   /** Thinking tokens are billed as output, so they count here. */
   outputTokens: number;
@@ -123,8 +135,13 @@ export function readInstantEvalGeminiAnswer(body: unknown): GeminiReading {
   };
   const parsed = responseSchema.safeParse(body);
   if (!parsed.success) return { calls: [], ...tokens };
-  const parts = parsed.data.candidates?.[0]?.content?.parts ?? [];
+  const { promptFeedback, candidates } = parsed.data;
+  const [first] = candidates ?? [];
+  const parts = first?.content?.parts ?? [];
+  const isRefused =
+    promptFeedback?.blockReason !== undefined || BLOCKED_FINISHES.has(first?.finishReason ?? "");
   return {
+    ...(isRefused ? { isRefused } : {}),
     calls: parts.flatMap(({ functionCall }) =>
       functionCall ? [{ name: functionCall.name, args: functionCall.args ?? {} }] : [],
     ),

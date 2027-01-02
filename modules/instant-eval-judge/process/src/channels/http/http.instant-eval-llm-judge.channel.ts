@@ -36,6 +36,10 @@ import {
   readInstantEvalLlmToolCall,
   readInstantEvalLlmUsage,
 } from "../../rules/instant-eval-llm-tool-call-wire.rules.ts";
+import {
+  INSTANT_EVAL_REFUSAL_LOG,
+  isContentFilterRefusal,
+} from "../../rules/instant-eval-model-refusal.rules.ts";
 import { instantEvalRetryAfterMsOf } from "../../rules/instant-eval-retry-after.rules.ts";
 import { untilAborted } from "../instant-eval-late-answer.channel.ts";
 import type {
@@ -85,6 +89,7 @@ type LlmReply =
       outcome: "refused";
       status: number;
       isBudgetExceeded: boolean;
+      isContentFiltered: boolean;
       retryAfterMs: number;
     }>;
 
@@ -207,6 +212,9 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     if (sent.outcome === "skipped") return sent;
     const reading = readInstantEvalLlmJudgeAnswer({ wire, body: sent.body, question });
     const { inputTokens, outputTokens } = this.usageOf({ wire, sent: body, answer: sent.body });
+    if (reading.outcome === "none" && reading.isRefused) {
+      return { ...this.refusedText({ wire, model }), inputTokens, outputTokens };
+    }
     if (reading.outcome === "none") {
       this.logger.warn(
         { wire, kind: question.kind, stoppedBy: reading.stoppedBy, reasoningEffort },
@@ -254,6 +262,9 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     const offered = forcedTool ? [forcedTool] : tools.map((tool) => tool.name);
     const reading = readInstantEvalLlmToolCall({ wire, body: sent.body, tools: offered });
     const { inputTokens, outputTokens } = this.usageOf({ wire, sent: body, answer: sent.body });
+    if (reading.outcome === "none" && reading.isRefused) {
+      return { ...this.refusedText({ wire, model }), inputTokens, outputTokens };
+    }
     if (reading.outcome === "none") {
       this.logger.warn(
         { wire, stoppedBy: reading.stoppedBy },
@@ -350,7 +361,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       };
     }
     if (reply.outcome === "refused") {
-      return this.refused({ wire, ...reply });
+      return this.refused({ wire, model, ...reply });
     }
     // A body cut off mid-read carries no usage either.
     if (reply.outcome === "cut") {
@@ -394,31 +405,47 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     });
     const { status } = response;
     if (status !== 200) {
+      const errorBody = status === 400 || status === 402 ? await readJson(response) : undefined;
       const isBudgetExceeded =
-        Boolean(this.gatewayBaseUrl) &&
-        status === 402 &&
-        isGatewayBudgetRefusal(await readJson(response));
+        Boolean(this.gatewayBaseUrl) && status === 402 && isGatewayBudgetRefusal(errorBody);
+      const isContentFiltered = isContentFilterRefusal({ status, body: errorBody });
       await response.body?.cancel().catch(() => undefined);
       const retryAfterMs = instantEvalRetryAfterMsOf({
         header: response.headers.get("retry-after"),
       });
-      return { outcome: "refused", status, isBudgetExceeded, retryAfterMs };
+      return { outcome: "refused", status, isBudgetExceeded, isContentFiltered, retryAfterMs };
     }
     const parsed = await readJson(response);
     return parsed === undefined ? { outcome: "cut" } : { outcome: "sent", body: parsed };
   }
 
+  /** The model, or its provider's content filter, declined the text: counted apart from outages. */
+  private refusedText(call: {
+    wire: InstantEvalLlmJudgeWire;
+    model: string;
+    status?: number;
+  }): SkippedAnswer {
+    const reason = "classifier_refused";
+    this.logger.warn({ reason, ...call, refused: 1, asked: 1 }, INSTANT_EVAL_REFUSAL_LOG);
+    return skipped(reason);
+  }
+
   private refused({
     wire,
+    model,
     status,
     isBudgetExceeded,
+    isContentFiltered,
     retryAfterMs,
   }: {
     wire: InstantEvalLlmJudgeWire;
+    model: string;
     status: number;
     isBudgetExceeded: boolean;
+    isContentFiltered: boolean;
     retryAfterMs: number;
   }): SkippedAnswer {
+    if (isContentFiltered) return this.refusedText({ wire, model, status });
     const isGateway = Boolean(this.gatewayBaseUrl);
     const { kind, reason } = decisionFailureOf({
       status,

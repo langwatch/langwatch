@@ -380,9 +380,10 @@ function record({
   usage.outputTokens += judgement.outputTokens ?? 0;
   usage.limiterWaitMs += judgement.limiterWaitMs ?? 0;
   recordRoutedCost({ judgement, usage });
-  if (judgement.skippedReason) {
-    usage.skipped[judgement.skippedReason] = (usage.skipped[judgement.skippedReason] ?? 0) + 1;
-  }
+  // A row refused only some of its questions says why those cells are null too.
+  const refused = judgement.refusedQuestionIds?.length ? "classifier_refused" : undefined;
+  const reason = judgement.skippedReason ?? refused;
+  if (reason) usage.skipped[reason] = (usage.skipped[reason] ?? 0) + 1;
 
   const byQuestion = new Map(judgement.verdicts.map((verdict) => [verdict.questionId, verdict]));
   const row = cells.get(unit.rowIndex) ?? new Map<string, InstantEvalVerdict | null>();

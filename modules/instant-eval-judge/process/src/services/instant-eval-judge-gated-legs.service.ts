@@ -20,6 +20,7 @@ import type {
   InstantEvalJudgeLeg as Leg,
   InstantEvalJudgeRoutePlan,
 } from "../rules/instant-eval-judge-route.rules.ts";
+import { findInstantEvalFailureBeside } from "../rules/instant-eval-model-refusal.rules.ts";
 import type { InstantEvalJudgeAsk } from "./instant-eval-judge-guardrail-tries.service.ts";
 
 type InstantEvalJudgeGatedLegsInput = Readonly<{
@@ -46,7 +47,15 @@ type InstantEvalJudgeGatedLegsInput = Readonly<{
 }>;
 
 /** Every leg asked, the questions the escalation answered, and the limiter wait to report. */
-type InstantEvalJudgeGatedLegs = Readonly<{ asked: Leg[]; escalated: number; waitMs: number }>;
+type InstantEvalJudgeGatedLegs = Readonly<{
+  asked: Leg[];
+  /** Why the questions got no answer, when no leg answered. */
+  failed?: FailedLeg | undefined;
+  escalated: number;
+  waitMs: number;
+}>;
+
+type FailedLeg = Extract<Leg, { outcome: "failed" }>;
 
 export class InstantEvalJudgeGatedLegsService {
   private constructor(private readonly input: InstantEvalJudgeGatedLegsInput) {}
@@ -82,7 +91,12 @@ export class InstantEvalJudgeGatedLegsService {
     );
     // The branches waited side by side, so the longer one; a branch's own two asks are in a row.
     const waitMs = gateWaitMs + Math.max(waitOf(easyLegs), waitOf(hardLegs));
-    return { asked, escalated: answersIn(easyLegs.other), waitMs };
+    const failed = findInstantEvalFailureBeside(
+      [hardLegs, easyLegs]
+        .map(({ own, other }) => other ?? own)
+        .filter((leg): leg is FailedLeg => leg?.outcome === "failed"),
+    );
+    return { asked, failed, escalated: answersIn(easyLegs.other), waitMs };
   }
 
   /**

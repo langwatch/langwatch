@@ -32,15 +32,15 @@
 6. **Details is a fixed line with the confidence.** For example "Instant Evals: true, 82% confident" or "Instant Evals: refund, 64% confident". No second model call. Rejected: asking a model for a reason, which adds a call, cost and a second billing path.
 7. **A skip maps to today's statuses.**
 
-   | Classifier outcome                                                          | Result status                                                   |
-   | --------------------------------------------------------------------------- | --------------------------------------------------------------- |
-   | No content to judge                                                         | `skipped`                                                       |
-   | `classifier_input_too_large`                                                | `skipped`, with the reason in details                           |
-   | `classifier_not_configured`, `classifier_rate_limited`, `classifier_failed` | `error`, so alerts fire                                         |
-   | Free budget spent (decision 12)                                             | `error`, carrying the code `instant_eval_free_budget_exhausted` |
-   | Project the judge leaf does not know yet (decision 15)                      | `error`, carrying the code `instant_eval_project_unknown`       |
-   | Install is not LangWatch cloud (decision 14)                                | `error`, as `classifier_not_configured`                         |
-   | Guardrail on the stream chunk direction (decision 16)                       | `skipped`, with the reason in details                           |
+   | Classifier outcome                                                                                | Result status                                                   |
+   | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+   | No content to judge                                                                               | `skipped`                                                       |
+   | `classifier_input_too_large`                                                                      | `skipped`, with the reason in details                           |
+   | `classifier_not_configured`, `classifier_rate_limited`, `classifier_failed`, `classifier_refused` | `error`, so alerts fire                                         |
+   | Free budget spent (decision 12)                                                                   | `error`, carrying the code `instant_eval_free_budget_exhausted` |
+   | Project the judge leaf does not know yet (decision 15)                                            | `error`, carrying the code `instant_eval_project_unknown`       |
+   | Install is not LangWatch cloud (decision 14)                                                      | `error`, as `classifier_not_configured`                         |
+   | Guardrail on the stream chunk direction (decision 16)                                             | `skipped`, with the reason in details                           |
 
    An `error` reaches each caller the way any judge error does today, such as a missing provider key. A guardrail follows its own fail-open or fail-closed setting, so a fail-closed guardrail blocks once a free organization is past $1. This was the user's call. A monitor records the error, so its alerts fire.
    - The Instant Evals branch catches the refusal and returns the `error` result itself. A thrown refusal would reach the outcome handler as a customer fault and become `skipped`, which a guardrail allows.

@@ -7535,7 +7535,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `provider_credential_rejected` | 401 | The provider received the credential and refused it. | Check the key or service account is not revoked, expired, or short of permission for the model. |
 | `bad_request` | 400 | The request body or a required part failed validation. | Read `message` for the field, and send the request again. |
 | `payload_too_large` | 413 | The body is over the server's maximum request size. It is rejected at the edge, before auth and before any provider call. With a LangWatch API key the gateway answers it after auth: a body over 2 MiB, a System One call whose questions leave no room for any text or whose text is too large even after being cut (a long text is usually cut to fit and answered), or a PII text over 8,000 characters (UTF-16 code units). | Send a smaller body, or split the text across calls. |
-| `model_call_incomplete` | 422 | A LangWatch model was paid for and gave no answer. `usage` beside `error` shows what the call was charged; `message` says when a model that did not answer in time may still be charged on top. | Send the call again if you still need the answer; the retry is charged on its own. |
+| `model_call_incomplete` | 422 | A LangWatch model was paid for and gave no answer, or the model refused the text. On `langwatch/instant-preview`, a call that was checked once answers `200` instead, without an answer for a refused question. `usage` beside `error` shows what the call was charged, and is absent when there was no charge; `message` says when a model that did not answer in time may still be charged on top. | Send the call again if you still need the answer; the retry is charged on its own. When `message` says the model refused the text, try another model instead. |
 | `not_found` | 404 | The resource the request named does not exist. | Check the path. |
 | `provider_error` | 502 | An upstream provider failed and no credential in the chain answered. | Retry with backoff, then check the provider's status page. |
 | `provider_timeout` | 504 | The provider accepted the request and did not answer in time. | Retry with backoff. |
@@ -9471,7 +9471,7 @@ A refusal before the model runs is not charged: a bad body, a model the key cann
 
 | Response                                                   | Charged                                                                                  |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge, and the message says when more may follow. |
+| `422 model_call_incomplete`                                | Yes, unless the message says there was no charge. The model was paid for and gave no answer. `usage` beside `error` shows the charge, and the message says when more may follow. |
 | `503 hosted_service_unavailable`, "did not answer in time" | Possibly. It may already have been charged, or a model may finish and be charged a few minutes later, so an empty Usage right after the call does not rule a charge out. A retry is charged on its own. |
 | `503 hosted_service_unavailable`, any other message        | No. Retry the call.                                                                      |
 | `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, the questions leave no room for any text, or the text is too large for the model even after being cut.                                   |
@@ -9504,7 +9504,7 @@ A charged refusal:
 | `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                                                                 |
 | `budget_exceeded`            | 402  | A blocking gateway budget on the key or its project is spent, or the organization used its free LangWatch models allowance.                                                                  |
 | `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                           |
-| `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                                                                     |
+| `model_call_incomplete`      | 422  | The model was paid for and gave no answer, or it refused the text on Evals or on a call checked more than once: then try another model. `usage` shows the charge, if any.                                                              |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                                                                   |
 | `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may still be charged.                                                                         |
 
@@ -27673,7 +27673,7 @@ A text longer than the judge takes is cut before it is sent, keeping the start. 
 
 Judged columns are `Nullable`. A null means the row was not judged, and the response says why:
 
-- `INSTANT_EVAL_SKIPPED` means the row had text but was not judged, before or during classification. The reason rides in `meta`: rate limited, too large even after being cut, no judge configured on this deployment, or the judge was asked and did not answer (`classifier_failed`).
+- `INSTANT_EVAL_SKIPPED` means the row had text but was not judged, before or during classification. The reason rides in `meta`: rate limited, too large even after being cut, no judge configured on this deployment, the model refused the text (`classifier_refused`), or the judge was asked and did not answer (`classifier_failed`).
 - `APP_FUNCTION_UNRESOLVED_KEYS` means the extraction produced no text at all, so the row was never sent to the judge.
 
 `GET /api/v1/query/schema` lists every eval function with `kind` set to `eval` and `available` saying whether a run with this key's whole reach may call one. A key that reads several projects always sees `false`, although a run that names one project in an organization where Instant Evals is switched on can still call them. A call made while it may not is refused with `APP_FUNCTION_GATED`.
@@ -47488,8 +47488,9 @@ A run on your own model never falls back to LangWatch Instant (preview). Rows it
 | `classifier_not_configured`       | The provider answered 404: the account does not hold the model, or the Azure deployment does not exist      | Deploy the model, or set the deployment name on the Azure row               |
 | `classifier_rate_limited`         | The provider answered 429 on every retry                                                                    | Raise the rate limit or quota on your provider account                     |
 | `classifier_provider_unavailable` | The provider answered 5xx on every retry                                                                    | Try again later                                                             |
+| `classifier_refused`              | The model, or its provider's content filter, refused to judge the text                                      | Pick another model. The same model gives the same answer again              |
 
-Rate limits and outages are retried before the row is skipped. Refused keys and missing models are not.
+Rate limits and outages are retried before the row is skipped. Refused keys, refused texts and missing models are not.
 
 ## What changes on your own model
 

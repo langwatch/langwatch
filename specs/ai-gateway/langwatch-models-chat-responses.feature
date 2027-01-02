@@ -136,6 +136,14 @@ Feature: LangWatch models answer an OpenAI client in its own JSON schema
     Then the call is answered as incomplete with the usage it was charged
 
   @unit
+  Scenario: A chat completion the model refused asks for another model
+    Given the model refused the text and was charged for it
+    When the client calls chat completions on "langwatch/evals-preview"
+    Then the call is answered as incomplete with the usage it was charged
+    And the message says the model refused the text and to try another model
+    But a refusal that charged nothing says so, still with 422 and no retry
+
+  @unit
   Scenario: A chat completion LangWatch models could not answer charges nothing and says so as System One does
     Given the judge gave no answer and charged nothing
     When the client calls chat completions on "langwatch/evals-preview"

@@ -68,6 +68,8 @@ export function doorCallLogOf({
     answeredBy: routing?.answeredBy ?? {},
     legMs: routing?.legMs ?? {},
     timedOut: routing?.timedOut ?? [],
+    // Questions each backend refused, so a refusal is counted apart from an outage.
+    refused: routing?.refused ?? {},
     flags: routing?.flags ?? [],
     limiterWaitMs: judged?.limiterWaitMs ?? 0,
   };

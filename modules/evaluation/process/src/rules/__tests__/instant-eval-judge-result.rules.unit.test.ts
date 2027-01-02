@@ -6,7 +6,10 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
 
-import type { InstantEvalJudge } from "../instant-eval-judge-question.rules.ts";
+import {
+  INSTANT_EVAL_JUDGE_QUESTION_ID,
+  type InstantEvalJudge,
+} from "../instant-eval-judge-question.rules.ts";
 import {
   instantEvalJudgeResult,
   instantEvalRecalledResultOf,
@@ -241,6 +244,7 @@ describe("instantEvalJudgeResult", () => {
       { reason: "classifier_not_configured", status: "error" },
       { reason: "classifier_rate_limited", status: "error" },
       { reason: "classifier_failed", status: "error" },
+      { reason: "classifier_refused", status: "error" },
     ] as const)("maps $reason to $status", ({ reason, status }) => {
       const result = instantEvalJudgeResult({
         judge: booleanJudge,
@@ -265,6 +269,29 @@ describe("instantEvalJudgeResult", () => {
       });
       expect(result.details).not.toContain("rate limited");
       expect(deriveEvaluatorResultCause(result)).toBe("evaluator_internal_error");
+    });
+
+    /** @scenario "A refused text asks for another model, never a retry" */
+    it.each([
+      ["the call was skipped", instantEvalSkipped("classifier_refused")],
+      [
+        "only its own question was refused",
+        { ...answered({}), verdicts: [], refusedQuestionIds: [INSTANT_EVAL_JUDGE_QUESTION_ID] },
+      ],
+    ])("asks for another model and no retry when %s", (_name, judgement) => {
+      const result = instantEvalJudgeResult({ judge: booleanJudge, judgement, priceUsd: 0 });
+
+      expect(result).toMatchObject({ status: "error", error_type: "classifier_refused" });
+      expect(result.details).toContain("gave no answer for this text");
+      expect(result.details).toContain("pick another model");
+      expect(result.details).not.toMatch(/retry/i);
+      expect(deriveEvaluatorResultCause(result)).toBe("evaluator_content_filtered");
+      const outage = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: instantEvalSkipped("classifier_provider_unavailable"),
+        priceUsd: 0,
+      });
+      expect(deriveEvaluatorResultCause(outage)).toBe("evaluator_provider_unavailable");
     });
 
     it.each(["classifier_not_configured", "classifier_rate_limited", "classifier_failed"] as const)(

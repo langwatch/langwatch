@@ -33,14 +33,14 @@ import {
   BALANCE_UNREAD,
   CREDITS_REFUSALS,
   handledAnswer,
-  incompleteAnswer,
+  isPlainCallRefused,
   JUDGE_REFUSALS,
   type LangwatchModelsDoorAnswer,
   publicRefusal,
   refusal,
+  skippedAnswerOf,
   stoppedAnswer,
   type SystemOneUsage,
-  unchargedSkipRefusal,
   unreleasedAnswer,
 } from "../rules/langwatch-models-door-refusals.rules.ts";
 import { type LicenceStanding, licencePaymentOf } from "../rules/langwatch-models-licence.rules.ts";
@@ -222,6 +222,7 @@ export class LangwatchModelsDoorService {
         verdicts: judged.judgement.verdicts.map(verdictWireOf),
         usage: { ...judged.usage, ...judged.answered },
       },
+      ...(isPlainCallRefused(judged.judgement) ? { isTextRefused: true } : {}),
     };
   }
 
@@ -460,18 +461,10 @@ export class LangwatchModelsDoorService {
       output_tokens: judgement.outputTokens ?? 0,
       cost_usd: priceUsd,
     };
-    if (judgement.skippedReason) {
-      // A routed step the judge paid for is charged even when no answer came back; say so.
-      const { skippedReason: reason, mayStillBeCharged } = judgement;
-      if (priceUsd > 0) {
-        return {
-          outcome: "refused",
-          answer: incompleteAnswer({ usage, mayStillBeCharged }),
-          ...timing,
-        };
-      }
-      const skipped = unchargedSkipRefusal({ reason, mayStillBeCharged });
-      return { outcome: "refused", answer: publicRefusal(skipped), ...timing };
+    const { skippedReason: reason, mayStillBeCharged } = judgement;
+    if (reason && !isPlainCallRefused(judgement)) {
+      const answer = skippedAnswerOf({ reason, mayStillBeCharged, usage });
+      return { outcome: "refused", answer, ...timing };
     }
     return {
       outcome: "judged",

@@ -5401,8 +5401,15 @@ const presentations = {
   },
   model_call_incomplete: {
     title: "The model could not finish this call",
-    describe: () =>
-      "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+    titleFor: (error) =>
+      error.meta.reason === "model_refused" ? "The model refused this text" : undefined,
+    describe: (error) => {
+      if (error.meta.reason !== "model_refused")
+        return "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.";
+      const isCharged = typeof error.meta.costUsd === "number" && error.meta.costUsd > 0;
+      const charge = isCharged ? "This run was charged." : "Nothing was charged.";
+      return `Try another model: the same one gives the same answer to this text. ${charge}`;
+    },
   },
   pii_checks_not_paid: {
     title: "PII checks are a paid feature",

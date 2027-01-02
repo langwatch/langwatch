@@ -216,8 +216,10 @@ type OpenAiAnswer = z.infer<typeof openAiDecisionResponseSchema>["answers"][numb
 function parseOpenAiAnswers(sent: OpenAiAnswer[]): ClassifierResponse["answers"] {
   const answers: ClassifierResponse["answers"] = {};
   for (const answer of sent) {
-    if (!answer.name || answer.type === "refusal") continue;
-    answers[answer.name] = toClassifierAnswer(answer);
+    if (!answer.name) continue;
+    // Kept as a refusal with nothing else, so it reads as no verdict and not as no answer.
+    answers[answer.name] =
+      answer.type === "refusal" ? { type: "refusal" } : toClassifierAnswer(answer);
   }
   return answers;
 }
@@ -259,6 +261,7 @@ export function decisionFailureOf({
   isGatewayMetered = false,
   isBudgetExceeded = false,
   isOperatorGatewayKey = false,
+  isContentFiltered = false,
 }: {
   status: number;
   isOwnModel: boolean;
@@ -271,13 +274,12 @@ export function decisionFailureOf({
    * reads as a customer key problem. A budget cap is LangWatch's own limit, never a busy model.
    */
   isOperatorGatewayKey?: boolean;
+  /** The provider's content filter refused the text, before or after the model read it. */
+  isContentFiltered?: boolean;
 }): DecisionFailure {
+  if (isContentFiltered) return { kind: "final", reason: "classifier_refused" };
   if (isOperatorGatewayKey && isKeyRefusal(status)) {
-    const isBudgetCap = status === 402 && isBudgetExceeded;
-    return {
-      kind: "final",
-      reason: isBudgetCap ? "classifier_hosted_limit_reached" : "classifier_provider_unavailable",
-    };
+    return operatorKeyFailureOf({ isBudgetCap: status === 402 && isBudgetExceeded });
   }
   if (status === 401 || status === 403) return { kind: "final", reason: "classifier_key_invalid" };
   if (status === 402 && isGatewayMetered && isBudgetExceeded)
@@ -289,6 +291,13 @@ export function decisionFailureOf({
   if (status === 429) return { kind: "retry", reason: "classifier_rate_limited" };
   if (status >= 500) return { kind: "retry", reason: "classifier_provider_unavailable" };
   return { kind: "final", reason: "classifier_failed" };
+}
+
+function operatorKeyFailureOf({ isBudgetCap }: { isBudgetCap: boolean }): DecisionFailure {
+  return {
+    kind: "final",
+    reason: isBudgetCap ? "classifier_hosted_limit_reached" : "classifier_provider_unavailable",
+  };
 }
 
 /**
