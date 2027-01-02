@@ -153,6 +153,38 @@ describe("given a refusal the page has no own words for", () => {
   });
 });
 
+describe("given a run whose model refused the text", () => {
+  /** @scenario "A run the model refused asks for another model and says what it was charged" */
+  it.each([
+    ["charged", 0.0009, "This run was charged."],
+    ["free", undefined, "Nothing was charged."],
+  ])("asks for another model and says which a %s run was", (_name, costUsd, says) => {
+    const error = new LangwatchModelsRunRefusedError({
+      code: "model_call_incomplete",
+      status: 422,
+      message: "the model refused it",
+      meta: { reason: "model_refused", ...(costUsd === undefined ? {} : { costUsd }) },
+    });
+
+    renderWithDesignSystem(
+      <ModelsPlaygroundAnswer
+        {...LINKS}
+        outcome={{
+          state: "refused",
+          refusal: playgroundRefusalOf({ code: error.code }),
+          copy: resolveErrorCopy({ error, fallbackTitle: "The run did not finish" }),
+          ...(costUsd === undefined ? {} : { costUsd }),
+        }}
+      />,
+    );
+
+    expect(screen.getByText("The model refused this text")).toBeVisible();
+    expect(screen.getByText(/Try another model/)).toHaveTextContent(says);
+    expect(screen.queryAllByTestId("playground-Cost")).toHaveLength(costUsd === undefined ? 0 : 1);
+    expect(screen.queryByText(/cut short|work already done/i)).toBeNull();
+  });
+});
+
 describe("given a PII run nobody pays for", () => {
   it("never says used up when no credits were ever bought", () => {
     const refusal = playgroundRefusalOf({ code: "pii_credits_required", everBought: false });

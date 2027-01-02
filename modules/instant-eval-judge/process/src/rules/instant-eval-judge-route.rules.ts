@@ -400,28 +400,32 @@ export type InstantEvalJudgeAnsweredLeg = Extract<InstantEvalJudgeLeg, { outcome
 
 /**
  * The questions an answer leaves to the next fallback: with `isRestLeft` (an LLM's answer, or an
- * escalation) every one it has no verdict on, otherwise only those it refused, and only on the
- * last step, since a later step asks them itself.
+ * escalation) every one it has no verdict on, otherwise only those it refused, and only where the
+ * question has no later step, which would ask it itself.
  */
 export function instantEvalJudgePendingAfter({
   pending,
   asked,
   leg,
   isRestLeft,
-  isLastStep,
+  hasLaterStep,
 }: {
   pending: readonly InstantEvalQuestion[];
   asked: readonly InstantEvalQuestion[];
   leg: InstantEvalJudgeAnsweredLeg;
   isRestLeft: boolean;
-  isLastStep: boolean;
+  hasLaterStep: (question: InstantEvalQuestion) => boolean;
 }): readonly InstantEvalQuestion[] {
-  const refusedIds = isLastStep ? (leg.refusedIds ?? []) : [];
+  const isPassedOn = (question: InstantEvalQuestion) =>
+    leg.refusedIds?.includes(question.id) === true && !hasLaterStep(question);
   return pending.filter((question) => {
     if (leg.answers.has(question.id)) return false;
-    return isRestLeft || !asked.includes(question) || refusedIds.includes(question.id);
+    return isRestLeft || !asked.includes(question) || isPassedOn(question);
   });
 }
+
+/** Per backend, the questions it refused: it is not sent them again. */
+export type InstantEvalJudgeRefusedBy = ReadonlyMap<string, ReadonlySet<string>>;
 
 /** How many models a run has asked in turn so far; two asked side by side count as one. */
 export type InstantEvalJudgeTriesState = number;
@@ -431,6 +435,8 @@ export type InstantEvalJudgeFirstLeg = Readonly<{
   primary: InstantEvalJudgeLeg;
   pairWith?: InstantEvalJudgeLeg;
   tried: InstantEvalJudgeTriesState;
+  /** Per backend, the questions it refused. */
+  refusedBy: InstantEvalJudgeRefusedBy;
 }>;
 
 /**

@@ -145,6 +145,12 @@ Feature: LangWatch Models Playground
       When a run is charged but the model could not finish it
       Then the answer shows why, and the cost it was charged
 
+    @unit @integration
+    Scenario: A run the model refused asks for another model and says what it was charged
+      When the model refuses a run's text
+      Then the answer says the model refused the text and asks for another model
+      And it says whether this run was charged or nothing was, never both
+
     @integration
     Scenario: Any other refusal shows its own words
       When a run is refused for too many requests

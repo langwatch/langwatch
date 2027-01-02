@@ -466,6 +466,13 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     Then those rows are skipped as classifier_provider_unavailable, and the caller does not wait
 
   @unit
+  Scenario: A row with one question refused is counted as refused
+    Given a judged row whose model answered one question and refused the other
+    When the row is recorded
+    Then the answer stands and the refused cell is null
+    And the row is counted as skipped under "classifier_refused"
+
+  @unit
   Scenario: A classifier send whose usage was lost keeps its hold on the run's ceiling
     Given a page or judged query with a cost ceiling and no route
     When the classifier answers a send and its usage is lost, whether the call is skipped or throws

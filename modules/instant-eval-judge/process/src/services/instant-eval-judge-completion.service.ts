@@ -200,6 +200,9 @@ export class InstantEvalJudgeCompletionService {
         const { hold: refusing, spentNanoUsd: spent } = capped;
         return refusing.refusal({ spentNanoUsd: spent + BigInt(refusing.heldBesideNanoUsd) });
       }
+      if (answer.outcome === "refused" && priceUsd === 0) {
+        return { outcome: "skipped", reason: "classifier_refused", ...lateChargeOf(spend) };
+      }
       if (answer.outcome !== "answered" && priceUsd === 0) {
         const unwritten = refused(
           "llm_unavailable",

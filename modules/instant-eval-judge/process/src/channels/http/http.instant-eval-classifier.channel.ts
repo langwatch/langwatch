@@ -15,7 +15,7 @@ import {
   type InstantEvalClassifierLimits,
   type InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import { type Dispatcher, Pool, fetch as undiciFetch } from "undici";
 
@@ -73,6 +73,8 @@ interface HttpInstantEvalClassifierOptions {
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** Epoch milliseconds for the breaker; injected by suites. */
   readonly now?: () => number;
+  /** Takes the refusal line; injected by suites. */
+  readonly logger?: Pick<Logger, "warn">;
 }
 
 /** What one attempt came back as. */
@@ -324,7 +326,13 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
         request.onUsageUnread?.();
         return { kind: "retry", waitMs: backoffMs(attempt), isRateLimited: false };
       }
-      return readAnswer({ body: answer.body, request, isTruncated });
+      return readAnswer({
+        body: answer.body,
+        request,
+        isTruncated,
+        model: this.model,
+        log: this.options.logger,
+      });
     }
     return classifyFailure({ response, attempt });
   }
@@ -358,10 +366,14 @@ function readAnswer({
   body,
   request,
   isTruncated,
+  model,
+  log = logger,
 }: {
   body: unknown;
   request: InstantEvalClassifyRequest;
   isTruncated: boolean;
+  model: string;
+  log?: HttpInstantEvalClassifierOptions["logger"];
 }): Attempt {
   const parsed = classifierResponseSchema.safeParse(body);
   // An answer always read some tokens: none, or zero, is a usage that never came back.
@@ -378,8 +390,8 @@ function readAnswer({
   const answered = instantEvalAnsweredFieldsOf({ questions, response: parsed.data });
   const refused = answered.refusedQuestionIds?.length ?? 0;
   if (refused > 0) {
-    logger.warn(
-      { reason: "classifier_refused", refused, asked: questions.length },
+    log.warn(
+      { reason: "classifier_refused", model, refused, asked: questions.length },
       INSTANT_EVAL_REFUSAL_LOG,
     );
   }

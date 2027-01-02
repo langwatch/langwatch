@@ -132,11 +132,14 @@ describe("the hosted classifier, when it refuses a text", () => {
         usage: { input_tokens: 120, output_tokens: 4 },
       },
     });
+    const { logger, lines } = createTestLogger();
     const channel = HttpInstantEvalClassifierChannel.create({
       apiKey: "test-key",
       baseUrl: HOST,
+      model: "hosted-model-a",
       dispatcher: agent,
       sleep: async () => undefined,
+      logger,
     });
 
     const judgement = await channel.classify({
@@ -153,6 +156,16 @@ describe("the hosted classifier, when it refuses a text", () => {
       inputTokens: 120,
     });
     expect(sends).toBe(1);
+    expect(lines.filter((line) => line.msg === REFUSED_LINE)).toEqual([
+      expect.objectContaining({
+        reason: "classifier_refused",
+        model: "hosted-model-a",
+        refused: 1,
+        asked: 1,
+      }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain(TEXT);
+    expect(JSON.stringify(judgement)).not.toContain("hosted-model-a");
   });
 });
 

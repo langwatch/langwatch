@@ -115,6 +115,12 @@ Feature: A completion is answered in the caller's JSON schema
     But a refusal before another model answers leaves no trace in the answer
 
   @unit
+  Scenario: A refusal that used no tokens is skipped as refused, never as unavailable
+    Given a written schema whose LLM refuses the text and bills no tokens
+    When the completion is asked
+    Then the answer is skipped as "classifier_refused" and no spend is recorded
+
+  @unit
   Scenario: One LLM-written completion is one spend row under the public model, billed as a model call
     Given a paid call with a request key
     When a schema that does not fit is answered on Judge

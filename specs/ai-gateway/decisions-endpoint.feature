@@ -286,6 +286,13 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
       And nothing is charged
 
     @unit
+    Scenario: A plain Instant call answers 200 with a refusal for each refused question
+      Given a call on Instant that one model answers, and that model refused some or all questions
+      When the client POSTs /v1/decisions
+      Then the response is 200 with the answers of the other questions and the usage
+      And each refused question is answered as type "refusal" under its name
+
+    @unit
     Scenario: A decisions call on Evals is capped at 20 questions
       When the client POSTs /v1/decisions with model "langwatch/evals-preview" and 21 questions
       Then the response is 400

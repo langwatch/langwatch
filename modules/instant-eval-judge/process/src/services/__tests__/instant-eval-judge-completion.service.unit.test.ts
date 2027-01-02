@@ -426,6 +426,20 @@ describe("a completion in the caller's JSON schema", () => {
     expect(recorded).toHaveLength(1);
   });
 
+  /** @scenario "A refusal that used no tokens is skipped as refused, never as unavailable" */
+  it("skips a written schema as refused when its writer refuses and bills no tokens", async () => {
+    const { service, recorded } = harness({
+      toolCall: () => ({ ...refusedCall, inputTokens: 0, outputTokens: 0 }),
+    });
+
+    const answer = await service.complete(
+      completion({ schema: { name: "verdict", schema: REASONING } }),
+    );
+
+    expect(answer).toEqual({ outcome: "skipped", reason: "classifier_refused" });
+    expect(recorded).toHaveLength(0);
+  });
+
   /** @scenario "A completion the model refused to judge says so" */
   it("completes when the next writer answers the text the first refused", async () => {
     let sends = 0;

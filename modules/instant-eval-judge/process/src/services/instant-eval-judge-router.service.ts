@@ -9,6 +9,7 @@ import {
   GUARDRAIL_JUDGE_LIMITS,
   INSTANT_EVAL_QUESTION_KINDS,
   InstantEvalJudgeStoppedError,
+  instantEvalJudgeStepsOf,
   instantEvalSkipped,
   isInstantEvalSpendBillable,
   type InstantEvalClassification,
@@ -136,6 +137,7 @@ export class InstantEvalJudgeRouterService {
               {
                 questions,
                 compared: instantEvalJudgeComparedOf({ plan: plans[other]!, questions }),
+                isLaterAsked: instantEvalJudgeStepsOf(plans[other]!).length > 1,
               },
             ]
           : [],
@@ -143,6 +145,11 @@ export class InstantEvalJudgeRouterService {
       return run.firstLeg({
         questions: shared.flatMap(({ questions }) => questions),
         compared: new Map(shared.flatMap(({ compared }) => [...compared])),
+        laterStepIds: new Set(
+          shared.flatMap(({ questions, isLaterAsked }) =>
+            isLaterAsked ? questions.map(({ id }) => id) : [],
+          ),
+        ),
       });
     });
     return groups.map(async ({ kind, questions }, at) => {

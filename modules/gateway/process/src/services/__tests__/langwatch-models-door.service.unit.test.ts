@@ -133,6 +133,18 @@ function doorOver({
   return { judge, pii, call };
 }
 
+/** The judge asked a route's models, as it does for every call on Evals. */
+const ROUTED = {
+  answeredBy: {},
+  escalated: 0,
+  mode: "balanced",
+  slot: "short",
+  inputView: "full",
+  flags: [],
+  isLlmAnswered: false,
+  legMs: {},
+} as const;
+
 const systemOne = (model: string, questions: unknown[] = POLITE_AND_LANGUAGE) => ({
   model,
   text: "Thanks so much for your help, have a great day!",
@@ -316,6 +328,7 @@ describe("the LangWatch models door", () => {
             inputTokens,
             isTextTruncated: false,
             skippedReason: "classifier_refused",
+            routing: ROUTED,
           },
           priceUsd,
         }));

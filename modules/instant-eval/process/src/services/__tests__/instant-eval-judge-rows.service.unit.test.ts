@@ -148,6 +148,23 @@ describe("given a page where one text was refused unsent, for a reason that pass
   });
 });
 
+describe("given a row whose model refused one of its two questions", () => {
+  /** @scenario "A row with one question refused is counted as refused" */
+  it("counts the row under the refusal and keeps the other answer", async () => {
+    const polite = { ...QUESTION, id: "polite", question: { ...QUESTION.question, id: "polite" } };
+    const { service } = rowsOf(() => ({ ...ANSWERED, refusedQuestionIds: ["polite"] }));
+
+    const { rows, usage } = await service.judgeRows({
+      ...BATCH,
+      rows: [{ TraceId: "t1", annoyed: "the first", polite: "the first" }],
+      questions: [QUESTION, polite],
+    });
+
+    expect(rows[0]).toMatchObject({ annoyed: 0.9, polite: null });
+    expect(usage.skipped).toEqual({ classifier_refused: 1 });
+  });
+});
+
 describe("given a capped batch with no route, whose classifier answer lost its usage", () => {
   /** @scenario "A classifier send whose usage was lost keeps its hold on the run's ceiling" */
   it.each([

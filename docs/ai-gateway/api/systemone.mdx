@@ -150,7 +150,7 @@ A charged refusal:
 | `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                                                                 |
 | `budget_exceeded`            | 402  | A blocking gateway budget on the key or its project is spent, or the organization used its free LangWatch models allowance.                                                                  |
 | `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                           |
-| `model_call_incomplete`      | 422  | The model was paid for and gave no answer, or it refused the text: then try another model. `usage` shows the charge, if any.                                                              |
+| `model_call_incomplete`      | 422  | The model was paid for and gave no answer, or it refused the text on Evals or on a call checked more than once: then try another model. `usage` shows the charge, if any.                                                              |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                                                                   |
 | `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may still be charged.                                                                         |
 

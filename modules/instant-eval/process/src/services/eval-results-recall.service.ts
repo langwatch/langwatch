@@ -169,6 +169,9 @@ export class EvalResultsRecallService {
           const cell = pendingByCell.get(cellId(unit.rowIndex, question.id));
           if (!cell) return [];
           const verdict = judgement.verdicts.find((answer) => answer.questionId === question.id);
+          const isRefused = judgement.refusedQuestionIds?.includes(question.id);
+          const skippedReason =
+            judgement.skippedReason ?? (isRefused ? "classifier_refused" : undefined);
           return [
             evalResultRecordOf({
               tenantId: projectId,
@@ -178,7 +181,7 @@ export class EvalResultsRecallService {
               source,
               outcome: {
                 ...(verdict ? { verdict } : {}),
-                ...(judgement.skippedReason ? { skippedReason: judgement.skippedReason } : {}),
+                ...(skippedReason ? { skippedReason } : {}),
               },
               judgedAt,
               retentionDays,

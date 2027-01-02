@@ -17,6 +17,7 @@ import {
 
 import { instantEvalTextFittingFieldOf } from "./instant-eval-classifier-text.rules.ts";
 import type { InstantEvalJudgeRoutePlan } from "./instant-eval-judge-route.rules.ts";
+import { findInstantEvalFailureBeside } from "./instant-eval-model-refusal.rules.ts";
 
 /** The questions of one kind, in the order asked. */
 interface InstantEvalJudgeKindGroup {
@@ -116,10 +117,12 @@ export function instantEvalMergedJudgementOf({
   const verdicts = parts
     .flatMap((part) => part.judgement.verdicts)
     .toSorted((a, b) => (order.get(a.questionId) ?? 0) - (order.get(b.questionId) ?? 0));
+  const skips = parts.flatMap(({ judgement: { skippedReason: reason } }) =>
+    reason ? [{ reason }] : [],
+  );
   const skippedReason: InstantEvalSkipReason | undefined =
     verdicts.length === 0
-      ? (parts.find((part) => part.judgement.skippedReason)?.judgement.skippedReason ??
-        "classifier_failed")
+      ? (findInstantEvalFailureBeside(skips)?.reason ?? "classifier_failed")
       : undefined;
   const answeredIds = new Set(verdicts.map((verdict) => verdict.questionId));
   const refusedQuestionIds = new Set(

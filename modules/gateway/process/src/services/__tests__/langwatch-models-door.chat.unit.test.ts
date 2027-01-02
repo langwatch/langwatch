@@ -447,6 +447,19 @@ describe("the models door on chat completions", () => {
     });
   });
 
+  /** @scenario "A chat completion the model refused asks for another model" */
+  it("asks for another model, never a retry, when the refusal had no charge", async () => {
+    const { call } = doorOver({ answer: { outcome: "skipped", reason: "classifier_refused" } });
+
+    const answered = await call("chat", chatBody({ schema: REASONING_SCHEMA }));
+
+    expect(answered.status).toBe(422);
+    expect(errorCodeOf(answered.body)).toBe("model_call_incomplete");
+    expect(JSON.stringify(answered.body)).toContain("Nothing was charged; try another model");
+    expect(JSON.stringify(answered.body)).not.toMatch(/retry/i);
+    expect(answered.body).not.toHaveProperty("usage");
+  });
+
   /** @scenario "The PII model is not answered on chat completions or Responses" */
   it.each([
     ["chat", chatBody({ model: "langwatch/pii-redaction-1" })],
