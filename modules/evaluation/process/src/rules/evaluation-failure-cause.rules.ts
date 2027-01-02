@@ -7,6 +7,8 @@ import {
   parseEvaluatorFailureCause,
   deriveEvaluatorResultCause,
   deriveStoredFailureCause,
+  type EvaluatorFailure,
+  evaluatorFailureOf,
   type EvaluationExecutionResult,
   type EvaluationResultColumns,
   type EvaluatorFailureCause,
@@ -71,6 +73,30 @@ export function deriveThrownFailureCause({
   return CUSTOMER_ENGINES.has(evaluatorEngineNameOf({ engine, evaluatorType }))
     ? "evaluator_internal_error"
     : undefined;
+}
+
+/** The causes a provider's 5xx overrides: its text names no cause, or reads as our own failure. */
+const UNNAMED_BY_PROVIDER: ReadonlySet<EvaluatorFailureCause> = new Set([
+  "evaluator_error",
+  "evaluator_internal_error",
+]);
+
+/**
+ * Why a model call failed, from its text. A 5xx the provider answered is the provider's failure
+ * unless the text says more; without that status, a 500's text stays ours.
+ */
+export function modelCallFailureOf({
+  message,
+  providerStatus,
+}: {
+  message: string;
+  providerStatus?: number | undefined;
+}): EvaluatorFailure {
+  const failure = evaluatorFailureOf(message);
+  const isProviders = providerStatus !== undefined && providerStatus >= 500;
+  return isProviders && UNNAMED_BY_PROVIDER.has(failure.cause)
+    ? evaluatorFailureOf(message, { cause: "evaluator_provider_unavailable" })
+    : failure;
 }
 
 /** The cause a thrown failure is stored with: named where it was thrown, or read from its text. */

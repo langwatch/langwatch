@@ -61,7 +61,24 @@ const workflowRunAnswerSchemaDefinition = z.object({
 export interface WorkflowRunAnswerSchema extends Named<typeof workflowRunAnswerSchemaDefinition> {}
 export const workflowRunAnswerSchema: WorkflowRunAnswerSchema = workflowRunAnswerSchemaDefinition;
 
-export type WorkflowRunAnswer = z.infer<typeof workflowRunAnswerSchema>;
+/** The answer as the engine sends it, with facts the public answer leaves out. */
+const workflowEngineAnswerSchemaDefinition = z.object({
+  ...workflowRunAnswerSchemaDefinition.shape,
+  error: z
+    .object({
+      ...workflowRunErrorSchema.shape,
+      /** The status a node's upstream answered; absent when the engine itself failed. */
+      upstream_status: z.number().optional(),
+    })
+    .optional(),
+});
+export interface WorkflowEngineAnswerSchema extends Named<
+  typeof workflowEngineAnswerSchemaDefinition
+> {}
+export const workflowEngineAnswerSchema: WorkflowEngineAnswerSchema =
+  workflowEngineAnswerSchemaDefinition;
+
+export type WorkflowRunAnswer = z.infer<typeof workflowEngineAnswerSchema>;
 
 const workflowSchemaDefinition = z.object({
   id: z.string(),

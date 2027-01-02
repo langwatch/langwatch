@@ -42,10 +42,21 @@ function isRetryableAiFailure(error: unknown): boolean {
   return true;
 }
 
-/** The HTTP status the provider answered; none when no answer came. */
+/** The mark our engine and gateway put on an answer they wrote themselves (`pkg/herr/http.go`). */
+const HANDLED_ERROR_HEADER = "x-langwatch-handled-error";
+
+/** Whether the answer is our own engine's or gateway's, not the provider's. */
+function isOwnAnswer(answer: APICallError): boolean {
+  return Object.keys(answer.responseHeaders ?? {}).some(
+    (name) => name.toLowerCase() === HANDLED_ERROR_HEADER,
+  );
+}
+
+/** The HTTP status the provider answered; none when no answer came, or the answer is our own. */
 function readProviderStatus(error: unknown): { providerStatus?: number } {
   const cause = RetryError.isInstance(error) ? error.lastError : error;
   if (!APICallError.isInstance(cause) || cause.statusCode === undefined) return {};
+  if (isOwnAnswer(cause)) return {};
   return { providerStatus: cause.statusCode };
 }
 

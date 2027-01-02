@@ -130,6 +130,24 @@ describe("WorkflowNlpExecutionService", () => {
     });
   });
 
+  describe("when a model node's provider answered an error status", () => {
+    /** @scenario "A model provider's own 500 is filed as the provider being unavailable" */
+    it("keeps the status beside the error", async () => {
+      const error = { type: "llm_error", message: "Internal Server Error", upstream_status: 500 };
+      const answer = { status: "error", error };
+
+      const run = executeAnswering({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: async () => answer,
+        text: async () => JSON.stringify(answer),
+      });
+
+      await expect(run).resolves.toMatchObject({ error });
+    });
+  });
+
   describe("when the workflow's own code raised", () => {
     /** @scenario "A run whose workflow code raised logs the error type but not its message" */
     it("logs the error type and leaves the message out", async () => {

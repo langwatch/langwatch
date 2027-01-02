@@ -12,7 +12,7 @@ import {
   getEntryInputs,
   llmConfigSchema,
   migrateDSLVersion,
-  workflowRunAnswerSchema,
+  workflowEngineAnswerSchema,
   type StudioClientEvent,
   type Signature,
   type StudioNode,
@@ -151,7 +151,7 @@ export class WorkflowNlpExecutionService {
       throw await WorkflowNlpExecutionService.failedCallErrorOf({ response, input });
     }
 
-    return workflowRunAnswerSchema.parse(await response.json());
+    return workflowEngineAnswerSchema.parse(await response.json());
   }
 
   /** The error of a call the engine did not answer with a run, logged with what it said. */

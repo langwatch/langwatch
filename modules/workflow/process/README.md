@@ -798,7 +798,7 @@ interface Input {
   projectId: string;
   workflowId: string;
 }
-type Output = z.infer<typeof workflowWithVersionSchema>; // ../contract/src/workflow.ts:149
+type Output = z.infer<typeof workflowWithVersionSchema>; // ../contract/src/workflow.ts:166
 
 // workflow.getVersions
 // Input: workflowApiGetVersionsInputSchema, ../contract/src/workflow.trpc-schemas.ts:55
@@ -815,15 +815,15 @@ interface Input {
   projectId: string;
   versionId: string;
 }
-type Output = z.infer<typeof workflowVersionSchema>; // ../contract/src/workflow.ts:102
+type Output = z.infer<typeof workflowVersionSchema>; // ../contract/src/workflow.ts:119
 
 // workflow.autosave
 type Input = z.infer<typeof workflowApiAutosaveInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:102
-type Output = z.infer<typeof workflowVersionSchema>; // ../contract/src/workflow.ts:102
+type Output = z.infer<typeof workflowVersionSchema>; // ../contract/src/workflow.ts:119
 
 // workflow.commitVersion
 type Input = z.infer<typeof workflowApiCommitVersionInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:114
-type Output = z.infer<typeof workflowVersionSchema>; // ../contract/src/workflow.ts:102
+type Output = z.infer<typeof workflowVersionSchema>; // ../contract/src/workflow.ts:119
 
 // workflow.publish
 // Input: workflowApiPublishInputSchema, ../contract/src/workflow.trpc-schemas.ts:125
@@ -832,11 +832,11 @@ interface Input {
   workflowId: string;
   versionId: string;
 }
-type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
+type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:101
 
 // workflow.unpublish
 type Input = z.infer<typeof workflowApiWorkflowInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:38
-type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
+type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:101
 
 // workflow.syncFromSource
 type Input = z.infer<typeof workflowApiWorkflowInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:38
@@ -873,7 +873,7 @@ type Output = z.infer<typeof workflowCascadeArchiveSchema>; // ../contract/src/w
 
 // workflow.archive
 type Input = z.infer<typeof workflowApiArchiveInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:148
-type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
+type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:101
 
 // workflow.generateCommitMessage
 type Input = z.infer<typeof workflowApiGenerateCommitMessageInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:159

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/services/aigateway/domain"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 )
 
@@ -569,6 +571,36 @@ func TestExecute_GatewayNon2xxReturnsTypedError(t *testing.T) {
 	}
 	if !strings.Contains(string(herr.Body), "auth_failed") {
 		t.Errorf("expected error body forwarded, got %s", herr.Body)
+	}
+}
+
+// A provider's answer without a body comes back as an error, not a response:
+// its status still says whose failure it is. An error of our own has none.
+/** @scenario "A model provider's own 500 is filed as the provider being unavailable" */
+func TestExecute_KeepsProviderStatusOfAnswerWithoutBody(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{"provider", domain.WithNoFallback(&domain.UpstreamError{StatusCode: http.StatusInternalServerError}), http.StatusInternalServerError},
+		{"ours", herr.New(context.Background(), domain.ErrInternal, nil), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := New(&fakeGateway{respErr: tc.err}).Execute(context.Background(), app.LLMRequest{
+				Model:         "openai/gpt-5-mini",
+				Messages:      []app.ChatMessage{{Role: "user", Content: "hi"}},
+				LiteLLMParams: map[string]any{"api_key": "sk-test"},
+			})
+			var answered interface{ HTTPStatusCode() int }
+			status := 0
+			if errors.As(err, &answered) {
+				status = answered.HTTPStatusCode()
+			}
+			if err == nil || status != tc.status {
+				t.Fatalf("status = %d, want %d (err: %v)", status, tc.status, err)
+			}
+		})
 	}
 }
 
