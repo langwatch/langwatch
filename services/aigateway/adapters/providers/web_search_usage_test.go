@@ -3,6 +3,7 @@ package providers
 // Server-side web searches are billed per query on top of the tokens, so
 // every lane that reads usage has to count them.
 // Spec: specs/ai-gateway/spend-rating.feature
+// Spec: specs/ai-gateway/cache-token-telemetry.feature
 
 import (
 	"context"
@@ -591,4 +592,91 @@ func TestGemini_HeldFrameCountsWhenAnErrorOrACancelEndsTheStream(t *testing.T) {
 	require.ErrorIs(t, cancelled.Err(), context.Canceled, "the cancel is kept")
 	assert.Equal(t, 2, cancelled.Usage().WebSearchRequests, "cancel")
 	assert.Equal(t, 12, cancelled.Usage().CompletionTokens, "cancel")
+}
+
+const (
+	claudeWebSearchUsage = `"input_tokens":120,"output_tokens":30,"server_tool_use":{"web_search_requests":3}`
+	claudeWebSearchWhole = `{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{` + claudeWebSearchUsage + `}}`
+)
+
+func claudeWebSearchStream() string {
+	return namedSSE(
+		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":120,"output_tokens":1}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{`+claudeWebSearchUsage+`}}`,
+		`{"type":"message_stop"}`)
+}
+
+func anthropicWebSearchServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if gjson.GetBytes(body, "stream").Bool() {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, claudeWebSearchStream())
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, claudeWebSearchWhole)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func anthropicMessagesUsage(t *testing.T, extra, stream string) domain.Usage {
+	t.Helper()
+	const model = "claude-opus-5-5"
+	upstream := anthropicWebSearchServer(t)
+	cred := answerLane{cred: domain.Credential{ProviderID: domain.ProviderAnthropic, APIKey: "k"}}.at(upstream.URL)
+	req := &domain.Request{
+		Type: domain.RequestTypeMessages, Model: model,
+		Body:     []byte(`{"model":"` + model + `","stream":` + stream + `,` + extra + `}`),
+		Resolved: &domain.ResolvedModel{ProviderID: domain.ProviderAnthropic, ModelID: model},
+	}
+	router := newLocalRouter(t)
+	if stream == "true" {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		it, err := router.DispatchStream(ctx, req, cred)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = it.Close() })
+		for it.Next(ctx) {
+			continue
+		}
+		require.NoError(t, it.Err())
+		return it.Usage()
+	}
+	resp, err := router.Dispatch(context.Background(), req, cred)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	return resp.Usage
+}
+
+func assertWebSearchUsage(t *testing.T, got domain.Usage) {
+	t.Helper()
+	assert.Equal(t, 3, got.WebSearchRequests, "the provider reported three searches, which price per query and debit budgets")
+	assert.Equal(t, 120, got.PromptTokens)
+	assert.Equal(t, 30, got.CompletionTokens)
+}
+
+// @scenario "A non-streamed /v1/messages answer records the provider's web searches"
+func TestMessagesUsage_NonStreamedWebSearchRequestsMatchTheStream(t *testing.T) {
+	const asked = `"max_tokens":64,"messages":[{"role":"user","content":"search the web"}]`
+	fields := map[string]string{
+		"without effort": asked,
+		"with effort":    asked + `,"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}`,
+	}
+	streamed := anthropicMessagesUsage(t, asked, "true")
+	assertWebSearchUsage(t, streamed)
+
+	for name, extra := range fields {
+		t.Run(name, func(t *testing.T) {
+			whole := anthropicMessagesUsage(t, extra, "false")
+			assertWebSearchUsage(t, whole)
+			assert.Equal(t, streamed.WebSearchRequests, whole.WebSearchRequests,
+				"streamed and non-streamed calls with the same usage get the same cost")
+		})
+	}
 }
