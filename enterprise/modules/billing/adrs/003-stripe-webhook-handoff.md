@@ -28,10 +28,14 @@
    process-manager intent fed by an appended event, because the event log keeps billing events
    forever and no event carries personal data (`dev/docs/ARCHITECTURE.md` §9); the queue payload is
    transient.
-2. **One group per Stripe event.** The command's aggregate id is the Stripe event id, so one event
-   that keeps failing holds up no other. When its retries run out the job blocks its own group and
-   stays until an operator retries it; it is never dead-lettered, because the job is the only copy
-   (`dev/docs/ARCHITECTURE.md` §9, `dev/docs/runbooks/group-queue-blocked-groups.md`).
+2. **Group lifecycle events by subscription.** The command retains the Stripe event id as its
+   aggregate id. Subscription updates and deletions, subscription checkout completion, and
+   subscription paid/succeeded/failed invoice deliveries share the Stripe subscription id as
+   their queue group key, serializing the provider read and local write across workers. Other
+   events use their event id. A job whose retries run out blocks its group until an operator
+   retries it; other subscriptions and independent events continue. It is never dead-lettered,
+   because the job is the only copy (`dev/docs/ARCHITECTURE.md` §9,
+   `dev/docs/runbooks/group-queue-blocked-groups.md`).
 3. **No processed-event table.** The licence purchase claim covers repeats of a checkout; every other
    handler keeps the idempotency it had when it ran in the request (credit purchases by session id,
    renewals by invoice, subscription sync by state). New code adds no per-event delivery table
@@ -62,7 +66,7 @@
 | -------------------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
 | pipeline             | `billing_stripe_webhook`                  | the command-only pipeline                                                    |
 | command              | `lw.billing.process_stripe_event`         | one verified Stripe event                                                    |
-| aggregate type       | `stripe_event`                            | group = Stripe event id; retention class `indefinite` (it appends nothing)   |
+| aggregate type       | `stripe_event`                            | aggregate id = Stripe event id; queue group = subscription id for lifecycle events, otherwise event id; retention class `indefinite` (it appends nothing)   |
 | purchase claim lease | `LICENSE_PURCHASE_CLAIM_LEASE_MS` = 5 min | as the renewal lease: longer than signing, recording and mailing one licence |
 
 ## Invariants
@@ -108,8 +112,11 @@ the repository's doc comment says so.
 ## Consequences
 
 - Positive: Stripe gets its answer in milliseconds; a licence checkout mints once.
-- Negative: an event that fails all its retries is no longer retried by Stripe; it blocks its own
-  group until an operator retries it from Ops.
+- Negative: an event that fails all its retries blocks its queue group until an operator retries
+  it from Ops. For subscription lifecycle events this also delays later events for that subscription,
+  not unrelated subscriptions.
+- Rollout: drain already queued event-id groups before enabling the new subscription-id routing
+  so deliveries queued under the two routing schemes cannot overlap.
 - Negative: a checkout handled before this change has no claim, so resending its event by hand can
   still mint a second licence.
 - Neutral: handlers run in the worker, so their logs move there.
@@ -131,3 +138,6 @@ the repository's doc comment says so.
 - v3: subscription update deliveries now use their subscription id to read current status and
   quantities from Stripe before applying them (#11491). A failed provider read fails the command
   for retry; an already-cancelled record is not cancelled again.
+- v4: lifecycle deliveries for the same Stripe subscription share a worker queue group so a
+  stale read cannot race a cancellation or another quantity write. Event aggregate identities
+  and retry semantics remain unchanged.

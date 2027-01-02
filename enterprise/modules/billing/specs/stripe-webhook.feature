@@ -299,10 +299,17 @@ Feature: Stripe webhook handling grants and removes plans correctly
     Then the command fails so the queue runs it again
 
   @unit
-  Scenario: Each queued Stripe event is retried on its own
-    Given two queued Stripe events
+  Scenario: Unrelated Stripe events are retried independently
+    Given queued events for different subscriptions or events without a subscription
     When one keeps failing
-    Then each is queued in its own group, so the other is not held up
+    Then the other groups are not held up
+
+  @unit @regression
+  Scenario: Concurrent lifecycle deliveries for one Stripe subscription are serialized
+    Given subscription updates, deletion, checkout completion and invoice deliveries for one subscription
+    When their commands are queued
+    Then they share a queue group so a cancellation cannot race a stale active write
+    And every event retains its own identity
 
   @unit
   Scenario: A delivery that cannot be queued makes Stripe send it again
@@ -362,4 +369,5 @@ Feature: Stripe webhook handling grants and removes plans correctly
   Scenario: A Stripe event that runs out of retries blocks only its own group
     Given the registered Stripe event command
     When an event's handling keeps failing until its retries run out
-    Then the event's job stays in its own blocked group for an operator, and is never dead-lettered
+    Then the event's job stays in its blocked group for an operator, and is never dead-lettered
+    And other subscription and independent event groups can still progress
