@@ -254,6 +254,12 @@ export const LANGY_WORKER_KEY_ROLES = [
 ] as const;
 
 /**
+ * The KSUID resource the platform health canary mints each turn's idempotency key under. Langy
+ * reads it back from the stored key to count a health check apart from a person's turn.
+ */
+export const LANGY_HEALTH_CHECK_KEY_RESOURCE = "langycanary";
+
+/**
  * Whether the reader may open a conversation they can see. A team conversation is closed, title
  * only, to its starter once they are no longer a team member (ADR-232, decision 7).
  */

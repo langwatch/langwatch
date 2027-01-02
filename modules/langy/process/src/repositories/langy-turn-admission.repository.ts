@@ -54,6 +54,16 @@ export abstract class LangyTurnAdmissionRepository {
     claimToken: string;
   }): Promise<void>;
 
+  /**
+   * The idempotency key the turn was admitted under. Throws `langy_turn_request_not_found` when
+   * the turn has no receipt.
+   */
+  abstract getRequestKey(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<string>;
+
   abstract release(input: {
     projectId: string;
     conversationId: string;

@@ -47,3 +47,39 @@ Feature: The Langy internal control plane keeps the addresses its two halves dia
       When a turn's credentials are composed
       Then the worker is handed the internal address
       And a configured worker gateway override wins over both
+
+  Rule: A turn result is counted by who sent the turn
+
+    The turn-result counter carries a `source` label, `health` or `person`, read
+    from the idempotency key the turn was admitted under: the health canary mints
+    its keys under its own KSUID resource, so its turns never count as a person's.
+    Callers choose their own key, so the label is for metrics only and never
+    decides access.
+
+    @unit
+    Scenario: A health check's turn result counts under the health source
+      Given the health canary sent a turn under a key it minted
+      When the agent reports the turn's result
+      Then the turn result is counted with source health
+      And nothing is counted with source person
+
+    @unit
+    Scenario: A person's turn result counts under the person source
+      Given a person sent a turn under their own idempotency key
+      When the agent reports the turn's result
+      Then the turn result is counted with source person
+      And nothing is counted with source health
+
+    @unit
+    Scenario: A turn result whose source cannot be read is not ingested, so the agent retries
+      Given a turn whose admission receipt cannot be read
+      When the agent reports the turn's result
+      Then the call fails
+      And the result is neither ingested nor counted
+
+    @integration
+    Scenario: The key a turn was admitted under reads back for that turn only
+      Given a turn admitted and committed under an idempotency key
+      When the key is read back for that turn
+      Then it is the key the turn was admitted under
+      And another turn in the same conversation reads back no key

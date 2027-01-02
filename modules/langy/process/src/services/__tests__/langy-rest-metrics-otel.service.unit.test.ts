@@ -19,13 +19,25 @@ afterEach(() => {
 
 describe("LangyRestMetricsOtelService", () => {
   describe("when a turn result is ingested", () => {
-    it("counts it by outcome", () => {
+    it("counts it by outcome and source", () => {
       const metrics = LangyRestMetricsOtelService.create();
 
-      metrics.internal.turnResult("completed");
-      metrics.internal.turnResult("completed");
+      metrics.internal.turnResult({ status: "completed", source: "person" });
+      metrics.internal.turnResult({ status: "completed", source: "person" });
+      metrics.internal.turnResult({ status: "completed", source: "health" });
 
-      expect(meter.valueOf("langwatch_langy_turn_results_total", { outcome: "completed" })).toBe(2);
+      expect(
+        meter.valueOf("langwatch_langy_turn_results_total", {
+          outcome: "completed",
+          source: "person",
+        }),
+      ).toBe(2);
+      expect(
+        meter.valueOf("langwatch_langy_turn_results_total", {
+          outcome: "completed",
+          source: "health",
+        }),
+      ).toBe(1);
     });
   });
 

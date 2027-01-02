@@ -7,14 +7,15 @@ import {
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 
+import type { LangyTurnSource } from "../rules/langy-turn-source.rules.ts";
 import type { LangyRestMetrics } from "./langy-rest-metrics-otel.service.ts";
 import type { LangyService } from "./langy.service.ts";
 
 const logger = createLogger("langwatch:langy:internal");
 
 export type LangyInternalMetrics = Readonly<{
-  /** One completed or failed turn, by outcome. */
-  turnResult(status: "completed" | "failed"): void;
+  /** One completed or failed turn, by outcome and by whether a health check or a person sent it. */
+  turnResult(input: { status: "completed" | "failed"; source: LangyTurnSource }): void;
   /** A revoke that named a key which is not a Langy session key. */
   sessionKeyRevokeRefused(): void;
 }>;
@@ -43,10 +44,13 @@ export class LangyInternalService {
       throw new NotFoundError("turn not found");
     }
 
+    // Read first: a failed read fails the call with nothing written, so the agent retries it. A
+    // fallback to person would count canary turns as people's.
+    const source = await this.#langy.getTurnSource({ turnId, projectId, conversationId });
     await this.#langy.ingestAgentTurnResult(input);
-    this.#metrics.internal.turnResult(input.status);
+    this.#metrics.internal.turnResult({ status: input.status, source });
     logger.info(
-      { turnId, projectId, conversationId, status: input.status },
+      { turnId, projectId, conversationId, status: input.status, source },
       "langy turn result ingested",
     );
     return { status: "accepted" as const };
