@@ -144,9 +144,11 @@ export function evaluatorOverMemory({
           getOrganizationId: async () => "organization-1",
           findOrganizationId: async () => "organization-1",
           listIdsByOrganization: async ({ organizationId }) => [organizationId],
+          findLiveNonGovernanceIdsByOrganization: async () => ["project-1"],
         }),
         flags: createApiFixture<FeatureFlagApi>({
           isEnabled: async (flagKey) => enabledFlags.includes(flagKey),
+          resolveEnabledState: async (flagKey) => (enabledFlags.includes(flagKey) ? "on" : "off"),
         }),
         plans: createApiFixture<EntitlementApi>({
           getActivePlan: async () => ({
