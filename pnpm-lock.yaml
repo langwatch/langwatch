@@ -528,8 +528,8 @@ catalogs:
       specifier: ^1.0.0
       version: 1.1.0
     nodemailer:
-      specifier: ^10.6.9
-      version: 10.6.9
+      specifier: ^10.6.11
+      version: 10.6.11
     nprogress:
       specifier: ^0.2.0
       version: 0.2.0
@@ -799,7 +799,7 @@ overrides:
   nx>minimatch: 10.2.5
   mysql2@<3.26.5: '>=3.26.5 <4'
   next@>=13.0.0 <15.5.15: '>=15.5.15'
-  nodemailer@<10.6.9: '>=10.6.9 <11'
+  nodemailer@<10.6.11: '>=10.6.11 <11'
   picomatch: '>=4.0.4'
   open@>=7.2.0 <11.0.0: '>=11.0.4 <12'
   pino: ^10.3.1
@@ -13163,7 +13163,7 @@ importers:
         version: 8.1.6(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       nodemailer:
         specifier: 'catalog:'
-        version: 10.6.9
+        version: 10.6.11
       undici:
         specifier: 'catalog:'
         version: 8.14.1
@@ -29741,8 +29741,8 @@ packages:
     resolution: {integrity: sha512-D9UOmYG3UH1V+ENW56t5QXBwJw1YEY18ruVeus89Rw+SyIgjPkCO84bRzO3uNIYosJbNwiabWVn48o3uJLjxFQ==}
     engines: {node: '>=18'}
 
-  nodemailer@10.6.9:
-    resolution: {integrity: sha512-EtKPeK2V22g11Uq7WjjBNB1QRPvtBTTC7/2YWvBO/yWEzqU+Ra6cHImMceP80a01tNWnTXFF8PJ8LAvUq2joLg==}
+  nodemailer@10.6.11:
+    resolution: {integrity: sha512-Y5u2wkYQx/PmCG7UdN35eBSbp6SZV4fk59TRmgSWtqDFgoSZyOJI1tbCeCmyTUQGq/tmlS4Wl2an/reKg/g71Q==}
     engines: {node: '>=20.0.0'}
 
   normalize-path@3.0.0:
@@ -42464,7 +42464,7 @@ snapshots:
 
   node-releases@2.0.53: {}
 
-  nodemailer@10.6.9: {}
+  nodemailer@10.6.11: {}
 
   normalize-path@3.0.0: {}
 
