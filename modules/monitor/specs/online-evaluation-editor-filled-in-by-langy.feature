@@ -164,6 +164,12 @@ Feature: Langy fills in the online evaluation editor
     And typing in the name takes its Keep and Undo away
 
   @integration
+  Scenario: The kinds of judge stay in view while Langy's change is marked
+    When Langy changes how to judge
+    Then the row of kinds of judge is still drawn
+    And it is still drawn after Keep and after Undo
+
+  @integration
   Scenario: Every box shows what Langy wrote, and after Undo what was there before
     Given the judge gives a score from 1 to 5
     When Langy writes a range from 0 to 10

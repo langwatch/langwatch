@@ -50,7 +50,11 @@ const LEVEL_VARIABLES: Readonly<Record<EditorLevel, readonly string[]>> = {
   trace: ["input", "output"],
   conversation: ["conversation"],
 };
-const MOVED_VARIABLES = Object.values(LEVEL_VARIABLES).flat();
+/** The names of the other level a prompt's words move from, the whole trace's among them. */
+const OTHER_LEVEL_VARIABLES: Readonly<Record<EditorLevel, readonly string[]>> = {
+  trace: LEVEL_VARIABLES.conversation,
+  conversation: [...LEVEL_VARIABLES.trace, "trace"],
+};
 
 const wordsFor = (names: readonly string[]) => names.map((name) => `{{${name}}}`).join(" and ");
 
@@ -111,7 +115,7 @@ function pickNamesInstead({
   if (isOnlyOrigin && variables.includes(origin[0])) return [origin[0]];
   const own = change.renames.find((one) => one.to === name)?.from ?? name;
   const byView = LEVEL_VARIABLES[level].filter((one) => variables.includes(one));
-  const isOtherView = MOVED_VARIABLES.includes(own) && !LEVEL_VARIABLES[level].includes(own);
+  const isOtherView = OTHER_LEVEL_VARIABLES[level].includes(own);
   return isOtherView && byView.length > 0 ? byView : undefined;
 }
 
