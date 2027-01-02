@@ -57,7 +57,8 @@ export function evaluatorDataOfVariables({
   const { conversation, ...rest } = variables;
   const transcript = typeof conversation === "string" ? { conversation } : undefined;
   const built = getEvaluatorDataForParams(evaluatorType, transcript ? rest : variables);
-  if (built.type !== "default") return built;
+  // Code and a workflow read the variables as selected, the transcript included.
+  if (built.type !== "default") return { ...built, data: { ...variables } };
   const empty = EMPTY_STRING_FIELDS.filter((field) => variables[field] === "");
   return {
     ...built,

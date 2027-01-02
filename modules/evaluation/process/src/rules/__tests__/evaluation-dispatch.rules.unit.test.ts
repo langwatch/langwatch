@@ -17,6 +17,15 @@ describe("evaluatorDataOfVariables", () => {
       if (result.type !== "default") throw new Error("unreachable");
       expect(result.data.conversation).toBe(transcript);
     });
+
+    /** @scenario Code and a workflow read the selected conversation transcript as written */
+    it.each(["code/evaluator_1", "workflow"])("passes the transcript to %s", (evaluatorType) => {
+      const variables = { conversation: "# Conversation `c1`", TraceCount: 3 };
+      expect(evaluatorDataOfVariables({ evaluatorType, variables })).toEqual({
+        type: "custom",
+        data: variables,
+      });
+    });
   });
 
   describe("when the conversation is a list of turns", () => {

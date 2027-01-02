@@ -123,6 +123,12 @@ Feature: A conversation-level online evaluation is judged once per end
     When a built-in judge's evaluator data is built from the query's variables
     Then the transcript reaches the judge unchanged, with no input refused
 
+  @unit
+  Scenario: Code and a workflow read the selected conversation transcript as written
+    Given a conversation-level query selects the conversation as a rendered transcript
+    When the data of a code evaluator or a workflow evaluator is built from the query's variables
+    Then the transcript reaches it unchanged, beside the other variables
+
   @integration
   Scenario: An arrival that ends nothing leaves the queue unjudged
     Given a queued arrival whose trace is projected and neither sets the end attribute nor meets the condition
