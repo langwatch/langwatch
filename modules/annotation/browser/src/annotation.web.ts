@@ -47,22 +47,26 @@ export const annotationWeb = defineBrowserModule("annotation")
     "pages/[project]/annotations/all": {
       path: "/:project/annotations/all",
       within: "project",
+      requires: "annotations:view",
       load: annotationList("all"),
     },
     "pages/[project]/annotations/me": {
       path: "/:project/annotations/me",
       within: "project",
+      requires: "annotations:view",
       load: annotationList("mine"),
     },
     // Before `[slug]`, so the reviewer's own queue is never read as a queue slug.
     "pages/[project]/annotations/my-queue": {
       path: "/:project/annotations/my-queue",
       within: "project",
+      requires: "annotations:view",
       load: () => import("./ui/sections/annotation-queue-walker.tsx"),
     },
     "pages/[project]/annotations/[slug]": {
       path: "/:project/annotations/:slug",
       within: "project",
+      requires: "annotations:view",
       load: annotationList("queue"),
     },
     // Placed by the application's settings table until a settings anchor
