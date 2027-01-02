@@ -105,24 +105,6 @@ function oldTypeSkipsOf({
   return unaskedResultsOf({ prompt: judgeTextOf(settings), data: data.data });
 }
 
-/** Skips at the gateway, where the side of the call a guardrail is on never has the field. */
-function skipsWithoutField({
-  run: { trace, guardrailDirection },
-  field,
-  name,
-}: {
-  run: RunEvaluationParams;
-  field: string;
-  name: string;
-}): SingleEvaluationResult[] {
-  if (guardrailDirection === undefined) {
-    throw new EvaluatorMissingFieldError(field, name, { onTrace: trace !== undefined });
-  }
-  const needed = field.replace(/_/g, " ");
-  const details = `Skipped: ${name} needs the ${needed}, which this call does not have.`;
-  return [{ status: "skipped", details }];
-}
-
 function unmappedFieldError({
   field,
   name,
@@ -239,6 +221,22 @@ export class EvaluationMovedJudgeService {
     return !(await this.deps.editorFlag?.isOn(run.projectId));
   }
 
+  /**
+   * Whether a run that lacks a field is judged on the texts it gets: a guardrail whose question was
+   * reworded, as a new judge is, and with the editor off any guardrail and online run.
+   */
+  async #judgesWhatItGets({
+    run,
+    writtenFor,
+  }: {
+    run: RunEvaluationParams;
+    writtenFor: readonly string[];
+  }): Promise<boolean> {
+    const isGuardrail = isGuardrailRun(run);
+    if (isGuardrail && writtenFor.length === 0) return true;
+    return (isGuardrail || run.trace !== undefined) && !(await this.#hasNewRules(run));
+  }
+
   /** Whether a run that lacks a field is refused or skipped by its new rules (ADR-282). */
   async #hasNewRules(run: RunEvaluationParams): Promise<boolean> {
     const flag = isApiGuardrailRun(run) ? this.deps.guardrailBlockFlag : this.deps.editorFlag;
@@ -261,9 +259,7 @@ export class EvaluationMovedJudgeService {
     // The evaluator's history is read only for a run that lacks something.
     const { blank, hasNoContent } = unreadJudgeNamesOf(reads);
     if (blank.length === 0 && !hasNoContent) return [];
-    // With the editor off a guardrail and an online run judge what they are given, as they did.
-    const isJudgedAsBefore = isGuardrailRun(run) || trace !== undefined;
-    if (isJudgedAsBefore && !(await this.#hasNewRules(run))) return [];
+    if (await this.#judgesWhatItGets({ run, writtenFor })) return [];
     const lineage = { projectId, evaluatorId, version: run.evaluatorVersion };
     const [retiredType] =
       writtenFor.length > 0 ? writtenFor : await this.deps.evaluators.findRetiredTypes(lineage);
@@ -275,7 +271,9 @@ export class EvaluationMovedJudgeService {
     const field = requiredFields.find((it) => blank.includes(it) && unmapped.includes(it));
     if (field) throw unmappedFieldError({ field, name, retiredType });
     const reading = movedJudgeReadingOf({ ...reads, retiredType, requiredFields });
-    if (reading.kind === "missing") return skipsWithoutField({ run, field: reading.field, name });
+    if (reading.kind === "missing") {
+      throw new EvaluatorMissingFieldError(reading.field, name, { onTrace: trace !== undefined });
+    }
     return reading.kind === "skipped" ? [reading.result] : [];
   }
 }
