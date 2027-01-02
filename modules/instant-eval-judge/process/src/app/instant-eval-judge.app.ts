@@ -71,6 +71,7 @@ import {
   routedBackendNamesOf,
   instantEvalJudgeRouteIssuesOf,
   instantEvalJudgeRouteTableWithout,
+  instantEvalJudgeSmartSearchTableOf,
 } from "../rules/instant-eval-judge-route-boot.rules.ts";
 import { instantEvalJudgeRoutedEstimateOf } from "../rules/instant-eval-judge-routed-estimate.rules.ts";
 import {
@@ -204,17 +205,19 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     const routing = { table: routeTable, pricing: routePricing, classifier, limiter };
     const { hostedDecisions, llmJudge, smartSearch } = setup.channels;
     const router = InstantEvalJudgeRouterService.create({ ...routing, hostedDecisions, llmJudge });
+    // Its own table and no classifier: a sentence is never sent to the hosted classifier instead.
+    const smartSearchRouter = smartSearch
+      ? InstantEvalJudgeRouterService.create({
+          ...routing,
+          table: InstantEvalJudgeModule.smartSearchTableOf({ setup, table: routeTable }),
+          classifier: undefined,
+          hostedDecisions: smartSearch.hostedDecisions,
+          llmJudge: smartSearch.llmJudge,
+        })
+      : undefined;
     this.#judge = InstantEvalJudgeService.create({
       router,
-      ...(smartSearch
-        ? {
-            smartSearchRouter: InstantEvalJudgeRouterService.create({
-              ...routing,
-              hostedDecisions: smartSearch.hostedDecisions,
-              llmJudge: smartSearch.llmJudge,
-            }),
-          }
-        : {}),
+      smartSearchRouter,
       routePricing,
       repositories: setup.repositories,
       classifier,
@@ -357,6 +360,36 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       logger.error({ problem, backend }, `Instant Evals route: ${message}; that backend is off`);
     }
     return instantEvalJudgeRouteTableWithout({ table, backends: issues.map((i) => i.backend) });
+  }
+
+  /**
+   * What the search bar's sentences, category questions, are routed on: the table with no hosted
+   * classifier. One that leaves them no model is logged at error, and they skip.
+   */
+  private static smartSearchTableOf({
+    setup,
+    table,
+  }: {
+    setup: InstantEvalJudgeSetup;
+    table: InstantEvalJudgeRouteTable;
+  }): InstantEvalJudgeRouteTable {
+    const routed = instantEvalJudgeSmartSearchTableOf(table);
+    const options = ["filter", "free_text"].map((name) => ({ name, description: "" }));
+    const call = instantEvalJudgeSearchCallOf({
+      table: routed,
+      pricing: setup.config.judgeRoutePricing ?? INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
+      isCloud: true,
+      coverage: "every_call",
+      text: "",
+      questions: [{ id: "route", kind: "category", instructions: "", options }],
+    });
+    if (call.outcome === "unrouted") {
+      (setup.channels.logger ?? defaultLogger).error(
+        { problem: "smart_search_unanswered" },
+        "Instant Evals route: no model but the hosted classifier for category questions on the search route, and INSTANT_EVAL_SEARCH_GATEWAY_API_KEY keeps search bar sentences off it; they skip",
+      );
+    }
+    return routed;
   }
 
   private static limiterOf({

@@ -74,7 +74,21 @@ Feature: An organization can be kept on one hosted model, or off all of them
       When a run, a judged query or an evaluator asks whether it is routed
       Then it is not
 
+    @unit
+    Scenario: A search key does not route its search bar sentences
+      Given the search bar has a gateway key of its own
+      And an organization kept on the hosted classifier
+      When it types a sentence in the search bar
+      Then the hosted classifier answers it and the search key is never used
+
   Rule: An organization with the hosted models off reaches none of them
+
+    @unit
+    Scenario: A sentence typed in the search bar calls no model
+      Given the search bar has a gateway key of its own
+      And an organization with LangWatch's hosted models switched off, or with both switches on
+      When it types a sentence in the search bar
+      Then it is skipped with nothing sent, so the search goes on without a classification
 
     @unit
     Scenario: Every hosted judge call is refused by name

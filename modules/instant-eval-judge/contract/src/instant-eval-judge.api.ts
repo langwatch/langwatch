@@ -204,8 +204,8 @@ export interface InstantEvalClassification {
   /** Told when the hosted classifier answered and its usage was lost, also when the call throws. */
   readonly onUsageUnread?: () => void;
   /**
-   * True for a sentence typed in the search bar, which no customer pays for: routed, it is sent
-   * on the search bar's own gateway key where one is set (ADR-190 decision 15).
+   * True for a sentence typed in the search bar, which no customer pays for: where the search bar
+   * has a gateway key of its own, it is routed on it, never to the hosted classifier (ADR-190).
    */
   readonly isSmartSearch?: boolean;
 }

@@ -105,6 +105,14 @@ export function instantEvalJudgeRouteTableWithout({
   };
 }
 
+/** The table with every hosted classifier backend off: what a search bar sentence is routed on. */
+export function instantEvalJudgeSmartSearchTableOf(
+  table: InstantEvalJudgeRouteTable,
+): InstantEvalJudgeRouteTable {
+  const hosted = Object.entries(table.backends).filter(([, backend]) => backend.kind === "jev");
+  return instantEvalJudgeRouteTableWithout({ table, backends: hosted.map(([name]) => name) });
+}
+
 /** Every backend a route can call; the turn decision's sit outside every slot. */
 export function routedBackendNamesOf(table: InstantEvalJudgeRouteTable): Set<string> {
   return new Set([

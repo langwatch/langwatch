@@ -9,6 +9,7 @@ import {
   isInstantEvalSpendBillable,
   pickInstantEvalJudgementRoutedSpend,
   pickInstantEvalRoutedSpend,
+  SEARCH_ROUTE,
   type InstantEvalClassification,
   type InstantEvalJudgeAnswer,
   type InstantEvalJudgeCall,
@@ -119,6 +120,7 @@ export class InstantEvalJudgeService {
       admission: this.admission,
       classify: this.classify,
       defaultRoute: deps.defaultRoute,
+      smartSearchRoute: deps.smartSearchRouter ? SEARCH_ROUTE : undefined,
     });
   }
 

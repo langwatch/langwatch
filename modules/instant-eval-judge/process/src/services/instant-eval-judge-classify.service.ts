@@ -47,7 +47,7 @@ export type InstantEvalJudgeClassifyDeps = Readonly<{
   limiter: InstantEvalRateLimiter;
   /** Answers a call that carries a route. */
   router: InstantEvalJudgeRouterService;
-  /** Answers a routed search bar sentence on its own gateway key; absent, `router` does. */
+  /** Answers a search bar sentence on its own gateway key; absent, it goes as any call does. */
   smartSearchRouter?: InstantEvalJudgeRouterService | undefined;
   /** The route a call with none takes: set only where no hosted classifier could answer it. */
   defaultRoute?: InstantEvalJudgeRouteRequest | undefined;

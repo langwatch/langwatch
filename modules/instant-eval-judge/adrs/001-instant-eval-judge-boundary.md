@@ -196,12 +196,13 @@ Added by ADR-190 decision 15, read on the same hosts:
   refusing start: while it is not structural (`key_not_structural`) or unreadable
   (`key_unreadable`), an error is logged and the legs skip; they open once a read finds it structural.
 - `INSTANT_EVAL_SEARCH_GATEWAY_API_KEY` (secret, optional): a second virtual key for the search
-  bar's sentences alone, which are free to customers (ADR-144). Routed, they go on it, so a budget
-  on that key limits them without touching the checks. Spent, refused or not structural, it skips
-  only those sentences, and the search is routed without a classification; it never falls back to
-  `INSTANT_EVAL_GATEWAY_API_KEY`. Unset, they use that key. A table that names the hosted
-  classifier sends them there, and neither key is used. Mint it in a project and a team of its own:
-  an organization budget counts both keys.
+  bar's sentences alone, which are free to customers (ADR-144). Set, they are routed on it with the
+  table's hosted classifier backends left out, so a budget on that key limits them without touching
+  the checks. Spent, refused or not structural, it skips only those sentences, and the search is
+  routed without a classification; it never falls back to the hosted classifier or to
+  `INSTANT_EVAL_GATEWAY_API_KEY`. Unset, nothing changes. An organization kept on the hosted
+  classifier stays on it. Mint it in a project and a team of its own: an organization budget counts
+  both keys.
 - Charges and recorded spend stay priced from `INSTANT_EVAL_JUDGE_PRICING`. The gateway's own spend
   is internal only and nothing bills from it. Rollback: unset both settings.
 
