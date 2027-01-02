@@ -70,6 +70,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "esbuild": "catalog:",
     "typescript": "catalog:",
     "vega": "catalog:",
     "vega-lite": "catalog:",
