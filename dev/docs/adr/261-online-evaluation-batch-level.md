@@ -120,9 +120,12 @@ level, customer copy says traces or conversations, never "runs".
     it looks up the ones whose latest result is such a skip and sends them again, under a job id of
     that day, for as long as their window ended in the last 70 days. Sent last, they
     queue for the day's cap behind the due windows' items, and a failed lookup holds up nothing else.
-    On a schedule with several windows a day only the run of the UTC day's last slot sends them, so
-    a large backlog never takes the cap of the day's other windows; a daily or weekly one sends them
-    after every window. If that run does not happen, they wait for the next day's. The order is that
+    On a schedule with several windows a day only the run of the UTC day's last slot sends them,
+    meant to leave the cap to the day's other windows; a daily or weekly one sends them
+    after every window. Limits: a trace judged after midnight UTC uses the new day's cap, a last
+    window caught up after the next slot opened does not send them, and an evaluation that spends
+    its whole cap every day never sends them and they are dropped after 70 days. If that run does
+    not happen, they wait for the next day's. The order is that
     of sending: jobs run side by side, so near a spent cap a few may be judged first. A run that
     stops before them leaves them to the next run that sends refused traces. What the window's own
     run sent is not sent again. Only the late traces are read again, never the whole window, so a
