@@ -39,8 +39,19 @@ describe("formatRunStatusLabel()", () => {
 
   describe("given a successful run with no evaluation results", () => {
     /** @scenario "Run with no criteria results shows status without count" */
+    it.each([null, undefined])("reads Not evaluated when the results are %s", (results) => {
+      const label = formatRunStatusLabel({ status: ScenarioRunStatus.SUCCESS, results });
+
+      expect(label).toBe("Not evaluated");
+    });
+  });
+
+  describe("given an evaluated successful run with zero criteria", () => {
     it("reads Passed with no count", () => {
-      const label = formatRunStatusLabel({ status: ScenarioRunStatus.SUCCESS, results: null });
+      const label = formatRunStatusLabel({
+        status: ScenarioRunStatus.SUCCESS,
+        results: criteria({ met: 0, unmet: 0 }),
+      });
 
       expect(label).toBe("Passed");
     });

@@ -12,7 +12,10 @@ import {
   type RunEvaluation,
 } from "../../../../model/agent-testing/results/evaluation-summaries.ts";
 import { SCENARIO_RUN_STATUS_CONFIG } from "../../../../model/scenario-run-status-config.ts";
-import { formatRunStatusLabel } from "../../../../model/suite/format-run-status-label.ts";
+import {
+  formatRunStatusLabel,
+  isUngradedRun,
+} from "../../../../model/suite/format-run-status-label.ts";
 
 export type LastResultCriteria = {
   metCriteria: string[];
@@ -45,6 +48,7 @@ export function LastResultLabel({
 
   const config = SCENARIO_RUN_STATUS_CONFIG[status];
   const label = formatRunStatusLabel({ status, results });
+  const color = isUngradedRun({ status, results }) ? "fg.muted" : config.fgColor;
   const failedEvaluator = results?.evaluations
     ? failedRequiredEvaluatorName(results.evaluations)
     : null;
@@ -80,14 +84,8 @@ export function LastResultLabel({
 
   return (
     <HStack gap={1.5} whiteSpace="nowrap" title={title}>
-      <Box
-        width="8px"
-        height="8px"
-        borderRadius="full"
-        background={config.fgColor}
-        flexShrink={0}
-      />
-      <Text textStyle="caption" fontWeight="semibold" color={config.fgColor}>
+      <Box width="8px" height="8px" borderRadius="full" background={color} flexShrink={0} />
+      <Text textStyle="caption" fontWeight="semibold" color={color}>
         {label}
       </Text>
     </HStack>

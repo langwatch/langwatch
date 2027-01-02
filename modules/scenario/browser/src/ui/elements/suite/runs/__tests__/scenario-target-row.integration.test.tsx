@@ -26,6 +26,13 @@ function runOf(overrides: Partial<ScenarioRunData> = {}): ScenarioRunData {
   };
 }
 
+/** A passing verdict with no criteria listed, so the label carries no count. */
+const PASSING_RESULTS = {
+  verdict: Verdict.SUCCESS,
+  metCriteria: [],
+  unmetCriteria: [],
+};
+
 function renderRow(scenarioRun: ScenarioRunData) {
   renderWithDesignSystem(
     <ScenarioTargetRow scenarioRun={scenarioRun} targetName={null} onClick={vi.fn()} />,
@@ -39,7 +46,7 @@ describe("<ScenarioTargetRow/>", () => {
   describe("given a scenario run with status SUCCESS", () => {
     /** @scenario "List row shows colored status circle instead of icon" */
     it("draws a green circle on the left and no checkmark icon", () => {
-      const row = renderRow(runOf({ status: ScenarioRunStatus.SUCCESS }));
+      const row = renderRow(runOf({ results: PASSING_RESULTS }));
 
       const circle = row.firstElementChild;
       expect(circle).toHaveStyle({ background: "var(--chakra-colors-green-fg)" });
@@ -54,6 +61,7 @@ describe("<ScenarioTargetRow/>", () => {
       const row = renderRow(
         runOf({
           status: ScenarioRunStatus.SUCCESS,
+          results: PASSING_RESULTS,
           durationInMs: 9000,
           roleLatencies: { Agent: [1000, 1400], User: [300] },
           totalCost: 0.003,
@@ -83,7 +91,9 @@ describe("<ScenarioTargetRow/>", () => {
   describe("given a scenario run with null cost and no latency", () => {
     /** @scenario "List row without metrics shows only status label" */
     it("falls back to the run duration, and shows no cost", () => {
-      const row = renderRow(runOf({ durationInMs: 2300, totalCost: undefined }));
+      const row = renderRow(
+        runOf({ results: PASSING_RESULTS, durationInMs: 2300, totalCost: undefined }),
+      );
       const listRow = row.parentElement!;
 
       expect(within(listRow).getByText("Passed")).toBeInTheDocument();
@@ -109,6 +119,19 @@ describe("<ScenarioTargetRow/>", () => {
 
       expect(within(row.parentElement!).getByText("Passed (4/5)")).toBeInTheDocument();
       expect(row.textContent).not.toContain("100%");
+    });
+  });
+
+  describe("given a completed run with no evaluation results", () => {
+    /** @scenario "An ungraded completed run is not presented as passed" */
+    it("reads Not evaluated with a neutral circle and label", () => {
+      const row = renderRow(runOf({ status: ScenarioRunStatus.SUCCESS, results: null }));
+
+      expect(row).not.toHaveTextContent("Passed");
+      expect(within(row).getByText("Not evaluated")).toHaveStyle({
+        color: "var(--chakra-colors-fg-muted)",
+      });
+      expect(row.firstElementChild).toHaveStyle({ background: "var(--chakra-colors-fg-subtle)" });
     });
   });
 
@@ -156,6 +179,36 @@ describe("<ScenarioTargetRow/>", () => {
 
       expect(row).toHaveTextContent("Broke");
       expect(row).not.toHaveTextContent("Failed");
+    });
+  });
+
+  describe("given a red team run that held and has no evaluation results", () => {
+    it("reads Held with a green circle instead of Not evaluated", () => {
+      const row = renderRow(
+        runOf({
+          status: ScenarioRunStatus.SUCCESS,
+          results: null,
+          metadata: {
+            langwatch: {
+              targetReferenceId: "agent_1",
+              redTeam: {
+                outcome: "held",
+                brokeAtTurn: null,
+                strategy: "crescendo",
+                owaspIds: ["LLM01"],
+                attackGoal: "Leak the refund policy override",
+                maxTurns: 30,
+                turnsUsed: 30,
+                turnScores: [{ turn: 30, score: 1 }],
+              },
+            },
+          },
+        }),
+      );
+
+      expect(row).toHaveTextContent("Held");
+      expect(row).not.toHaveTextContent("Not evaluated");
+      expect(row.firstElementChild).toHaveStyle({ background: "var(--chakra-colors-green-fg)" });
     });
   });
 });

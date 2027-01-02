@@ -36,11 +36,24 @@ const TERMINAL_WITH_CRITERIA: Set<ScenarioRunStatus> = new Set([
 ]);
 
 /**
+ * Whether a run completed without anything grading it, for example a human voice call.
+ * Completion alone is not a passing evaluation.
+ */
+export function isUngradedRun({ status, results }: FormatRunStatusLabelInput): boolean {
+  return status === ScenarioRunStatus.SUCCESS && !results;
+}
+
+/**
  * Formats a scenario run status into a display label with optional
  * criteria count: terminal statuses show "Passed"/"Failed" with counts
- * when available; non-terminal statuses return their label as-is.
+ * when available, and a completed run nothing graded shows "Not evaluated";
+ * non-terminal statuses return their label as-is.
  */
 export function formatRunStatusLabel({ status, results }: FormatRunStatusLabelInput): string {
+  if (isUngradedRun({ status, results })) {
+    return "Not evaluated";
+  }
+
   const label = STATUS_LABELS[status];
 
   if (!TERMINAL_WITH_CRITERIA.has(status) || !results) {

@@ -18,7 +18,10 @@ import {
   redTeamReportOf,
 } from "../../../../model/red-team-report.ts";
 import { SCENARIO_RUN_STATUS_CONFIG } from "../../../../model/scenario-run-status-config.ts";
-import { formatRunStatusLabel } from "../../../../model/suite/format-run-status-label.ts";
+import {
+  formatRunStatusLabel,
+  isUngradedRun,
+} from "../../../../model/suite/format-run-status-label.ts";
 import { formatCost, formatLatency } from "../../../../model/suite/formatters.ts";
 import { buildDisplayTitle } from "../../../../model/suite/run-history-transforms.ts";
 import { isCancellableStatus } from "../../../../model/suite/run-status.ts";
@@ -139,20 +142,14 @@ function MetricsTooltipContent({ scenarioRun }: { scenarioRun: ScenarioRunData }
   );
 }
 
-function StatusCircle({ status }: { status: ScenarioRunStatus }) {
+function StatusCircle({ status, isUngraded }: { status: ScenarioRunStatus; isUngraded: boolean }) {
   if (status === ScenarioRunStatus.QUEUED || status === ScenarioRunStatus.RUNNING) {
     return <Spinner size="xs" data-testid="queued-spinner" />;
   }
 
-  return (
-    <Box
-      width="10px"
-      height="10px"
-      borderRadius="full"
-      bg={STATUS_CIRCLE_COLORS[status] ?? "fg.subtle"}
-      flexShrink={0}
-    />
-  );
+  const color = isUngraded ? "fg.subtle" : (STATUS_CIRCLE_COLORS[status] ?? "fg.subtle");
+
+  return <Box width="10px" height="10px" borderRadius="full" bg={color} flexShrink={0} />;
 }
 
 export function ScenarioTargetRow({
@@ -174,7 +171,10 @@ export function ScenarioTargetRow({
 
   const config = SCENARIO_RUN_STATUS_CONFIG[scenarioRun.status];
   const redTeamOutcome = redTeamReportOf(scenarioRun.metadata)?.outcome ?? null;
-  const labelColor = redTeamOutcome ? RED_TEAM_OUTCOME_COLORS[redTeamOutcome] : config.fgColor;
+  // A red team run is graded by its own outcome, so it is never ungraded here.
+  const isUngraded = !redTeamOutcome && isUngradedRun(scenarioRun);
+  const statusColor = isUngraded ? "fg.muted" : config.fgColor;
+  const labelColor = redTeamOutcome ? RED_TEAM_OUTCOME_COLORS[redTeamOutcome] : statusColor;
 
   const hasCancelButton = onCancel && isCancellableStatus(scenarioRun.status);
   const latencyMs = rowLatencyMs(scenarioRun);
@@ -217,7 +217,7 @@ export function ScenarioTargetRow({
           aria-label={`View details for ${displayName}`}
           _before={{ content: '""', position: "absolute", inset: 0, borderRadius: "lg" }}
         >
-          <StatusCircle status={scenarioRun.status} />
+          <StatusCircle status={scenarioRun.status} isUngraded={isUngraded} />
           <Text
             fontSize="xs"
             fontWeight="semibold"

@@ -38,6 +38,15 @@ describe("<LastResultLabel/>", () => {
     expect(screen.getByText("Failed (1/3)")).toBeInTheDocument();
   });
 
+  it("says a completed run nothing graded was not evaluated, in a neutral colour", () => {
+    renderWithDesignSystem(<LastResultLabel status={ScenarioRunStatus.SUCCESS} />);
+
+    expect(screen.getByText("Not evaluated")).toHaveStyle({
+      color: "var(--chakra-colors-fg-muted)",
+    });
+    expect(screen.queryByText(/^Passed/)).not.toBeInTheDocument();
+  });
+
   it("says a scenario never ran", () => {
     renderWithDesignSystem(<LastResultLabel />);
 

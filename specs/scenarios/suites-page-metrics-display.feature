@@ -57,14 +57,14 @@ Feature: Suites Page Metrics Display
 
   @integration
   Scenario: List row shows colored status circle instead of icon
-    Given a scenario run with status "SUCCESS"
+    Given a scenario run with status "SUCCESS" and a passing verdict
     When the list row renders
     Then the left side shows a green circle
     And not a checkmark icon
 
   @integration
   Scenario: List row shows status label with latency and cost
-    Given a scenario run with status "SUCCESS", agent latency 1200ms, and total cost $0.003
+    Given a scenario run with status "SUCCESS", a passing verdict, agent latency 1200ms, and total cost $0.003
     When the list row renders
     Then the right side shows "Passed" in green semibold text
     And "1.2s" for latency
