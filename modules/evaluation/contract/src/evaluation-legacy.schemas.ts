@@ -101,13 +101,13 @@ const evaluationInputSchemaDefinition = z.object({
     .nullable()
     .default(false)
     .describe(
-      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.",
+      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does a guardrail that judged nothing in a project with `release_guardrails_block_unjudged` on. Three still answer `passed: true` there: one that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up. Read `status` when you need a completed check. The /api/guardrails path sets this for you.",
     ),
   thread_id: z
     .string()
     .optional()
     .describe(
-      "Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.",
+      "Guardrails only, and only in a project with `release_guardrails_block_unjudged` on: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.",
     ),
 });
 export interface EvaluationInputSchema extends Named<typeof evaluationInputSchemaDefinition> {}
@@ -122,7 +122,7 @@ const guardrailInputSchemaDefinition = z.object({
     .looseObject({})
     .optional()
     .describe(
-      "The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.",
+      "The evaluator's variables. Required, unless the project has `release_guardrails_block_unjudged` on: they can then be top-level keys instead, and a call that sends `thread_id` may send none.",
     ),
 });
 export interface GuardrailInputSchema extends Named<typeof guardrailInputSchemaDefinition> {}
@@ -175,7 +175,7 @@ const evaluateResponseSchemaDefinition = z.union([
       .boolean()
       .optional()
       .describe(
-        "In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off",
+        "In guardrail mode, true. In a project with `release_guardrails_block_unjudged` on false, since nothing was judged, except for a guardrail that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up",
       ),
   }),
   z.object({
@@ -206,7 +206,7 @@ const evaluateResponseSchemaDefinition = z.union([
       .boolean()
       .optional()
       .describe(
-        "In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block",
+        "In guardrail mode, false for PII detection, a timeout and an evaluator this server cannot run, and for every evaluator in a project with `release_guardrails_block_unjudged` on; true otherwise, so a failure does not block",
       ),
   }),
 ]);

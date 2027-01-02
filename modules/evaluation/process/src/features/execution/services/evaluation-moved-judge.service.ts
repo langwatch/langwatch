@@ -28,7 +28,7 @@ import {
   unaskedResultsOf,
   unreadJudgeNamesOf,
 } from "../../../rules/evaluation-moved-judge.rules.ts";
-import { NO_EARLIER_MESSAGES } from "../../../rules/guardrail-call.rules.ts";
+import { isApiGuardrailRun, NO_EARLIER_MESSAGES } from "../../../rules/guardrail-call.rules.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 import {
   type EvaluationRetiredEvaluatorService,
@@ -39,6 +39,8 @@ export type EvaluationMovedJudgeDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "findRetiredTypes">;
   retired: Pick<EvaluationRetiredEvaluatorService, "projectModelOf">;
   editorFlag?: { isOn(projectId: string): Promise<boolean> } | undefined;
+  /** Read instead of the editor flag for a guardrail called over REST or an SDK (ADR-282). */
+  guardrailBlockFlag?: { isOn(projectId: string): Promise<boolean> } | undefined;
 }>;
 
 /** What tells whether a run asks a question the upgrade wrote. */
@@ -229,9 +231,18 @@ export class EvaluationMovedJudgeService {
     run: RunEvaluationParams;
     isAsWritten: boolean;
   }): Promise<boolean> {
+    if (isApiGuardrailRun(run)) {
+      return isAsWritten && lacksNamedField(run) && !(await this.#hasNewRules(run));
+    }
     if (!isAsWritten || !lacksNamedField(run)) return false;
     if (run.guardrailDirection !== undefined) return true;
     return !(await this.deps.editorFlag?.isOn(run.projectId));
+  }
+
+  /** Whether a run that lacks a field is refused or skipped by its new rules (ADR-282). */
+  async #hasNewRules(run: RunEvaluationParams): Promise<boolean> {
+    const flag = isApiGuardrailRun(run) ? this.deps.guardrailBlockFlag : this.deps.editorFlag;
+    return (await flag?.isOn(run.projectId)) ?? false;
   }
 
   #findWrittenFor(asked: AskedQuestion): Promise<string[]> {
@@ -252,7 +263,7 @@ export class EvaluationMovedJudgeService {
     if (blank.length === 0 && !hasNoContent) return [];
     // With the editor off a guardrail and an online run judge what they are given, as they did.
     const isJudgedAsBefore = isGuardrailRun(run) || trace !== undefined;
-    if (isJudgedAsBefore && !(await this.deps.editorFlag?.isOn(projectId))) return [];
+    if (isJudgedAsBefore && !(await this.#hasNewRules(run))) return [];
     const lineage = { projectId, evaluatorId, version: run.evaluatorVersion };
     const [retiredType] =
       writtenFor.length > 0 ? writtenFor : await this.deps.evaluators.findRetiredTypes(lineage);

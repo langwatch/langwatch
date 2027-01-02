@@ -264,12 +264,14 @@ export interface EvaluationApi {
   checkGuardrail(input: GuardrailCheckInput): Promise<GuardrailCheckOutcome>;
   /**
    * Whether the project's REST and SDK guardrails pass only what their evaluator judged
-   * (ADR-282, `release_online_evaluations_editor`). Two exceptions: a disabled monitor passes, and
-   * the Python SDK passes a call that got no answer, except for PII detection.
+   * (ADR-282, `release_guardrails_block_unjudged`, off by default). Two exceptions: a disabled
+   * monitor passes, and the Python SDK passes a call that got no answer, except for PII detection.
    */
   guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
+  /** Whether the evaluate doors refuse, by name, an evaluation that reads stored traces. */
+  refusesStoredResults(input: Readonly<{ projectId: string }>): Promise<boolean>;
   /**
-   * The type that says whether a guardrail without a verdict passes while the editor is off: the
+   * The type that says whether a guardrail without a verdict passes while that flag is off: the
    * old id of a check the upgrade moved, until a member changes its question; else its own.
    */
   getGuardrailEvaluatorType(

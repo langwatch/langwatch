@@ -28,18 +28,21 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateBody:
         evaluation_id (None | str | Unset): Supply your own id to make the call idempotent
         evaluator_id (None | str | Unset):
         name (None | str | Unset): Overrides the name the result is recorded under
-        data (PostApiGuardrailsByEvaluatorBySubpathEvaluateBodyData | Unset): The evaluator's variables. While online
-            evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send
-            none; before it, this field is required.
+        data (PostApiGuardrailsByEvaluatorBySubpathEvaluateBodyData | Unset): The evaluator's variables. Required,
+            unless the project has `release_guardrails_block_unjudged` on: they can then be top-level keys instead, and a
+            call that sends `thread_id` may send none.
         settings (None | PostApiGuardrailsByEvaluatorBySubpathEvaluateBodySettingsType0 | Unset): Per-call overrides of
             the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's
             own defaults.
         as_guardrail (bool | None | Unset): Evaluate as a guardrail: a skipped or failed evaluation answers `passed`
             rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so
-            does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails
-            path sets this for you. Default: False.
-        thread_id (str | Unset): Guardrails only: the conversation this request belongs to. Its stored traces are read
-            into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
+            does a guardrail that judged nothing in a project with `release_guardrails_block_unjudged` on. Three still
+            answer `passed: true` there: one that is switched off, PII detection that is not paid for or has no PII model,
+            and a moderation check whose keys were never set up. Read `status` when you need a completed check. The
+            /api/guardrails path sets this for you. Default: False.
+        thread_id (str | Unset): Guardrails only, and only in a project with `release_guardrails_block_unjudged` on: the
+            conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you
+            send that variable yourself. Needs the traces:view permission.
     """
 
     trace_id: None | str | Unset = UNSET

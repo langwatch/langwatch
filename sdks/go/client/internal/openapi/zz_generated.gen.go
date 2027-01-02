@@ -62187,7 +62187,7 @@ type PostApiDatasetEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
+	// Passed In guardrail mode, true. In a project with `release_guardrails_block_unjudged` on false, since nothing was judged, except for a guardrail that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up
 	Passed *bool                                            `json:"passed,omitempty"`
 	Status PostApiDatasetEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -62215,7 +62215,7 @@ type PostApiDatasetEvaluate200JSONResponseBody2 struct {
 	// Meta What the code needs to be acted on, such as the missing field
 	Meta *map[string]interface{} `json:"meta,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
+	// Passed In guardrail mode, false for PII detection, a timeout and an evaluator this server cannot run, and for every evaluator in a project with `release_guardrails_block_unjudged` on; true otherwise, so a failure does not block
 	Passed *bool                                            `json:"passed,omitempty"`
 	Status PostApiDatasetEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -62548,7 +62548,7 @@ type PostApiEvaluationsBatchLogResultsJSONBody_Targets_Type struct {
 
 // PostApiEvaluationsByEvaluatorEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does a guardrail that judged nothing in a project with `release_guardrails_block_unjudged` on. Three still answer `passed: true` there: one that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up. Read `status` when you need a completed check. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -62564,7 +62564,7 @@ type PostApiEvaluationsByEvaluatorEvaluateJSONBody struct {
 	// Settings Per-call overrides of the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own defaults.
 	Settings *PostApiEvaluationsByEvaluatorEvaluateJSONBody_Settings `json:"settings,omitempty"`
 
-	// ThreadId Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
+	// ThreadId Guardrails only, and only in a project with `release_guardrails_block_unjudged` on: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
 	ThreadId *string `json:"thread_id,omitempty"`
 
 	// TraceId Attaches the result to a trace you already sent
@@ -62613,7 +62613,7 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
+	// Passed In guardrail mode, true. In a project with `release_guardrails_block_unjudged` on false, since nothing was judged, except for a guardrail that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up
 	Passed *bool                                                           `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -62641,7 +62641,7 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 struct {
 	// Meta What the code needs to be acted on, such as the missing field
 	Meta *map[string]interface{} `json:"meta,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
+	// Passed In guardrail mode, false for PII detection, a timeout and an evaluator this server cannot run, and for every evaluator in a project with `release_guardrails_block_unjudged` on; true otherwise, so a failure does not block
 	Passed *bool                                                           `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -62668,7 +62668,7 @@ type PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed bool
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does a guardrail that judged nothing in a project with `release_guardrails_block_unjudged` on. Three still answer `passed: true` there: one that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up. Read `status` when you need a completed check. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -62684,7 +62684,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody struct {
 	// Settings Per-call overrides of the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own defaults.
 	Settings *PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody_Settings `json:"settings,omitempty"`
 
-	// ThreadId Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
+	// ThreadId Guardrails only, and only in a project with `release_guardrails_block_unjudged` on: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
 	ThreadId *string `json:"thread_id,omitempty"`
 
 	// TraceId Attaches the result to a trace you already sent
@@ -62733,7 +62733,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
+	// Passed In guardrail mode, true. In a project with `release_guardrails_block_unjudged` on false, since nothing was judged, except for a guardrail that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up
 	Passed *bool                                                                    `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -62761,7 +62761,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
 	// Meta What the code needs to be acted on, such as the missing field
 	Meta *map[string]interface{} `json:"meta,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
+	// Passed In guardrail mode, false for PII detection, a timeout and an evaluator this server cannot run, and for every evaluator in a project with `release_guardrails_block_unjudged` on; true otherwise, so a failure does not block
 	Passed *bool                                                                    `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -65356,10 +65356,10 @@ type PostApiGroupsByIdMembersJSONBody struct {
 
 // PostApiGuardrailsByEvaluatorEvaluateJSONBody defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does a guardrail that judged nothing in a project with `release_guardrails_block_unjudged` on. Three still answer `passed: true` there: one that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up. Read `status` when you need a completed check. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
-	// Data The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.
+	// Data The evaluator's variables. Required, unless the project has `release_guardrails_block_unjudged` on: they can then be top-level keys instead, and a call that sends `thread_id` may send none.
 	Data *map[string]interface{} `json:"data,omitempty"`
 
 	// EvaluationId Supply your own id to make the call idempotent
@@ -65372,7 +65372,7 @@ type PostApiGuardrailsByEvaluatorEvaluateJSONBody struct {
 	// Settings Per-call overrides of the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own defaults.
 	Settings *PostApiGuardrailsByEvaluatorEvaluateJSONBody_Settings `json:"settings,omitempty"`
 
-	// ThreadId Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
+	// ThreadId Guardrails only, and only in a project with `release_guardrails_block_unjudged` on: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
 	ThreadId *string `json:"thread_id,omitempty"`
 
 	// TraceId Attaches the result to a trace you already sent
@@ -65421,7 +65421,7 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
+	// Passed In guardrail mode, true. In a project with `release_guardrails_block_unjudged` on false, since nothing was judged, except for a guardrail that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up
 	Passed *bool                                                          `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -65449,7 +65449,7 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 struct {
 	// Meta What the code needs to be acted on, such as the missing field
 	Meta *map[string]interface{} `json:"meta,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
+	// Passed In guardrail mode, false for PII detection, a timeout and an evaluator this server cannot run, and for every evaluator in a project with `release_guardrails_block_unjudged` on; true otherwise, so a failure does not block
 	Passed *bool                                                          `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -65476,10 +65476,10 @@ type PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed bool
 
 // PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
 type PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does a guardrail that judged nothing in a project with `release_guardrails_block_unjudged` on. Three still answer `passed: true` there: one that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up. Read `status` when you need a completed check. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
-	// Data The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.
+	// Data The evaluator's variables. Required, unless the project has `release_guardrails_block_unjudged` on: they can then be top-level keys instead, and a call that sends `thread_id` may send none.
 	Data *map[string]interface{} `json:"data,omitempty"`
 
 	// EvaluationId Supply your own id to make the call idempotent
@@ -65492,7 +65492,7 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody struct {
 	// Settings Per-call overrides of the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own defaults.
 	Settings *PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings `json:"settings,omitempty"`
 
-	// ThreadId Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
+	// ThreadId Guardrails only, and only in a project with `release_guardrails_block_unjudged` on: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
 	ThreadId *string `json:"thread_id,omitempty"`
 
 	// TraceId Attaches the result to a trace you already sent
@@ -65541,7 +65541,7 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
+	// Passed In guardrail mode, true. In a project with `release_guardrails_block_unjudged` on false, since nothing was judged, except for a guardrail that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up
 	Passed *bool                                                                   `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -65569,7 +65569,7 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
 	// Meta What the code needs to be acted on, such as the missing field
 	Meta *map[string]interface{} `json:"meta,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
+	// Passed In guardrail mode, false for PII detection, a timeout and an evaluator this server cannot run, and for every evaluator in a project with `release_guardrails_block_unjudged` on; true otherwise, so a failure does not block
 	Passed *bool                                                                   `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status `json:"status"`
 }

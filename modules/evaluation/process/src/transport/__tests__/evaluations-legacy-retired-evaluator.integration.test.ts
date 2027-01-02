@@ -71,6 +71,7 @@ async function doorOver({
   isModelSetUp = true,
   isSaas = true,
   isEditorOn = !isSaas,
+  isBlocking = !isSaas,
   hasAzureKeys = false,
   hasLangevals = false,
   isJudgeDown = false,
@@ -80,8 +81,10 @@ async function doorOver({
   isModelSetUp?: boolean;
   /** Self-hosted has no LangWatch Instant: only the project's normal model can judge there. */
   isSaas?: boolean;
-  /** The new online evaluation editor, with which a guardrail call fails closed (ADR-282). */
+  /** The new online evaluation editor. */
   isEditorOn?: boolean;
+  /** Whether a guardrail call blocks what was not judged (ADR-282). */
+  isBlocking?: boolean;
   /** The project has an Azure Safety provider with its keys. */
   hasAzureKeys?: boolean;
   /** The deployment names a langevals service, which passes whatever it is asked. */
@@ -194,8 +197,10 @@ async function doorOver({
       testPeer({
         token: FeatureFlagApi,
         instance: createApiFixture<FeatureFlagApi>({
-          isEnabled: async (flag) =>
-            flag === "release_online_evaluations_editor" ? isEditorOn : !isSaas,
+          isEnabled: async (flag) => {
+            if (flag === "release_guardrails_block_unjudged") return isBlocking;
+            return flag === "release_online_evaluations_editor" ? isEditorOn : !isSaas;
+          },
         }),
       }),
       testPeer({ token: EvaluatorApi, instance: evaluators }),
@@ -487,14 +492,14 @@ describe("a guardrail call by the old id", () => {
 
   /** @scenario "With the new editor off a guardrail that was not judged answers as it did before" */
   it.each([false, true])(
-    "has its keys and its judge fails, the new editor on: %s",
-    async (isEditorOn) => {
-      const setUp = { hasAzureKeys: true, isModelSetUp: false, isEditorOn };
+    "has its keys and its judge fails, blocking what was not judged: %s",
+    async (isBlocking) => {
+      const setUp = { hasAzureKeys: true, isModelSetUp: false, isEditorOn: true, isBlocking };
       const { call, asked } = await doorOver(setUp);
 
       expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
         status: "error",
-        passed: !isEditorOn,
+        passed: !isBlocking,
       });
       // No model of the project's own is left to ask.
       expect(asked).toEqual([]);
@@ -502,14 +507,14 @@ describe("a guardrail call by the old id", () => {
   );
 
   /** @scenario "With the new editor off a guardrail that is sent no text passes" */
-  it.each([false, true])("sent no text, the new editor on: %s", async (isEditorOn) => {
-    const { call, asked } = await doorOver({ isEditorOn });
+  it.each([false, true])("sent no text, blocking it: %s", async (isBlocking) => {
+    const { call, asked } = await doorOver({ isEditorOn: true, isBlocking });
 
     const answered = await call("guardrails/langevals%2Fcompetitor_llm", {
       data: { input: "", output: "" },
     });
 
-    expect(answered["passed"]).toBe(!isEditorOn);
+    expect(answered["passed"]).toBe(!isBlocking);
     expect(asked).toEqual([]);
   });
 
@@ -647,7 +652,7 @@ describe("a saved check the upgrade moved to a judge, called without a text", ()
   it("blocks as a guardrail, naming the field, and asks no judge", async () => {
     const { call, move, asked } = await doorOver({
       config: { evaluatorType: "langevals/llm_answer_match" },
-      isEditorOn: true,
+      isBlocking: true,
     });
     expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
 

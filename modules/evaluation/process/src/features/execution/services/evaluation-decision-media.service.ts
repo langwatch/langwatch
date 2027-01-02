@@ -4,6 +4,7 @@
  * skipped by name and a file beside text is named in the details.
  * @see modules/evaluation/specs/judge-media.feature
  */
+import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
 import type { DecisionModelResolution } from "@langwatch/model-provider-contract";
 
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
@@ -22,6 +23,8 @@ import { instantEvalJudgeInputsOf } from "../../../rules/instant-eval-judge-disp
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 
 type EvaluationDecisionMediaDeps = Readonly<{
+  /** Read instead of `isOn` for a guardrail called over REST or an SDK (ADR-282). */
+  guardrailBlockFlag?: { isOn(projectId: string): Promise<boolean> } | undefined;
   media: Pick<EvaluationJudgeMediaService, "read">;
 }>;
 
@@ -39,8 +42,9 @@ export class EvaluationDecisionMediaService {
 
   private constructor(private readonly deps: EvaluationDecisionMediaDeps) {}
 
-  /** `isOn` and `resolve` are asked only for a run that holds a file. */
+  /** The flags and `resolve` are asked only for a run that holds a file (ADR-282). */
   async read({
+    guardrail,
     projectId,
     data,
     prompt,
@@ -50,6 +54,8 @@ export class EvaluationDecisionMediaService {
     resolve,
     signal,
   }: {
+    /** The gateway names a direction: on a virtual key files stay text, whatever the flags say. */
+    guardrail: { isGuardrail: boolean; direction: GuardrailCheckDirection | undefined };
     projectId: string;
     data: Record<string, unknown>;
     prompt: string;
@@ -65,7 +71,12 @@ export class EvaluationDecisionMediaService {
     const names = [...llmJudgeFieldNamesOf({ prompt }), ...named.map(({ name }) => name)];
     const scan = judgeMediaScanOf({ data, names, traceMedia });
     const { found } = scan;
-    if (found.length === 0 || !(await isOn())) return { kind: "read", view: NO_FILES };
+    const isRead = async () => {
+      if (guardrail.direction !== undefined) return false;
+      if (!guardrail.isGuardrail) return isOn();
+      return (await this.deps.guardrailBlockFlag?.isOn(projectId)) ?? false;
+    };
+    if (found.length === 0 || !(await isRead())) return { kind: "read", view: NO_FILES };
     const resolved = await resolve();
     // A model that cannot run answers with its own refusal, which no file changes.
     if (resolved.kind === "own_unavailable") return { kind: "read", view: NO_FILES };

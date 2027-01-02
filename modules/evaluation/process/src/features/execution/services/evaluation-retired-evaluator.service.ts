@@ -30,6 +30,7 @@ import {
   namedFieldsOf,
   unaskedResultsOf,
 } from "../../../rules/evaluation-moved-judge.rules.ts";
+import { isApiGuardrailRun } from "../../../rules/guardrail-call.rules.ts";
 import { judgeModelOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
@@ -41,6 +42,8 @@ import type { EvaluationProjectChatModelsService } from "./evaluation-project-ch
 export const PROJECT_JUDGE_FEATURE_KEY = "evaluator.create_default";
 
 export type EvaluationRetiredEvaluatorDeps = Readonly<{
+  /** Read before the editor flag for a guardrail called over REST or an SDK (ADR-282). */
+  guardrailBlockFlag?: { isOn(projectId: string): Promise<boolean> } | undefined;
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** Which judges the upgrade wrote: only those ask a model of the project's own provider. */
   evaluators: Pick<EvaluatorApi, "findRetiredTypes">;
@@ -74,7 +77,8 @@ type LangevalsRunCheck = Omit<LangevalsAzureCheck, "engine"> &
     projectId: string;
     settings?: Record<string, unknown> | null | undefined;
     monitor?: Readonly<{ engine?: EvaluatorEngine | null | undefined }> | undefined;
-  }>;
+  }> &
+  Pick<RunEvaluationParams, "isGuardrail" | "guardrailDirection">;
 
 /** The judge of a run; without a model it names none, and its reading is the error saying so. */
 type RetiredRunJudge = RetiredEvaluatorJudge & Readonly<{ hasModel: boolean }>;
@@ -179,10 +183,24 @@ export class EvaluationRetiredEvaluatorService {
     const { llmJudge } = this.deps;
     const named = await this.#onProjectModel(check);
     const { evaluatorType, settings, monitor } = named;
-    const isAzure = await llmJudge?.isLangevalsAzure({ ...named, engine: monitor?.engine });
+    const isAzure = await llmJudge?.isLangevalsAzure({
+      ...named,
+      engine: monitor?.engine,
+      movesWithEditor: () => this.#movesWithEditor(check),
+    });
     if (!isAzure) return [];
     if (!isRetiredEvaluatorType(evaluatorType)) return [named];
     return (await chatModels?.canCall(String(settings?.model))) ? [named] : [];
+  }
+
+  /**
+   * Whether the editor flag moves the run off langevals: never a guardrail on a virtual key, and
+   * one called over REST or an SDK only where it blocks what was not judged (ADR-292).
+   */
+  async #movesWithEditor(run: LangevalsRunCheck): Promise<boolean> {
+    if (run.guardrailDirection !== undefined) return false;
+    if (!isApiGuardrailRun(run)) return true;
+    return (await this.deps.guardrailBlockFlag?.isOn(run.projectId)) ?? false;
   }
 
   /** The project's chat models for one choice, however many of its models are asked about. */

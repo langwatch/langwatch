@@ -29,6 +29,8 @@ type SnippetValue = Readonly<{ variable: string; identifier: string }>;
 
 const CONVERSATION = "conversation";
 const DEFAULT_VARIABLES = ["input"] as const;
+/** One turn of a conversation as the evaluate route takes it, oldest turn first. */
+const TURN = '{"input": "user message", "output": "agent reply"}';
 
 function evaluatorTypeOf({ config }: Pick<GuardrailEvaluator, "config">): unknown {
   return (config as { evaluatorType?: unknown } | null)?.evaluatorType;
@@ -44,8 +46,12 @@ export function readsStoredResults(evaluator: Pick<GuardrailEvaluator, "config">
 /**
  * The variables a guardrail call has to send: declared fields and names in the judge's text. A
  * thread holds only stored messages, so a judge of the conversation is sent the newest one too.
+ * `sendsTurns`: the route reads no thread, so the call sends the conversation itself.
  */
-export function guardrailVariablesOf(evaluator: Pick<GuardrailEvaluator, "config" | "fields">): {
+export function guardrailVariablesOf(
+  evaluator: Pick<GuardrailEvaluator, "config" | "fields">,
+  { sendsTurns = false }: { sendsTurns?: boolean } = {},
+): {
   variables: string[];
   hasThread: boolean;
 } {
@@ -55,6 +61,7 @@ export function guardrailVariablesOf(evaluator: Pick<GuardrailEvaluator, "config
     .map(({ identifier }) => identifier);
   const named = promptVariablesOf(judgeTextOf(settings));
   const names = [...new Set([...required, ...named])];
+  if (sendsTurns && names.includes(CONVERSATION)) return { variables: names, hasThread: false };
   const variables = names.filter((name) => name !== CONVERSATION);
   const sendsNoMessage = !names.some((name) => name === "input" || name === "output");
   const needsNewest = named.includes(CONVERSATION) && sendsNoMessage;
@@ -97,6 +104,18 @@ function valuesOf({
   });
 }
 
+/** The parameter of a snippet's function, with the type of a value that is not free-form. */
+function parameterOf({
+  value: { variable, identifier },
+  types,
+}: {
+  value: SnippetValue;
+  types: Readonly<{ input: string; conversation: string; other: string }>;
+}): string {
+  if (variable === "input") return `${identifier}${types.input}`;
+  return `${identifier}${variable === CONVERSATION ? types.conversation : types.other}`;
+}
+
 const indented = (lines: readonly string[], indent: string): string =>
   lines.map((line) => `${indent}${line}`).join("\n");
 
@@ -109,8 +128,8 @@ function pythonCode({
 }: GuardrailSnippet & { isAsync: boolean }) {
   const values = valuesOf({ variables, input: "user_input", language: "python" });
   const parameters = [
-    ...values.map(({ variable, identifier }) =>
-      variable === "input" ? `${identifier}: str` : identifier,
+    ...values.map((value) =>
+      parameterOf({ value, types: { input: ": str", conversation: ": list", other: "" } }),
     ),
     ...(hasThread ? ["thread_id: str"] : []),
   ].join(", ");
@@ -122,9 +141,13 @@ function pythonCode({
     "            ",
   );
 
+  const turns = variables.includes(CONVERSATION)
+    ? `\n# conversation holds the turns, oldest first: [${TURN}]`
+    : "";
+
   return `import langwatch
 
-# Uses LANGWATCH_API_KEY environment variable
+# Uses LANGWATCH_API_KEY environment variable${turns}
 
 ${isAsync ? "async " : ""}def llm_step(${parameters}):
     # ... your existing code
@@ -143,12 +166,16 @@ ${isAsync ? "async " : ""}def llm_step(${parameters}):
     # ... continue with your LLM call`;
 }
 
+const TYPESCRIPT_TYPES = {
+  input: ": string",
+  conversation: ": { input?: string; output?: string }[]",
+  other: ": unknown",
+} as const;
+
 function typescriptCode({ slug, name, variables, hasThread }: GuardrailSnippet) {
   const values = valuesOf({ variables, input: "message", language: "typescript" });
   const parameters = [
-    ...values.map(
-      ({ variable, identifier }) => `${identifier}: ${variable === "input" ? "string" : "unknown"}`,
-    ),
+    ...values.map((value) => parameterOf({ value, types: TYPESCRIPT_TYPES })),
     ...(hasThread ? ["threadId: string"] : []),
   ].join(", ");
   const data = indented(
@@ -197,7 +224,9 @@ function goCode({ slug, name, variables, hasThread, endpoint }: GuardrailSnippet
   ].join(", ");
   const data = values.map(({ variable, identifier }) => `"${variable}": ${identifier}`).join(", ");
   const examples = [
-    ...values.map(({ variable }) => `"${variable} content"`),
+    ...values.map(({ variable }) =>
+      variable === CONVERSATION ? `[]map[string]string{${TURN}}` : `"${variable} content"`,
+    ),
     ...(hasThread ? ['"your-thread-id"'] : []),
   ].join(", ");
 
@@ -272,7 +301,7 @@ function curlCode({ slug, name, variables, hasThread, endpoint }: GuardrailSnipp
   const data = indented(
     variables.map(
       (variable, index) =>
-        `"${variable}": "${variable} content"${index < variables.length - 1 ? "," : ""}`,
+        `"${variable}": ${variable === CONVERSATION ? `[${TURN}]` : `"${variable} content"`}${index < variables.length - 1 ? "," : ""}`,
     ),
     "    ",
   );

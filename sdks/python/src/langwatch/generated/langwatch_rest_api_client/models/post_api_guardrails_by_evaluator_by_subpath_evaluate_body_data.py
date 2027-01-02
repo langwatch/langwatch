@@ -11,8 +11,8 @@ T = TypeVar("T", bound="PostApiGuardrailsByEvaluatorBySubpathEvaluateBodyData")
 
 @_attrs_define
 class PostApiGuardrailsByEvaluatorBySubpathEvaluateBodyData:
-    """The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a
-    call that sends `thread_id` may send none; before it, this field is required.
+    """The evaluator's variables. Required, unless the project has `release_guardrails_block_unjudged` on: they can then be
+    top-level keys instead, and a call that sends `thread_id` may send none.
 
     """
 

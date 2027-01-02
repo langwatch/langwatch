@@ -67,7 +67,13 @@ import type {
   EvaluationMonitorRun,
 } from "./evaluation-monitor-judgments.service.ts";
 
+export type GuardrailFlagDeps = Readonly<{
+  /** Read instead of the editor flag for a guardrail called over REST or an SDK (ADR-282). */
+  guardrailBlockFlag?: { isOn(projectId: string): Promise<boolean> } | undefined;
+}>;
+
 type EvaluationJudgingDeps = Readonly<{
+  guardrailBlockFlag?: GuardrailFlagDeps["guardrailBlockFlag"];
   /** `routedSearchCall` is read only with a routed Instant flag on. */
   judges: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
@@ -334,6 +340,7 @@ export class EvaluationJudgingService {
         ...(decisionModel === undefined ? {} : { model: decisionModel }),
       }));
     const media = await this.decisionMedia.read({
+      guardrail: { isGuardrail: isGuardrailRun, direction: guardrailDirection },
       projectId,
       data: mappedData,
       prompt,

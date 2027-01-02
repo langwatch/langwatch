@@ -24437,23 +24437,22 @@ The `{evaluator}` segment takes any of three things:
 
 `POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
 
-The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. This holds while the online evaluations editor is on, as it is by default.
-
-The editor is off on a server that sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or for one project through a targeting rule. A guardrail call also runs as if the editor were off when LangWatch cannot read the flag, or not within 2 seconds.
-
-With the editor off, most evaluators that skip or fail answer `passed: true`. These still answer `passed: false`:
+Most evaluators that skip or fail answer `passed: true`. These answer `passed: false`:
 
 - PII detection that failed.
 - Any evaluator that ran out of time.
 - Code that got no free slot to run in (`evaluator_busy`).
 - An evaluator this server cannot run, such as an LLM judge or code without the NLP service.
 - The retired `lingua/language_detection`, also when it skips.
+- A Deterministic or batch evaluation, which reads stored results (`engine_not_realtime`).
 
 A server cannot run an LLM judge without the NLP service. It cannot run a code or workflow evaluator, a regex rule or a format check without the NLP service either, or where running code is switched off. An NLP service that is only down for a moment counts as a failed evaluator.
 
-With the editor off, a plain JSON request can also stay open longer than 30 seconds. After 95 seconds it answers HTTP 504 with `code: "evaluation_response_timeout"` and `passed: false`, and without a result `status`.
+A plain JSON request can stay open while the evaluator works. After 95 seconds it answers HTTP 504 with `code: "evaluation_response_timeout"` and `passed: false`, and without a result `status`.
 
 PII detection that is not paid for or has no PII model on the server, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys were never set up.
+
+A project with the feature flag `release_guardrails_block_unjudged` on blocks what was not judged. The flag is off by default. With it on, the call answers within 30 seconds, and an evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. Three kinds of guardrail that never ran still answer `passed: true`. See [Block What Was Not Judged](/evaluations/guardrails/code-integration#block-what-was-not-judged).
 
 To tell an error from a verdict, check the HTTP status first, then the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
 
@@ -39998,7 +39997,7 @@ A call that still names one of the two runs the same question on the model descr
 
 Both were free and now cost money, because each run asks a model. A run costs what one question costs on that model. In a project with no model that can answer, the result is an error that says what to set up.
 
-With the online evaluations editor on, a guardrail that names one of them returns `passed: false` when it cannot be judged.
+While the feature flag [`release_guardrails_block_unjudged`](/evaluations/guardrails/code-integration#block-what-was-not-judged) is on, a guardrail that names one of them returns `passed: false` when it cannot be judged.
 
 ### Checking the language of a reply
 
@@ -40060,8 +40059,7 @@ What changes in the results:
 - **Online evaluations without the plan or the license:** each trace is skipped with the reason, which does not count as an error and does not pause the evaluation.
 - **Without the model on a self-hosted server:** each check returns `status: "skipped"` with the reason, and is not an error. A guardrail lets the text through unchecked, also on fail closed, and its page says why.
 - **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check whose model failed returns `status: "error"` with `passed: false`. One without the paid plan, the license or the model returns `status: "skipped"` with `passed: true`, and its text goes through unchecked.
-- **Guardrail calls to other evaluators:** those that fail, time out or miss a variable also return `passed: false`, within 30 seconds, while the online evaluations editor is on, as it is by default.
-- **Guardrail calls with the editor off:** with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or when the editor's flag cannot be read within 2 seconds, other evaluators return `passed: false` only when they time out, their code gets no free slot, or the server cannot run them. `lingua/language_detection` also returns it when it fails or skips. See [Guardrails](/api-reference/evaluations/overview#guardrails).
+- **Guardrail calls to other evaluators:** other evaluators return `passed: false` only when they time out, their code gets no free slot, or the server cannot run them. `lingua/language_detection` also returns it when it fails or skips. A self-hosted server can [block everything that was not judged](/evaluations/guardrails/code-integration#block-what-was-not-judged).
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
 - **After an upgrade:** the upgrade that moves online evaluations to the new editor does not change whether your PII evaluations and guardrails are on or off.
 - **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it. Until an organization admin has accepted the price, it is refused with `pii_checks_price_admin_only`, unless your organization has PII checks free. Once accepted, anyone who may edit evaluations can switch checks on, API keys included.
@@ -44479,39 +44477,123 @@ print(f"Details: {guardrail.details}")
 
 Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: `evaluators/refund-policy:production`. The **New Guardrail** drawer shows the code for an evaluator you pick.
 
-<Note>
-  This section describes the new online evaluations editor. If your project does not have it yet, or
-  LangWatch fails to look up the feature flag that turns it on, a guardrail that could not run
-  answers `passed: true`. These answer `passed: false`:
-
-  - a `presidio/pii_detection` check that failed
-  - a `lingua/language_detection` check that failed or was skipped
-  - any evaluator that ran out of time
-  - a code or workflow evaluator that found too many code runs in progress
-  - an evaluator the server cannot run, such as an LLM judge on a self-hosted server without the NLP service
-</Note>
-
 ### Variables
 
-Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. A name the prompt only reads inside its own `{% if name %}...{% endif %}` can be left out. Over REST, the variables can be the keys of the body:
+Send every variable the evaluator reads in `data`: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. A name the prompt only reads inside its own `{% if name %}...{% endif %}` can be left out. Over REST:
 
 ```bash
 curl -X POST "https://app.langwatch.ai/api/guardrails/evaluators/refund-policy:production/evaluate" \
   -H "Authorization: Bearer $LANGWATCH_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"output": "Your refund is on its way.", "order": {"id": "A-1", "days": 45}}'
+  -d '{"data": {"output": "Your refund is on its way.", "order": {"id": "A-1", "days": 45}}}'
 ```
-
-Put them under `data` when a variable has the name of one of the call's own fields: `data`, `trace_id`, `span_id`, `thread_id`, `evaluation_id`, `evaluator_id`, `name`, `settings` or `as_guardrail`. A variable named `data` is sent as `{"data": {"data": "..."}}`.
 
 ### Conversations
 
-An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission, and must be allowed to see all the content of the thread. A `conversation` you send yourself is used first.
+An evaluator that reads `{{conversation}}` needs the conversation in the call. Send it as a list of turns, with the newest turn last. A turn has an `input`, an `output` or both:
+
+<CodeGroup>
+```python Python
+import langwatch
+
+guardrail = langwatch.evaluation.evaluate(
+    "evaluators/stays-on-topic",
+    as_guardrail=True,
+    data={
+        "conversation": [
+            {"input": "Can I return it?", "output": "Yes, within 30 days."},
+            {"input": "How?"},
+        ]
+    },
+)
+```
+
+```typescript TypeScript
+import { LangWatch } from "langwatch";
+
+const langwatch = new LangWatch();
+
+const guardrail = await langwatch.evaluations.evaluate("evaluators/stays-on-topic", {
+  asGuardrail: true,
+  data: {
+    conversation: [
+      { input: "Can I return it?", output: "Yes, within 30 days." },
+      { input: "How?" },
+    ],
+  },
+});
+```
+</CodeGroup>
+
+### When a Guardrail Cannot Judge
+
+Most evaluators that fail or skip the content answer `passed: true`, so a model provider that is down does not block your users. These answer `passed: false`:
+
+- a `presidio/pii_detection` check that failed
+- a `lingua/language_detection` check that failed or was skipped
+- any evaluator that ran out of time
+- a code or workflow evaluator that found too many code runs in progress
+- an evaluator the server cannot run, such as an LLM judge on a self-hosted server without the NLP service
+- an evaluation that is Deterministic or runs on a batch of traces: it reads stored results, so it cannot judge a request while it waits
+
+A call that leaves out a field the evaluator requires answers HTTP 400 with no `passed`.
+
+An evaluator that ran and answered with only a score, and no pass or fail, answers `passed: true`. To block on the score, compare `score` with your own limit.
+
+A category evaluator with no failing categories set answers `passed: true` with the category in `label`. To block on a category, set the categories that fail in the evaluator.
+
+A guardrail you switched off answers `skipped` with `passed: true`. So does a `presidio/pii_detection` check that is not paid for: its text goes through unchecked, so read `status` as well. A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
+
+The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. A call that ran out of time answers `passed=False`, also when a retry then fails with another error. To block every request that was not judged, check both fields. This also blocks while the guardrail is switched off:
+
+```python
+import langwatch
+
+guardrail = langwatch.evaluation.evaluate(
+    "evaluators/refund-policy",
+    as_guardrail=True,
+    data={"output": response},
+)
+
+if guardrail.status != "processed" or not guardrail.passed:
+    raise RuntimeError("The guardrail did not pass")
+```
+
+### Block What Was Not Judged
+
+The feature flag `release_guardrails_block_unjudged` makes LangWatch answer `passed: false` when an evaluator failed, skipped the content or did not run. It is off by default, and needs LangWatch 3.38.0 or later. On a self-hosted server, set `RELEASE_GUARDRAILS_BLOCK_UNJUDGED=1`, or add a targeting rule for one organization or project on the `/ops/feature-flags` page. On LangWatch Cloud, ask support to turn it on.
+
+Three guardrails still answer `skipped` with `passed: true` while the flag is on:
+
+- One you switched off.
+- A PII check that is not paid for, or that has no PII model on your server.
+- An Azure or OpenAI Moderation check whose keys were never set up.
+
+With the flag on, a guardrail over REST or an SDK answers within 30 seconds, and a guardrail that could not judge names the reason in `code`:
+
+| Code                      | What happened                                                                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `evaluator_missing_field` | A variable the evaluator reads was not sent, or the call has none it can read. `details` names one.                                 |
+| `evaluator_timeout`       | The evaluator did not finish in time.                                                                                               |
+| `evaluator_skipped`       | The evaluator skipped the content, or the thread holds content the API key may not see. `details` says why.                         |
+| `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail, score or label.                                                                       |
+| `permission_denied`       | The evaluator had to read the stored conversation of `thread_id` and the API key has no `traces:view`.                                |
+| `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
+| `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
+
+A guardrail whose judge fails answers the code of the failure, such as `evaluator_rate_limited`. An evaluator the server cannot run answers `evaluator_error`, and its `hint` says what is missing.
+
+While your model provider is down, your application then refuses every message its guardrails check. When LangWatch cannot read the flag within 2 seconds, the guardrail answers as with the flag off.
+
+Two more things work only with the flag on.
+
+**Variables at the top level.** Over REST, the variables can be the keys of the body, without `data`. Keep them under `data` when a variable has the name of one of the call's own fields: `data`, `trace_id`, `span_id`, `thread_id`, `evaluation_id`, `evaluator_id`, `name`, `settings` or `as_guardrail`. A variable named `data` is sent as `{"data": {"data": "..."}}`.
+
+**Threads.** An evaluator that reads `{{conversation}}` can be given a thread, and LangWatch reads the turns stored for it. The API key needs the `traces:view` permission, and must be allowed to see all the content of the thread. A `conversation` you send yourself is used first.
 
 <Warning>
-  `thread_id` (`threadId` in TypeScript) needs LangWatch 3.38.0 or later with the new online
-  evaluations editor on. Other servers ignore it, so a guardrail that sends only a thread can answer
-  `passed: true` without judging anything. Always send the newest message in `data`.
+  With the flag off, LangWatch ignores `thread_id` (`threadId` in TypeScript), so a guardrail that sends only a
+  thread can answer `passed: true` without judging anything.
 </Warning>
 
 `thread_id` needs a Python SDK released after 25 December 2026, and `threadId` needs TypeScript SDK 3.5.0 or later. With an older one, call the REST route.
@@ -44541,50 +44623,9 @@ const guardrail = await langwatch.evaluations.evaluate("evaluators/stays-on-topi
 ```
 </CodeGroup>
 
-A turn is stored only after its trace is processed, so the newest message is not in the thread yet. A very long thread is read from its latest turns.
+A turn is stored only after its trace is processed, so the newest message is not in the thread yet: send it in `data`. A very long thread is read from its latest turns.
 
-An evaluator that takes the conversation as a list of turns, such as one saved from `langevals/query_resolution`, reads `conversation` and no `input`. Send it the full list as `conversation`, newest turn included and last. It replaces the turns stored under a `thread_id`:
-
-```json
-{"conversation": [{"input": "Can I return it?", "output": "Yes, within 30 days."}, {"input": "How?"}]}
-```
-
-### When a Guardrail Cannot Judge
-
-A guardrail answers within 30 seconds. It answers `passed: false` with a `code` when the evaluator failed, skipped the content or did not run:
-
-| Code                      | What happened                                                                                                                       |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `evaluator_missing_field` | A variable the evaluator reads was not sent, or the call has none it can read. `details` names one.                                 |
-| `evaluator_timeout`       | The evaluator did not finish in time.                                                                                               |
-| `evaluator_skipped`       | The evaluator skipped the content, or the thread holds content the API key may not see. `details` says why.                         |
-| `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail, score or label.                                                                       |
-| `permission_denied`       | The evaluator had to read the stored conversation of `thread_id` and the API key has no `traces:view`.                                |
-| `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
-| `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
-
-A guardrail whose judge fails answers `passed: false` too, with the code of the failure, such as `evaluator_rate_limited`. So does an evaluator the server cannot run, with `evaluator_error`; its `hint` says what is missing.
-
-An evaluator that ran and answered with only a score, and no pass or fail, answers `passed: true`. To block on the score, compare `score` with your own limit.
-
-A category evaluator with no failing categories set answers `passed: true` with the category in `label`. To block on a category, set the categories that fail in the evaluator.
-
-A guardrail you switched off answers `skipped` with `passed: true`. So does a `presidio/pii_detection` check that is not paid for: its text goes through unchecked, so read `status` as well. A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
-
-The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. A call that ran out of time answers `passed=False`, also when a retry then fails with another error. To block those requests as well, check both fields:
-
-```python
-import langwatch
-
-guardrail = langwatch.evaluation.evaluate(
-    "evaluators/refund-policy",
-    as_guardrail=True,
-    data={"output": response},
-)
-
-if guardrail.status == "error" or not guardrail.passed:
-    raise RuntimeError("The guardrail did not pass")
-```
+An evaluator that takes the conversation as a list of turns, such as one saved from `langevals/query_resolution`, reads `conversation` and no `input`. Send it the full list as `conversation`, newest turn included.
 
 ## Input vs Output Guardrails
 
@@ -64111,9 +64152,7 @@ if pii_check_result.passed is False:
     # Take action: sanitize response, return a canned message, etc.
     return "Response redacted due to PII."
 ```
-`as_guardrail=True` changes what happens when the *evaluation process itself* fails, for example when the model provider is down or a variable is missing. The result carries `status="error"` and `passed=False`, within 30 seconds, so a guardrail that could not judge blocks. Check `status` if your application should go on without it.
-
-This holds while the online evaluations editor is on, as it is by default. On a server that sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or for a project a targeting rule turns it off for, most evaluators that fail return `passed=True`. PII detection that failed and any evaluator that ran out of time still return `passed=False`.
+`as_guardrail=True` changes what happens when the *evaluation process itself* fails, for example when the model provider is down. The result carries `status="error"`, and most evaluators return `passed=True`, so your application goes on without the check. PII detection that failed and any evaluator that ran out of time return `passed=False`. To block every text that was not judged, treat any `status` other than `"processed"` as a failed check.
 
 When the request itself fails, for example on a network error, most evaluators return `passed=True`, and a timeout returns `passed=False`. `presidio/pii_detection` returns `passed=False` on every failed request, so this example returns the redacted message. If you pass the slug of a saved PII evaluator or monitor instead, the SDK cannot tell that it is a PII check, and a failed request returns `passed=True`: check `status` there.
 
@@ -91194,7 +91233,7 @@ The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledge
 
 ### The online evaluations editor is on by default
 
-After this upgrade, every project gets the online evaluations editor. Your saved online evaluations keep running on the traces they ran on before. Ten things change:
+After this upgrade, every project gets the online evaluations editor. Your saved online evaluations keep running on the traces they ran on before, and guardrail calls over the API and the SDKs answer as before. These things change:
 
 - **Online evaluations get a query.** The new editor chooses traces with a query, so the upgrade gives one to every online evaluation it can move. Your "Only when" conditions still apply. Read [Before you roll back](#before-you-roll-back-turn-off-the-online-evaluations-editor) before you return to an older version.
 - **LLM judges run in LangWatch itself.** Their model calls go through the NLP service (`langwatch_nlp`), with the model and provider you already configured.
@@ -91203,9 +91242,7 @@ After this upgrade, every project gets the online evaluations editor. Your saved
 
   If an earlier version gave a project a **Topics** evaluation that never had a result, the upgrade removes it. It stays when a member changed it, when an automation or another online evaluation follows it, when the project has no traces of the last 30 days, or when older traces may have been deleted by data retention. The upgrade does not remove it while the editor is off for the project.
 - **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
-- **A guardrail that could not judge blocks.** A guardrail call over the API or an SDK whose evaluator fails, times out or misses a variable now answers `passed: false`, within 30 seconds. Most evaluators answered `passed: true` before. If your application blocks on `passed: false`, it refuses every message while the model provider is down. Read `status` to tell a failure from a verdict. See [Guardrails on Your Own Evaluators](/evaluations/guardrails/code-integration#guardrails-on-your-own-evaluators).
-
-  A guardrail whose judge runs on a model address that LangWatch refuses blocks too, with the editor on or off. Its `hint` says that the address is not allowed. Correct the address, or [allow it](/self-hosting/configuration/environment-variables) in `ALLOWED_PROXY_HOSTS` if it is a private one. Link-local and cloud metadata addresses, such as `169.254.169.254`, cannot be allowed.
+- **A guardrail on a refused model address blocks.** A guardrail whose judge runs on a model address that LangWatch refuses answers `passed: false`, with the editor on or off. Its `hint` says that the address is not allowed. Correct the address, or [allow it](/self-hosting/configuration/environment-variables) in `ALLOWED_PROXY_HOSTS` if it is a private one. Link-local and cloud metadata addresses, such as `169.254.169.254`, cannot be allowed.
 - **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running. While the editor's flag is off, budgets and daily caps do not stop online evaluations.
 - **Older checks become a judge and cost one question.** Saved BLEU and ROUGE checks become a judge you can edit. So do Azure and OpenAI Moderation checks whose keys are set up. Each run costs what [one question](/features/instant-evals/limits-and-cost) costs, and its score is 1 or 0. Check the charts and automations that read the old scores. [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) lists every check that moves and its result.
 
@@ -91224,7 +91261,7 @@ These evaluators need the NLP service. Without it, each one answers with an erro
 - Regex rules, format checks, and context checks on long texts
 - Code evaluators and workflows
 
-A guardrail that runs one of them blocks, with the editor on or off. Add `langwatch_nlp` before you upgrade if you use any of them.
+A guardrail that runs one of them blocks, with the editor on or off. One exception: LangEvals, if you run it, still answers a guardrail whose judge uses an Azure model. That does not include competitor, query resolution and answer match checks: they become judges that need `langwatch_nlp`. Add `langwatch_nlp` before you upgrade if you use any of them.
 
 A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
 

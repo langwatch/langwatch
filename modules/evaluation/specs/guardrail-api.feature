@@ -1,12 +1,55 @@
 Feature: Any evaluation answers as a guardrail
   `POST /api/guardrails/{evaluator}/evaluate` and an evaluate call with `as_guardrail` gate a live
-  request on one boolean. While a project has release_online_evaluations_editor on, the guardrail
-  answers within its deadline and passes only content its evaluator judged (ADR-282). With the flag
-  off every call answers as before: see evaluate-door-failure-modes.feature. A check or a judge the
-  server cannot run never passes, whatever the flag says (ADR-292).
+  request on one boolean. While a project has release_guardrails_block_unjudged on, the guardrail
+  answers within its deadline and passes only content its evaluator judged (ADR-282). The flag is
+  off by default, and every call then answers as before, with release_online_evaluations_editor on
+  or off: see evaluate-door-failure-modes.feature. A check or a judge the server cannot run never
+  passes, whatever the flag says (ADR-292).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project with release_guardrails_block_unjudged on
+
+  @integration
+  Scenario: The new editor does not change what a guardrail answers
+    Given a project with release_guardrails_block_unjudged off
+    And an older check called by its type name, as a saved evaluator or as an online evaluation
+    When a guardrail call leaves a text out, sends it blank or as null, or the check's judge fails or runs out of time
+    Then the HTTP status, "passed" and the code are the same with release_online_evaluations_editor on as with it off
+    And they are the same whether or not the upgrade moved the check to a judge
+
+  @integration
+  Scenario: The new editor does not move a guardrail's judge on an Azure model
+    Given a judge or an older check on an Azure model, and a server with langevals
+    When it runs as a guardrail over the API with release_guardrails_block_unjudged off, or on a virtual key
+    Then langevals answers it with release_online_evaluations_editor on as with it off
+    And it is judged the same on a server without the NLP service, which a judge in the app needs
+    And a guardrail on a virtual key gives the same decision, whether it fails closed or open
+
+  @integration
+  Scenario: Only the blocking flag makes a guardrail that judged nothing block
+    Given a guardrail that answers passed true or HTTP 400 without judging
+    When release_guardrails_block_unjudged is turned on for the project
+    Then the same call answers 200 with passed false and a code
+
+  @integration
+  Scenario: With the flag off a guardrail judges the conversation it is sent
+    Given a project with release_guardrails_block_unjudged off and release_online_evaluations_editor on
+    And a saved LLM judge whose prompt names {{conversation}}
+    When a guardrail call sends "conversation" as a list of turns, as the guardrails drawer writes it
+    Then the judge reads those turns and its verdict is in "passed"
+
+  @integration
+  Scenario: With the flag off a thread and top-level variables are not read
+    Given a project with release_guardrails_block_unjudged off and release_online_evaluations_editor on
+    When a guardrail call sends thread_id beside its data, or its variables as keys of the body
+    Then no stored trace is read, and the call answers as with release_online_evaluations_editor off
+
+  @integration
+  Scenario: With the flag off an evaluation that reads stored traces is still refused by name
+    Given a project with release_guardrails_block_unjudged off and release_online_evaluations_editor on
+    When a guardrail call names a Deterministic, a topic clustering or a batch evaluation
+    Then it answers 200 with passed false and code "engine_not_realtime"
+    And one that is switched off answers skipped with passed true
 
   @integration
   Scenario: The variables are the keys of the body
@@ -40,7 +83,7 @@ Feature: Any evaluation answers as a guardrail
 
   @unit
   Scenario: With the flag off a judge still reads the variables its prompt names
-    Given a project with release_online_evaluations_editor off
+    Given a project with release_guardrails_block_unjudged off
     When a guardrail call sends a variable the judge's prompt names
     Then the judge reads the prompt with the variable filled in
 
@@ -309,14 +352,14 @@ Feature: Any evaluation answers as a guardrail
 
   @integration
   Scenario: With the flag off a failed guardrail passes as before
-    Given a project with release_online_evaluations_editor off
+    Given a project with release_guardrails_block_unjudged off
     When a guardrail whose evaluator errors is called
     Then it answers passed true
 
   @integration
   Scenario: A code or workflow evaluator guardrail that got no free slot does not pass
     Given a code or workflow evaluator whose code never started, as too many code runs were in progress
-    When a guardrail call runs it, with release_online_evaluations_editor on or off
+    When a guardrail call runs it, with release_guardrails_block_unjudged on or off
     Then it answers 200 with passed false and says to try again
 
   # The engine makes a run wait for a free slot for half of this time at most,

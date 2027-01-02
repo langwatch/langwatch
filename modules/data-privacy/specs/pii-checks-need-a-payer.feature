@@ -14,7 +14,7 @@ Feature: PII evaluators, guardrails and API calls can be asked for a payer
   A refused evaluator or guardrail is a skipped evaluation, never an error or
   a pass. A skipped guardrail lets the text through unchecked: a design choice,
   so a missing payer does not stop the traffic. That holds with
-  release_online_evaluations_editor on too, where every other guardrail that
+  release_guardrails_block_unjudged on too, where every other guardrail that
   judged nothing does not pass (ADR-282). A refused API call answers
   402 pii_checks_not_paid. Both say that an organization admin can accept the
   price in Settings, Data privacy.

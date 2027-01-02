@@ -25,8 +25,9 @@ class PostApiDatasetEvaluateResponse200Type1:
         details (str | Unset): Why the evaluator declined to score this input
         cost (PostApiDatasetEvaluateResponse200Type1Cost | Unset): What the attempt cost, when the evaluator spent money
             before declining to score
-        passed (bool | Unset): In guardrail mode, false while online evaluations run on the new editor, since nothing
-            was judged; true before it and for a guardrail that is switched off
+        passed (bool | Unset): In guardrail mode, true. In a project with `release_guardrails_block_unjudged` on false,
+            since nothing was judged, except for a guardrail that is switched off, PII detection that is not paid for or has
+            no PII model, and a moderation check whose keys were never set up
     """
 
     status: Literal["skipped"]

@@ -14,6 +14,10 @@ Feature: A retired evaluator is a judge with a prompt you can read
   "langevals/", "off_topic", "competitor_llm", "competitor_llm_function_call", "query_resolution",
   "sentiment", "similarity" and "llm_answer_match".
 
+  A guardrail call over the API blocks what was not judged only while the project has
+  release_guardrails_block_unjudged on, which is off by default (ADR-282). Where a scenario says
+  that such a call does not pass "with the editor on", that flag is on too.
+
   @unit
   Scenario: A retired evaluator is not in the catalogue
     When the built-in evaluators are listed
@@ -75,16 +79,17 @@ Feature: A retired evaluator is a judge with a prompt you can read
   @unit
   Scenario: With the new editor off a guardrail that was not judged answers as it did before
     Given a guardrail call by a retired id whose judge fails or skips
-    When the new online evaluation editor is off
+    When release_guardrails_block_unjudged is off, with the new online evaluation editor on or off
     Then it answers passed, as these checks did before they became judges
     But "lingua/language_detection" answers not passed, and so does any of them that ran out of time
-    And with the editor on each of them answers not passed
+    And with release_guardrails_block_unjudged on each of them answers not passed
 
   @integration
   Scenario: With the new editor off a guardrail on a moved check whose judge fails answers as before
     Given a project with release_online_evaluations_editor off and a guardrail on a check the upgrade moved
     When its judge fails, or it is sent only blank texts
     Then over the API and at the gateway it answers as it did by the old id
+    And over the API so it does with the editor on, while release_guardrails_block_unjudged is off
     And a moved language check does not pass over the API, and every other moved check does
     But one whose question a member changed answers as any LLM judge
 
@@ -449,7 +454,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Given a "langevals/competitor_llm" guardrail called with an empty input and output
     When the new online evaluation editor is off
     Then the guardrail answers passed and no model is asked
-    But with the editor on it answers not passed
+    But with release_guardrails_block_unjudged on it answers not passed
 
   @unit
   Scenario: With no model at all the result says what to set up

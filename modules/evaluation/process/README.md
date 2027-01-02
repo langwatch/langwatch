@@ -320,15 +320,23 @@ checkGuardrail(input: GuardrailCheckInput): Promise<GuardrailCheckOutcome>;
 
 #### `guardrailCallsFailClosed`
 
-Whether the project's REST and SDK guardrails pass only what their evaluator judged (ADR-282, `release_online_evaluations_editor`). Two exceptions: a disabled monitor passes, and the Python SDK passes a call that got no answer, except for PII detection.
+Whether the project's REST and SDK guardrails pass only what their evaluator judged (ADR-282, `release_guardrails_block_unjudged`, off by default). Two exceptions: a disabled monitor passes, and the Python SDK passes a call that got no answer, except for PII detection.
 
 ```typescript
 guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
 ```
 
+#### `refusesStoredResults`
+
+Whether the evaluate doors refuse, by name, an evaluation that reads stored traces.
+
+```typescript
+refusesStoredResults(input: Readonly<{ projectId: string }>): Promise<boolean>;
+```
+
 #### `getGuardrailEvaluatorType`
 
-The type that says whether a guardrail without a verdict passes while the editor is off: the old id of a check the upgrade moved, until a member changes its question; else its own.
+The type that says whether a guardrail without a verdict passes while that flag is off: the old id of a check the upgrade moved, until a member changes its question; else its own.
 
 ```typescript
 getGuardrailEvaluatorType(input: Pick< RunEvaluatorInput, "projectId" | "evaluatorType" | "evaluatorId" | "evaluatorVersion" | "settings" >): Promise<string>;
@@ -1094,8 +1102,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:455`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:456`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:456`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:457`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:48` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:49` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:50` |

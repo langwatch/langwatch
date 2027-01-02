@@ -286,14 +286,18 @@ export class EvaluationLlmJudgeService {
 
   /**
    * Whether langevals answers the check because its model is on Azure (ADR-292): the NLP service
-   * does not send the provider's API version or headers. With the editor flag on, none goes there.
+   * does not send the provider's API version or headers. The editor flag moves what it may move.
    */
   async isLangevalsAzure({
     projectId,
+    movesWithEditor,
     ...check
-  }: LangevalsAzureCheck & { projectId: string }): Promise<boolean> {
+  }: LangevalsAzureCheck & {
+    projectId: string;
+    movesWithEditor: () => Promise<boolean>;
+  }): Promise<boolean> {
     if (!this.deps.hasLangevals || !isLangevalsAzureCheck(check)) return false;
-    return !(await this.isOn({ projectId }));
+    return !(await movesWithEditor()) || !(await this.isOn({ projectId }));
   }
 
   /** Refuses a model the project did not enable, before it is asked. */

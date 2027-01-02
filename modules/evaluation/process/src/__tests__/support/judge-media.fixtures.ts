@@ -5,6 +5,7 @@
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
+import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, EvaluatorEngine } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { InstantEvalJudgeCall } from "@langwatch/instant-eval-judge-contract";
@@ -79,6 +80,7 @@ export function project({
   stalled = [],
   readTimeoutMs,
   isMediaOn = true,
+  isBlocking = false,
   keepsVerdicts = false,
 }: {
   stored?: Record<string, JudgeTestFile>;
@@ -91,6 +93,8 @@ export function project({
   readTimeoutMs?: number;
   /** Whether the project has release_online_evaluations_editor on. */
   isMediaOn?: boolean;
+  /** Whether the project has release_guardrails_block_unjudged on. */
+  isBlocking?: boolean;
   /** Whether a monitor's decision verdicts are kept and reused. */
   keepsVerdicts?: boolean;
 } = {}) {
@@ -133,6 +137,7 @@ export function project({
   const service = EvaluationExecutionService.create({
     comparisons: createApiFixture(),
     editorFlag: { isOn: async () => isMediaOn },
+    guardrailBlockFlag: { isOn: async () => isBlocking },
     isSaas: true,
     media,
     traces: { readTracesWithSpans: async () => [judgedTrace], readThreadsTraces: unused },
@@ -189,18 +194,26 @@ export function project({
     prompt = "Is it fine?",
     model = MODEL,
     messages,
+    isGuardrail,
+    guardrailDirection,
   }: {
     data: Record<string, unknown>;
     placeholders?: Record<string, unknown>;
     prompt?: string;
     model?: string;
     messages?: readonly { role: string; content: string }[];
+    /** Called over REST or an SDK to block a request. */
+    isGuardrail?: boolean;
+    /** Checked by the gateway for a guardrail on a virtual key. */
+    guardrailDirection?: GuardrailCheckDirection;
   }) =>
     service.executeForData({
       projectId: PROJECT,
       evaluatorType: "langevals/llm_boolean",
       data: { type: "default", data, ...(placeholders ? { placeholders } : {}) },
       settings: { model, ...(messages ? { messages } : { prompt }) },
+      isGuardrail,
+      guardrailDirection,
     });
   const judgeOnline = ({
     engine = PASS_FAIL,

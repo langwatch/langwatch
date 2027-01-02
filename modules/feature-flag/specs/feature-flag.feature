@@ -114,6 +114,18 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       When projects of that organization and of another resolve it
       Then it is off for the organization the rule names and on for the other
 
+    @unit
+    Scenario: Guardrails that block what was not judged are off by default, on LangWatch Cloud and self-hosted
+      Given no environment override, force-enable entry or operator row sets release_guardrails_block_unjudged
+      When a project resolves it, on LangWatch Cloud or a self-hosted install
+      Then release_guardrails_block_unjudged is off, also while release_online_evaluations_editor is on
+
+    @unit
+    Scenario: A targeting rule makes the guardrails of one organization block what was not judged
+      Given an operator rule turns release_guardrails_block_unjudged on for one organization
+      When projects of that organization and of another resolve it
+      Then it is on for the organization the rule names and off for the other
+
   Rule: A self-hosted install gets the features it can run without being switched on
 
     @unit

@@ -97,13 +97,18 @@ export function GuardrailsDrawer(props: GuardrailsDrawerProps) {
     openDrawer("evaluatorList", {});
   };
 
-  const editorOn = useUiFlags().flag(FrontendFlags.release_online_evaluations_editor) === true;
+  const flags = useUiFlags();
+  const editorOn = flags.flag(FrontendFlags.release_online_evaluations_editor) === true;
+  // The evaluate route reads a thread only for guardrails that block what was not judged.
+  const blocksUnjudged = flags.flag(FrontendFlags.release_guardrails_block_unjudged) === true;
+  // Such a guardrail blocks a call that leaves out a variable, with the editor off too.
+  const namesVariables = editorOn || blocksUnjudged;
   const { variables, hasThread } =
-    editorOn && selectedEvaluator
-      ? guardrailVariablesOf(selectedEvaluator)
+    namesVariables && selectedEvaluator
+      ? guardrailVariablesOf(selectedEvaluator, { sendsTurns: !blocksUnjudged })
       : { variables: ["input"], hasThread: false };
   const cannotGuard =
-    editorOn && selectedEvaluator !== null && readsStoredResults(selectedEvaluator);
+    namesVariables && selectedEvaluator !== null && readsStoredResults(selectedEvaluator);
   const code = guardrailSnippetOf({
     language: activeLanguage,
     // A bare slug is read as a monitor slug; saved evaluators answer under evaluators/.

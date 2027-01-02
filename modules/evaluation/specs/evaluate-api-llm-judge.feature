@@ -6,7 +6,7 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   A pass/fail, score or category LLM judge called over the evaluate API, the SDKs, a guardrail, a
   scenario or an experiment runs on the judge in the evaluation module (ADR-238), with the
   evaluator's own model and the project's own provider key. The request and the response keep the
-  shape callers parse today. The project's release_online_evaluations_editor decides only whether
+  shape callers parse today. The project's release_guardrails_block_unjudged decides only whether
   a guardrail call that got no verdict passes (ADR-282, ADR-292).
 
   # --- Routing ---
@@ -107,7 +107,7 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   @unit
   Scenario: A check langevals cannot answer the same way is judged in the app
     When a judge runs on Vertex or OpenAI, or on a decision model of Azure
-    Or a judge runs on Azure with the editor on
+    Or a judge runs on Azure with release_online_evaluations_editor on, and is no guardrail
     Or a judge on Azure has several messages, examples, files, conditions or a setting langevals does not know
     Then it is asked through judgeStructured and langevals is never called
 
@@ -140,20 +140,20 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     When a judge is called with no input, output or context, as an evaluation and as a guardrail
     And one such call sends a policy field its prompt names
     Then the evaluation is skipped with "No content to evaluate" and no model is called
-    And with the flag off the guardrail is skipped and passes
-    And with the flag on it does not pass (guardrail-api.feature)
+    And with release_guardrails_block_unjudged off the guardrail is skipped and passes
+    And with release_guardrails_block_unjudged on it does not pass (guardrail-api.feature)
 
   @unit
   Scenario: A judge model the project did not enable is refused as before
     Given a judge whose model is outside the enabled and custom models of its provider
     When it is called over the evaluate API
     Then the response's hint says the model is not enabled
-    And as a guardrail it says passed false with the flag on, and passed true with it off
+    And as a guardrail it says passed false with release_guardrails_block_unjudged on, and passed true with it off
     And no judge call is made
 
   @unit
   Scenario: A guardrail whose judge fails does not pass while the flag is on
-    Given a project with release_online_evaluations_editor on
+    Given a project with release_guardrails_block_unjudged on
     When a guardrail's judge call is refused by the provider, on the guardrail or the evaluate route
     Then the response is an error with the kind and hint the caller reads today, and a code
     And it says passed false, so the request is blocked (ADR-282)
@@ -161,22 +161,22 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   @unit
   Scenario: A guardrail whose judge has no NLP service blocks and says so
     Given a self-hosted server that names no NLP service
-    When a caller runs an LLM judge as a guardrail
+    When a caller runs an LLM judge as a guardrail, on a model langevals does not answer
     Then the answer is an error with passed false whose details say the NLP service is needed
     And the judge is never sent to langevals
 
   @unit
   Scenario: A guardrail whose judge fails lets the request through as before while the flag is off
-    Given a project with release_online_evaluations_editor off, or one whose flag read fails
+    Given a project with release_guardrails_block_unjudged off, or one whose flag read fails
     When a guardrail's judge call is refused by the provider
     Then the response is an error with the kind and hint the caller reads today and no code
     And it says passed true, so the request is not blocked
 
   @unit
   Scenario: A judge guardrail on a server with no NLP service does not pass
-    Given a project with release_online_evaluations_editor on, or off
+    Given a project with release_guardrails_block_unjudged on, or off
     And a server that names no NLP service, or one whose name does not resolve
-    When a guardrail's judge is called
+    When a guardrail's judge is called, on a model langevals does not answer
     Then the response is an error whose hint says that LLM judges need the NLP service
     And it says passed false, and langevals is not asked
 
