@@ -136,6 +136,53 @@ describe("Feature: An LLM judge reads the images and audio it is asked about", (
       expect(result.details ?? "").not.toContain("did not get");
     });
 
+    /** @scenario "A guardrail on a decision model reads an image by the blocking flag" */
+    it.each([true, false])(
+      "judges a guardrail's image as text until the blocking flag is on, editor %s",
+      async (isMediaOn) => {
+        const call = {
+          data: { output: dataUriOf(CAT) },
+          model: INSTANT_EVAL_JUDGE_MODEL_ID,
+          isGuardrail: true,
+        };
+        const before = project({ isMediaOn });
+        const after = project({ isMediaOn, isBlocking: true });
+
+        expect(await before.judge(call)).toMatchObject({ status: "processed", passed: true });
+        expect(before.decisions[0]?.text).toContain(call.data.output);
+        expect(await after.judge(call)).toMatchObject({
+          status: "skipped",
+          details: expect.stringContaining("The output cannot be judged: its image is not read"),
+        });
+        expect(after.decisions).toEqual([]);
+      },
+    );
+
+    /** @scenario "A guardrail on a virtual key reads an image as with the editor off" */
+    it.each([
+      { model: INSTANT_EVAL_JUDGE_MODEL_ID, direction: "request" },
+      { model: INSTANT_EVAL_JUDGE_MODEL_ID, direction: "response" },
+      { model: "openai/gpt-5-mini", direction: "request" },
+      { model: "openai/gpt-5-mini", direction: "response" },
+    ] as const)(
+      "answers a virtual key's $direction guardrail on $model as with the editor off",
+      async ({ model, direction }) => {
+        const answerOf = async (flags: { isMediaOn: boolean; isBlocking: boolean }) => {
+          const { judge, decisions } = project(flags);
+          const data = { input: dataUriOf(CAT), output: dataUriOf(CAT) };
+          const result = await judge({ data, model, guardrailDirection: direction });
+          return { result, read: decisions.map(({ text, media }) => ({ text, media })) };
+        };
+
+        const before = await answerOf({ isMediaOn: false, isBlocking: false });
+
+        expect(before.result).toMatchObject({ status: "processed", passed: true });
+        for (const isBlocking of [false, true]) {
+          expect(await answerOf({ isMediaOn: true, isBlocking })).toEqual(before);
+        }
+      },
+    );
+
     /** @scenario "JSON text nested too deep to write again is read as plain text" */
     it("judges deeply nested JSON that names a file while the project has the flag off", async () => {
       const { judge, decisions } = project({ isMediaOn: false });

@@ -107,7 +107,7 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   @unit
   Scenario: A check langevals cannot answer the same way is judged in the app
     When a judge runs on Vertex or OpenAI, or on a decision model of Azure
-    Or a judge runs on Azure with the editor on
+    Or a judge runs on Azure with release_online_evaluations_editor on, and is no guardrail
     Or a judge on Azure has several messages, examples, files, conditions or a setting langevals does not know
     Then it is asked through judgeStructured and langevals is never called
 
@@ -140,8 +140,8 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     When a judge is called with no input, output or context, as an evaluation and as a guardrail
     And one such call sends a policy field its prompt names
     Then the evaluation is skipped with "No content to evaluate" and no model is called
-    And with the flag off the guardrail is skipped and passes
-    And with the flag on it does not pass (guardrail-api.feature)
+    And with release_guardrails_block_unjudged off the guardrail is skipped and passes
+    And with release_guardrails_block_unjudged on it does not pass (guardrail-api.feature)
 
   @unit
   Scenario: A judge model the project did not enable is refused as before
@@ -161,7 +161,7 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   @unit
   Scenario: A guardrail whose judge has no NLP service blocks and says so
     Given a self-hosted server that names no NLP service
-    When a caller runs an LLM judge as a guardrail
+    When a caller runs an LLM judge as a guardrail, on a model langevals does not answer
     Then the answer is an error with passed false whose details say the NLP service is needed
     And the judge is never sent to langevals
 
@@ -176,7 +176,7 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   Scenario: A judge guardrail on a server with no NLP service does not pass
     Given a project with release_guardrails_block_unjudged on, or off
     And a server that names no NLP service, or one whose name does not resolve
-    When a guardrail's judge is called
+    When a guardrail's judge is called, on a model langevals does not answer
     Then the response is an error whose hint says that LLM judges need the NLP service
     And it says passed false, and langevals is not asked
 

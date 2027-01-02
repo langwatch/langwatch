@@ -221,6 +221,17 @@ describe("GuardrailsDrawer", () => {
       expect(document.body.textContent).not.toContain("thread_id");
     });
 
+    /** @scenario "With only the blocking flag on the snippets send the variables too" */
+    it("names the variables with the editor off where an unsent one blocks", async () => {
+      blockFlag = true;
+      const user = userEvent.setup();
+      renderDrawer();
+      await selectEvaluator(user, judgeAsking("Is {{output}} polite?"));
+
+      await waitFor(() => expect(document.body.textContent).toMatch(/"output": /));
+      expect(document.body.textContent).not.toMatch(/"input": /);
+    });
+
     /** @scenario "A Deterministic evaluator shows why it cannot be a guardrail" */
     it("shows the reason and no code for a Deterministic evaluator", async () => {
       await open({ ...PII_CHECK, config: { evaluatorType: "langwatch/query" } });

@@ -24450,7 +24450,7 @@ A plain JSON request can stay open while the evaluator works. After 95 seconds i
 
 PII detection that is not paid for or has no PII model on the server, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys were never set up.
 
-A project with the feature flag `release_guardrails_block_unjudged` on blocks what was not judged. The flag is off by default. With it on, the call answers within 30 seconds, and an evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. See [Block What Was Not Judged](/evaluations/guardrails/code-integration#block-what-was-not-judged).
+A project with the feature flag `release_guardrails_block_unjudged` on blocks what was not judged. The flag is off by default. With it on, the call answers within 30 seconds, and an evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. Three kinds of guardrail that never ran still answer `passed: true`. See [Block What Was Not Judged](/evaluations/guardrails/code-integration#block-what-was-not-judged).
 
 To tell an error from a verdict, check the HTTP status first, then the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
 
@@ -39995,7 +39995,7 @@ A call that still names one of the two runs the same question on the model descr
 
 Both were free and now cost money, because each run asks a model. A run costs what one question costs on that model. In a project with no model that can answer, the result is an error that says what to set up.
 
-With the online evaluations editor on, a guardrail that names one of them returns `passed: false` when it cannot be judged.
+While the feature flag [`release_guardrails_block_unjudged`](/evaluations/guardrails/code-integration#block-what-was-not-judged) is on, a guardrail that names one of them returns `passed: false` when it cannot be judged.
 
 ### Checking the language of a reply
 
@@ -44559,7 +44559,13 @@ if guardrail.status != "processed" or not guardrail.passed:
 
 ### Block What Was Not Judged
 
-The feature flag `release_guardrails_block_unjudged` makes LangWatch answer `passed: false` whenever an evaluator failed, skipped the content or did not run. It is off by default, and needs LangWatch 3.38.0 or later. On a self-hosted server, set `RELEASE_GUARDRAILS_BLOCK_UNJUDGED=1`, or add a targeting rule for one organization or project on the `/ops/feature-flags` page. On LangWatch Cloud, ask support to turn it on.
+The feature flag `release_guardrails_block_unjudged` makes LangWatch answer `passed: false` when an evaluator failed, skipped the content or did not run. It is off by default, and needs LangWatch 3.38.0 or later. On a self-hosted server, set `RELEASE_GUARDRAILS_BLOCK_UNJUDGED=1`, or add a targeting rule for one organization or project on the `/ops/feature-flags` page. On LangWatch Cloud, ask support to turn it on.
+
+Three guardrails still answer `skipped` with `passed: true` while the flag is on:
+
+- One you switched off.
+- A PII check that is not paid for, or that has no PII model on your server.
+- An Azure or OpenAI Moderation check whose keys were never set up.
 
 With the flag on, a guardrail over REST or an SDK answers within 30 seconds, and a guardrail that could not judge names the reason in `code`:
 
@@ -91253,7 +91259,7 @@ These evaluators need the NLP service. Without it, each one answers with an erro
 - Regex rules, format checks, and context checks on long texts
 - Code evaluators and workflows
 
-A guardrail that runs one of them blocks, with the editor on or off. Add `langwatch_nlp` before you upgrade if you use any of them.
+A guardrail that runs one of them blocks, with the editor on or off. One exception: LangEvals, if you run it, still answers a guardrail whose judge uses an Azure model. Add `langwatch_nlp` before you upgrade if you use any of them.
 
 A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
 

@@ -5,9 +5,9 @@
  * @see ../../../../specs/guardrail-api.feature
  */
 import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
-import type { EvaluationApi, EvaluationMonitorSummary } from "@langwatch/evaluation-contract";
+import { type EvaluationApi, type EvaluationMonitorSummary } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
-import { AiCallFailedError } from "@langwatch/model-provider-contract";
+import { AiCallFailedError, EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization, restTestProjectDoor } from "@langwatch/test-harness/trpc-members";
 import type { TraceApi } from "@langwatch/trace-contract";
@@ -52,17 +52,20 @@ function door({
   way,
   flags: { isEditorOn, isBlocking },
   judgeError,
+  hasLangevals = true,
   monitor,
 }: {
   check: Check;
   way: Way;
   flags: Flags;
   judgeError?: Error | undefined;
+  /** Whether the server names a langevals service. */
+  hasLangevals?: boolean;
   monitor?: Partial<EvaluationMonitorSummary>;
 }) {
   const writtenFor = movedFrom && way !== "type name" ? [movedFrom] : [];
   const { service, sent, switches } = setup({ writtenFor, isEditorOn });
-  Object.assign(switches, { isBlocking, judgeError });
+  Object.assign(switches, { isBlocking, judgeError, hasLangevals });
   const runner = EvaluationVerdictRunService.create({ execution: service });
   const calls = EvaluationGuardrailCallService.create({
     blockFlag: { isOn: async () => isBlocking },
@@ -129,7 +132,7 @@ function door({
     return { http: response.status, status, passed, code, kind };
   };
 
-  return { call, sent };
+  return { call, sent, atLangevals: switches.atLangevals };
 }
 
 /** An older check by its old id, and the judge the upgrade writes for it. */
@@ -158,6 +161,10 @@ const failing = (originalErrorMessage: string) =>
   });
 const SHUT_DOWN = failing("404 The model has been shut down and no longer exists");
 const TIMED_OUT = failing("The operation was aborted due to timeout");
+/** What every judge's model call answers on a server with no NLP service. */
+const NO_NLP_SERVICE = new EvaluatorConfigError("The NLP service is needed for LLM judges.", {
+  meta: { reason: "nlp_service_not_configured" },
+});
 
 const CONVERSATION = [
   { input: "Can I return it?", output: "Yes, within 30 days." },
@@ -195,6 +202,41 @@ const OLDER_CHECKS = [
   { type: "azure/content_safety", fields: ["input", "output"] },
   { type: "azure/prompt_injection", fields: ["input", "contexts"] },
   { type: "lingua/language_detection", fields: ["input", "output"], settings: FRENCH },
+];
+
+const AZURE_MODEL = "azure/gpt-5-mini";
+/** The check on a model of Azure, which langevals answers where the server has one (ADR-292). */
+const onAzure = ({ evaluator, movedFrom }: Check): Check => ({
+  evaluator: { ...evaluator, settings: { ...evaluator.settings, model: AZURE_MODEL } },
+  ...(movedFrom === undefined ? {} : { movedFrom }),
+});
+
+const PROVIDERS = [
+  { provider: "OpenAI", hasLangevals: true },
+  { provider: "Azure", hasLangevals: true },
+  { provider: "Azure", hasLangevals: false },
+];
+const SERVERS = PROVIDERS.flatMap((it) =>
+  [true, false].map((hasNlpService) => ({
+    ...it,
+    hasNlpService,
+    isAnsweredByLangevals: it.provider === "Azure" && it.hasLangevals,
+  })),
+);
+const AZURE_CHECKS: { title: string; data: Body; checkOf: (way: Way) => Check[] }[] = [
+  {
+    title: "a pass or fail judge",
+    data: { output: TEXTS.output },
+    checkOf: () => [judgeAsking("Is {{output}} polite?")],
+  },
+  {
+    title: "an off topic check",
+    data: { input: TEXTS.input },
+    checkOf: (way) => {
+      const { unmoved, moved } = olderCheck({ type: "langevals/off_topic" });
+      return way === "type name" ? [unmoved] : [unmoved, moved];
+    },
+  },
 ];
 
 describe("given release_guardrails_block_unjudged is off", () => {
@@ -264,6 +306,32 @@ describe("given release_guardrails_block_unjudged is off", () => {
       expect(await before.call({ data })).toMatchObject(off);
       expect(await after.call({ data })).toMatchObject({ http: 200, passed: false, code: on });
     });
+
+    /** @scenario "The new editor does not move a guardrail's judge on an Azure model" */
+    it.each(SERVERS)(
+      "asks the same service on $provider, langevals $hasLangevals, NLP service $hasNlpService",
+      async ({ provider, hasLangevals, hasNlpService, isAnsweredByLangevals }) => {
+        const judgeError = hasNlpService ? undefined : NO_NLP_SERVICE;
+        for (const { title, data, checkOf } of AZURE_CHECKS) {
+          for (const openAi of checkOf(way)) {
+            const check = provider === "Azure" ? onAzure(openAi) : openAi;
+            const server = { check, way, judgeError, hasLangevals };
+            const before = door({ ...server, flags: OFF });
+            const after = door({ ...server, flags: EDITOR_ON });
+            const answer = await before.call({ data });
+
+            const isAnswered = isAnsweredByLangevals || hasNlpService;
+            expect(answer, title).toMatchObject(
+              isAnswered ? { status: "processed" } : { status: "error", passed: false },
+            );
+            expect(await after.call({ data }), title).toEqual(answer);
+            expect(after.sent, title).toEqual(before.sent);
+            expect(after.atLangevals, title).toEqual(before.atLangevals);
+            expect(after.atLangevals, title).toHaveLength(isAnsweredByLangevals ? 1 : 0);
+          }
+        }
+      },
+    );
 
     /** @scenario "With the flag off a guardrail judges the conversation it is sent" */
     it("judges a conversation sent as a list of turns", async () => {

@@ -52,8 +52,8 @@ Feature: Guardrails Drawer
     And the Go and cURL snippets should post to "/api/evaluations/evaluators/pii-check-abc12/evaluate"
     Because the evaluate route reads a bare slug as a monitor slug and answers 404 "Evaluator not found"
 
-  # The four scenarios below ride release_online_evaluations_editor. The evaluate route reads a
-  # thread_id only with release_guardrails_block_unjudged on, which is off by default (ADR-282).
+  # The scenarios below need release_online_evaluations_editor, or release_guardrails_block_unjudged
+  # (off by default), with which the evaluate route also reads a thread_id (ADR-282).
   Scenario: The snippets send the variables the evaluator reads
     Given release_online_evaluations_editor is on
     And I selected an LLM judge whose prompt names {{output}} and {{order}}
@@ -71,6 +71,11 @@ Feature: Guardrails Drawer
     And I selected an LLM judge whose prompt names {{conversation}}
     Then every snippet sends "conversation" as a list of turns, each with an input and an output
     And it sends no thread's id, which the evaluate route does not read
+
+  Scenario: With only the blocking flag on the snippets send the variables too
+    Given release_online_evaluations_editor is off and release_guardrails_block_unjudged is on
+    And I selected an LLM judge whose prompt names {{output}}
+    Then every snippet sends "output", because a call that leaves it out does not pass
 
   Scenario: A Deterministic evaluator shows why it cannot be a guardrail
     Given release_online_evaluations_editor is on

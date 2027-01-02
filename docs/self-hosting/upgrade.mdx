@@ -70,7 +70,7 @@ These evaluators need the NLP service. Without it, each one answers with an erro
 - Regex rules, format checks, and context checks on long texts
 - Code evaluators and workflows
 
-A guardrail that runs one of them blocks, with the editor on or off. Add `langwatch_nlp` before you upgrade if you use any of them.
+A guardrail that runs one of them blocks, with the editor on or off. One exception: LangEvals, if you run it, still answers a guardrail whose judge uses an Azure model. Add `langwatch_nlp` before you upgrade if you use any of them.
 
 A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
 

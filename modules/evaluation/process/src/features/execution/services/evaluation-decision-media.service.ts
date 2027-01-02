@@ -4,6 +4,7 @@
  * skipped by name and a file beside text is named in the details.
  * @see modules/evaluation/specs/judge-media.feature
  */
+import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
 import type { DecisionModelResolution } from "@langwatch/model-provider-contract";
 
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
@@ -41,9 +42,10 @@ export class EvaluationDecisionMediaService {
 
   private constructor(private readonly deps: EvaluationDecisionMediaDeps) {}
 
-  /** The flags and `resolve` are asked only for a run that holds a file. */
+  /** The flags and `resolve` are asked only for a run that holds a file (ADR-282). */
   async read({
-    isApiGuardrail = false,
+    isGuardrail,
+    guardrailDirection,
     projectId,
     data,
     prompt,
@@ -53,7 +55,9 @@ export class EvaluationDecisionMediaService {
     resolve,
     signal,
   }: {
-    isApiGuardrail?: boolean;
+    isGuardrail: boolean;
+    /** Set by the gateway: a guardrail on a virtual key reads text only, whatever the flags say. */
+    guardrailDirection: GuardrailCheckDirection | undefined;
     projectId: string;
     data: Record<string, unknown>;
     prompt: string;
@@ -69,9 +73,11 @@ export class EvaluationDecisionMediaService {
     const names = [...llmJudgeFieldNamesOf({ prompt }), ...named.map(({ name }) => name)];
     const scan = judgeMediaScanOf({ data, names, traceMedia });
     const { found } = scan;
-    const isRead = isApiGuardrail
-      ? async () => (await this.deps.guardrailBlockFlag?.isOn(projectId)) ?? false
-      : isOn;
+    const isRead = async () => {
+      if (guardrailDirection !== undefined) return false;
+      if (!isGuardrail) return isOn();
+      return (await this.deps.guardrailBlockFlag?.isOn(projectId)) ?? false;
+    };
     if (found.length === 0 || !(await isRead())) return { kind: "read", view: NO_FILES };
     const resolved = await resolve();
     // A model that cannot run answers with its own refusal, which no file changes.

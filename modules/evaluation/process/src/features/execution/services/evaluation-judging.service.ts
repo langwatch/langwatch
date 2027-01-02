@@ -38,7 +38,6 @@ import type { JudgeMediaView } from "../../../rules/evaluation-judge-media.rules
 import { decisionJudgeResultOf } from "../../../rules/evaluation-judge-provider.rules.ts";
 import { withJudgedOn } from "../../../rules/evaluation-judged-on.rules.ts";
 import { settledContentOf } from "../../../rules/evaluation-settled-judge.rules.ts";
-import { isApiGuardrailRun } from "../../../rules/guardrail-call.rules.ts";
 import { instantEvalGuardrailSkipOf } from "../../../rules/instant-eval-guardrail-skip.rules.ts";
 import { instantEvalJudgeInputsOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import {
@@ -341,7 +340,8 @@ export class EvaluationJudgingService {
         ...(decisionModel === undefined ? {} : { model: decisionModel }),
       }));
     const media = await this.decisionMedia.read({
-      isApiGuardrail: isApiGuardrailRun({ isGuardrail: isGuardrailRun, guardrailDirection }),
+      isGuardrail: isGuardrailRun,
+      guardrailDirection,
       projectId,
       data: mappedData,
       prompt,

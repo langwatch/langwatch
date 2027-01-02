@@ -119,8 +119,14 @@ export function setup({
       return { object, model, usage, costUsd: 0 };
     },
   });
-  /** A test sets these afterwards: the blocking flag (ADR-282), and what each model call throws. */
-  const switches: { isBlocking: boolean; judgeError?: Error | undefined } = { isBlocking: false };
+  /** A test sets these afterwards: the blocking flag (ADR-282), what each model call throws. */
+  const switches: {
+    isBlocking: boolean;
+    judgeError?: Error | undefined;
+    /** Whether the server names a langevals service, and what that service was asked. */
+    hasLangevals: boolean;
+    atLangevals: string[];
+  } = { isBlocking: false, hasLangevals: true, atLangevals: [] };
   const service = EvaluationExecutionService.create({
     decisionModels: models,
     projectModels: { findModelToCall: async () => MODEL },
@@ -137,7 +143,9 @@ export function setup({
       projects,
       evaluators,
       media: judgeFiles(),
-      hasLangevals: true,
+      get hasLangevals() {
+        return switches.hasLangevals;
+      },
     }),
     comparisons: createApiFixture(),
     traces: createApiFixture<TraceApi>({
@@ -147,7 +155,12 @@ export function setup({
     runs: { findTraceEvaluations: async () => [] },
     authz: createApiFixture(),
     spanDigest: { format: async () => "THE WHOLE TRACE", formatThread: async () => "THE THREAD" },
-    langevalsClient: createApiFixture(),
+    langevalsClient: {
+      evaluate: async ({ evaluatorType }) => {
+        switches.atLangevals.push(evaluatorType);
+        return { status: "processed", passed: true };
+      },
+    },
     evaluators,
     workflowExecutor: createApiFixture(),
     judges: createApiFixture(),

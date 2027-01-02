@@ -7,7 +7,9 @@ Feature: An LLM judge reads the images and audio it is asked about
   of the content it reads as parts of its request, next to the text (ADR-238 decision 9). They come
   from a stored file, a data URI or a public address. The text names each one by a label. A judge
   that cannot read one says so by name, and is never asked as if it were not there. Decision
-  models read text only, except Gemini Decision.
+  models read text only, except Gemini Decision. A decision model that judges a guardrail over REST
+  or an SDK looks for files while release_guardrails_block_unjudged is on, whatever the editor's flag. One
+  that judges a guardrail on a virtual key reads text only, as with the editor off.
 
   # --- What the judge is sent ---
 
@@ -229,6 +231,20 @@ Feature: An LLM judge reads the images and audio it is asked about
     Given a project with release_online_evaluations_editor off
     When a decision judge reads an output that is an image
     Then the text is judged as it is and the result details say nothing of files
+
+  @unit
+  Scenario: A guardrail on a decision model reads an image by the blocking flag
+    Given a guardrail call over REST whose output is one image, and a decision model that reads text only
+    When release_guardrails_block_unjudged is off, with release_online_evaluations_editor on or off
+    Then the text is judged as it is
+    And with release_guardrails_block_unjudged on the run is skipped, naming the image
+
+  @unit
+  Scenario: A guardrail on a virtual key reads an image as with the editor off
+    Given a guardrail on a virtual key whose text is one image
+    When it is checked with release_online_evaluations_editor on
+    Then it answers as with the flag off, whatever release_guardrails_block_unjudged says
+    And a decision model that reads text only judges the text as it is, so the run is not skipped
 
   @unit
   Scenario: A kept verdict is never reused for a call with files

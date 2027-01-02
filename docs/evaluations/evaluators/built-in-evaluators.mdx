@@ -49,7 +49,7 @@ A call that still names one of the two runs the same question on the model descr
 
 Both were free and now cost money, because each run asks a model. A run costs what one question costs on that model. In a project with no model that can answer, the result is an error that says what to set up.
 
-With the online evaluations editor on, a guardrail that names one of them returns `passed: false` when it cannot be judged.
+While the feature flag [`release_guardrails_block_unjudged`](/evaluations/guardrails/code-integration#block-what-was-not-judged) is on, a guardrail that names one of them returns `passed: false` when it cannot be judged.
 
 ### Checking the language of a reply
 

@@ -35,7 +35,9 @@ class PostApiEvaluationsByEvaluatorBySubpathEvaluateBody:
             own defaults.
         as_guardrail (bool | None | Unset): Evaluate as a guardrail: a skipped or failed evaluation answers `passed`
             rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so
-            does every guardrail that judged nothing in a project with `release_guardrails_block_unjudged` on. The
+            does a guardrail that judged nothing in a project with `release_guardrails_block_unjudged` on. Three still
+            answer `passed: true` there: one that is switched off, PII detection that is not paid for or has no PII model,
+            and a moderation check whose keys were never set up. Read `status` when you need a completed check. The
             /api/guardrails path sets this for you. Default: False.
         thread_id (str | Unset): Guardrails only, and only in a project with `release_guardrails_block_unjudged` on: the
             conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you

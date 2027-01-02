@@ -186,7 +186,13 @@ if guardrail.status != "processed" or not guardrail.passed:
 
 ### Block What Was Not Judged
 
-The feature flag `release_guardrails_block_unjudged` makes LangWatch answer `passed: false` whenever an evaluator failed, skipped the content or did not run. It is off by default, and needs LangWatch 3.38.0 or later. On a self-hosted server, set `RELEASE_GUARDRAILS_BLOCK_UNJUDGED=1`, or add a targeting rule for one organization or project on the `/ops/feature-flags` page. On LangWatch Cloud, ask support to turn it on.
+The feature flag `release_guardrails_block_unjudged` makes LangWatch answer `passed: false` when an evaluator failed, skipped the content or did not run. It is off by default, and needs LangWatch 3.38.0 or later. On a self-hosted server, set `RELEASE_GUARDRAILS_BLOCK_UNJUDGED=1`, or add a targeting rule for one organization or project on the `/ops/feature-flags` page. On LangWatch Cloud, ask support to turn it on.
+
+Three guardrails still answer `skipped` with `passed: true` while the flag is on:
+
+- One you switched off.
+- A PII check that is not paid for, or that has no PII model on your server.
+- An Azure or OpenAI Moderation check whose keys were never set up.
 
 With the flag on, a guardrail over REST or an SDK answers within 30 seconds, and a guardrail that could not judge names the reason in `code`:
 

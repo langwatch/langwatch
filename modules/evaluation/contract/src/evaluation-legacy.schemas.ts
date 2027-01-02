@@ -101,7 +101,7 @@ const evaluationInputSchemaDefinition = z.object({
     .nullable()
     .default(false)
     .describe(
-      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing in a project with `release_guardrails_block_unjudged` on. The /api/guardrails path sets this for you.",
+      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does a guardrail that judged nothing in a project with `release_guardrails_block_unjudged` on. Three still answer `passed: true` there: one that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up. Read `status` when you need a completed check. The /api/guardrails path sets this for you.",
     ),
   thread_id: z
     .string()
@@ -175,7 +175,7 @@ const evaluateResponseSchemaDefinition = z.union([
       .boolean()
       .optional()
       .describe(
-        "In guardrail mode, true, also for a guardrail that is switched off; false in a project with `release_guardrails_block_unjudged` on, since nothing was judged",
+        "In guardrail mode, true. In a project with `release_guardrails_block_unjudged` on false, since nothing was judged, except for a guardrail that is switched off, PII detection that is not paid for or has no PII model, and a moderation check whose keys were never set up",
       ),
   }),
   z.object({

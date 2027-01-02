@@ -18,6 +18,14 @@ Feature: Any evaluation answers as a guardrail
     And they are the same whether or not the upgrade moved the check to a judge
 
   @integration
+  Scenario: The new editor does not move a guardrail's judge on an Azure model
+    Given a judge or an older check on an Azure model, and a server with langevals
+    When it runs as a guardrail over the API with release_guardrails_block_unjudged off, or on a virtual key
+    Then langevals answers it with release_online_evaluations_editor on as with it off
+    And it is judged the same on a server without the NLP service, which a judge in the app needs
+    And a guardrail on a virtual key gives the same decision, whether it fails closed or open
+
+  @integration
   Scenario: Only the blocking flag makes a guardrail that judged nothing block
     Given a guardrail that answers passed true or HTTP 400 without judging
     When release_guardrails_block_unjudged is turned on for the project
