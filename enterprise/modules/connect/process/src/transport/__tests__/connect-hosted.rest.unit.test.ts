@@ -176,6 +176,26 @@ describe("a hosted call on the gateway's control plane", () => {
     });
   });
 
+  /** @scenario "A connected install receives the original shortening evidence" */
+  it("returns the optional fitting evidence through the hosted route", async () => {
+    const answer = {
+      verdicts: [{ questionId: "annoyed", probability: 0.8 }],
+      input_tokens: 120,
+      is_text_truncated: true,
+      text_fitting: { original_tokens: 900, fitted_tokens: 120 },
+      charged_usd: 0.000_01,
+    };
+    const call = mount({ classifyForHostedCaller: vi.fn().mockResolvedValue(answer) });
+
+    const response = await call("instant-evals-classify", {
+      ...CALLER,
+      payload: { text: "hello", questions: [] },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(answer);
+  });
+
   /** @scenario A classify call is judged by the customer organization the gateway resolved */
   it("asks the email check of the resolved organization, refusing one holding no confirmed member", async () => {
     const classifyForHostedCaller = vi.fn().mockResolvedValue({

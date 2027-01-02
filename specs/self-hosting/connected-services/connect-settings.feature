@@ -121,6 +121,19 @@ Feature: Connect on a self-hosted install
     And the verdicts come back in the shape every other classifier returns
 
   @unit
+  Scenario: A connected install receives the original shortening evidence
+    Given the hosted judge returned a verdict after shortening its input
+    When the install reads the hosted classify response
+    Then the judgement retains the estimated token sizes before and after shortening
+    And the verdict and charge are unchanged
+
+  @unit
+  Scenario: A connected install accepts a legacy hosted classify response
+    Given a hosted response says the text was truncated but does not carry the sizes
+    When the install reads the hosted classify response
+    Then it retains the verdict and truncation flag without inventing shortening evidence
+
+  @unit
   Scenario: A self-hosted install never judges with a judge key it sets
     Given a self-hosted install that sets a judge key
     Then eval functions are never judged with that key

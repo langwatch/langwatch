@@ -5,7 +5,10 @@
  * snake_case, because the gateway relays the answer byte for byte.
  */
 
-import { CONNECT_SERVICES } from "@langwatch/enterprise-licensing-contract";
+import {
+  CONNECT_SERVICES,
+  connectTextFittingSchema,
+} from "@langwatch/enterprise-licensing-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -56,6 +59,7 @@ const hostedClassifyAnswerSchemaDefinition = z.object({
   skipped_reason: z.string().optional(),
   input_tokens: z.number(),
   is_text_truncated: z.boolean(),
+  text_fitting: connectTextFittingSchema.optional(),
   charged_usd: z.number(),
 });
 export interface HostedClassifyAnswerSchema extends Named<

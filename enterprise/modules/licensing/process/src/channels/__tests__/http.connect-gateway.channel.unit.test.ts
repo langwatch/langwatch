@@ -4,7 +4,10 @@
  *
  * The real request and the real answer handling run; only the socket is scripted.
  */
-import type { ConnectCredential } from "@langwatch/enterprise-licensing-contract";
+import {
+  connectClassifyAnswerSchema,
+  type ConnectCredential,
+} from "@langwatch/enterprise-licensing-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { HttpConnectGatewayChannel } from "../http/http.connect-gateway.channel.ts";
@@ -89,6 +92,51 @@ describe("given a hosted gateway that answers", () => {
       inputTokens: 140,
       isTextTruncated: false,
     });
+  });
+
+  /** @scenario "A connected install receives the original shortening evidence" */
+  it("maps the hosted fitting from the wire alongside the unchanged verdict and charge", async () => {
+    host.answers(200, {
+      ...CLASSIFY_ANSWER,
+      is_text_truncated: true,
+      text_fitting: { original_tokens: 900, fitted_tokens: 140 },
+    });
+
+    const answer = await classify();
+
+    expect(answer).toEqual({
+      verdicts: CLASSIFY_ANSWER.verdicts,
+      inputTokens: CLASSIFY_ANSWER.input_tokens,
+      isTextTruncated: true,
+      textFitting: { originalTokens: 900, fittedTokens: 140 },
+      chargedUsd: CLASSIFY_ANSWER.charged_usd,
+    });
+  });
+
+  /** @scenario "A connected install accepts a legacy hosted classify response" */
+  it("accepts an older host with only the truncation flag, without guessing fitting", async () => {
+    host.answers(200, { ...CLASSIFY_ANSWER, is_text_truncated: true });
+
+    const answer = await classify();
+
+    expect(answer.isTextTruncated).toBe(true);
+    expect(answer).not.toHaveProperty("textFitting");
+    expect(answer.chargedUsd).toEqual(CLASSIFY_ANSWER.charged_usd);
+  });
+
+  it("keeps the response compatible with a parser that predates the optional field", () => {
+    const response = {
+      ...CLASSIFY_ANSWER,
+      is_text_truncated: true,
+      text_fitting: { original_tokens: 900, fitted_tokens: 140 },
+    };
+    const legacySchema = connectClassifyAnswerSchema.omit({ text_fitting: true });
+
+    expect(legacySchema.parse(response)).toEqual({
+      ...CLASSIFY_ANSWER,
+      is_text_truncated: true,
+    });
+    expect(connectClassifyAnswerSchema.parse(response)).toEqual(response);
   });
 
   /** @scenario "Spend the hosted usage route reports is read into the settings" */

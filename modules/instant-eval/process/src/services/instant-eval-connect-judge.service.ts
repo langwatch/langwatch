@@ -73,6 +73,7 @@ export class InstantEvalConnectJudgeService implements InstantEvalJudgeChannel {
       ...(skipped ? { skippedReason: skipped } : {}),
       inputTokens: answer.inputTokens,
       isTextTruncated: answer.isTextTruncated,
+      ...(answer.textFitting ? { textFitting: answer.textFitting } : {}),
     };
   }
 

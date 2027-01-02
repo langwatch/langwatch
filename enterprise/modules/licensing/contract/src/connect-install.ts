@@ -117,11 +117,23 @@ const connectVerdictSchemaDefinition = z.object({
 export interface ConnectVerdictSchema extends Named<typeof connectVerdictSchemaDefinition> {}
 export const connectVerdictSchema: ConnectVerdictSchema = connectVerdictSchemaDefinition;
 
+/** Original and fitted estimated token counts, when the hosted judge supplies both. */
+const connectTextFittingSchemaDefinition = z.object({
+  original_tokens: z.number().int().nonnegative(),
+  fitted_tokens: z.number().int().nonnegative(),
+});
+export interface ConnectTextFittingSchema extends Named<
+  typeof connectTextFittingSchemaDefinition
+> {}
+export const connectTextFittingSchema: ConnectTextFittingSchema =
+  connectTextFittingSchemaDefinition;
+
 const connectClassifyAnswerSchemaDefinition = z.object({
   verdicts: z.array(connectVerdictSchema),
   skipped_reason: z.string().optional(),
   input_tokens: z.number(),
   is_text_truncated: z.boolean(),
+  text_fitting: connectTextFittingSchema.optional(),
   charged_usd: z.number(),
 });
 export interface ConnectClassifyAnswerSchema extends Named<
@@ -136,6 +148,8 @@ export interface ConnectClassifyAnswer {
   readonly skippedReason?: string;
   readonly inputTokens: number;
   readonly isTextTruncated: boolean;
+  /** Absent for whole text or a host that did not send the original sizes. */
+  readonly textFitting?: Readonly<{ originalTokens: number; fittedTokens: number }>;
   readonly chargedUsd: number;
 }
 
