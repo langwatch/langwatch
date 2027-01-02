@@ -180,8 +180,17 @@ constraint-dependencies = [
   "pyyaml>=6.0.5", # CVE-2026-142207 covering <=6.0.4
   "starlette>=1.11.2,<2", # CVE-2026-155725, CVE-2026-155940, CVE-2026-156195 and CVE-2026-152758, fixed by 1.11.2
   "transformers>=5.25.0", # CVE-2026-145808 covering <5.25.0
-  "pyarrow<26", # pyarrow 26 needs numpy 2; the lock is on numpy 1.26
+  "pyarrow>=26.0.1,<27", # CVE-2026-111497 (critical, bundled Brotli) and CVE-2026-92287, both covering <=25.0.1
+  "numpy>=2,<2.5", # pyarrow 26 fails to import on numpy 1 without declaring it; 2.5 drops Python 3.11 and would split the lock
 ]
+
+# The 3.7.1 model declares spacy <3.8, but numpy 2 needs spacy 3.8. The PII detector
+# is tuned on this model and gives the same entities on spacy 3.8 (it only warns, W095);
+# the 3.8.0 model misses names and flags others, and 33 of the detector's tests fail.
+[[tool.uv.dependency-metadata]]
+name = "en-core-web-lg"
+version = "3.7.1"
+requires-dist = ["spacy>=3.7.2,<3.9"]
 
 [tool.uv.workspace]
 members = ["langevals_core", "evaluators/*", "notebooks"]
