@@ -13,6 +13,7 @@ import {
   InstantEvalRunNotFoundError,
   InstantEvalRunNotVisibleError,
 } from "@langwatch/instant-eval-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -110,22 +111,6 @@ class RecordingCommands implements InstantEvalOutcomeCommands {
 /** Every write lands except the page failure itself. */
 class PageFailureLostCommands extends RecordingCommands {
   override async recordPageFailed(): Promise<unknown> {
-    throw new Error("bus is away");
-  }
-}
-
-/** The first send of a judged page reports a failure, which its record may have survived. */
-class FirstPageSendFailsCommands extends RecordingCommands {
-  sends = 0;
-
-  constructor(private readonly isFirstLanded: boolean) {
-    super();
-  }
-
-  override async recordPageJudged(args: Record<string, unknown>): Promise<unknown> {
-    this.sends += 1;
-    if (this.sends > 1) return super.recordPageJudged(args);
-    if (this.isFirstLanded) await super.recordPageJudged(args);
     throw new Error("bus is away");
   }
 }
@@ -505,23 +490,34 @@ describe("given a judged page whose record cannot be written", () => {
     ])(
       "judges once and finishes counting the page once, when the first send $first",
       async ({ isFirstLanded }) => {
-        const commands = new FirstPageSendFailsCommands(isFirstLanded);
-        const executor = new ScriptedExecutor();
-        const { deps: dispatch } = deps({ commands });
+        const pages: Record<string, unknown>[] = [];
+        let sends = 0;
+        const commands = createApiFixture<InstantEvalOutcomeCommands>({
+          recordPageJudged: async (args: Record<string, unknown>): Promise<unknown> => {
+            sends += 1;
+            if (sends > 1 || isFirstLanded) pages.push(args);
+            if (sends === 1) throw new Error("bus is away");
 
-        await createInstantEvalJudgePageHandler({ ...dispatch, executor })(
-          PAGE_PAYLOAD,
-          intentContext(1),
-        );
+            return undefined;
+          },
+        });
+        const executor = new ScriptedExecutor();
+        const { deps: dispatch } = deps({});
+
+        await createInstantEvalJudgePageHandler({
+          ...dispatch,
+          commands: () => commands,
+          executor,
+        })(PAGE_PAYLOAD, intentContext(1));
 
         const { ctx, emitted } = context();
         let state: InstantEvalProcessState = { ...running, remaining: 500 };
-        for (const recorded of commands.pages) {
+        for (const recorded of pages) {
           ({ state } = handleInstantEvalPageJudged(state, view(recorded), ctx));
         }
 
         expect(executor.deadlines).toHaveLength(1);
-        expect(commands.sends).toBe(2);
+        expect(sends).toBe(2);
         expect(emitted).toHaveLength(1);
         expect(emitted[0]).toMatchObject({
           intentType: "finish",
@@ -538,7 +534,7 @@ describe("given a judged page whose record cannot be written", () => {
   describe("when every send fails", () => {
     /** @scenario "A judged page whose record never sends is logged with its spend and fails the run" */
     it("logs what the page spent once, and the stall fails the run billing the earlier pages", async () => {
-      const logger = { error: vi.fn() };
+      const { logger, lines } = createTestLogger();
       const executor = new ScriptedExecutor();
       const waits: number[] = [];
       const { deps: dispatch } = deps({
@@ -554,19 +550,16 @@ describe("given a judged page whose record cannot be written", () => {
 
       expect(executor.deadlines).toHaveLength(1);
       expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
-      expect(logger.error).toHaveBeenCalledTimes(1);
-      expect(logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({
-          runId: RUN_ID,
-          page: 2,
-          rows: 500,
-          inputTokens: 900,
-          outputTokens: 30,
-          requests: 500,
-          costNanoUsd: 0,
-        }),
-        expect.stringContaining("not billed"),
-      );
+      expect(lines).toHaveLength(1);
+      expect(lines.findLine("error", "not billed")).toMatchObject({
+        runId: RUN_ID,
+        page: 2,
+        rows: 500,
+        inputTokens: 900,
+        outputTokens: 30,
+        requests: 500,
+        costNanoUsd: 0,
+      });
 
       const { ctx, emitted } = context(NOW + INSTANT_EVAL_STALL_THRESHOLD_MS);
       instantEvalWake(running, ctx);
