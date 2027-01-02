@@ -230,6 +230,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When the draft is tested
     Then each trace's answer carries the time its judge took, in milliseconds
     And a trace that was not judged carries none
+    And neither does an answer no model gave: a query result, an exact check or a trace with nothing to read
 
   @unit
   Scenario: A provider error on one trace does not stop the others

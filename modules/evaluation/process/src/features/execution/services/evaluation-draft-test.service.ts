@@ -6,7 +6,6 @@ import type {
   OnlineEvaluationTestTrace,
   OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { nowEpochMs, Temporal } from "@langwatch/time";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
@@ -34,7 +33,7 @@ import {
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import type { EvaluationDraftExamplesService } from "./evaluation-draft-examples.service.ts";
 import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
-import { judgeDraftTrace } from "./evaluation-draft-test-judge.service.ts";
+import { judgeDraftTrace, type TimedResult } from "./evaluation-draft-test-judge.service.ts";
 import { groupDraftTopics } from "./evaluation-draft-test-topics.service.ts";
 import {
   EvaluationDraftTraceReadService,
@@ -375,11 +374,8 @@ export class EvaluationDraftTestService {
       const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
       const judged = await Promise.all(
         batch.map(async (input) => {
-          const startedAt = nowEpochMs();
-          const result = await this.resultOf({ projectId, draft, userId, signal, input, tooLarge });
-          const isCalled = result !== TOO_LARGE && result !== OUT_OF_TIME;
-          const durationMs = isCalled ? nowEpochMs() - startedAt : undefined;
-          return draftTestTraceOf({ ...input, result, durationMs });
+          const timed = await this.resultOf({ projectId, draft, userId, signal, input, tooLarge });
+          return draftTestTraceOf({ ...input, ...timed });
         }),
       );
       traces.push(...judged);
@@ -402,9 +398,9 @@ export class EvaluationDraftTestService {
     signal: AbortSignal;
     input: DraftTestTraceInput;
     tooLarge: ReadonlySet<string>;
-  }): Promise<SingleEvaluationResult> {
-    if (tooLarge.has(input.traceId)) return TOO_LARGE;
-    if (signal.aborted) return OUT_OF_TIME;
+  }): Promise<TimedResult> {
+    if (tooLarge.has(input.traceId)) return { result: TOO_LARGE };
+    if (signal.aborted) return { result: OUT_OF_TIME };
     return judgeDraftTrace({ deps: this.deps, projectId, draft, userId, signal, input });
   }
 

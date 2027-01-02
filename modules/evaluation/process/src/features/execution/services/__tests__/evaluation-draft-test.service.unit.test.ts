@@ -528,6 +528,18 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       for (const trace of result.traces) expect(trace.durationMs).toBeGreaterThanOrEqual(25);
     });
 
+    /** @scenario "Each judged trace says how long its judge took" */
+    it("names no time on a check that asks no model", async () => {
+      const { service, runs } = harness({ traces });
+      const evaluatorType = "langevals/exact_match";
+      const draft = { evaluatorType, engine: { kind: "specialised" as const, evaluatorType } };
+
+      const result = await service.test({ input: inputOf(draft), by: USER });
+
+      expect(runs).toHaveLength(2);
+      for (const trace of result.traces) expect(trace).not.toHaveProperty("durationMs");
+    });
+
     /** @scenario "The keys and page passes read the last 7 days only" */
     it("windows both passes at 7 days ago", async () => {
       const { service, keyPasses, pages } = harness({ traces });
@@ -679,6 +691,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         ["trace-a", false, "Matched"],
         ["trace-b", true, "No match"],
       ]);
+      for (const trace of result.traces) expect(trace).not.toHaveProperty("durationMs");
       expect(result.totalCostUsd).toBe(0);
     });
   });
@@ -1350,6 +1363,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
           variables: {},
         }),
       ]);
+      expect(result.traces[1]).not.toHaveProperty("durationMs");
     });
 
     /** @scenario "Test it and a backtest send a moved check what its online run sends" */
