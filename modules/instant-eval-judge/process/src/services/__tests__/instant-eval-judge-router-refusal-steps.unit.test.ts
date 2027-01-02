@@ -41,6 +41,7 @@ const PRICING: InstantEvalJudgeRoutePricing = {
 };
 const Q = yesNo("q", "is the user upset");
 const Q2 = yesNo("q2", "is the user confused");
+const HOW2 = rating("how2", "how confused is the user");
 const HOW = rating("how", "how upset is the user");
 
 type Decide = (request: InstantEvalHostedDecisionsRequest) => InstantEvalDecisionModelAnswer;
@@ -288,6 +289,28 @@ describe("a refusal further on in a route", () => {
         expect(judgement).not.toHaveProperty("refusedQuestionIds");
       },
     );
+  });
+
+  describe("when that kind got an answer to another question from the shared send", () => {
+    /** @scenario "A refused question goes where its own kind's route sends it" */
+    it("still asks its fallback for the refused one alone", async () => {
+      const { classify, asked } = harness({
+        slot: { primary: "one-a", escalateTo: "three-c", threshold: 0.3 },
+        scoreSlot: { primary: "one-a" },
+        fallbacks: { "one-a": ["two-b"] },
+        one: answers({ refusing: ["how2"] }),
+        two: answers(),
+      });
+
+      const judgement = await classify([Q, HOW, HOW2]);
+
+      expect(asked).toEqual([
+        ["model-one", ["q", "how", "how2"]],
+        ["model-two", ["how2"]],
+      ]);
+      expect(judgement.verdicts.map(({ questionId }) => questionId)).toEqual(["q", "how", "how2"]);
+      expect(judgement).not.toHaveProperty("refusedQuestionIds");
+    });
   });
 
   describe("when one model of a pair refuses", () => {
