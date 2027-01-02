@@ -1,5 +1,9 @@
 /** @see modules/evaluation/specs/online-evaluation-daily-checks.feature */
-import { LANGWATCH_DECISION_MODEL_ID } from "@langwatch/model-provider-contract";
+import {
+  LANGWATCH_DECISION_MODEL_ID,
+  LANGWATCH_EVALS_MODEL_ID,
+  LANGWATCH_JUDGE_MODEL_ID,
+} from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -375,6 +379,20 @@ describe("the stronger model", () => {
 
     const monitor = judgeMonitor({}, own ? { model: own } : {});
     expect(await plan.findStrongerModels(monitor)).toEqual(found);
+  });
+
+  /** @scenario "A new listed price of LangWatch's judges does not start judging again" */
+  it.each([
+    { own: LANGWATCH_EVALS_MODEL_ID, judgeDefault: SMALL, found: [] },
+    { own: LANGWATCH_EVALS_MODEL_ID, judgeDefault: "acme/at-0.30", found: [] },
+    { own: LANGWATCH_EVALS_MODEL_ID, judgeDefault: "acme/at-0.40", found: ["acme/at-0.40"] },
+    { own: LANGWATCH_JUDGE_MODEL_ID, judgeDefault: SMALL, found: [] },
+    { own: LANGWATCH_JUDGE_MODEL_ID, judgeDefault: "acme/at-0.30", found: ["acme/at-0.30"] },
+  ])("$own judged again on $judgeDefault gives $found", async ({ own, judgeDefault, found }) => {
+    const { state, plan } = setUpChecks();
+    Object.assign(state, { judgeDefault, generalDefault: undefined });
+
+    expect(await plan.findStrongerModels(judgeMonitor({}, { model: own }))).toEqual(found);
   });
 });
 

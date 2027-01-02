@@ -2,7 +2,7 @@ Feature: A scenario judgement answered by the judge router
 
   As a team running scenarios on LangWatch Cloud
   I want the scenario judge's verdict answered by the routed judge
-  So that a run is judged as accurately as a frontier model and faster
+  So that a run is judged without a provider key of my own
 
   A scenario judge asks two things: after each turn whether the conversation goes on, and at the
   end whether each criterion was met. The verdict is routed: every criterion is its own
