@@ -45,20 +45,17 @@ describe("a condition on a variable no evaluator declares", () => {
   });
 
   /** @scenario "A condition is settled on every value the judge is given" */
-  it("leaves the section out for a decision model, which is never sent the variable", async () => {
+  it("keeps the section for a decision model that is sent the variable", async () => {
     const { judge, decisions } = project();
+    const model = INSTANT_EVAL_JUDGE_MODEL_ID;
 
-    await judge({
-      data: OUTPUT,
-      placeholders: POLICY,
-      prompt: PROMPT,
-      model: INSTANT_EVAL_JUDGE_MODEL_ID,
-    });
+    await judge({ data: OUTPUT, placeholders: POLICY, prompt: PROMPT, model });
+    await judge({ data: OUTPUT, prompt: PROMPT, model });
 
-    const asked = JSON.stringify(decisions);
-    expect(decisions).toHaveLength(1);
-    expect(asked).not.toContain("Follow");
-    expect(asked).not.toContain("{%");
+    const [withPolicy, without] = decisions.map((decision) => JSON.stringify(decision));
+    expect(withPolicy).toContain("Refund within 30 days");
+    expect(withPolicy).not.toContain("{%");
+    expect(without).not.toContain("Follow");
   });
 });
 

@@ -207,11 +207,15 @@ export function project({
     model = MODEL,
     prompt = "Is it fine?",
     contexts,
+    ...selected
   }: {
     engine?: EvaluatorEngine;
     model?: string;
     prompt?: string;
     contexts?: MappingState["mapping"][string];
+    /** The variables a statement selected, which are read in place of the mapping. */
+    variables?: Record<string, unknown>;
+    level?: "trace" | "thread";
   } = {}) =>
     service.execute({
       projectId: PROJECT,
@@ -227,8 +231,9 @@ export function project({
         expansions: [],
       },
       monitor: { id: "monitor-1", isGuardrail: false, engine },
+      ...selected,
     });
-  return { judge, judgeOnline, calls, opened, evaluate, decisions };
+  return { service, judge, judgeOnline, calls, opened, evaluate, decisions };
 }
 
 export const CAT = pngOf("cat");

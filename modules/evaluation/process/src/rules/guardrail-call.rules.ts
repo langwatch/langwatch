@@ -256,8 +256,8 @@ export function guardrailDataOf({
 }
 
 /**
- * A judge's data. A decision reads its variables beside its own fields. For the others, a
- * conversation the prompt does not name joins the contexts, since no placeholder carries it.
+ * A judge's data. A decision always reads a conversation as a field of its own. For the others, one
+ * the prompt does not name joins the contexts, since no placeholder carries it.
  */
 function judgeDataOf({
   checkType,
@@ -286,7 +286,9 @@ function judgeDataOf({
     }).filter(([name]) => !SDK_DATA_FIELDS.has(name) || named.has(name)),
   );
   if (instantEvalJudgeOf({ evaluatorType: checkType, settings }).kind === "instant_eval") {
-    return { type: "default", data: { ...read.data, ...values } };
+    const { [GUARDRAIL_CONVERSATION_VARIABLE]: transcript, ...placeholders } = values;
+    const own = transcript === undefined ? read.data : { ...read.data, conversation: transcript };
+    return { type: "default", data: own, placeholders };
   }
   const joined = Object.entries(values).filter(
     ([name]) => name === GUARDRAIL_CONVERSATION_VARIABLE && !named.has(name),

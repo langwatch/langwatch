@@ -40,6 +40,7 @@ import { withJudgedOn } from "../../../rules/evaluation-judged-on.rules.ts";
 import { settledContentOf } from "../../../rules/evaluation-settled-judge.rules.ts";
 import { instantEvalGuardrailSkipOf } from "../../../rules/instant-eval-guardrail-skip.rules.ts";
 import { instantEvalJudgeInputsOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
+import { withNamedFields } from "../../../rules/instant-eval-judge-named-fields.rules.ts";
 import {
   buildInstantEvalJudgeRequest,
   type InstantEvalJudge,
@@ -146,14 +147,19 @@ export class EvaluationJudgingService {
 
   async answer({
     judge: saved,
-    data,
+    data: run,
     settings,
     droppedCategories,
     ...call
   }: {
     projectId: string;
     judge: InstantEvalJudge;
-    data: Readonly<{ data: Record<string, unknown>; isNullText?: true }>;
+    /** Its `placeholders` are the other fields the run carries, for the prompt to name. */
+    data: Readonly<{
+      data: Record<string, unknown>;
+      placeholders?: Record<string, unknown>;
+      isNullText?: true;
+    }>;
     settings?: Record<string, unknown> | undefined;
     droppedCategories: string[];
     /** The decision model this judge picked; the resolver weighs it, the guards are unchanged. */
@@ -173,11 +179,12 @@ export class EvaluationJudgingService {
     /** The files of the trace's input and output, which its captured text leaves out. */
     traceMedia?: JudgeTraceMedia | undefined;
   }): Promise<SingleEvaluationResult> {
+    const { prompt: written, data } = withNamedFields({ ...run, prompt: saved.settings.prompt });
     const prompt = settledJudgePromptOf({
-      prompt: saved.settings.prompt,
-      data: data.data,
+      prompt: written,
+      data,
       traceMedia: call.traceMedia,
-      isNullText: data.isNullText,
+      isNullText: run.isNullText,
     });
     const judge = { ...saved, settings: { ...saved.settings, prompt } } as InstantEvalJudge;
     // One lookup per call, made only when a flag read needs it, never cached across calls.
@@ -189,8 +196,8 @@ export class EvaluationJudgingService {
     // A question of the member's own reads the whole content, whatever the verdict's text names.
     const isAskedMore = extraQuestions.some(({ id }) => id !== DECISION_REASON_QUESTION_ID);
     const mappedData = isAskedMore
-      ? data.data
-      : settledContentOf({ saved: saved.settings.prompt, settled: prompt, data: data.data });
+      ? data
+      : settledContentOf({ saved: saved.settings.prompt, settled: prompt, data });
     const {
       result,
       judgement,
@@ -205,7 +212,7 @@ export class EvaluationJudgingService {
     });
     const augmented = this.deps.evaluators.augmentResult({
       evaluatorType: judge.evaluatorType,
-      mappedData: data.data,
+      mappedData: data,
       settings,
       droppedCategories,
       result,

@@ -214,6 +214,33 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Then the result is skipped as nothing to judge
 
     @unit
+    Scenario: A decision judge reads the other fields its prompt names
+      Given a decision judge whose prompt reads "Does {{output}} follow {{policy}}?"
+      When it is called over the evaluate API or as a guardrail with a policy, the editor flag on or off
+      Then Instant Evals is asked about the policy as a section named Policy
+      And the question points at "the policy below" instead of the raw braces
+
+    @unit
+    Scenario: A decision judge is asked the same when a call has no other field for its prompt
+      Given a decision judge whose prompt names no other field, or names one the call does not send
+      When it is called over the evaluate API or as a guardrail, the editor flag on or off
+      Then a name the call does not send stays as it is written in the question
+      And a field the prompt does not name is not sent
+
+    @unit
+    Scenario: A decision judge reads the variables an online evaluation selects
+      Given a decision judge whose prompt names a selected variable
+      When a trace or a conversation is evaluated, tested in the editor or evaluated again from storage
+      Then Instant Evals is asked about the variable as a section of its own
+      And extra questions, examples and images are sent as they are for its own fields
+
+    @unit
+    Scenario: A field that was given empty reads as empty in a decision judge's question
+      Given a decision judge whose prompt names a field beside the output
+      When the field is given as empty text or null
+      Then the question holds no braces for it, as an LLM judge reads it
+
+    @unit
     Scenario Outline: A refused judge is an error with the reason
       Given <refusal>
       When a trace is evaluated by a judge on Instant Evals
