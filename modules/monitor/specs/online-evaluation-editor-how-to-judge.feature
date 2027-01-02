@@ -712,6 +712,11 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the line above the list keeps its place while it has nothing to say
 
   @integration
+  Scenario: Run on a row says why it is off
+    Given Test it lists the matching traces and the judge misses something it needs
+    Then each row's Run is off and says why on hover, as Test it says under its button
+
+  @integration
   Scenario: A saved question is not called incomplete while its query is read
     Given a saved evaluation whose question reads a variable of its query
     When the editor opens and the query is still being read

@@ -1,5 +1,5 @@
 /** The two fields Exact match compares, each picked as a variable's field is in Variables. */
-import { Box, HStack, Text } from "@langwatch/design-system/primitives";
+import { Box, Button, HStack, Text } from "@langwatch/design-system/primitives";
 import {
   type AvailableSource,
   VariableMappingInput,
@@ -25,6 +25,7 @@ export function ComparedFields({
   level,
   sources,
   disabled,
+  closed,
   onChange,
 }: {
   parts: QueryParts;
@@ -32,6 +33,8 @@ export function ComparedFields({
   sources: AvailableSource[];
   /** Whether the query says more than its parts hold, so a pick here would lose some of it. */
   disabled: boolean;
+  /** Why both fields are off, and what opens the query they are written in. */
+  closed: Readonly<{ why: string; onOpenQuery: () => void }> | undefined;
   onChange: (parts: QueryParts) => void;
 }) {
   const fieldOf = (name: string) => {
@@ -68,6 +71,16 @@ export function ComparedFields({
         </Text>
         {fieldOf(RIGHT)}
       </HStack>
+      {closed && (
+        <HStack gap={2} flexWrap="wrap" data-testid="compared-closed">
+          <Text textStyle="xs" color="fg.muted">
+            {closed.why}
+          </Text>
+          <Button size="xs" variant="outline" flexShrink={0} onClick={closed.onOpenQuery}>
+            Open Query
+          </Button>
+        </HStack>
+      )}
     </EditorRow>
   );
 }

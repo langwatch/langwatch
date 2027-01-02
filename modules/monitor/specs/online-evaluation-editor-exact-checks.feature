@@ -60,6 +60,13 @@ Feature: Exact checks in the online evaluation editor
     And clearing a field takes it out of the query
 
   @integration
+  Scenario: Exact match says why its two fields are off
+    Given the query says more than its words can show, or has an issue
+    When the member picks Exact match
+    Then both fields under Compare are off, with the reason under them
+    And Open Query there opens the query, where they are written
+
+  @integration
   Scenario: A field Text rules reads is added with one press
     Given a query that selects only the output, and a rule on the input
     When the member presses Add input

@@ -193,6 +193,26 @@ describe("given Exact checks on a new evaluation", () => {
     expect(screen.getByTestId("exact-check-missing")).toBeInTheDocument();
   });
 
+  /** @scenario "Exact match says why its two fields are off" */
+  it.each([
+    {
+      name: "says more than the fields can show",
+      statement: `${BOTH_OUTPUTS} ORDER BY OccurredAt DESC LIMIT 5`,
+      why: "The query says more than these fields can show",
+    },
+    { name: "is empty", statement: " ", why: "The query is empty." },
+  ])("gives the reason and opens the query when it $name", async ({ statement, why }) => {
+    await openNew({ statement });
+    await pickCheck("Exact match");
+    expect(screen.getByTestId("compared-closed")).toHaveTextContent(why);
+
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    expect(screen.queryByTestId("query-statement")).toBeNull();
+    const closed = within(screen.getByTestId("compared-closed"));
+    await user().click(closed.getByRole("button", { name: "Open Query" }));
+    expect(screen.getByTestId("query-statement")).toBeInTheDocument();
+  });
+
   /** @scenario "A field Text rules reads is added with one press" */
   it("adds the input a rule reads to the query", async () => {
     await openNew({ statement: "SELECT TraceId, CapturedOutput AS output FROM traces" });

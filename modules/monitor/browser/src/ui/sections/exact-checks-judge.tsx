@@ -30,6 +30,7 @@ function ComparedQueryFields({ projectId, query }: { projectId: string; query: Q
       level={level}
       sources={variableMappingSourcesOf({ level, fields, offersSpanOutputs })}
       disabled={!query.isEditable}
+      closed={query.closed}
       onChange={query.onChange}
     />
   );

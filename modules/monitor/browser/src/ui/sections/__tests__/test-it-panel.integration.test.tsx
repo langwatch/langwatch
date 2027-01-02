@@ -249,6 +249,33 @@ describe("TestItPanel with a judged trace", () => {
   });
 });
 
+describe("TestItPanel while the draft cannot be run", () => {
+  /** @scenario "Run on a row says why it is off" */
+  it("says why on hover of the row's Run", async () => {
+    const why = "Write what the judge decides.";
+    renderWithMonitorHost(
+      <TestItPanel
+        run={{ status: "idle" }}
+        rows={{}}
+        preview={{
+          status: "ready",
+          traces: [{ traceId: TRACE_ID, variables: { input: "hi" } }],
+        }}
+        reads={READS}
+        blockedReason={why}
+        reading={{ failOn: [], isCategory: false }}
+        canViewCost
+        onRun={() => undefined}
+        onRunOne={() => undefined}
+      />,
+    );
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(run).toBeDisabled();
+    await userEvent.hover(run.parentElement!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(why);
+  });
+});
+
 describe("TestItPanel while another list is read", () => {
   const listing = (preview: ComponentProps<typeof TestItPanel>["preview"]) => (
     <TestItPanel

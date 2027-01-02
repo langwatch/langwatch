@@ -355,7 +355,7 @@ function YourTraces({
         <TestRows
           traces={traces}
           reading={reading}
-          canRun={!blockedReason && !isRunningAll}
+          blockedReason={blockedReason}
           isReading={isReading}
           isRunningAll={isRunningAll}
           disagreeing={disagreeing}

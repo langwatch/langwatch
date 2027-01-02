@@ -13,6 +13,7 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
+import { Tooltip } from "@langwatch/design-system/tooltip";
 import type { OnlineEvaluationTestTrace } from "@langwatch/evaluation-contract";
 import { TraceListRowToken } from "@langwatch/trace-client";
 import { ChevronDown, ChevronRight, ExternalLink, Play } from "lucide-react";
@@ -165,12 +166,12 @@ function JudgedEnd({
 /** The end of a row with no verdict: running, no longer matched, or Run. */
 function UnjudgedEnd({
   trace,
-  canRun,
+  runOff,
   isRunningAll,
   onRun,
 }: {
   trace: ListedTrace;
-  canRun: boolean;
+  runOff: string | undefined;
   isRunningAll: boolean;
   onRun: () => void;
 }) {
@@ -191,15 +192,20 @@ function UnjudgedEnd({
           {testFailureWordsOf(trace.row.error)}
         </Text>
       )}
-      <Button
-        size="xs"
-        variant="ghost"
-        disabled={!canRun}
-        onClick={onRun}
-        data-testid={`test-run-${trace.traceId}`}
-      >
-        <Play size={12} /> Run
-      </Button>
+      <Tooltip content={runOff} disabled={runOff === undefined} showArrow>
+        {/* The span keeps the reason readable over a button that takes no pointer. */}
+        <span>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={runOff !== undefined}
+            onClick={onRun}
+            data-testid={`test-run-${trace.traceId}`}
+          >
+            <Play size={12} /> Run
+          </Button>
+        </span>
+      </Tooltip>
     </HStack>
   );
 }
@@ -280,7 +286,7 @@ export function TestRowsPlaceholder({ count, testId }: { count: number; testId: 
 export function TestRows({
   traces,
   reading,
-  canRun,
+  blockedReason,
   isReading,
   isRunningAll,
   disagreeing,
@@ -290,7 +296,8 @@ export function TestRows({
   filterTexts: readonly string[];
   traces: readonly ListedTrace[];
   reading: VerdictReading;
-  canRun: boolean;
+  /** Why no trace can be run now, said on hover of each Run. */
+  blockedReason: string | undefined;
   /** Whether other rows are being read, which takes these away: they stay, but run nothing. */
   isReading: boolean;
   isRunningAll: boolean;
@@ -314,7 +321,7 @@ export function TestRows({
         ) : (
           <UnjudgedEnd
             trace={trace}
-            canRun={canRun && !isReading}
+            runOff={blockedReason ?? (isReading ? "Other traces are being read." : undefined)}
             isRunningAll={isRunningAll}
             onRun={() =>
               onRunOne({ traceId, ...(conversationId === undefined ? {} : { conversationId }) })
