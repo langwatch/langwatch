@@ -8,7 +8,7 @@ import type {
   OnlineEvaluationStoredVerdict,
 } from "@langwatch/evaluation-contract";
 
-import { limitLabelOf } from "./evaluation-spending-limit.ts";
+import { type LimitedRun, limitLabelOf } from "./evaluation-spending-limit.ts";
 
 /** How many dataset rows one run judges. */
 export const BACKTEST_ROW_LIMIT = 20;
@@ -97,7 +97,7 @@ export function backtestWaitingWordsOf({
  * fail judge labels its verdict true or false; with neither verdict nor score it is the answer.
  */
 export function backtestVerdictWordsOf(
-  row: OnlineEvaluationStoredVerdict & Readonly<{ details?: string | null }>,
+  row: OnlineEvaluationStoredVerdict & Pick<LimitedRun, "details" | "failureCause">,
 ): string {
   const limit = limitLabelOf(row);
   if (limit !== undefined) return limit.toLowerCase();
@@ -119,8 +119,7 @@ export function backtestVerdictWordsOf(
 export function backtestVerdictToneOf(
   row: Pick<OnlineEvaluationStoredVerdict, "status" | "passed"> & {
     agrees: boolean | null;
-    details?: string | null;
-  },
+  } & Pick<LimitedRun, "details" | "failureCause">,
 ): "green" | "red" | "gray" | "yellow" {
   if (limitLabelOf(row) !== undefined) return "yellow";
   if (row.status === "error") return "red";

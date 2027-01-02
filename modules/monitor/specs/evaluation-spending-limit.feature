@@ -36,6 +36,18 @@ Feature: A run stopped by a used-up spending limit says so, and leads to where i
     Given a run whose judge timed out
     Then its verdict reads "error" and no limit is named
 
+  @unit
+  Scenario: An error of the member's own code never reads as a used-up limit
+    Given a code evaluator that raised "Payment required for order 402"
+    Then the server names the cause as the evaluator's own error
+    And its verdict reads "error" in Test it and on the results page, with the text it raised
+
+  @integration
+  Scenario: The opened result keeps the error's own words under the limit
+    Given a run stored before runs had a cause, whose text names a used-up limit
+    When the member opens its result
+    Then it says what ran out, and under it the text of the error
+
   @integration
   Scenario: A press on the verdict opens the page that lifts the limit
     Given Test it judged a trace and the organization's free Instant Evals were used up

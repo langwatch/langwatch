@@ -20,6 +20,7 @@ import { isOnlineRun } from "../../rules/evaluation-online-origin.rules.ts";
 import {
   bucketStartOf,
   shownFailureReasons,
+  failureCauseFieldOf,
   skipCodeFieldOf,
   sumCounts,
 } from "../../rules/online-evaluation-results.rules.ts";
@@ -308,6 +309,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
             label: run.label ?? null,
             text: (status === "error" ? run.error : run.details) ?? null,
             ...skipCodeFieldOf({ status, reason: run.reason }),
+            ...failureCauseFieldOf({ status, reason: run.reason }),
           },
         ];
       })

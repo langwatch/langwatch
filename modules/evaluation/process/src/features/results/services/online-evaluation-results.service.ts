@@ -377,13 +377,14 @@ export class OnlineEvaluationResultsService {
     const headlines = new Map(found.map((headline) => [headline.traceId, headline]));
     const showsText = canReadEvaluationContent(protections);
     return {
-      results: stored.map(({ scheduledAt, text, skipCode, ...result }) => ({
+      results: stored.map(({ scheduledAt, text, skipCode, failureCause, ...result }) => ({
         ...result,
         traceName: headlines.get(result.traceId)?.name ?? null,
         durationMs: headlines.get(result.traceId)?.durationMs ?? null,
         occurredAt: scheduledAt,
         details: showsText && text !== null ? failureReasonTextOf(text) || null : null,
         ...(showsText && skipCode ? { skipCode } : {}),
+        ...(showsText && failureCause ? { failureCause } : {}),
       })),
       ...(showsText ? {} : { contentHidden: true as const }),
     };

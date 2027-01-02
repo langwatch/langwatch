@@ -346,6 +346,8 @@ const onlineEvaluationLatestResultSchemaDefinition = z.object({
   details: z.string().nullable(),
   /** The code a skip was stored with; left out for any other result and for older rows. */
   skipCode: z.string().optional(),
+  /** Why an error failed, as the code it was stored with; left out for any other result. */
+  failureCause: z.string().optional(),
 });
 export interface OnlineEvaluationLatestResultSchema extends Named<
   typeof onlineEvaluationLatestResultSchemaDefinition

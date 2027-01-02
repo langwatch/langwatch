@@ -358,6 +358,7 @@ Feature: Online evaluation results in the list and the Results tab
       When the Results tab reads the window
       Then the two count as one skip reason with its code
       And the latest results name the code of the newer run only
+      And a run that failed names the cause it was stored with
 
     @integration
     Scenario: A failure reason counts each result once, at its latest revision

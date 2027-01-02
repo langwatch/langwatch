@@ -308,10 +308,10 @@ describe.skipIf(!clickHouseUrl)("online evaluation failure reasons on ClickHouse
       { status: "error", message: REFUSED, count: 1 },
       { status: "skipped", message: NOTHING_TO_JUDGE, count: 2, skipCode: "nothing_to_judge" },
     ]);
-    expect(latest.map(({ status, skipCode }) => [status, skipCode])).toEqual([
-      ["error", undefined],
-      ["skipped", "nothing_to_judge"],
-      ["skipped", undefined],
+    expect(latest.map((one) => [one.status, one.skipCode, one.failureCause])).toEqual([
+      ["error", undefined, "evaluator_rate_limited"],
+      ["skipped", "nothing_to_judge", undefined],
+      ["skipped", undefined, undefined],
     ]);
   });
 

@@ -68,7 +68,7 @@ function DataSent({ variables }: { variables: Readonly<Record<string, unknown>> 
   );
 }
 
-/** Why it was judged so; for a used-up limit, what ran out and the page that lifts it. */
+/** Why it was judged so; for a used-up limit, what ran out, the page that lifts it and the error. */
 function Reason({ run }: { run: JudgedRun }) {
   const limit = useSpendingLimit(run);
   const reason = limit?.why ?? runReasonOf(run);
@@ -84,6 +84,17 @@ function Reason({ run }: { run: JudgedRun }) {
       >
         {reason ?? "The judge gave no reason."}
       </Text>
+      {limit?.said !== undefined && (
+        <Text
+          textStyle="xs"
+          color="fg.muted"
+          whiteSpace="pre-wrap"
+          wordBreak="break-word"
+          data-testid="judged-error"
+        >
+          {limit.said}
+        </Text>
+      )}
       {limit?.action && (
         <Button asChild size="xs" variant="outline">
           <Link href={limit.action.href} isExternal>

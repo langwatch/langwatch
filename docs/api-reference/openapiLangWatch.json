@@ -60425,6 +60425,9 @@
                           },
                           "skipCode": {
                             "type": "string"
+                          },
+                          "failureCause": {
+                            "type": "string"
                           }
                         },
                         "required": [

@@ -214,6 +214,16 @@ describe("TestItPanel with a judge stopped by a used-up limit", () => {
       "Your organization used up its Instant Evals budget.",
     );
   });
+
+  /** @scenario "The opened result keeps the error's own words under the limit" */
+  it("shows the error's own words under what ran out once opened", async () => {
+    const details = "Payment required for order 402";
+    renderRow({ status: "done", trace: { ...trace, details }, hasLateCosts: false });
+    await userEvent.click(screen.getByRole("button", { name: "Show the result" }));
+    const opened = screen.getByTestId(`test-detail-${TRACE_ID}`);
+    expect(within(opened).getByTestId("judged-reason")).toHaveTextContent("out of credit");
+    expect(within(opened).getByTestId("judged-error")).toHaveTextContent(details);
+  });
 });
 
 describe("TestItPanel with a judged trace", () => {

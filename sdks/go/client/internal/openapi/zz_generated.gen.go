@@ -219218,6 +219218,7 @@ type GetApiMonitorsByMonitorIdResultsLatestResponse struct {
 			Details        *string                                                                `json:"details"`
 			DurationMs     *float32                                                               `json:"durationMs"`
 			EvaluationId   string                                                                 `json:"evaluationId"`
+			FailureCause   *string                                                                `json:"failureCause,omitempty"`
 			Label          *string                                                                `json:"label"`
 			OccurredAt     int64                                                                  `json:"occurredAt"`
 			Passed         *bool                                                                  `json:"passed"`
@@ -261925,6 +261926,7 @@ func ParseGetApiMonitorsByMonitorIdResultsLatestResponse(rsp *http.Response) (*G
 				Details        *string                                                                `json:"details"`
 				DurationMs     *float32                                                               `json:"durationMs"`
 				EvaluationId   string                                                                 `json:"evaluationId"`
+				FailureCause   *string                                                                `json:"failureCause,omitempty"`
 				Label          *string                                                                `json:"label"`
 				OccurredAt     int64                                                                  `json:"occurredAt"`
 				Passed         *bool                                                                  `json:"passed"`

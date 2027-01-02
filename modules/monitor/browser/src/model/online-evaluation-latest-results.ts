@@ -71,7 +71,9 @@ function detailOf({
 }): string | null {
   if (result.details === null) return null;
   const text =
-    result.status === "error" ? limitWordsOf({ text: result.details, plan }) : result.details;
+    result.status === "error"
+      ? limitWordsOf({ text: result.details, cause: result.failureCause, plan })
+      : result.details;
   return reasonTextOf(text, result);
 }
 
@@ -98,6 +100,7 @@ export function latestResultRowsOf({
       run: {
         status: result.status,
         details: limitLabelOf(result) === undefined ? detail : result.details,
+        failureCause: result.failureCause,
         costUsd: null,
       },
       detail,

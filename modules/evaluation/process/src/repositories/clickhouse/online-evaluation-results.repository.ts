@@ -18,6 +18,7 @@ import {
   LOG_REFERENCE_RE2,
   rawFailureReasonsLimitOf,
   shownFailureReasons,
+  failureCauseFieldOf,
   skipCodeFieldOf,
 } from "../../rules/online-evaluation-results.rules.ts";
 import {
@@ -1130,6 +1131,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       label: row.Label,
       text: texts.get(row.EvaluationId)?.Message ?? null,
       ...skipCodeFieldOf({ status: row.Status, reason: row.StoredCode }),
+      ...failureCauseFieldOf({ status: row.Status, reason: row.StoredCode }),
     }));
   }
 

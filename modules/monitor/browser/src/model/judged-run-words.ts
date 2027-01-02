@@ -7,6 +7,8 @@ import { skipWordsOf } from "./online-evaluation-test-row.ts";
 export type JudgedRun = Readonly<{
   status: string;
   details: string | null;
+  /** Why an error failed, as the server named it. */
+  failureCause?: string | undefined;
   /** Null for a run that reported no cost, and for a member without `cost:view`. */
   costUsd: number | null;
   durationMs?: number | undefined;

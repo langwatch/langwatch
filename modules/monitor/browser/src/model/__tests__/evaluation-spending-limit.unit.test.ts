@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { spendingLimitOf } from "../evaluation-spending-limit.ts";
 import { verdictOf } from "../judge-verdict.ts";
+import { latestResultRowsOf } from "../online-evaluation-latest-results.ts";
 
 const TEXTS = {
   evaluator_free_evals_used_up: "instant_eval_free_budget_exhausted",
@@ -77,6 +78,43 @@ describe("given a run stopped by a spending limit", () => {
     const limit = limitOf({ cause, plan: "free", isAdmin: false });
     expect(limit?.why).toMatch(/ask an admin/i);
     expect(limit?.action).toBeUndefined();
+  });
+});
+
+describe("given an error the member's own code raised", () => {
+  const details = "Payment required for order 402";
+  const answer = { ...runOf(details), failureCause: "evaluator_error" };
+
+  /** @scenario "An error of the member's own code never reads as a used-up limit" */
+  it("reads error, whatever its text says", () => {
+    expect(verdictOf({ answer, reading: READING })).toEqual({ text: "error", tone: "bad" });
+    expect(
+      spendingLimitOf({ run: answer, plan: "paid", hasPermission: () => true }),
+    ).toBeUndefined();
+  });
+
+  /** @scenario "An error of the member's own code never reads as a used-up limit" */
+  it("reads error with its text on the results page", () => {
+    const [row] = latestResultRowsOf({
+      results: [
+        {
+          ...answer,
+          evaluationId: "eval_1",
+          traceId: "trace_1",
+          traceName: null,
+          durationMs: null,
+          conversationId: null,
+          occurredAt: 0,
+        },
+      ],
+      timeZone: "UTC",
+      plan: "paid",
+    });
+    expect(row).toMatchObject({
+      verdict: { text: "Error", palette: "red" },
+      detail: details,
+      run: { failureCause: "evaluator_error" },
+    });
   });
 });
 

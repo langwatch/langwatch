@@ -178,6 +178,8 @@ export type StoredLatestResult = {
   text: string | null;
   /** The code a skip was stored with, when it has one. */
   skipCode?: string;
+  /** The cause an error was stored with, when it has one. */
+  failureCause?: string;
 };
 
 export type OnlineEvaluationFailureReasonQuery = {

@@ -95,9 +95,16 @@ function topErrorReplaced({ reason, by }: { reason: string; by: string }): strin
 }
 
 /** A run's stored error as shown: the free words only once the plan reads free. */
-export function limitWordsOf({ text, plan }: { text: string; plan: AutoPausedPlan }): string {
-  if (plan === "free" || evaluatorFailureOf(text).cause !== "evaluator_free_evals_used_up") {
-    return text;
-  }
+export function limitWordsOf({
+  text,
+  cause = evaluatorFailureOf(text).cause,
+  plan,
+}: {
+  text: string;
+  /** The cause the run was stored with; absent, its text is read. */
+  cause?: string | undefined;
+  plan: AutoPausedPlan;
+}): string {
+  if (plan === "free" || cause !== "evaluator_free_evals_used_up") return text;
   return plan === "paid" ? limitHint() : NEUTRAL_BUDGET_WORDS;
 }

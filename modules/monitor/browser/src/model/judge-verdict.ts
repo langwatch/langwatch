@@ -10,7 +10,7 @@ export type Verdict = Readonly<{ text: string; tone: VerdictTone }>;
 
 /** What a verdict is read from, whether its row is a trace, a dataset's or a typed one. */
 type JudgedAnswer = Pick<OnlineEvaluationTestTrace, "status" | "passed" | "score" | "label"> &
-  Readonly<{ details?: string | null }>;
+  Readonly<{ details?: string | null; failureCause?: string | undefined }>;
 
 /** How a verdict is read: the answers that fail, and whether the judge picks categories. */
 export type VerdictReading = Readonly<{

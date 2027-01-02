@@ -9,6 +9,8 @@ import type {
   LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
 import {
+  deriveEvaluatorResultCause,
+  deriveStoredFailureCause,
   evaluatorResultErrorTextOf,
   redactedText,
   type EvaluationDispatchData,
@@ -164,6 +166,14 @@ export type MappedDraftInput =
     }>
   | Readonly<{ kind: "settled"; result: SingleEvaluationResult }>;
 
+/** An error's cause, as the place that failed set it, or else as its text names it. */
+function failureCauseFieldOf(result: SingleEvaluationResult): { failureCause?: string } {
+  if (result.status !== "error") return {};
+  const { details } = result;
+  const cause = deriveStoredFailureCause({ details, cause: deriveEvaluatorResultCause(result) });
+  return cause === undefined ? {} : { failureCause: cause };
+}
+
 /** One trace's answer row: the verdict fields of a processed run, the reason of any other. */
 export function draftTestTraceOf({
   result,
@@ -193,6 +203,7 @@ export function draftTestTraceOf({
         result.status === "error"
           ? evaluatorResultErrorTextOf(result)
           : redactedText(result.details ?? null),
+      ...failureCauseFieldOf(result),
       costUsd,
       ...took,
     };
