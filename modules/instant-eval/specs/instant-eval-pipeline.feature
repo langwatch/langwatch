@@ -304,6 +304,22 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And the judgements table holds one row per trace and question
 
   @unit
+  Scenario: A judged page whose record fails once is sent again and charged once
+    Given the last page of a run was judged and its record fails to send the first time
+    When the record is sent again and lands
+    Then the page is judged once, so the model is paid once
+    And the run finishes counting the page's rows and spend once
+    And a first send that landed although it reported a failure is still counted once
+
+  @unit
+  Scenario: A judged page whose record never sends is logged with its spend and fails the run
+    Given a page that was judged and whose record fails on every send
+    When the sends are used up
+    Then the page is not judged again, and the step does not throw
+    And the page's rows, tokens and cost are logged at error, naming the run and the page
+    And the run finishes as failed with the stalled reason, billing the pages recorded before it
+
+  @unit
   Scenario: A page that mostly failed is thrown so the queue delivers it again
     Given a page where more than half the rows could not be judged
     When the page is judged

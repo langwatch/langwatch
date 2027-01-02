@@ -17,6 +17,14 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  INSTANT_EVAL_STALL_THRESHOLD_MS,
+  type InstantEvalProcessState,
+} from "../instant-eval-processing-data.process.ts";
+import {
+  handleInstantEvalPageJudged,
+  instantEvalWake,
+} from "../instant-eval-processing-evolution.process.ts";
+import {
   createInstantEvalBillLatePageHandler,
   createInstantEvalFinishHandler,
   createInstantEvalJudgePageHandler,
@@ -28,7 +36,12 @@ import {
   type InstantEvalRunExecutor,
   type InstantEvalSpend,
 } from "../instant-eval-processing.intent.ts";
-import { deliverFinishAfterOneBlink } from "./instant-eval-process.fixtures.ts";
+import {
+  context,
+  deliverFinishAfterOneBlink,
+  running,
+  view,
+} from "./instant-eval-process.fixtures.ts";
 
 /** A handled refusal the outbox will not retry, shaped like the hosted judge being unreachable. */
 class UnreachableRefusal extends HandledError {
@@ -101,6 +114,22 @@ class PageFailureLostCommands extends RecordingCommands {
   }
 }
 
+/** The first send of a judged page reports a failure, which its record may have survived. */
+class FirstPageSendFailsCommands extends RecordingCommands {
+  sends = 0;
+
+  constructor(private readonly isFirstLanded: boolean) {
+    super();
+  }
+
+  override async recordPageJudged(args: Record<string, unknown>): Promise<unknown> {
+    this.sends += 1;
+    if (this.sends > 1) return super.recordPageJudged(args);
+    if (this.isFirstLanded) await super.recordPageJudged(args);
+    throw new Error("bus is away");
+  }
+}
+
 /** The run's steps, each answering one fixed outcome or raising one error. */
 class ScriptedExecutor implements InstantEvalRunExecutor {
   constructor(private readonly raises?: Error) {}
@@ -162,6 +191,7 @@ function deps({
       executor: new ScriptedExecutor(raises),
       commands: () => commands,
       clock: () => NOW,
+      wait: async () => undefined,
     },
     commands,
   };
@@ -464,6 +494,93 @@ describe("given a judged page whose record cannot be written", () => {
       await expect(
         createInstantEvalJudgePageHandler(dispatch)(PAGE_PAYLOAD, intentContext(1)),
       ).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when a later send lands", () => {
+    /** @scenario "A judged page whose record fails once is sent again and charged once" */
+    it.each([
+      { first: "was lost", isFirstLanded: false },
+      { first: "landed all the same", isFirstLanded: true },
+    ])(
+      "judges once and finishes counting the page once, when the first send $first",
+      async ({ isFirstLanded }) => {
+        const commands = new FirstPageSendFailsCommands(isFirstLanded);
+        const executor = new ScriptedExecutor();
+        const { deps: dispatch } = deps({ commands });
+
+        await createInstantEvalJudgePageHandler({ ...dispatch, executor })(
+          PAGE_PAYLOAD,
+          intentContext(1),
+        );
+
+        const { ctx, emitted } = context();
+        let state: InstantEvalProcessState = { ...running, remaining: 500 };
+        for (const recorded of commands.pages) {
+          ({ state } = handleInstantEvalPageJudged(state, view(recorded), ctx));
+        }
+
+        expect(executor.deadlines).toHaveLength(1);
+        expect(commands.sends).toBe(2);
+        expect(emitted).toHaveLength(1);
+        expect(emitted[0]).toMatchObject({
+          intentType: "finish",
+          payload: {
+            outcome: "finished",
+            inputTokens: running.inputTokens + 900,
+            requests: running.requests + 500,
+          },
+        });
+      },
+    );
+  });
+
+  describe("when every send fails", () => {
+    /** @scenario "A judged page whose record never sends is logged with its spend and fails the run" */
+    it("logs what the page spent once, and the stall fails the run billing the earlier pages", async () => {
+      const logger = { error: vi.fn() };
+      const executor = new ScriptedExecutor();
+      const waits: number[] = [];
+      const { deps: dispatch } = deps({
+        commands: new RecordingCommands(new Error("bus is away")),
+      });
+
+      await createInstantEvalJudgePageHandler({
+        ...dispatch,
+        executor,
+        logger,
+        wait: async (ms: number) => waits.push(ms),
+      })(PAGE_PAYLOAD, intentContext(1));
+
+      expect(executor.deadlines).toHaveLength(1);
+      expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runId: RUN_ID,
+          page: 2,
+          rows: 500,
+          inputTokens: 900,
+          outputTokens: 30,
+          requests: 500,
+          costNanoUsd: 0,
+        }),
+        expect.stringContaining("not billed"),
+      );
+
+      const { ctx, emitted } = context(NOW + INSTANT_EVAL_STALL_THRESHOLD_MS);
+      instantEvalWake(running, ctx);
+      expect(emitted).toEqual([
+        expect.objectContaining({
+          intentType: "finish",
+          payload: expect.objectContaining({
+            outcome: "failed",
+            errorCode: "instant_eval_stalled",
+            inputTokens: running.inputTokens,
+            requests: running.requests,
+          }),
+        }),
+      ]);
     });
   });
 });
