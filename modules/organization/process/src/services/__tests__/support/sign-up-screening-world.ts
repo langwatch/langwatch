@@ -43,6 +43,8 @@ export const ESTABLISHED_GITHUB: SignUpProviderFacts = {
 
 type ScreeningOptions = {
   mode?: SignUpScreeningMode;
+  /** LangWatch Cloud unless a test says self-hosted. */
+  isSaas?: boolean;
   modelMode?: SignUpScreeningMode;
   store?: SignUpAttemptRepository;
   reviewStore?: SignUpReviewRepository;
@@ -94,6 +96,7 @@ export function screeningWorld() {
 
   function screening({
     mode = "watch",
+    isSaas = true,
     modelMode = "off",
     store = world.attempts,
     reviewStore = world.reviews,
@@ -101,6 +104,7 @@ export function screeningWorld() {
   }: ScreeningOptions = {}) {
     const service = SignUpScreeningService.create({
       mode,
+      isSaas,
       modelMode,
       facts: SignUpPolicyService.create({
         settings: {

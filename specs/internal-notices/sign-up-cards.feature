@@ -38,6 +38,14 @@ Feature: One sign-up card per person in #new-signups
     And an old account the judge flags reads "🚨 *Held*" then "Old account · AI 93% fake", with a red bar
 
   @unit
+  Scenario: A card held because the AI check could not answer says so
+    When "sam.jones@acme.example" signs up at the email door and is held in enforce because the AI check gave no answer
+    Then the card reads "⚠️ *Held* · sam.jones@acme.example" then "Email · AI check could not answer, so the account is held"
+    And its buttons are "Accept" and "Switch off"
+    And a warning sign the address carries is named first
+    But an account the score alone was unsure of, with no AI check to ask, names only its warning signs
+
+  @unit
   Scenario: A banned domain is called banned on the card, and the person sees the usual refusal
     When "sam@acme-banned.example" signs up and the domain is banned
     Then the sign-up policy refuses with reason "banned_domain"

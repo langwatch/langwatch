@@ -111,7 +111,7 @@ describe("SignUpScreeningService in enforce mode", () => {
       });
       expect(ordinary).toMatchObject({
         outcome: "screened",
-        screening: { decision: "allow", decidedBy: "score", allowed: true },
+        screening: { decision: "unsure", decidedBy: "score", allowed: true, underReview: true },
       });
     });
   });

@@ -4,7 +4,7 @@
  */
 import type { Move, SignUpCardEvent, SignUpCardState } from "./sign-up-card-state.rules.ts";
 import { type CardVerdict, REFUSAL_WORDS } from "./sign-up-card-words.rules.ts";
-import { reasonOf } from "./sign-up-screening-reason.rules.ts";
+import { heldWithoutAnswerReasonOf, reasonOf } from "./sign-up-screening-reason.rules.ts";
 
 /** Same moment: a review beats a company check, which beats a screening, which beats a refusal. */
 export const RANK = { refused: 0, screened: 1, company: 2, review: 3 } as const;
@@ -60,7 +60,24 @@ export function decidedByOf(event: SignUpCardEvent): SignUpCardState["decidedBy"
     return { kind: "model", refuseProbability: event.modelRefuseProbability };
   }
   if (event.decidedBy === "series") return { kind: "series" };
-  return { kind: "rule", words: reasonOf(event.signalIds ?? []) };
+  const signalIds = event.signalIds ?? [];
+  return {
+    kind: "rule",
+    words: heldWithoutAnswer(event) ? heldWithoutAnswerReasonOf(signalIds) : reasonOf(signalIds),
+  };
+}
+
+/** Held in enforce on the score, with the model asked and no answer; no key is no question. */
+function heldWithoutAnswer(event: SignUpCardEvent): boolean {
+  const { modelReason } = event.details;
+  return (
+    event.decidedBy === "score" &&
+    event.decision === "unsure" &&
+    event.underReview === true &&
+    event.mode === "enforce" &&
+    modelReason !== undefined &&
+    modelReason !== "model_unavailable"
+  );
 }
 
 /** A staff decision outranks any screening whatever its time; otherwise the later one wins. */

@@ -24,6 +24,14 @@ export function reasonOf(signalIds: readonly SignUpSignalId[]): string {
   return signalIds.map((id) => SIGN_UP_SIGNAL_WORDS[id]).join(" · ");
 }
 
+const HELD_WITHOUT_ANSWER = "AI check could not answer, so the account is held";
+
+/** Why an account is held when the model could not answer: its warning signs first, if any. */
+export function heldWithoutAnswerReasonOf(signalIds: readonly SignUpSignalId[]): string {
+  if (signalIds.length === 0) return HELD_WITHOUT_ANSWER;
+  return `${reasonOf(signalIds)} · ${HELD_WITHOUT_ANSWER}`;
+}
+
 /** How many named each signal, most first; one with none counts under its own words. */
 export function tallyReasons(
   items: readonly Readonly<{ signalIds: readonly SignUpSignalId[]; otherwise?: string }>[],

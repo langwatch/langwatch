@@ -419,6 +419,6 @@ Feature: Handled errors — what the customer actually reads
   Scenario: An account under review reads as one clean message
     Given a person whose account is under sign-up review is refused a key
     When the refusal is shown to them
-    Then it opens with "Your account is being reviewed."
+    Then its title is "We're checking your account" and it opens with "This can take up to a day."
     And no sentence or clause in it is said twice
     And an API or CLI caller is still told that reading and setting up keep working
