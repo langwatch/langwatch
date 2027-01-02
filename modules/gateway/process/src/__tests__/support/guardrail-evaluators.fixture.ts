@@ -9,6 +9,7 @@ import {
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
+import type { DecisionModelResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
@@ -167,13 +168,18 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
 export function guardrailEvaluatorsWith({
   evaluators = createApiFixture<EvaluatorApi>({}),
   isEditorOn = false,
+  judgeModel = { kind: "langwatch" },
 }: {
   evaluators?: EvaluatorApi;
   isEditorOn?: boolean;
+  /** What the project's judges run on. */
+  judgeModel?: DecisionModelResolution;
 } = {}): GatewayGuardrailEvaluatorService {
   return GatewayGuardrailEvaluatorService.create({
     evaluators,
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" }),
     flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isEditorOn }),
+    models: createApiFixture<ModelProviderApi>({ resolveDecisionModel: async () => judgeModel }),
+    isSaas: true,
   });
 }

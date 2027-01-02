@@ -2,6 +2,7 @@ import {
   type Evaluator,
   type EvaluatorApi,
   type EvaluatorEngine,
+  type EvaluatorJudgeEngine,
   type EvaluatorWithFields,
   readVerdictEngine,
 } from "@langwatch/evaluator-contract";
@@ -18,9 +19,11 @@ import {
   type GatewayGuardrailVariables,
   GatewayGuardrailVariablesInvalidError,
 } from "@langwatch/gateway-contract";
+import { defaultJudgeModelOf, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { EnabledGuardrailMonitor } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 
+import { isMovedByUpgrade, newGuardrailEngineOf } from "../rules/gateway-guardrail-choice.rules.ts";
 import {
   detectsPii,
   guardrailCheckTypeOf,
@@ -59,23 +62,25 @@ type StoppableGuardrail = Pick<
   monitor?: Pick<EnabledGuardrailMonitor, "mappings">;
 };
 
+/** An evaluator at a label, or its latest version. */
+type VersionAt = { projectId: string; evaluatorId: string; label: string | null };
+
+type Deps = Readonly<{
+  evaluators: EvaluatorApi;
+  projects: Pick<ProjectApi, "findOrganizationId">;
+  flags: Pick<FeatureFlagApi, "isEnabled">;
+  /** The decision models a project's judges may run on. */
+  models: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  isSaas: boolean;
+}>;
+
 /** Reads the evaluator a guardrail names, at its label: what may be saved, and what runs. */
 export class GatewayGuardrailEvaluatorService {
-  static create(input: {
-    evaluators: EvaluatorApi;
-    projects: Pick<ProjectApi, "findOrganizationId">;
-    flags: Pick<FeatureFlagApi, "isEnabled">;
-  }): GatewayGuardrailEvaluatorService {
-    return new GatewayGuardrailEvaluatorService(input);
+  static create(deps: Deps): GatewayGuardrailEvaluatorService {
+    return new GatewayGuardrailEvaluatorService(deps);
   }
 
-  private constructor(
-    private readonly deps: {
-      evaluators: EvaluatorApi;
-      projects: Pick<ProjectApi, "findOrganizationId">;
-      flags: Pick<FeatureFlagApi, "isEnabled">;
-    },
-  ) {}
+  private constructor(private readonly deps: Deps) {}
 
   /** Whether a new guardrail names its evaluator itself; one already saved never asks. */
   async namesEvaluatorItself(projectId: string): Promise<boolean> {
@@ -90,25 +95,48 @@ export class GatewayGuardrailEvaluatorService {
 
   async list(projectId: string): Promise<GatewayGuardrailEvaluator[]> {
     const evaluators = await this.deps.evaluators.getAllWithFields({ projectId });
-    return evaluators.map(choiceOf);
+    const judgeKind = await this.judgeKindOf({ projectId, evaluators });
+    return evaluators.map((evaluator) =>
+      choiceOf(evaluator, newGuardrailEngineOf({ evaluator, judgeKind })),
+    );
+  }
+
+  /** The judge the upgrade gives the retired checks among them, by its own choice (ADR-286). */
+  private async judgeKindOf({
+    projectId,
+    evaluators,
+  }: {
+    projectId: string;
+    evaluators: readonly Evaluator[];
+  }): Promise<EvaluatorJudgeEngine["kind"]> {
+    // Only a retired check needs the project's models read.
+    if (!evaluators.some(isMovedByUpgrade)) return "llm_judge";
+    const { models, isSaas } = this.deps;
+    const column = await models.resolveDecisionModel({ projectId });
+    const available = isSaas ? [] : await models.listDecisionModelsForProject({ projectId });
+    const { kind } = defaultJudgeModelOf({ isSaas, column, available });
+    return kind === "decision" ? "decision" : "llm_judge";
   }
 
   /** @throws GatewayGuardrailEvaluatorInvalidError when the project has no such evaluator. */
-  async getAt({
+  async getAt(input: VersionAt): Promise<GatewayGuardrailEvaluator> {
+    const evaluator = await this.versionAt(input);
+    const { projectId } = input;
+    const judgeKind = await this.judgeKindOf({ projectId, evaluators: [evaluator] });
+    return choiceOf(evaluator, newGuardrailEngineOf({ evaluator, judgeKind }));
+  }
+
+  private async versionAt({
     projectId,
     evaluatorId,
     label,
-  }: {
-    projectId: string;
-    evaluatorId: string;
-    label: string | null;
-  }): Promise<GatewayGuardrailEvaluator> {
+  }: VersionAt): Promise<EvaluatorWithFields> {
     const evaluator = await this.deps.evaluators.findByIdWithFields({
       id: evaluatorId,
       projectId,
     });
     if (!evaluator) throw new GatewayGuardrailEvaluatorInvalidError();
-    if (label === null) return choiceOf(evaluator);
+    if (label === null) return evaluator;
 
     const atLabel = await this.deps.evaluators.findByIdOrSlugWithFields({
       idOrSlug: evaluatorId,
@@ -116,7 +144,12 @@ export class GatewayGuardrailEvaluatorService {
       label,
     });
     if (!atLabel) throw new GatewayGuardrailEvaluatorInvalidError();
-    return choiceOf(atLabel);
+    return atLabel;
+  }
+
+  private async savedAt(input: VersionAt): Promise<GatewayGuardrailEvaluator> {
+    const evaluator = await this.versionAt(input);
+    return choiceOf(evaluator, guardrailEngineOf(evaluator));
   }
 
   /** The guardrails naming their own evaluator that detect personal data at their label. */
@@ -155,14 +188,15 @@ export class GatewayGuardrailEvaluatorService {
     label,
     direction,
     variables,
-  }: {
-    projectId: string;
-    evaluatorId: string;
-    label: string | null;
+    isSaved = false,
+  }: VersionAt & {
     direction: GatewayGuardrailDirection;
     variables: GatewayGuardrailVariables | undefined;
+    /** The guardrail names this version already, so an edit asks only what it runs today. */
+    isSaved?: boolean;
   }): Promise<{ variables: GatewayGuardrailVariables; detectsPii: boolean }> {
-    const { fields, ...engine } = await this.getAt({ projectId, evaluatorId, label });
+    const named = { projectId, evaluatorId, label };
+    const { fields, ...engine } = isSaved ? await this.savedAt(named) : await this.getAt(named);
     const { engineKind } = engine;
     const { refusal } = readGatewayGuardrailRefusal({ ...engine, direction });
     if (refusal) throw new GatewayGuardrailEngineNotAllowedError(refusal);
@@ -327,12 +361,15 @@ export class GatewayGuardrailEvaluatorService {
   }
 }
 
-function choiceOf(evaluator: EvaluatorWithFields): GatewayGuardrailEvaluator {
+function choiceOf(
+  evaluator: EvaluatorWithFields,
+  engine: Pick<GatewayGuardrailEvaluator, "engineKind" | "refusal">,
+): GatewayGuardrailEvaluator {
   return {
     id: evaluator.id,
     name: evaluator.name,
     slug: evaluator.slug,
-    ...guardrailEngineOf(evaluator),
+    ...engine,
     detectsPii: detectsPii(evaluator),
     labels: (evaluator.labels ?? []).map(({ label }) => label),
     fields: guardrailFieldsOf(evaluator),

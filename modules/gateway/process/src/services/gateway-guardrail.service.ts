@@ -369,14 +369,15 @@ export class GatewayGuardrailService {
     const evaluatorId = input.evaluatorId ?? existing.evaluatorId;
     const label = evaluatorLabel === undefined ? existing.evaluatorLabel : evaluatorLabel;
     const isSameEvaluator = evaluatorId === existing.evaluatorId;
+    const isSameVersion = isSameEvaluator && label === existing.evaluatorLabel;
     const checked = await this.guardrailEvaluators.checkedChoice({
       projectId: input.projectId,
       evaluatorId,
       label,
       direction: direction ?? existing.direction,
+      isSaved: isSameVersion,
       variables: variables ?? (isSameEvaluator ? (existing.variables ?? undefined) : undefined),
     });
-    const isSameVersion = isSameEvaluator && label === existing.evaluatorLabel;
     const startsPii =
       checked.detectsPii && !isSameVersion && !(await this.guardrailEvaluators.runsPii(existing));
     if (startsPii) await this.piiPlan.assertIncluded(input);
