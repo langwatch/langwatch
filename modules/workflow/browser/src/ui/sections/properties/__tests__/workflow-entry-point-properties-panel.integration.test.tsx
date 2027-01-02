@@ -80,7 +80,7 @@ describe("EntryPointPropertiesPanel", () => {
 
       expect(screen.getByText("Inputs")).toBeInTheDocument();
       await user.click(screen.getByTestId("add-variable-button"));
-      await user.click(screen.getByRole("menuitem", { name: /Text/ }));
+      await user.click(await screen.findByRole("menuitem", { name: /Text/ }));
 
       await waitFor(() => {
         const updates = mockSetNode.mock.calls.map(
@@ -97,7 +97,7 @@ describe("EntryPointPropertiesPanel", () => {
       const user = userEvent.setup();
 
       await user.click(screen.getByTestId("add-variable-button"));
-      await user.click(screen.getByRole("menuitem", { name: /Image/ }));
+      await user.click(await screen.findByRole("menuitem", { name: /Image/ }));
 
       await waitFor(() => {
         const updates = mockSetNode.mock.calls.map(

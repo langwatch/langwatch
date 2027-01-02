@@ -6,10 +6,9 @@
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
-import { nowEpochMs, startOfDay } from "@langwatch/time";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LangyHostProvider } from "../../../../../model/langy-host.ts";
 import { langyHostFixture } from "../../../__tests__/support/langy-host-fixture.ts";
@@ -41,9 +40,9 @@ vi.mock("../../../../../behavior/langy-api.ts", () => ({
   },
 }));
 
-// Same calendar day as now even just after midnight, so the Today heading never flakes.
-const TODAY_MS = startOfDay(nowEpochMs()).getTime() + 60_000;
-const OLDER_MS = nowEpochMs() - 30 * 24 * 60 * 60 * 1_000;
+// The clock stands still at this instant, so the Today heading holds over a real midnight.
+const TODAY_MS = Date.UTC(2026, 8, 28, 12, 30);
+const OLDER_MS = TODAY_MS - 30 * 24 * 60 * 60 * 1_000;
 
 function conversation(
   overrides: Partial<LangyConversationListItemDto> & { id: string; title: string },
@@ -107,7 +106,13 @@ function rowOf(name: RegExp): HTMLElement {
   return row;
 }
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(TODAY_MS);
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   onSelect.mockReset();
 });

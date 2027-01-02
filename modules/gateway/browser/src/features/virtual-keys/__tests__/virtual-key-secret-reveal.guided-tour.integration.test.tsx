@@ -23,6 +23,11 @@ vi.mock("@langwatch/browser-host/capabilities", async (importOriginal) => ({
   useUiDeclarations: () => world.declarations.current,
 }));
 
+// Its highlighter loads on its own time, which can end after the document is gone.
+vi.mock("../ui/sections/virtual-key-usage-snippet.tsx", () => ({
+  VirtualKeyUsageSnippet: () => null,
+}));
+
 import { VirtualKeySecretReveal } from "../ui/sections/virtual-key-secret-reveal.tsx";
 
 const lentTour: GuidedTourHooks = {

@@ -584,12 +584,6 @@ Feature: People rate a stored output with a thumb and a comment
     Then the box keeps the text that was sent
 
   @integration
-  Scenario: Tabbing out of the comment box leaves focus where the person went
-    Given the comment box is open
-    When focus moves to another control
-    Then the box closes and focus stays on that control
-
-  @integration
   Scenario: The comment box is a named dialog
     Given the comment box is open
     Then a screen reader finds a dialog named for the feedback

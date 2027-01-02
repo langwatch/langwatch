@@ -91,7 +91,7 @@ describe("VariablesSection", () => {
 
       // Open the type picker menu and select "Text"
       await user.click(screen.getByTestId("add-variable-button"));
-      await user.click(screen.getByRole("menuitem", { name: /Text/ }));
+      await user.click(await screen.findByRole("menuitem", { name: /Text/ }));
 
       expect(onChange).toHaveBeenCalledWith([{ identifier: "input", type: "str" }]);
     });
@@ -104,7 +104,7 @@ describe("VariablesSection", () => {
 
       // Open the type picker menu and select "Text"
       await user.click(screen.getByTestId("add-variable-button"));
-      await user.click(screen.getByRole("menuitem", { name: /Text/ }));
+      await user.click(await screen.findByRole("menuitem", { name: /Text/ }));
 
       expect(onChange).toHaveBeenCalledWith([
         { identifier: "input", type: "str" },

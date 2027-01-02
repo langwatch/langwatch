@@ -110,7 +110,7 @@ describe("ScenarioTable", () => {
     expect(onRowClick).toHaveBeenCalledWith("scenario-1");
 
     await user.click(screen.getByRole("button", { name: "Actions for Refund request" }));
-    await user.click(screen.getByText("Archive"));
+    await user.click(await screen.findByText("Archive"));
     expect(onArchive).toHaveBeenCalledWith(scenarios[0]);
   });
 });

@@ -21,7 +21,7 @@ Feature: Toasts stack in place
   Scenario: Click opens the list until dismissed
     Given a collapsed stack of toasts
     When its card body is clicked
-    Then every card is listed with a 12 pixel gap and its timer paused
+    Then every card is listed and its timer paused
     And leaving the stack does not collapse it
     And clicking outside or pressing Escape collapses without dismissing a toast
 

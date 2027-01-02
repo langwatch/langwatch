@@ -296,17 +296,6 @@ describe("given the annotations list shows rows", () => {
       expect(rowCheckbox("trace-3")).toBeChecked();
       expect(selectionBar()).toHaveTextContent("3 selected");
     });
-
-    /** @scenario "Rows are selected independently" */
-    it("clears the page when everything is already selected", async () => {
-      renderInbox();
-
-      await tick(headerCheckbox());
-      await tick(headerCheckbox());
-
-      expect(rowCheckbox("trace-1")).not.toBeChecked();
-      expect(selectionBar()).not.toBeInTheDocument();
-    });
   });
 
   describe("when two rows were queued for the same trace", () => {

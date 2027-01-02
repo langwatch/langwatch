@@ -4,7 +4,6 @@
  * Every secret is a synthetic test value: nothing here is read from `.env`.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { createServer } from "node:net";
 
 import { API_KEY_PREFIX } from "@langwatch/api-key-contract";
 import { classifyEventLogRowRetention } from "@langwatch/data-retention-contract/event-log-retention-policy";
@@ -17,6 +16,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { processConfig, Server } from "@langwatch/process";
+import { freePort } from "@langwatch/test-harness/free-port";
 
 import { processModules } from "../process-modules.generated.ts";
 import { upgradedLiveDatabase } from "./live-upgrade.fixture.ts";
@@ -48,16 +48,6 @@ export const SYNTHETIC_ENVIRONMENT: Readonly<Record<string, string>> = {
   // Live suites give each test its own X-Forwarded-For address; tests reach the api over loopback.
   TRUSTED_PROXY_ADDRESSES: "127.0.0.1,::1",
 };
-
-/** A port the kernel just handed out, free again for the api to bind. */
-export async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const address = probe.address();
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  if (address === null || typeof address === "string") throw new Error("no free port was bound");
-  return address.port;
-}
 
 /**
  * Boots and serves the api. `environment` adds or overrides process settings (`IS_SAAS`, ...).

@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { freePort } from "@langwatch/test-harness/free-port";
 import { z } from "zod";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -37,13 +38,6 @@ const eventList = z.object({ events: z.array(z.object({ event: stripeEvent })) }
 
 export type StripeDelivery = Readonly<{ rawBody: Uint8Array; signature: string }>;
 type Receiver = (delivery: StripeDelivery) => Promise<unknown>;
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  const port = await listening(probe);
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
-}
 
 async function listening(server: Server): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

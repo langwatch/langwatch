@@ -501,7 +501,7 @@ describe("given the agents page", () => {
       const { host } = await mountScreen();
 
       await user.click(screen.getByRole("button", { name: "Actions for Workflow agent" }));
-      await user.click(screen.getByRole("menuitem", { name: /open workflow/i }));
+      await user.click(await screen.findByRole("menuitem", { name: /open workflow/i }));
 
       expect(host.navigated).toEqual(["/acme/studio/workflow_1"]);
     });

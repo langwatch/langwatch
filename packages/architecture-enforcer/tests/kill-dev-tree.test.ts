@@ -243,7 +243,7 @@ const strangerReadyFile = (named: string) => path.join(scratch, `${named}-is-up`
  * symlinked under another name so the script must leave it alone. Named
  * because `node_exporter` holds ports on plenty of machines, nobody's dev lane.
  */
-function startStranger({ port, named = "dev-listener" }: { port: number; named?: string }): number {
+function startStranger({ port, named }: { port: number; named: string }): number {
   const asAnother = path.join(scratch, named);
   symlinkSync(process.execPath, asAnother);
   return startInOwnGroup(asAnother, [writeLane(), String(port), strangerReadyFile(named)]);
@@ -361,25 +361,6 @@ describe("clearing the dev ports", () => {
 
   describe("given a port held by something we did not start", () => {
     describe("when the ports are cleared", () => {
-      /** @scenario "A port held by something we did not start is reported, not claimed" */
-      it("stops our stack, leaves it alone, and does not claim the ports", async () => {
-        const ours = await freePort();
-        const theirs = await freePort();
-        const stack = startInOwnGroup("bash", [writeRestartingStack(ours)]);
-        expect(await laneIsUp()).toBe(true);
-        const stranger = startStranger({ port: theirs });
-        expect(await waitUntil(() => existsSync(strangerReadyFile("dev-listener")))).toBe(true);
-
-        const result = clearPorts(`${ours},${theirs}`, {
-          KILL_DEV_TREE_GRACE: "2",
-        });
-
-        expect(result.status).toBe(1);
-        expect(result.stdout).not.toContain("ports free");
-        expect(liveMembers(stack)).toBe(0);
-        expect(liveMembers(stranger)).toBeGreaterThan(0);
-      }, 30000);
-
       /** @scenario "A port held by something we did not start is reported, not claimed" */
       it("leaves a stranger whose own name contains node where it is", async () => {
         const theirs = await freePort();

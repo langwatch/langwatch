@@ -58,6 +58,10 @@
       "types": "./dist/live-upgrade/index.d.ts",
       "default": "./src/live-upgrade/index.ts"
     },
+    "./free-port": {
+      "types": "./dist/free-port.d.ts",
+      "default": "./src/free-port.ts"
+    },
     "./test-clock": {
       "types": "./dist/test-clock.d.ts",
       "default": "./src/test-clock.ts"

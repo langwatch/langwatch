@@ -164,7 +164,7 @@ describe("given a prompt open in the prompt editor", () => {
       renderEditor();
 
       await user.click(screen.getByTestId("add-variable-button"));
-      await user.click(screen.getByRole("menuitem", { name: /Text/ }));
+      await user.click(await screen.findByRole("menuitem", { name: /Text/ }));
 
       // The default "input" variable already exists, so the new one dedupes
       // to input_1 and opens with its name field in edit, ready to rename.

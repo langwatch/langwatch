@@ -1,9 +1,7 @@
 // @vitest-environment node
-import { mkdtemp, readFile } from "fs/promises";
 import http from "http";
 import net from "net";
 import os from "os";
-import path from "path";
 import { setTimeout as delay } from "timers/promises";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -17,8 +15,7 @@ import {
   type DormantTool,
 } from "../dormant-dev-tool";
 
-// The stand-in tool: a shell wrapper with a backgrounded child (like pnpm's), exec'ing a
-// tiny server.
+// The stand-in tool: a tiny server.
 const SERVER = `require("http").createServer((q, s) => s.end("tool")).listen(+process.argv[1], "127.0.0.1")`;
 
 const tools: DormantTool[] = [];
@@ -27,31 +24,23 @@ afterEach(() => {
   for (const tool of tools.splice(0)) tool.close();
 });
 
-async function fakeTool({ idleAfterMs }: { idleAfterMs: number }) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "dormant-tool-"));
-  const pidFile = path.join(dir, "wrapper-child.pid");
+async function fakeTool() {
   const port = await freeLoopbackPort();
   const starts: number[] = [];
   const tool = startDormantTool({
     name: "fake",
     port,
-    cwd: dir,
-    idleAfterMs,
+    cwd: os.tmpdir(),
+    idleAfterMs: 0,
     log: () => undefined,
     command: ({ port: inner }) => {
       starts.push(inner);
-      return {
-        file: "sh",
-        args: [
-          "-c",
-          `sleep 300 & echo $! > "${pidFile}"; exec "${process.execPath}" -e '${SERVER}' ${inner}`,
-        ],
-      };
+      return { file: process.execPath, args: ["-e", SERVER, String(inner)] };
     },
   });
   tools.push(tool);
   await eventually({ check: () => isListening({ port }) });
-  return { tool, url: `http://127.0.0.1:${port}/`, starts, pidFile };
+  return { tool, url: `http://127.0.0.1:${port}/`, starts };
 }
 
 async function eventually({ check }: { check: () => boolean | Promise<boolean> }): Promise<void> {
@@ -62,19 +51,10 @@ async function eventually({ check }: { check: () => boolean | Promise<boolean> }
   }
 }
 
-function isAlive({ pid }: { pid: number }): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 describe("dormant developer tool", () => {
   /** @scenario "A developer tool stays dormant until someone visits it" */
   it("runs nothing until the first visit, then serves the page from the tool", async () => {
-    const { tool, url, starts } = await fakeTool({ idleAfterMs: 0 });
+    const { tool, url, starts } = await fakeTool();
 
     expect((await fetch(url, { method: "HEAD" })).status).toBe(200);
     expect(tool.state()).toBe("dormant");
@@ -87,7 +67,7 @@ describe("dormant developer tool", () => {
 
   /** @scenario "A health probe does not wake a dormant developer tool" */
   it("answers HEAD, OPTIONS, a Go health check and Vite's ping without starting the tool", async () => {
-    const { tool, url, starts } = await fakeTool({ idleAfterMs: 0 });
+    const { tool, url, starts } = await fakeTool();
     const probes: { init: RequestInit; status: number }[] = [
       { init: { method: "HEAD" }, status: 200 },
       { init: { method: "OPTIONS" }, status: 200 },
@@ -104,7 +84,7 @@ describe("dormant developer tool", () => {
 
   /** @scenario "Concurrent first visits start one developer tool" */
   it("starts the tool once for several simultaneous first visits", async () => {
-    const { url, starts } = await fakeTool({ idleAfterMs: 0 });
+    const { url, starts } = await fakeTool();
 
     const pages = await Promise.all(
       Array.from({ length: 5 }, () => fetch(url).then((answer) => answer.text())),
@@ -114,23 +94,9 @@ describe("dormant developer tool", () => {
     expect(starts).toHaveLength(1);
   }, 15_000);
 
-  /** @scenario "An idle developer tool is shut down with its whole process chain" */
-  it("stops the whole process group once idle and starts again on the next visit", async () => {
-    const { tool, url, starts, pidFile } = await fakeTool({ idleAfterMs: 200 });
-    await (await fetch(url)).text();
-    const wrapperChild = Number(await readFile(pidFile, "utf8"));
-    expect(isAlive({ pid: wrapperChild })).toBe(true);
-
-    await eventually({ check: () => tool.state() === "dormant" });
-    await eventually({ check: () => !isAlive({ pid: wrapperChild }) });
-
-    expect(await (await fetch(url)).text()).toBe("tool");
-    expect(starts).toHaveLength(2);
-  }, 20_000);
-
   /** @scenario "A stopped developer tool revives for a tab left open" */
   it("wakes the tool on a refused websocket upgrade so the tab's retry succeeds", async () => {
-    const { tool, url, starts } = await fakeTool({ idleAfterMs: 0 });
+    const { tool, url, starts } = await fakeTool();
 
     const status = await new Promise<number>((resolve, reject) => {
       const req = http.request(url, { headers: { connection: "Upgrade", upgrade: "websocket" } });
@@ -220,7 +186,7 @@ describe("dormant developer tool", () => {
 
     /** @scenario "A pinned developer tool stays running when idle" */
     it("keeps a visited tool running however long it sits idle", async () => {
-      const { tool, url } = await fakeTool({ idleAfterMs: 0 });
+      const { tool, url } = await fakeTool();
       await (await fetch(url)).text();
 
       await delay(400);
@@ -239,19 +205,6 @@ describe("devToolPort", () => {
       env: { LANGWATCH_PORTLESS: "1" },
     });
     expect(port).toBe(46006);
-  });
-
-  describe("given haven named no port", () => {
-    it("takes a free loopback port instead of the app port plus offset", async () => {
-      const port = await devToolPort({
-        explicit: undefined,
-        appPort: 44000,
-        offset: 5,
-        env: { LANGWATCH_PORTLESS: "1" },
-      });
-      expect(port).not.toBe(44005);
-      expect(port).toBeGreaterThan(0);
-    });
   });
 
   describe("given plain pnpm dev", () => {

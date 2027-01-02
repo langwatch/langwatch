@@ -5,11 +5,11 @@
  * @see specs/auth/dev-port-origin-alignment.feature
  */
 import { alignDevAuthUrlsToPort } from "@langwatch/config";
+import { freePort } from "@langwatch/test-harness/free-port";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   bootLiveApi,
-  freePort,
   liveStoresConfigured,
   openLivePrisma,
   signUpSession,

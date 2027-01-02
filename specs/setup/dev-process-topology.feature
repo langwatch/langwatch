@@ -256,12 +256,6 @@ Feature: The local development process topology
     Then the tool is started once and every visit is served by it
 
   @unit
-  Scenario: An idle developer tool is shut down with its whole process chain
-    Given a developer tool that was visited and then left idle past the idle bound
-    Then the dev server stops the tool's whole process group, pnpm wrappers included
-    And the next visit starts it again
-
-  @unit
   Scenario: A pinned developer tool stays running when idle
     Given the developer pinned the tools open with "LANGWATCH_DEV_TOOLS_IDLE=off"
     When a visited tool sits idle

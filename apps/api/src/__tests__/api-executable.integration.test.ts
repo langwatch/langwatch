@@ -9,11 +9,11 @@ import { spawn } from "node:child_process";
 import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
 
+import { freePort } from "@langwatch/test-harness/free-port";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { startApi } from "../main.ts";
 import {
-  freePort,
   liveDatabaseUrl,
   liveStoresConfigured,
   SYNTHETIC_ENVIRONMENT,

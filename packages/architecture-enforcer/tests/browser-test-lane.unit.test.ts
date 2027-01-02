@@ -141,7 +141,6 @@ describe("the real-browser test lane", () => {
         "modules/analytics/browser",
         "modules/api-key/browser",
         "modules/auth/browser",
-        "modules/authz/browser",
         "modules/experiment/browser",
         "modules/gateway/browser",
         "modules/model-provider/browser",

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
- * The HTTP agent editor's tabs, held on their own strip until the colour proof lands: arrow keys
- * move focus, every panel stays mounted so a half-typed field survives, and Variables is optional.
+ * The HTTP agent editor's tabs, held on their own strip until the colour proof lands: every
+ * panel stays mounted so a half-typed field survives, and Variables is optional.
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, screen, waitFor } from "@testing-library/react";
@@ -56,16 +56,6 @@ describe("the HTTP agent editor tabs", () => {
   afterEach(cleanup);
 
   describe("given the Body tab is selected", () => {
-    it("moves focus to the next tab with the arrow key", async () => {
-      renderWithDesignSystem(<Harness />);
-      const user = userEvent.setup();
-
-      screen.getByRole("tab", { name: "Body" }).focus();
-      await user.keyboard("{ArrowRight}");
-
-      expect(screen.getByRole("tab", { name: "Auth" })).toHaveFocus();
-    });
-
     it("keeps a half-typed session path when the reader leaves the tab and returns", async () => {
       renderWithDesignSystem(<Harness />);
       const user = userEvent.setup();

@@ -95,7 +95,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -108,7 +108,7 @@ jobs:
           --health-retries 10
 
       clickhouse:
-        image: clickhouse/clickhouse-server:26.8.36.3
+        image: mirror.gcr.io/clickhouse/clickhouse-server:26.8.36.3
         ports: ["8123:8123", "9000:9000"]
         env:
           CLICKHOUSE_USER: default
@@ -121,7 +121,7 @@ jobs:
           --health-retries 10
 
       redis:
-        image: redis:7-alpine
+        image: mirror.gcr.io/library/redis:7-alpine
         ports: ["6379:6379"]
 
     steps:

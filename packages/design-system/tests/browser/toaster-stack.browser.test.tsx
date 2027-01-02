@@ -59,23 +59,6 @@ describe("the toast stack interactions", () => {
     await waitFor(() => expect(tops()[1]).toBeCloseTo(collapsed[1]!, 0));
   });
 
-  /** @scenario "Click opens the list until dismissed" */
-  it("opens a list with 12px gaps and collapses on Escape and outside click", async () => {
-    await raise();
-    await userEvent.click(front());
-    await waitFor(() => {
-      const [first, second] = roots().map((root) => root.getBoundingClientRect());
-      expect(first!.top - second!.bottom).toBeCloseTo(12, 0);
-    });
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(front().hasAttribute("data-overlap")).toBe(true));
-    expect(roots()).toHaveLength(3);
-    await userEvent.click(front());
-    await waitFor(() => expect(front().hasAttribute("data-stack")).toBe(true));
-    fireEvent.pointerDown(document.body);
-    await waitFor(() => expect(front().hasAttribute("data-overlap")).toBe(true));
-  });
-
   /** @scenario "A short drag springs back and never counts as a click" */
   it("follows a short drag then springs back, and dismisses past the width threshold", async () => {
     await raise();

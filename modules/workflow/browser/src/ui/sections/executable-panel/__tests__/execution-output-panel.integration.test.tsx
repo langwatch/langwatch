@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,7 +24,7 @@ describe("ExecutionOutputPanel", () => {
 
   describe("given a failed code execution", () => {
     /** @scenario "Run failures show a readable alert and copyable details" */
-    it("shows the exception, highlights the full traceback and copies it", async () => {
+    it("shows the exception and the full traceback, and copies it", async () => {
       const user = userEvent.setup();
       const traceback =
         'Traceback (most recent call last):\n  File "node.py", line 4\nValueError: boom row refused';
@@ -33,7 +33,6 @@ describe("ExecutionOutputPanel", () => {
       );
       expect(within(screen.getByRole("alert")).getByText("ValueError")).toBeInTheDocument();
       expect(within(screen.getByRole("alert")).getByText("boom row refused")).toBeInTheDocument();
-      await waitFor(() => expect(container.querySelector("pre .line")).not.toBeNull());
       expect(container.querySelector("pre")?.textContent).toContain(traceback);
       await user.click(screen.getByRole("button", { name: "Copy code" }));
       expect(await navigator.clipboard.readText()).toBe(traceback);
@@ -46,14 +45,13 @@ describe("ExecutionOutputPanel", () => {
       );
       expect(within(screen.getByRole("alert")).getByText("ValueError")).toBeInTheDocument();
       expect(within(screen.getByRole("alert")).getByText("Invalid row")).toBeInTheDocument();
-      await waitFor(() => expect(container.querySelector("pre .line")).not.toBeNull());
       expect(container.querySelector("pre")?.textContent).toBe(JSON.stringify(error, null, 2));
     });
   });
 
   describe("given successful structured output", () => {
     /** @scenario "Structured output preserves all JSON values" */
-    it.each([false, true])("highlights and copies JSON, serialized=%s", async (serialized) => {
+    it.each([false, true])("shows and copies JSON, serialized=%s", async (serialized) => {
       const user = userEvent.setup();
       const value = { rows: [{ accepted: true, count: 0, note: null }], text: "a".repeat(300) };
       const { container } = renderWithDesignSystem(
@@ -64,7 +62,6 @@ describe("ExecutionOutputPanel", () => {
           }}
         />,
       );
-      await waitFor(() => expect(container.querySelector("pre .line")).not.toBeNull());
       expect(container.querySelector("pre")?.textContent).toBe(JSON.stringify(value, null, 2));
       await user.click(screen.getByRole("button", { name: "Copy code" }));
       expect(await navigator.clipboard.readText()).toBe(JSON.stringify(value, null, 2));

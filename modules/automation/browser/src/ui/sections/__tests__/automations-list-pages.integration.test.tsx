@@ -45,7 +45,7 @@ const succeed = (_input: unknown, options: MutateOptions) => options.onSuccess()
 async function openDeleteDialog({ rowName, itemName }: { rowName: string; itemName: RegExp }) {
   const user = userEvent.setup();
   await user.click(screen.getByLabelText(`Actions for ${rowName}`));
-  await user.click(screen.getByRole("menuitem", { name: itemName }));
+  await user.click(await screen.findByRole("menuitem", { name: itemName }));
   return user;
 }
 
