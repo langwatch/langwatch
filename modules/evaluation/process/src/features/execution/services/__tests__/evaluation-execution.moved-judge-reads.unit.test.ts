@@ -154,7 +154,7 @@ describe("what the judge of an older check is sent", () => {
   /** @scenario "Test it and a backtest send a moved check what its online run sends" */
   it("reads the whole trace once the draft changes the question", async () => {
     const { after } = savedOf(LANGUAGE_DETECTION, {});
-    const { prompt } = after.settings;
+    const prompt = String(after.settings.prompt);
     const edited = { ...after, settings: { ...after.settings, prompt: `${prompt} Be strict.` } };
     const live = setup({ writtenFor: [] });
     const test = setup({ writtenFor: [] });

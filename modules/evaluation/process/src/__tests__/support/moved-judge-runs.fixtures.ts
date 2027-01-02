@@ -16,9 +16,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace, TraceApi } from "@langwatch/trace-contract";
 import type { z } from "zod";
 
+import { MemoryEvaluationInstantEvalResultsChannel } from "../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../../features/execution/services/evaluation-llm-judge.service.ts";
-import { notKeptMonitorJudgments } from "./instant-eval-monitor.fixtures.ts";
+import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
 import { judgeFiles } from "./judge-files.fixtures.ts";
 
 export const MODEL = "openai/gpt-6-luna";
@@ -71,34 +72,47 @@ export const ALL_MAPPED = {
   expansions: [],
 } as never;
 
-function verdictFor(schema: z.ZodType, categories: string[]): unknown {
+function verdictFor({
+  schema,
+  isYes,
+  categories,
+}: {
+  schema: z.ZodType;
+  isYes: boolean;
+  categories: string[];
+}): unknown {
   return [
-    { reasoning: "Read.", result: true },
+    { reasoning: "Read.", result: isYes },
     ...categories.map((label) => ({ reasoning: "Read.", label })),
   ].find((shape) => schema.validate(shape));
 }
 
 /** The evaluators as they run on the hosted product, and what each model call was sent. */
 export function setup({
-  writtenFor,
+  writtenFor = [],
   isSaas = true,
   isEditorOn = true,
   trace = TRACE,
   isJudgeDown = false,
-}: {
-  /** The retired type whose question the saved evaluator still asks. */
-  writtenFor: string[];
-  isSaas?: boolean;
-  isEditorOn?: boolean;
-  trace?: Trace;
-  isJudgeDown?: boolean;
-}) {
-  const sent: string[] = [];
-  const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
-  const evaluators = createApiFixture<EvaluatorApi>({
+  judgeSaysYes = true,
+  evaluators = createApiFixture<EvaluatorApi>({
     augmentResult: ({ result }) => result,
     findRetiredTypes: async () => writtenFor,
-  });
+  }),
+}: {
+  /** The retired type whose question the saved evaluator still asks. */
+  writtenFor?: string[];
+  isSaas?: boolean;
+  isEditorOn?: boolean | (() => boolean);
+  trace?: Trace;
+  isJudgeDown?: boolean;
+  judgeSaysYes?: boolean;
+  /** The evaluator module a peer's suite saves the check in, in place of one that reads none. */
+  evaluators?: EvaluatorApi;
+}) {
+  const readsEditor = async () => (typeof isEditorOn === "function" ? isEditorOn() : isEditorOn);
+  const sent: string[] = [];
+  const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const models = createApiFixture<ModelProviderApi>({
     resolveDecisionModel: async () => ({ kind: "langwatch" }),
     listDecisionModelsForProject: async () => [],
@@ -108,7 +122,9 @@ export function setup({
       sent.push(JSON.stringify({ model, system, messages }));
       if (switches.judgeError) throw switches.judgeError;
       if (isJudgeDown) throw new Error("the judge is down");
-      const object = schema.parse(verdictFor(schema, ["other", "neutral"]));
+      const object = schema.parse(
+        verdictFor({ schema, isYes: judgeSaysYes, categories: ["other", "neutral"] }),
+      );
       const usage = {
         inputTokens: 80,
         outputTokens: 8,
@@ -139,7 +155,7 @@ export function setup({
     },
     llmJudge: EvaluationLlmJudgeService.create({
       models,
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isEditorOn }),
+      flags: createApiFixture<FeatureFlagApi>({ isEnabled: readsEditor }),
       projects,
       evaluators,
       media: judgeFiles(),
@@ -169,12 +185,15 @@ export function setup({
       isInstantRouted: async () => false,
       isHostedOff: async () => false,
     },
-    monitorJudgments: notKeptMonitorJudgments(),
+    monitorJudgments: EvaluationMonitorJudgmentsService.create({
+      results: MemoryEvaluationInstantEvalResultsChannel.create(),
+      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+    }),
     projects,
     guardrailBlockFlag: { isOn: async () => switches.isBlocking },
     privacy: createApiFixture<DataPrivacyApi>(),
     media: judgeFiles(),
-    editorFlag: { isOn: async () => isEditorOn },
+    editorFlag: { isOn: readsEditor },
   });
   return { service, sent, switches };
 }
@@ -187,7 +206,10 @@ export type Saved = {
 };
 
 /** The check by its old id, and the judge the upgrade writes for it. */
-export function savedOf(retiredType: string, settings: Record<string, unknown>) {
+export function savedOf(
+  retiredType: string,
+  settings: Record<string, unknown>,
+): { before: Saved; after: Saved } {
   const read = readRetiredEvaluator({ evaluatorType: retiredType, settings });
   if (read.kind !== "retired") throw new Error("expected a retired check");
   const judge = read.judgeOn({ model: MODEL, kind: "llm_judge" });
