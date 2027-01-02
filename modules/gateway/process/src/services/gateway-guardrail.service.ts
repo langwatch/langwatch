@@ -188,7 +188,10 @@ export class GatewayGuardrailService {
     return new Set([...own, ...detecting.map(({ id }) => id)]);
   }
 
-  /** The project's guardrails a key's bundle carries, and its attachments that still name one. */
+  /**
+   * The project's guardrails a key's bundle carries, and those attached to the key. Each is listed
+   * once, under the direction it has now: the key's own configuration keeps the one it was given.
+   */
   async bundleFor({
     traceProjectId,
     guardrailAttachments,
@@ -199,13 +202,18 @@ export class GatewayGuardrailService {
     if (!traceProjectId) return { guardrails: [], attachments: [] };
 
     const guardrails = await this.repository.findBundleEntries(traceProjectId);
-    const available = new Set(guardrails.map(({ id }) => id));
-    const attachments = guardrailAttachments
-      .map(({ direction, guardrailIds }) => ({
-        direction,
-        guardrailIds: guardrailIds.filter((id) => available.has(id)),
-      }))
-      .filter(({ guardrailIds }) => guardrailIds.length > 0);
+    const directionOf = new Map(guardrails.map(({ id, direction }) => [id, direction]));
+    const attached = new Set(guardrailAttachments.flatMap(({ guardrailIds }) => guardrailIds));
+    const idsByDirection = new Map<GatewayConfigGuardrailAttachment["direction"], string[]>();
+    for (const id of attached) {
+      const direction = directionOf.get(id);
+      if (direction === undefined) continue;
+      idsByDirection.set(direction, [...(idsByDirection.get(direction) ?? []), id]);
+    }
+    const attachments = [...idsByDirection].map(([direction, guardrailIds]) => ({
+      direction,
+      guardrailIds,
+    }));
     return { guardrails, attachments };
   }
 

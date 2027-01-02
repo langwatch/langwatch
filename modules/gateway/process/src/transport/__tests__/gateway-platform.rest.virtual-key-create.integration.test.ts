@@ -7,7 +7,8 @@ import {
   type IdempotentRunner,
 } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { GatewayVirtualKeyCaller } from "@langwatch/gateway-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import { parseVirtualKeyConfig, type GatewayVirtualKeyCaller } from "@langwatch/gateway-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { SecretApi, StashRevealInput } from "@langwatch/secret-contract";
@@ -17,6 +18,11 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import {
+  decisionJudge,
+  evaluatorsOf,
+} from "../../__tests__/support/guardrail-evaluators.fixture.ts";
+import { memoryGatewayService } from "../../__tests__/support/memory.gateway-service.ts";
 import { GatewayModule } from "../../app/gateway.app.ts";
 /**
  * The platform family's virtual-key create over the real application on its memory twins: the
@@ -82,7 +88,10 @@ type Credential =
 /** The credential is what the route's caller context names; the grants are what authz answers. */
 async function mountedCreate(
   credential: Credential,
-  { oneTimeReveals }: { oneTimeReveals?: SecretApi } = {},
+  {
+    oneTimeReveals,
+    evaluators = createApiFixture<EvaluatorApi>({}),
+  }: { oneTimeReveals?: SecretApi; evaluators?: EvaluatorApi } = {},
 ) {
   const store = MemoryGatewayStore.create({
     teams: [
@@ -144,7 +153,7 @@ async function mountedCreate(
             : { outcome: "no_destination" };
         },
       }),
-      evaluators: createApiFixture({}),
+      evaluators,
       evaluations: createApiFixture({}),
       monitors: createApiFixture({}),
       organizations: createApiFixture({}),
@@ -232,7 +241,7 @@ async function mountedCreate(
     const text = await response.text();
     return { status: response.status, text, body: wire.parse(JSON.parse(text)) };
   };
-  return { call, repositories };
+  return { call, repositories, store };
 }
 
 const holdsEverything: Credential = { kind: "apiKey", holds: () => true };
@@ -354,6 +363,46 @@ describe("the platform family's virtual-key create", () => {
       });
       expect(orgScoped.status).toBe(403);
       expect(orgScoped.text).toContain("virtualKeys:manage");
+    });
+  });
+
+  describe("given a guardrail the create lists under the other side of the call", () => {
+    /** @scenario "A key made over the API runs a guardrail on the guardrail's own side" */
+    it("gives the gateway the guardrail on its own side", async () => {
+      const { call, repositories, store } = await mountedCreate(
+        { kind: "project" },
+        { evaluators: evaluatorsOf({ judge: { versions: [decisionJudge] } }) },
+      );
+      const { id } = await repositories.guardrails.create({
+        projectId: OWN_PROJECT,
+        actorUserId: "user_1",
+        name: "before the call",
+        evaluatorId: "judge",
+        evaluatorLabel: null,
+        variables: { input: "input" },
+        usesMonitor: false,
+        direction: "PRE",
+      });
+
+      const created = await call("POST", "/virtual-keys", {
+        body: {
+          name: "guarded",
+          config: { guardrailAttachments: [{ direction: "post", guardrailIds: [id] }] },
+        },
+      });
+
+      expect(created.status).toBe(201);
+      const stored = await repositories.virtualKeys.findById({
+        id: created.body.virtual_key?.id ?? "",
+        organizationId: ORGANIZATION_ID,
+      });
+      const { guardrailAttachments } = parseVirtualKeyConfig(stored?.config);
+      const { service } = memoryGatewayService({ store, projects: createApiFixture({}) });
+      const { attachments } = await service.guardrailBundle({
+        traceProjectId: stored?.traceProjectId ?? null,
+        guardrailAttachments,
+      });
+      expect(attachments).toEqual([{ direction: "pre", guardrailIds: [id] }]);
     });
   });
 

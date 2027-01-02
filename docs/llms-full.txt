@@ -13126,7 +13126,7 @@ A guardrail has three parts:
 | Direction    | **Pre (request)**, **Post (response)** or **Stream chunk**.                             |
 | Failure mode | Fail closed (default) or fail open. Decides what happens when the evaluator cannot run. |
 
-A virtual key attaches guardrails per direction. The gateway evaluates them on every request through that key.
+You attach a guardrail to a virtual key. The gateway then runs it on every request through that key, in the direction set on the guardrail. When you change that direction, every key with the guardrail follows, with no change to the key.
 
 ## Directions
 

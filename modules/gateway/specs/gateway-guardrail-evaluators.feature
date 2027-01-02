@@ -495,6 +495,32 @@ Feature: A gateway guardrail runs an evaluator at a label
       When evaluator asks about "production" at code it cannot run either
       Then the answer is empty
 
+  Rule: A guardrail runs on its own side of the call, whichever side the key lists it under
+
+    @unit
+    Scenario: A guardrail that changes sides runs on its new side for the keys that have it
+      Given a key that has a guardrail which runs before the model call
+      When the guardrail is changed to run after the model call
+      Then the key's next call is checked after the model call
+      And it is no longer checked before
+
+    @integration
+    Scenario: A key made over the API runs a guardrail on the guardrail's own side
+      Given a guardrail that runs before the model call
+      When a key is created over the API that lists it after the model call
+      Then the key's configuration for the gateway has it before the model call
+
+    @unit
+    Scenario: A guardrail a key lists more than once runs once, on its own side
+      Given a key that lists one guardrail before and after the model call
+      Then the key's configuration names it once, on its own side
+
+    @unit
+    Scenario: A guardrail that changes sides reaches a gateway that already holds the key
+      Given a key that has a guardrail
+      When the guardrail changes sides
+      Then the key's configuration has another version
+
   Rule: The data plane sends the request after the model call only when it is read
 
     @unit

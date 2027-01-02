@@ -1,6 +1,9 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
-import type { GatewayBudgetCheckResult } from "@langwatch/gateway-contract";
+import type {
+  GatewayBudgetCheckResult,
+  GatewayGuardrailBundleEntry,
+} from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -193,7 +196,7 @@ function serviceOverCatalogues({
   guardrails,
 }: {
   cacheRules: unknown[];
-  guardrails: { id: string }[];
+  guardrails: Pick<GatewayGuardrailBundleEntry, "id" | "direction">[];
 }): GatewayService {
   const projects = createApiFixture<ProjectApi>({ listIdsByOrganization: async () => [] });
   const cacheRuleRepository = new EmptyCacheRuleRepository();
@@ -234,7 +237,7 @@ describe("GatewayService configuration bundle", () => {
       it("takes the enabled rules the catalogue answers with and drops attachments the project has not got", async () => {
         const service = serviceOverCatalogues({
           cacheRules: [{ id: "rule_enabled" }],
-          guardrails: [{ id: "guardrail_present" }],
+          guardrails: [{ id: "guardrail_present", direction: "pre" }],
         });
 
         const bundle = await service.loadConfigurationPersistence({
@@ -247,7 +250,7 @@ describe("GatewayService configuration bundle", () => {
         });
 
         expect(bundle.cacheRules).toEqual([{ id: "rule_enabled" }]);
-        expect(bundle.guardrails).toEqual([{ id: "guardrail_present" }]);
+        expect(bundle.guardrails).toEqual([{ id: "guardrail_present", direction: "pre" }]);
         // The output attachment named only a guardrail this project's
         // catalogue does not hold, so it leaves the bundle entirely rather
         // than travelling as an empty direction the gateway would enforce.
@@ -260,7 +263,7 @@ describe("GatewayService configuration bundle", () => {
       it("asks no project catalogue and attaches no guardrail when the key targets no trace project", async () => {
         const service = serviceOverCatalogues({
           cacheRules: [{ id: "rule_enabled" }],
-          guardrails: [{ id: "guardrail_present" }],
+          guardrails: [{ id: "guardrail_present", direction: "pre" }],
         });
 
         const bundle = await service.loadConfigurationPersistence({
