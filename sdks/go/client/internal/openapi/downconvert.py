@@ -51,6 +51,11 @@ Transforms applied (and why each is safe for codegen):
      decodes. Request bodies keep their media type, which the client sends as
      Content-Type.
 
+ 10. unformatted type: "number" -> format: "double"
+     oapi-codegen defaults an unspecified number to float32, which loses
+     precision for large counts and currency amounts. Go float64 matches the
+     JSON number precision used by the API; explicit formats are preserved.
+
 Usage:
     python3 downconvert.py <source-3.1.json> <dest-3.0.json>
 """
@@ -132,6 +137,10 @@ def convert(node):
             if field in seen and isinstance(properties[name], dict):
                 properties[name]["x-go-name"] = field + "Snake"
             seen.add(field)
+
+    # (10) Use double precision for numbers without an explicit format.
+    if node.get("type") == "number":
+        node.setdefault("format", "double")
 
     return {k: convert(v) for k, v in node.items()}
 
