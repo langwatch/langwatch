@@ -305,6 +305,10 @@ Inside `code`, a global `LW` object gives the widget everything it needs:
   timezone and theme.
 - `LW.params`: the widget's own author-declared parameter values.
 - `LW.theme`: the dashboard's current colour theme (`"light"` or `"dark"`).
+- `LW.palette`: the eight chart series colours for the current theme, in
+  `LW.palette.series`. The first is the accent.
+- `LW.chartStyle`: `barCornerRadius` and `dotSize` in pixels, and the `track`,
+  `axis` and `grid` colours for the current theme.
 - `LW.query(name, params?)`: runs one of the widget's named queries and
   returns its rows.
 - `LW.useChartQuery(name, params?)`: the React hook version of `LW.query`.
