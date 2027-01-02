@@ -43,6 +43,7 @@ import { instantEvalGuardrailSkipOf } from "../../../rules/instant-eval-guardrai
 import { instantEvalJudgeInputsOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import {
   buildInstantEvalJudgeRequest,
+  isWithoutAnswers,
   type InstantEvalJudge,
 } from "../../../rules/instant-eval-judge-question.rules.ts";
 import {
@@ -50,6 +51,7 @@ import {
   instantEvalRecalledResultOf,
   instantEvalRefusalResultOf,
   instantEvalSkipResultOf,
+  judgeWithoutAnswersResultOf,
   langWatchJudgeOffResultOf,
   langWatchModelNameOf,
   withStoppedJudgeNamed,
@@ -386,6 +388,9 @@ export class EvaluationJudgingService {
     const resolved = await resolve();
     const offered = await this.offerOf({ resolved, isLangWatchJudge, projectId, organizationOf });
     if (offered.kind === "none") return { result: offered.result };
+    if (isLangWatchJudge && isWithoutAnswers(judge)) {
+      return { result: judgeWithoutAnswersResultOf() };
+    }
     const { route, recall } = await this.recalled({
       projectId,
       organizationOf,

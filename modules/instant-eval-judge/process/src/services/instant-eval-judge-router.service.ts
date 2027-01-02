@@ -212,7 +212,7 @@ export class InstantEvalJudgeRouterService {
     return new InstantEvalJudgeStoppedError({ ...spent, cause });
   }
 
-  /** LangWatch Judge is never answered by the classifier, so a question no slot takes is a skip. */
+  /** The classifier is never LangWatch Judge's fallback: a question no slot takes is a skip. */
   private unanswered({ projectId, questions }: RoutedClassification): InstantEvalJudgement {
     this.logger.error(
       { projectId, kinds: kindsOf(questions) },

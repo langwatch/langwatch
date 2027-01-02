@@ -162,7 +162,7 @@ export class InstantEvalJudgeService {
     const admission = await this.admit({
       projectId,
       isRouted: route !== undefined,
-      // LangWatch Judge is never answered by the classifier, whoever asks it.
+      // The classifier is never the fallback of LangWatch Judge, whoever asks it.
       needsLlm: needsLlm || isLangWatchJudge,
       checksFreeBudget: billedAs === undefined,
     });

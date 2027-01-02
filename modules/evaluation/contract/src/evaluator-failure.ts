@@ -13,6 +13,9 @@ export const INSTANT_EVAL_LIMIT_REACHED_CODE = "instant_eval_limit_reached";
 /** A judge on LangWatch Judge (preview) where the organization does not have it. */
 export const LANGWATCH_JUDGE_OFF_CODE = "langwatch_judge_off";
 
+/** A category judge whose saved answers all have a blank name. */
+export const JUDGE_WITHOUT_ANSWERS_CODE = "judge_without_answers";
+
 /**
  * Why an evaluator could not produce a verdict, as the evaluate API names it. It is the public
  * projection of `evaluatorFailureCauseSchema`, so its enum never grows under a generated SDK.
@@ -499,6 +502,7 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["instant_eval_hosted_disabled", "evaluator_hosted_models_off"],
   ["instant_eval_hosted_classifier_only", "evaluator_hosted_models_off"],
   ["instant_eval_hosted_unreadable", "evaluator_error"],
+  [JUDGE_WITHOUT_ANSWERS_CODE, "evaluator_error"],
   [LANGWATCH_JUDGE_OFF_CODE, "evaluator_langwatch_judge_off"],
   ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
   [INSTANT_EVAL_LIMIT_REACHED_CODE, "evaluator_instant_evals_limit_reached"],

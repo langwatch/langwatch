@@ -445,6 +445,20 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then no model is called, and the call is skipped as not configured and logged at error
 
   @unit
+  Scenario: A category judge on LangWatch Judge asks each answer name once
+    Given a category judge on LangWatch Judge (preview) that lists one answer name twice
+    When it runs
+    Then the question offers each name once, in its first place and with its last description
+    And the judge answers as it does for a list without repeats
+
+  @unit
+  Scenario: A category judge on LangWatch Judge with no answers says so
+    Given a category judge on LangWatch Judge (preview) whose answer names are all blank
+    When it runs
+    Then no model is called, and the result is an error that says it has no answers to choose from
+    And a judge that lists no answers at all still answers with the catalogue's default ones
+
+  @unit
   Scenario: A score or category question takes its kind's slot, else the kind's default
     Given a route table with score and category routes
     When a score or category question is routed

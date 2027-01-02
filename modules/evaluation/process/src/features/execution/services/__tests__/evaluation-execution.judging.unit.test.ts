@@ -711,6 +711,75 @@ describe("EvaluationExecutionService with the judge router", () => {
       );
     });
 
+    const judgeByCategories = (
+      service: EvaluationExecutionService,
+      categories: { name: string; description: string }[],
+    ) =>
+      service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_category",
+        settings: { prompt: "which topic?", categories, model: LANGWATCH_JUDGE_MODEL_ID },
+        data: { type: "default", data: { input: "hello", output: "hi" } },
+      });
+    const judgedCategory: Judge = async () => ({
+      outcome: "judged",
+      judgement: {
+        verdicts: [{ questionId: "judge", label: "billing", probabilities: { billing: 1 } }],
+        inputTokens: 500,
+        isTextTruncated: false,
+      },
+      priceUsd: PRICE_USD,
+    });
+
+    /** @scenario "A category judge on LangWatch Judge asks each answer name once" */
+    it("offers a repeated answer name once and answers", async () => {
+      const { service, calls } = buildService({ isLangWatchJudgeOn: true, judge: judgedCategory });
+
+      const result = await judgeByCategories(service, [
+        { name: "billing", description: "first" },
+        { name: "other", description: "the rest" },
+        { name: "billing", description: "last" },
+      ]);
+
+      expect(calls[0]?.questions).toMatchObject([
+        {
+          options: [
+            { name: "billing", description: "last" },
+            { name: "other", description: "the rest" },
+          ],
+        },
+      ]);
+      expect(result).toMatchObject({ status: "processed", label: "billing" });
+    });
+
+    /** @scenario "A category judge on LangWatch Judge with no answers says so" */
+    it("is an error that says it has no answers, given only blank names", async () => {
+      const { service, judge } = buildService({ isLangWatchJudgeOn: true });
+
+      const result = await judgeByCategories(service, [
+        { name: "", description: "" },
+        { name: " ", description: "blank" },
+      ]);
+
+      expect(judge).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ status: "error", error_type: "judge_without_answers" });
+      expect(evaluatorResultErrorTextOf({ details: result.details })).toMatch(
+        /^LangWatch Judge could not judge this trace: .*has no answers to choose from/,
+      );
+      expect(result.details).not.toContain("not set up");
+    });
+
+    /** @scenario "A category judge on LangWatch Judge with no answers says so" */
+    it("answers with the catalogue's default answers, given an empty list", async () => {
+      const { service, calls } = buildService({ isLangWatchJudgeOn: true, judge: judgedCategory });
+
+      await judgeByCategories(service, []);
+
+      expect(calls[0]?.questions).toMatchObject([
+        { options: [{ name: "smalltalk" }, { name: "company" }] },
+      ]);
+    });
+
     /** @scenario "A judge that could not answer is named by its model" */
     it("says LangWatch Judge could not judge, not Instant Evals", async () => {
       const { service } = buildService({ isLangWatchJudgeOn: false });

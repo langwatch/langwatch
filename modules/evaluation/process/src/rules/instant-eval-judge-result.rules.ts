@@ -6,6 +6,7 @@
 
 import {
   INSTANT_EVAL_LIMIT_REACHED_CODE,
+  JUDGE_WITHOUT_ANSWERS_CODE,
   LANGWATCH_JUDGE_OFF_CODE,
 } from "@langwatch/evaluation-contract";
 import type {
@@ -312,6 +313,14 @@ export function instantEvalRefusalResultOf({
 /** A judge on LangWatch Judge (preview) where the organization no longer has it. */
 export function langWatchJudgeOffResultOf(): SingleEvaluationResult {
   return langWatchJudgeStopOf("is not turned on for this organization");
+}
+
+/** A category judge with no named answer: there is nothing the model could pick. */
+export function judgeWithoutAnswersResultOf(): SingleEvaluationResult {
+  return errorResultOf({
+    code: JUDGE_WITHOUT_ANSWERS_CODE,
+    message: "This judge has no answers to choose from. Give it at least one answer with a name.",
+  });
 }
 
 function langWatchJudgeStopOf(why: string): EvaluationResultError {
