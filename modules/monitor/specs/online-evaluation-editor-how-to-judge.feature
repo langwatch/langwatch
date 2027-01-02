@@ -919,7 +919,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @unit
   Scenario: The range read holds every picked trace
     Given traces picked from several days
-    Then the range starts before the first and ends after the last, and is 90 days at most
+    Then the range starts as far before the first as a live check reads: 3 days for a trace, 7 for a conversation
+    And it ends after the last, and is 90 days at most
     And for conversations it ends when the traces were picked
     And picked traces that could not be read are counted
 

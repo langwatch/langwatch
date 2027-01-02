@@ -9,6 +9,7 @@ export * from "./evaluation.events.ts";
 export * from "./evaluation.errors.ts";
 export * from "./evaluation.performance.ts";
 export * from "./online-evaluation-backfill.ts";
+export * from "./online-evaluation-live-window.ts";
 export * from "./online-evaluation-results-rest.ts";
 export * from "./evaluation.ops.ts";
 export * from "./evaluator-effective-settings.ts";

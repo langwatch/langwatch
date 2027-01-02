@@ -2,7 +2,10 @@
  * A conversation-level online evaluation's pure rules: which monitors run it, how an arriving
  * trace or a quiet end is queued, the end check statement and the judged mark's key. ADR-260.
  */
-import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import {
+  type ExecuteEvaluationCommandData,
+  liveWindowLeadMsOf,
+} from "@langwatch/evaluation-contract";
 import {
   monitorEndRuleSchema,
   type MonitorEndRule,
@@ -11,8 +14,6 @@ import {
 
 /** The reserved span attribute a client sets on the trace that ends its conversation. */
 export const CONVERSATION_ENDED_ATTRIBUTE = "langwatch.conversation.ended";
-/** How far before the earliest queued end a conversation page pass's window opens. */
-export const CONVERSATION_WINDOW_LEAD_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long the judged mark of one end is held. */
 export const CONVERSATION_MARK_LOOKBACK_DAYS = 30;
 export const CONVERSATION_MARK_TTL_MS = CONVERSATION_MARK_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
@@ -102,5 +103,5 @@ export function conversationWindowOf(
   ends: readonly Readonly<{ data: Pick<ExecuteEvaluationCommandData, "occurredAt"> }>[],
 ): { fromMs: number } {
   const earliest = Math.min(...ends.map((end) => end.data.occurredAt));
-  return { fromMs: earliest - CONVERSATION_WINDOW_LEAD_MS };
+  return { fromMs: earliest - liveWindowLeadMsOf({ isConversation: true }) };
 }

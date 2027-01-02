@@ -15,17 +15,27 @@ const PICKED = [
 
 describe("given traces picked on different days", () => {
   /** @scenario "The range read holds every picked trace" */
-  it("reads from before the first to after the last", () => {
+  it("reads from 3 days before the first, as a live check does, to after the last", () => {
     expect(pickedWindowOf({ picked: PICKED, isConversation: false, now: NOW })).toEqual({
-      from: "2026-12-01T09:00:00Z",
+      from: "2026-11-28T10:00:00Z",
       to: "2026-12-03T11:00:00Z",
     });
   });
 
   /** @scenario "The range read holds every picked trace" */
-  it("reads up to now for a conversation, whose last trace may be later", () => {
-    expect(pickedWindowOf({ picked: PICKED, isConversation: true, now: NOW })).toMatchObject({
+  it("reads from 7 days before up to now for a conversation, as a live check does", () => {
+    expect(pickedWindowOf({ picked: PICKED, isConversation: true, now: NOW })).toEqual({
+      from: "2026-11-24T10:00:00Z",
       to: "2026-12-20T12:00:00Z",
+    });
+  });
+
+  /** @scenario "The range read holds every picked trace" */
+  it("reads 90 days at most", () => {
+    const now = at("2027-02-28T12:00:00Z");
+    expect(pickedWindowOf({ picked: PICKED, isConversation: true, now })).toEqual({
+      from: "2026-11-30T12:00:00Z",
+      to: "2027-02-28T12:00:00Z",
     });
   });
 

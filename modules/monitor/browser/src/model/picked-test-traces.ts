@@ -3,6 +3,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import {
+  liveWindowLeadMsOf,
   ONLINE_EVALUATION_TEST_MAX_DAYS,
   type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
@@ -11,13 +12,14 @@ import type { PickedTrace } from "@langwatch/trace-client";
 
 import { testCostWordsOf, type TestEstimate } from "./online-evaluation-test-range.ts";
 
-/** Room around the picked times: a trace may have started before the time the list shows. */
+/** Room after the last picked trace, whose own spans end later. */
 const ROOM_MS = 60 * 60 * 1000;
 const LONGEST_MS = ONLINE_EVALUATION_TEST_MAX_DAYS * 24 * 60 * 60 * 1000;
 
 /**
- * The range that holds the picked traces, no longer than one a test may read. A conversation is
- * in a range by its last trace, which may be later than the one picked, so that reads up to now.
+ * The range that holds the picked traces, no longer than one a test may read. It starts as far
+ * before the first one as a live check reads, so an average or a count sees the same rows. A
+ * conversation is in a range by its last trace, which may be later than the one picked.
  */
 export function pickedWindowOf({
   picked,
@@ -30,7 +32,8 @@ export function pickedWindowOf({
 }): OnlineEvaluationTestWindow {
   const times = picked.map((trace) => trace.occurredAtMs);
   const to = isConversation ? now : Math.min(Math.max(...times) + ROOM_MS, now);
-  const from = Math.max(Math.min(...times) - ROOM_MS, to - LONGEST_MS);
+  const lead = liveWindowLeadMsOf({ isConversation });
+  const from = Math.max(Math.min(...times) - lead, to - LONGEST_MS);
   return { from: isoOf(from), to: isoOf(Math.max(to, from + 1)) };
 }
 

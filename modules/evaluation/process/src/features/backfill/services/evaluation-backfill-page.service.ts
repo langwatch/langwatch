@@ -4,7 +4,10 @@ import type {
   LangWatchQLRunCaller,
   LangWatchQLTextPage,
 } from "@langwatch/analytics-contract";
-import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import {
+  CONVERSATION_WINDOW_LEAD_MS,
+  type ExecuteEvaluationCommandData,
+} from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 import { Temporal } from "@langwatch/time";
 import { MAX_PROCESSED_SPANS, type TraceCandidate } from "@langwatch/trace-contract";
@@ -21,10 +24,7 @@ import {
   BATCH_ADMISSION_WAIT_MS,
   batchAdmissionStepOf,
 } from "../../../rules/evaluation-batch.rules.ts";
-import {
-  CONVERSATION_WINDOW_LEAD_MS,
-  conversationWindowOf,
-} from "../../../rules/evaluation-conversation.rules.ts";
+import { conversationWindowOf } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   matchedRowsByTrace,
   matchedVariablesOf,

@@ -190,6 +190,14 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then no keys pass runs and the page pass reads "trace-b" through the query
     And the draft evaluator runs on "trace-b" only
 
+  @integration
+  Scenario: A picked trace gets the verdict a live check would give it
+    Given a trace with 10 times the tokens of the two days before it
+    And a conversation of 12 turns over several days
+    When a test and a live run read them, each over its own window
+    Then both find the token spike, and both count more than 10 turns
+    # Both windows come from liveWindowLeadMsOf: 3 days before a trace, 7 before a conversation.
+
   @unit
   Scenario: A named trace the query no longer matches is not judged
     When the member tests the draft on a trace the query does not match in the window

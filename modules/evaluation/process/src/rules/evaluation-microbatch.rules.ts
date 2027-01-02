@@ -10,13 +10,13 @@ import {
 import {
   executeEvaluationCommandDataSchema,
   type ExecuteEvaluationCommandData,
+  liveWindowLeadMsOf,
 } from "@langwatch/evaluation-contract";
 import {
   MONITOR_MATCH_PLAN_VERSION,
   type MonitorMatchPlan,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
-import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { conversationEndSlotOf } from "./evaluation-conversation.rules.ts";
@@ -271,7 +271,7 @@ export function microbatchWindowOf(
   traces: readonly Readonly<{ data: Pick<ExecuteEvaluationCommandData, "occurredAt"> }>[],
 ): { fromMs: number } {
   const earliest = Math.min(...traces.map((trace) => trace.data.occurredAt));
-  return { fromMs: earliest - LATE_TRACE_LIMIT_MS };
+  return { fromMs: earliest - liveWindowLeadMsOf({ isConversation: false }) };
 }
 
 /** The micro-batch run's job identity: the project and the tick, so a resent tick runs once. */
