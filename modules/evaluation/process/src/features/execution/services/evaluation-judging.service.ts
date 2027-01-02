@@ -340,8 +340,7 @@ export class EvaluationJudgingService {
         ...(decisionModel === undefined ? {} : { model: decisionModel }),
       }));
     const media = await this.decisionMedia.read({
-      isGuardrail: isGuardrailRun,
-      guardrailDirection,
+      guardrail: { isGuardrail: isGuardrailRun, direction: guardrailDirection },
       projectId,
       data: mappedData,
       prompt,

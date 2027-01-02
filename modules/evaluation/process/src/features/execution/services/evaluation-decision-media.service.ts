@@ -44,8 +44,7 @@ export class EvaluationDecisionMediaService {
 
   /** The flags and `resolve` are asked only for a run that holds a file (ADR-282). */
   async read({
-    isGuardrail,
-    guardrailDirection,
+    guardrail,
     projectId,
     data,
     prompt,
@@ -55,9 +54,8 @@ export class EvaluationDecisionMediaService {
     resolve,
     signal,
   }: {
-    isGuardrail: boolean;
-    /** Set by the gateway: a guardrail on a virtual key reads text only, whatever the flags say. */
-    guardrailDirection: GuardrailCheckDirection | undefined;
+    /** The gateway names a direction: on a virtual key files stay text, whatever the flags say. */
+    guardrail: { isGuardrail: boolean; direction: GuardrailCheckDirection | undefined };
     projectId: string;
     data: Record<string, unknown>;
     prompt: string;
@@ -74,8 +72,8 @@ export class EvaluationDecisionMediaService {
     const scan = judgeMediaScanOf({ data, names, traceMedia });
     const { found } = scan;
     const isRead = async () => {
-      if (guardrailDirection !== undefined) return false;
-      if (!isGuardrail) return isOn();
+      if (guardrail.direction !== undefined) return false;
+      if (!guardrail.isGuardrail) return isOn();
       return (await this.deps.guardrailBlockFlag?.isOn(projectId)) ?? false;
     };
     if (found.length === 0 || !(await isRead())) return { kind: "read", view: NO_FILES };
