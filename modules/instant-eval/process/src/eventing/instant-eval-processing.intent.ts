@@ -4,6 +4,8 @@
  * @see modules/instant-eval/specs/instant-eval-pipeline.feature
  */
 
+import { setTimeout as delay } from "node:timers/promises";
+
 import { isOutboxRetryRefused, type IntentContext, type IntentExecutor } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
 import type { InstantEvalOutcome } from "@langwatch/instant-eval-contract";
@@ -32,6 +34,12 @@ export const INSTANT_EVAL_MAX_ATTEMPTS = 3;
  * dispatcher re-leases mid-flight and judges the same page concurrently.
  */
 export const INSTANT_EVAL_OUTBOX_LEASE_MS = 10 * 60 * 1000;
+
+/**
+ * The waits between sends of a judged page's record: 15 seconds in all, enough for a queue
+ * failover and well inside the minute a page keeps back from its lease to settle.
+ */
+const PAGE_RECORD_RETRY_WAITS_MS = [1_000, 2_000, 4_000, 8_000];
 
 /** Pages in flight per pod, and messages leased per drain. */
 export const INSTANT_EVAL_OUTBOX_BATCH_SIZE = 4;
@@ -198,6 +206,8 @@ export interface InstantEvalDispatchDeps {
   clock?: () => number;
   /** Where final-attempt failures are logged; the module's own logger when absent. */
   logger?: Pick<Logger, "error">;
+  /** Between two sends of a judged page's record. */
+  wait?: (ms: number) => Promise<unknown>;
 }
 
 /**
@@ -278,6 +288,36 @@ async function recordInstantEvalPageFailure({
       "Instant Eval page failure could not be recorded; the stall wake will fail the run",
     );
   }
+}
+
+/**
+ * Sends a judged page's record, again after each wait while it fails. Only the send repeats: the
+ * outbox would deliver the whole intent, and a page judged again pays for what was not kept and
+ * reports kept answers as free. The event is keyed by run and page, so a repeat counts once.
+ */
+async function sendInstantEvalPageRecord({
+  deps,
+  context,
+  send,
+}: {
+  deps: InstantEvalDispatchDeps;
+  context: Record<string, unknown>;
+  send: () => Promise<unknown>;
+}): Promise<void> {
+  const { wait = delay } = deps;
+  for (const waitMs of PAGE_RECORD_RETRY_WAITS_MS) {
+    try {
+      await send();
+      return;
+    } catch (error) {
+      logger.warn(
+        { ...context, waitMs, error },
+        "Instant Eval judged page could not be recorded; sending it again",
+      );
+      await wait(waitMs);
+    }
+  }
+  await send();
 }
 
 /**
@@ -403,32 +443,42 @@ export function createInstantEvalJudgePageHandler(
       return;
     }
 
+    const counted = {
+      rows: outcome.rows,
+      inputTokens: outcome.inputTokens,
+      outputTokens: outcome.outputTokens,
+      requests: outcome.requests,
+      costNanoUsd: outcome.costNanoUsd,
+      routedInputTokens: outcome.routedInputTokens,
+    };
+    const record = {
+      ...counted,
+      tenantId: payload.projectId,
+      occurredAt: deps.clock?.() ?? nowInstant().epochMilliseconds,
+      runId: payload.runId,
+      page: payload.page,
+      matched: outcome.matched,
+      matchedByQuestion: { ...outcome.matchedByQuestion },
+      failed: outcome.failed,
+      skipped: outcome.skipped,
+      ...(outcome.unbilledNanoUsd ? { unbilledNanoUsd: outcome.unbilledNanoUsd } : {}),
+      cursor: outcome.cursor,
+      cursorSpanId: outcome.cursorSpanId,
+      hasNextPage: outcome.hasNextPage,
+    };
     try {
-      await deps.commands().recordPageJudged({
-        tenantId: payload.projectId,
-        occurredAt: deps.clock?.() ?? nowInstant().epochMilliseconds,
-        runId: payload.runId,
-        page: payload.page,
-        rows: outcome.rows,
-        matched: outcome.matched,
-        matchedByQuestion: { ...outcome.matchedByQuestion },
-        failed: outcome.failed,
-        skipped: outcome.skipped,
-        inputTokens: outcome.inputTokens,
-        outputTokens: outcome.outputTokens,
-        requests: outcome.requests,
-        costNanoUsd: outcome.costNanoUsd,
-        routedInputTokens: outcome.routedInputTokens,
-        ...(outcome.unbilledNanoUsd ? { unbilledNanoUsd: outcome.unbilledNanoUsd } : {}),
-        cursor: outcome.cursor,
-        cursorSpanId: outcome.cursorSpanId,
-        hasNextPage: outcome.hasNextPage,
+      await sendInstantEvalPageRecord({
+        deps,
+        context,
+        send: async () => deps.commands().recordPageJudged(record),
       });
     } catch (error) {
-      // The page was judged and its judgements are already written. Retrying
-      // would judge and bill it again, so the record is lost and the stall wake
-      // finishes the run.
-      logger.error({ ...context, error }, "Instant Eval judged page could not be recorded");
+      // Its judgements are written but the run never counts it: the stall wake fails the run,
+      // billing the pages before it, and this names what was spent and not billed.
+      (deps.logger ?? logger).error(
+        { ...context, ...counted, error },
+        "Instant Eval judged page could not be recorded; its spend is not billed and the stall wake will fail the run",
+      );
     }
   };
 }
