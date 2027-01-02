@@ -1181,6 +1181,36 @@ describe("given a project with the editor on", () => {
       expect(statementBox().value).not.toContain("issue_refund");
     });
 
+    /** @scenario "Conversation ended keeps the conditions the member sees, not those the level had before" */
+    it("keeps a condition added since the conversation level was last picked", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await user.click(screen.getByTestId("plain-level"));
+      await user.click(within(await screen.findByTestId("level-picker")).getByText("Conversation"));
+      await waitFor(() => expect(sentence()).toHaveTextContent("Every ended conversation"));
+      await user.click(within(await screen.findByTestId("level-picker")).getByText("Trace"));
+      await waitFor(() => expect(sentence()).not.toHaveTextContent("Every ended conversation"));
+      await user.keyboard("{Escape}");
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.type(within(form).getByLabelText("Metadata key"), "channel");
+      await user.type(within(form).getByLabelText("Value"), "web");
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+      await within(sentence()).findByTestId("plain-condition-1");
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const ends = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(ends).getByLabelText("Field"), "conversation_ended");
+      await user.click(within(ends).getByLabelText("Ends after quiet minutes"));
+      await user.click(within(ends).getByRole("button", { name: "Done" }));
+
+      await waitFor(() => expect(sentence()).toHaveTextContent("Every ended conversation"));
+      await openTab("Query");
+      expect(statementBox().value).toContain("FROM conversations");
+      expect(statementBox().value).toContain("web");
+    });
+
     /** @scenario "A condition left half written is there when the form opens again" */
     it("opens again on what was filled in, and empty after Done", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });

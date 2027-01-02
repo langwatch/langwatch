@@ -93,10 +93,13 @@ function atLevel<Draft extends QueryDraft>({
   draft,
   next,
   shown,
+  isFromShown = false,
 }: {
   draft: Draft;
   next: HeldLevel;
   shown: ShownWords;
+  /** The words shown are carried over, even where the level had a query of its own. */
+  isFromShown?: boolean;
 }): Draft {
   const { what } = draft;
   const [fromKey, toKey] = [levelKeyOf(what), levelKeyOf(next)];
@@ -106,7 +109,7 @@ function atLevel<Draft extends QueryDraft>({
   }
   const queryByLevel = { ...what.queryByLevel, [fromKey]: what.query };
   const had = queryByLevel[toKey];
-  if (had !== undefined) {
+  if (had !== undefined && !isFromShown) {
     return withWhat({ draft, change: { ...next, queryByLevel, query: had, words: undefined } });
   }
   const parts = shown.isEditableInWords
@@ -117,19 +120,31 @@ function atLevel<Draft extends QueryDraft>({
   return withWhat({ draft, change: { ...next, queryByLevel, query, words } });
 }
 
-/** A trace, a conversation or a batch picked; a batch keeps the item it had. */
+/**
+ * A trace, a conversation or a batch picked; a batch keeps the item it had. Given the parts to
+ * `keep`, the new level reads those, not the query it had before.
+ */
 export function setLevel<Draft extends QueryDraft>({
   draft,
   choice,
   shown,
+  keep,
 }: {
   draft: Draft;
   choice: LevelChoice;
   shown: ShownWords;
+  keep?: QueryParts | undefined;
 }): Draft {
   const { level } = draft.what;
   const next = choice === "batch" ? { level, isBatch: true } : { level: choice, isBatch: false };
-  return atLevel({ draft, next, shown });
+  if (!keep) return atLevel({ draft, next, shown });
+  const kept = { parts: keep, isEditableInWords: true };
+  return atLevel({
+    draft: editParts({ draft, parts: keep }),
+    next,
+    shown: kept,
+    isFromShown: true,
+  });
 }
 
 /** At batch level, what one judged item is. */

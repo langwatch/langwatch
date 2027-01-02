@@ -238,6 +238,31 @@ describe("a level change", () => {
     expect(back.changedAt).toEqual({ query: 3, level: 3 });
   });
 
+  /** @scenario "Conversation ended keeps the conditions the member sees, not those the level had before" */
+  it("reads the parts it is asked to keep, not the query the level had", () => {
+    const channel = (name: string) => ({
+      ...OUTPUT_ONLY,
+      conditions: [
+        { text: `Attributes['metadata.channel'] = '${name}'`, kind: "attribute" as const },
+      ],
+    });
+    const start = editParts({ draft: opened(), parts: channel("phone") });
+    const there = setLevel({ draft: start, choice: "conversation", shown: inWords(start) });
+    expect(there.what.query).toContain("phone");
+    const back = setLevel({ draft: there, choice: "trace", shown: inWords(there) });
+
+    const kept = setLevel({
+      draft: back,
+      choice: "conversation",
+      shown: inWords(back),
+      keep: channel("web"),
+    });
+
+    expect(kept.what.query).toContain("FROM conversations");
+    expect(kept.what.query).toContain("web");
+    expect(kept.what.query).not.toContain("phone");
+  });
+
   describe("given an evaluation that reads the whole trace", () => {
     const WHOLE_TRACE = { name: "trace", expression: "llm_readable_trace(TraceId, 8000)" };
     const WHOLE_CONVERSATION = {

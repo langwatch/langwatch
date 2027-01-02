@@ -316,6 +316,12 @@ Feature: What to evaluate in the online evaluation editor
     And the statement no longer holds the tool condition
 
   @integration
+  Scenario: Conversation ended keeps the conditions the member sees, not those the level had before
+    Given an evaluation that judged each conversation, and judges each trace again
+    When the member keeps the channel web and then picks "Conversation ended", going quiet
+    Then the evaluation judges each ended conversation of the channel web
+
+  @integration
   Scenario: A condition left half written is there when the form opens again
     When the member picks a field and types a value, then closes the condition form without Done
     Then opening it again shows the same field and value

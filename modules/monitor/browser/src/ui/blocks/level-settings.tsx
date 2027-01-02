@@ -29,8 +29,8 @@ export type LevelSettingsValue = Readonly<{
   /** What one judged item is: a trace or a conversation, at batch level too. */
   level: EditorLevel;
   isBatch: boolean;
-  /** Moves the statement to the level picked, as it stands or with the parts given. */
-  onLevelChange: (choice: LevelChoice, parts?: QueryParts) => void;
+  /** Moves to the level picked: with the query that level had, or with the parts to keep. */
+  onLevelChange: (choice: LevelChoice, keep?: QueryParts) => void;
   endRule: EndRuleDraft;
   onEndRuleChange: (endRule: EndRuleDraft) => void;
   endRuleIssues?: EndRuleIssues | undefined;
@@ -66,19 +66,19 @@ export function isConversationLevel(settings: LevelSettingsValue): boolean {
 }
 
 /**
- * How a trace evaluation starts judging ended conversations; absent at any other level. `without`
- * is what the statement keeps when the end rule takes the place of a condition.
+ * How a trace evaluation starts judging ended conversations; absent at any other level. `keep` is
+ * what the query keeps: all it has, without the condition the end rule takes the place of.
  */
 export function endsConversationOf({
   settings,
-  without,
+  keep,
 }: {
   settings: LevelSettingsValue;
-  without?: QueryParts;
+  keep: QueryParts;
 }): EndsConversation | undefined {
   if (settings.isBatch || settings.level === "conversation") return undefined;
   return (endRule) => {
-    settings.onLevelChange("conversation", without);
+    settings.onLevelChange("conversation", keep);
     settings.onEndRuleChange(endRule);
   };
 }

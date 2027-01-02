@@ -200,7 +200,7 @@ function ConditionToken({
       disabled={disabled}
       onEnds={endsConversationOf({
         settings: levelSettings,
-        without: withoutCondition({ parts, index }),
+        keep: withoutCondition({ parts, index }),
       })}
       onSave={(next) => onChange(withCondition({ parts, condition: next, index }))}
       onRemove={() => onChange(withoutCondition({ parts, index }))}
@@ -335,7 +335,7 @@ export function PlainWordsSentence({
       <ConditionPopover
         disabled={disabled}
         scope={level}
-        onEnds={endsConversationOf({ settings: levelSettings })}
+        onEnds={endsConversationOf({ settings: levelSettings, keep: parts })}
         onSave={(condition) => onChange(withCondition({ parts, condition }))}
         trigger={
           <SentenceAddLink

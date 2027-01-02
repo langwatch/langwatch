@@ -95,7 +95,7 @@ function FilterChip({
         scope={levelSettings.level}
         onEnds={endsConversationOf({
           settings: levelSettings,
-          without: withoutCondition({ parts, index }),
+          keep: withoutCondition({ parts, index }),
         })}
         onSave={(next) => onChange(withCondition({ parts, condition: next, index }))}
         onRemove={() => onChange(withoutCondition({ parts, index }))}
@@ -296,7 +296,7 @@ function FilterChips({
       <ConditionPopover
         disabled={disabled}
         scope={level}
-        onEnds={endsConversationOf({ settings: levelSettings })}
+        onEnds={endsConversationOf({ settings: levelSettings, keep: parts })}
         onSave={(condition) => onChange(withCondition({ parts, condition }))}
         trigger={addButton({ label: "Add filter", disabled, testId: "variables-add-filter" })}
       />
