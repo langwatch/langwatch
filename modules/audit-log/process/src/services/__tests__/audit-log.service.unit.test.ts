@@ -164,6 +164,27 @@ describe("AuditLogService.record", () => {
 
       expect(JSON.stringify(stored).length).toBeLessThanOrEqual(4 * 1024);
     });
+
+    it("bounds non-ASCII args by their UTF-8 bytes", async () => {
+      const stored = await storedArgs({ note: "\u6C49".repeat(2000) });
+
+      expect(Buffer.byteLength(JSON.stringify(stored), "utf8")).toBeLessThanOrEqual(4 * 1024);
+    });
+
+    it("bounds emoji args by their UTF-8 bytes without escaping half a pair", async () => {
+      const stored = await storedArgs({ note: "\u{1F600}".repeat(2000) });
+
+      expect(Buffer.byteLength(JSON.stringify(stored), "utf8")).toBeLessThanOrEqual(4 * 1024);
+      expect(JSON.stringify(stored).includes("\\ud")).toBe(false);
+    });
+
+    it("keeps a shortened entry when a narrowing cut lands inside a surrogate pair", async () => {
+      const stored = await storedArgs({ note: `x${"\u{1F600}".repeat(2000)}` }, 1100);
+
+      expect(stored).not.toEqual({ "...": "[truncated]" });
+      expect(Buffer.byteLength(JSON.stringify(stored), "utf8")).toBeLessThanOrEqual(1100);
+      expect(JSON.stringify(stored).includes("\\ud")).toBe(false);
+    });
   });
 });
 

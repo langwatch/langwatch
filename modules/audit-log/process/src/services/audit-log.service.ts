@@ -214,13 +214,13 @@ export class AuditLogService {
   }
 
   private static boundJson(value: AuditLogJsonValue, maxBytes: number): AuditLogJsonValue {
-    if (JSON.stringify(value).length <= maxBytes) {
+    if (Buffer.byteLength(JSON.stringify(value), "utf8") <= maxBytes) {
       return value;
     }
 
     for (const length of TRUNCATION_LENGTHS) {
       const candidate = AuditLogService.truncateValue(value, length);
-      if (JSON.stringify(candidate).length <= maxBytes) {
+      if (Buffer.byteLength(JSON.stringify(candidate), "utf8") <= maxBytes) {
         return candidate;
       }
     }
