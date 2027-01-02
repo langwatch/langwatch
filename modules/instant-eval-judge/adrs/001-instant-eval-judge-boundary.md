@@ -204,7 +204,10 @@ Added by ADR-190 decision 15, read on the same hosts:
   classifier stays on it. Mint it in a project and a team of its own: an organization budget counts
   both keys.
 - Charges and recorded spend stay priced from `INSTANT_EVAL_JUDGE_PRICING`. The gateway's own spend
-  is internal only and nothing bills from it. Rollback: unset both settings.
+  is internal only and nothing bills from it. Rollback: unset `INSTANT_EVAL_GATEWAY_BASE_URL`,
+  `INSTANT_EVAL_GATEWAY_API_KEY` and, where it is set, `INSTANT_EVAL_SEARCH_GATEWAY_API_KEY` in the
+  same deploy. A search key left without the origin is `half_set`: the search bar's sentences skip
+  and searches go unclassified until it is unset too.
 
 ## Errors
 

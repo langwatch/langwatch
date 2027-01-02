@@ -230,12 +230,13 @@ export interface LicensingApi {
   /**
    * Judges one text on LangWatch for an install that holds a license. The
    * install has no judge key of its own, so the judgement happens there and is
-   * charged against the budget the license carries.
+   * charged against the budget the license carries. An aborted `signal` ends the call to LangWatch.
    */
   classifyThroughConnect(input: {
     organizationId: string;
     text: string;
     questions: readonly unknown[];
+    signal?: AbortSignal;
   }): Promise<ConnectClassifyAnswer>;
   /**
    * The upstream this organization's gateway presents to LangWatch: one entry while Connect is on

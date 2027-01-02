@@ -310,10 +310,10 @@ getConnectServiceAccess(input: { organizationId: string; service: ConnectService
 
 #### `classifyThroughConnect`
 
-Judges one text on LangWatch for an install that holds a license. The install has no judge key of its own, so the judgement happens there and is charged against the budget the license carries.
+Judges one text on LangWatch for an install that holds a license. The install has no judge key of its own, so the judgement happens there and is charged against the budget the license carries. An aborted `signal` ends the call to LangWatch.
 
 ```typescript
-classifyThroughConnect(input: { organizationId: string; text: string; questions: readonly unknown[]; }): Promise<ConnectClassifyAnswer>;
+classifyThroughConnect(input: { organizationId: string; text: string; questions: readonly unknown[]; signal?: AbortSignal; }): Promise<ConnectClassifyAnswer>;
 ```
 
 #### `findConnectUpstream`

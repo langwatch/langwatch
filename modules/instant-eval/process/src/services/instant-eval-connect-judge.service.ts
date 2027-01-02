@@ -56,7 +56,10 @@ export class InstantEvalConnectJudgeService implements InstantEvalJudgeChannel {
     );
   }
 
-  async classify(request: InstantEvalClassifyRequest): Promise<InstantEvalJudgement> {
+  async classify(
+    request: InstantEvalClassifyRequest,
+    signal?: AbortSignal,
+  ): Promise<InstantEvalJudgement> {
     const organizationId = await this.projects.findOrganizationId(request.projectId);
     if (!organizationId || !(await this.isAvailableForOrganization(organizationId))) {
       return instantEvalSkipped("classifier_not_configured");
@@ -66,6 +69,7 @@ export class InstantEvalConnectJudgeService implements InstantEvalJudgeChannel {
       organizationId,
       text: request.text,
       questions: request.questions,
+      ...(signal ? { signal } : {}),
     });
     const [skipped] = INSTANT_EVAL_SKIP_REASONS.filter((known) => known === answer.skippedReason);
     return {

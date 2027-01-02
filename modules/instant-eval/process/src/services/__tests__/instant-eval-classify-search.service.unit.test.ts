@@ -4,6 +4,7 @@
  * @see specs/traces-v2/instant-eval-search.feature
  */
 import { sealAuthorization, type Actor } from "@langwatch/authorization";
+import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import type { ExplorerSearchClassificationInput } from "@langwatch/instant-eval-contract";
 import type {
   InstantEvalCategoryQuestion,
@@ -17,6 +18,7 @@ import { describe, expect, it, vi } from "vitest";
 import { InstantEvalClassifySearchService } from "../instant-eval-classify-search.service.ts";
 import { InstantEvalClassifyService } from "../instant-eval-classify.service.ts";
 import { InstantEvalCloudJudgeService } from "../instant-eval-cloud-judge.service.ts";
+import { InstantEvalConnectJudgeService } from "../instant-eval-connect-judge.service.ts";
 import type { InstantEvalTraceProofService } from "../instant-eval-trace-proof.service.ts";
 
 const DAY = { from: 0, to: 24 * 3_600_000 };
@@ -206,6 +208,50 @@ describe("given a classifier that does not answer", () => {
         classified: null,
         isInstantEvalAvailable: true,
       });
+    });
+  });
+});
+
+describe("given a connected install whose hosted judge answers after the deadline", () => {
+  describe("when the browser asks to classify a sentence", () => {
+    /** @scenario "A connected install gives up on a slow classification at the same deadline" */
+    it("abandons the call at the deadline, so the late answer routes nothing", async () => {
+      const LATE_ANSWER_MS = 200;
+      const abandoned = vi.fn();
+      const classifyThroughConnect: LicensingApi["classifyThroughConnect"] = ({ signal }) =>
+        new Promise((resolve, reject) => {
+          const late = setTimeout(
+            () =>
+              resolve({
+                verdicts: [{ questionId: "route", label: "instant_eval" }],
+                inputTokens: 40,
+                isTextTruncated: false,
+                chargedUsd: 0,
+              }),
+            LATE_ANSWER_MS,
+          );
+          signal?.addEventListener("abort", () => {
+            clearTimeout(late);
+            abandoned();
+            reject(signal.reason);
+          });
+        });
+      const classifications = InstantEvalClassifyService.create({
+        judge: InstantEvalConnectJudgeService.create({
+          licensing: { classifyThroughConnect, isConnectServiceEnabled: async () => true },
+          projects: { findOrganizationId: async () => "organization-1" },
+        }),
+      });
+      const { service } = harness({
+        deadlineMs: 20,
+        judgement: (input) => classifications.classify(input),
+      });
+
+      await expect(service.classifySearch(INPUT)).resolves.toEqual({
+        classified: null,
+        isInstantEvalAvailable: true,
+      });
+      expect(abandoned).toHaveBeenCalledOnce();
     });
   });
 });

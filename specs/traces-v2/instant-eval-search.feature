@@ -599,6 +599,14 @@ Feature: Instant Evals inside the Trace Explorer
       Then the wait ends at its deadline with no classification, so the search is routed without one
 
     @unit
+    Scenario: A connected install gives up on a slow classification at the same deadline
+      Given a self-hosted install that judges on LangWatch through Connect
+      And LangWatch answers the classification only after the deadline
+      When the browser asks instantEval.classifySearch for "frustrated users"
+      Then the call to LangWatch is abandoned at the deadline with no classification
+      And the late answer does not route the search
+
+    @unit
     Scenario: The judge is told the sentence comes from the search bar
       When the browser asks instantEval.classifySearch for "frustrated users"
       Then the judge is asked with the sentence marked as a search bar one, so LangWatch can limit it on its own

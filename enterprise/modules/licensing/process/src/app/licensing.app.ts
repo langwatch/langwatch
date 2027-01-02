@@ -760,6 +760,7 @@ export class LicensingModule implements LicensingApiContract {
     organizationId: string;
     text: string;
     questions: readonly unknown[];
+    signal?: AbortSignal;
   }): Promise<ConnectClassifyAnswer> {
     return this.#install.classify(input);
   }
