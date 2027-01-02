@@ -90,8 +90,11 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a picked trace's window", () => {
     }),
     describeLangWatchQLStatement: async () => ({
       valid: true,
-      issues: [],
+      view: "traces",
+      conditions: [],
       selections: ["TraceId", "matched"].map((text) => ({ text, alias: null, appFunction: null })),
+      parameters: [],
+      hasLimit: false,
     }),
     assertLangWatchQLWithinBounds: async () => undefined,
     validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
@@ -189,7 +192,10 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a picked trace's window", () => {
       }),
       analytics,
       preconditions: { pick: async ({ traceIds }) => ({ ids: [...traceIds], checked: 0 }) },
-      execution: { readInputs: async () => new Map(), readTraceMedia: async () => new Map() },
+      execution: {
+        readInputs: async () => ({ kind: "skipped", details: "" }),
+        readTraceMedia: async () => ({}),
+      },
       traces: createApiFixture<TraceApi>({}),
       retention: { getRetentionDays: async () => 90 },
     });

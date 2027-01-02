@@ -2772,7 +2772,7 @@ describe("given Test it", () => {
       expect(store.previewed.at(-1)).toMatchObject({
         query: expect.stringContaining("WHERE TraceId IN ('picked_1', 'picked_2', 'picked_3')"),
         limit: 3,
-        window: { from: "2026-11-30T23:00:00Z", to: "2026-12-03T01:00:00Z" },
+        window: { from: "2026-11-28T00:00:00Z", to: "2026-12-03T01:00:00Z" },
       }),
     );
     await user().click(screen.getByTestId("run-test"));

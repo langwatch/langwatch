@@ -295,7 +295,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("why a run failed, stored where it 
     expect(await stored("monitor-instant")).toEqual([
       expect.objectContaining({
         Status: "skipped",
-        Details: "Instant Evals skipped this evaluation: classifier_input_too_large",
+        Details: "LangWatch Evals skipped this evaluation: classifier_input_too_large",
         Reason: "classifier_input_too_large",
       }),
     ]);
