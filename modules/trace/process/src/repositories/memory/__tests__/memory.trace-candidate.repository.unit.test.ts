@@ -23,7 +23,7 @@ function candidatesOver(
       createApiFixture<SpanInsertData>({
         tenantId: projectId,
         traceId,
-        spanId: `span-${traceId}`,
+        spanId: `span-${traceId}-${at}`,
         startTimeUnixMs: at,
         spanAttributes: attributes,
       }),
@@ -117,6 +117,30 @@ describe("MemoryTraceCandidateRepository", () => {
 
     expect(await candidates.findThumbsDown({ ...range, limit: 9 })).toEqual(["again", "down"]);
     expect(await candidates.findThumbsDown({ ...range, limit: 1 })).toEqual(["again"]);
+  });
+
+  it("answers each prompt the range ran once, and none of a trace outside it", async () => {
+    const naming = (id: string) => ({ "langwatch.prompt.id": id });
+    const { candidates } = candidatesOver([
+      { traceId: "a", at: 1, attributes: naming("greeting") },
+      { traceId: "b", at: 2, attributes: naming("refund:3") },
+      { traceId: "c", at: 3, attributes: naming("greeting") },
+      { traceId: "none", at: 4 },
+      { traceId: "later", at: 10_000, attributes: naming("later") },
+    ]);
+
+    expect(await candidates.findPromptIds(range)).toEqual(["greeting", "refund:3"]);
+  });
+
+  it("answers a prompt a trace of the range ran after the range ended", async () => {
+    const attributes = { "langwatch.prompt.id": "slow" };
+    const { candidates } = candidatesOver([
+      { traceId: "long", at: 1 },
+      { traceId: "long", at: 10_000, attributes },
+    ]);
+
+    expect(await candidates.findPromptIds(range)).toEqual(["slow"]);
+    expect(await candidates.findPromptIds({ projectId, from: 2, to: 20_000 })).toEqual([]);
   });
 
   it("samples a trace by its id, whatever else is stored", async () => {

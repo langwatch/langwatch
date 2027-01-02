@@ -16,6 +16,7 @@ import { allLatestAliases, DEFAULT_MODEL } from "../latest-aliases.ts";
 import { findModelById, getPickableProviderModelOptions } from "../model-catalog.ts";
 import {
   isShutDownModel,
+  modelIdsThatLeftTheCatalogue,
   modelIdsWithShutdownDate,
   modelShutdownOf,
   modelsShutDownWithin,
@@ -124,6 +125,38 @@ describe("given the shutdown dates", () => {
   /** @scenario Every shutdown date names a catalogue model */
   it("names a catalogue model on each line", () => {
     expect(modelIdsWithShutdownDate.filter((id) => findModelById(id).length === 0)).toEqual([]);
+  });
+
+  /** @scenario "A model that left the catalogue keeps its shutdown date" */
+  it("dates the models the catalogue dropped without offering them", () => {
+    expect(modelIdsThatLeftTheCatalogue.flatMap((id) => findModelById(id))).toEqual([]);
+    for (const id of modelIdsThatLeftTheCatalogue) {
+      expect(modelShutdownOf({ modelId: id, today: "2027-02-01" }).isShutDown, id).toBe(true);
+      expect(allModelOptions, id).not.toContain(id);
+    }
+    for (const provider of ["openai", "anthropic", "gemini", "mistral"]) {
+      const listed = getPickableProviderModelOptions(provider, "chat").map(({ value }) => value);
+      const dropped = modelIdsThatLeftTheCatalogue.map((id) => id.slice(id.indexOf("/") + 1));
+      expect(listed.filter((value) => dropped.includes(value))).toEqual([]);
+    }
+  });
+
+  /** @scenario "A model that left the catalogue keeps its shutdown date" */
+  it("names a dropped model in its notice, under the id a call uses", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-30T10:00:00Z") });
+    const said = (modelId: string) => {
+      const notice = savedModelNoticeOf({ modelId });
+      return notice.isDue ? notice.sentence : "";
+    };
+
+    expect(said("openai/gpt-3.5-turbo")).toBe(
+      "GPT-3.5 Turbo shut down on 23 October 2026. Pick another model.",
+    );
+    expect(said("mistral/mistral-large-2411")).toBe(
+      "Mistral Large 2411 shut down on 31 May 2026. Pick another model.",
+    );
+    expect(said("azure/gpt-3.5-turbo")).toBe("");
+    vi.useRealTimers();
   });
 
   /** @scenario A model with an announced shutdown date is offered until that day */

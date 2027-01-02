@@ -11,6 +11,8 @@ import {
   LANGWATCH_WRITTEN_MODEL_ID,
   type ModelProviderApi,
   type ModelProviderWithServedModels,
+  type ModelSaveWarning,
+  ModelShutDownError,
 } from "@langwatch/model-provider-contract";
 import { monitorQueryLevelOf } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -19,6 +21,14 @@ import { describe, expect, it } from "vitest";
 import { errorCodeOf, mountMonitorRest, TEST_PROJECT } from "./monitor-rest.harness.ts";
 
 const APPLY = "/api/monitors/templates/apply";
+const STOPPED = "openai/gpt-5";
+const STOPS_SOON = "openai/gpt-5.4-nano";
+const WARNING: ModelSaveWarning = {
+  code: "model_shutting_down",
+  message: "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
+  model: STOPS_SOON,
+  shutDownOn: "2027-04-01",
+};
 
 /** The aliases a statement selects, as analytics would describe them. */
 function selectionsOf(
@@ -142,6 +152,16 @@ function mount(
     modelProviders: createApiFixture<ModelProviderApi>({
       findResolvedDefault: async () => null,
       listForProjectWithServedModels: async () => providers,
+      checkModelsForSave: async ({ models }) => {
+        if (models.includes(STOPPED)) {
+          throw new ModelShutDownError({
+            message: "GPT-5 shut down on 11 December 2026. Pick another model.",
+            model: STOPPED,
+            shutDownOn: "2026-12-11",
+          });
+        }
+        return models.includes(STOPS_SOON) ? [WARNING] : [];
+      },
     }),
   });
   const evaluatorsOf = (): Promise<Evaluator[]> =>
@@ -192,6 +212,35 @@ describe("turning evaluator templates on over REST", () => {
         });
       }
       expect(monitors.find((one) => one.id === body.created[2]!.monitorId)?.level).toBe("trace");
+    });
+  });
+
+  describe("when a request names the model its judges run on", () => {
+    const templates = [{ templateId: "false-success-claim" }];
+
+    /** @scenario Turning templates on checks the models the request names */
+    it("refuses one that was shut down, and creates nothing", async () => {
+      const { api, evaluatorsOf } = mount();
+
+      const response = await api.post(APPLY, { templates, models: { llmJudge: STOPPED } });
+
+      expect(response.status).toBe(422);
+      await expect(errorCodeOf(response)).resolves.toBe("model_shut_down");
+      await expect(evaluatorsOf()).resolves.toEqual([]);
+      await expect(api.repository.findAll({ projectId: TEST_PROJECT.id })).resolves.toEqual([]);
+    });
+
+    /** @scenario Turning templates on checks the models the request names */
+    it("turns them on with one that stops soon, and carries the warning", async () => {
+      const { api } = mount();
+
+      const response = await api.post(APPLY, { templates, models: { llmJudge: STOPS_SOON } });
+
+      expect(response.status).toBe(201);
+      await expect(response.json()).resolves.toMatchObject({
+        created: [{ templateId: "false-success-claim" }],
+        warnings: [WARNING],
+      });
     });
   });
 

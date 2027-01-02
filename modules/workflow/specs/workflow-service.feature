@@ -634,3 +634,9 @@ Feature: Workflow service boundary
     When it is copied into another project, brought back from the archive, or flagged as an evaluator or not
     Then a changed fact is recorded for the project the workflow now sits in
     And the created fact stays for workflows created from scratch
+
+  @unit
+  Scenario: Publishing or unpublishing a workflow records its changed fact
+    Given a workflow in a project
+    When a version of it is published, and then unpublished
+    Then a changed fact is recorded for each

@@ -105,6 +105,20 @@ A project sees every configuration scoped to the project itself, to its team or 
 
 The **All you can see** filter above the table narrows the list and the default models to one scope. Every save and delete is written to the [Audit Log](/platform/audit-log) as `modelProvider.update` or `modelProvider.delete`.
 
+## Models a provider shut down
+
+When you create or change an evaluator, a prompt, a scenario or an online evaluation through the API, the CLI, the MCP server or an SDK, LangWatch checks the model against the shutdown dates its provider announced.
+
+| The model | What happens |
+|-----------|--------------|
+| Was shut down, and the item is an evaluator, a scenario or an online evaluation | The save is refused with `422 model_shut_down`. The answer names the day and, where there is one, a model to use instead |
+| Was shut down, and the item is a prompt | The prompt is saved, with the code `model_shut_down` in `warnings`. Your own code may run it at an address where the model still answers |
+| Shuts down within 30 days | The item is saved, with the code `model_shutting_down` in `warnings` |
+
+The API answer carries `warnings`. The CLI prints them on stderr, or keeps them in its `--json` output. The TypeScript SDK's `Prompt` object leaves them out.
+
+An item keeps the model it already has. Models at an address of your own, custom models, and models on Azure, Amazon Bedrock and Vertex AI are not checked.
+
 ## Default models
 
 The **Default Models** section on the same page sets the model each feature uses unless the user picks one in the feature itself. A config sets a model per role (**Default**, **Fast**, **Langy**, **Embeddings**, **Instant Evals**) and per feature, for example the model a new prompt or evaluator starts with, the Langy chat model, trace AI search, workflow commit messages, and the topic clustering model and embeddings.

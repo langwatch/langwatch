@@ -2,6 +2,7 @@ import type { HandledErrorFault, SerializedReason } from "@langwatch/handled-err
 
 import packageJson from "../package.json" with { type: "json" };
 import { getConfig, requireApiKey } from "./config.ts";
+import type { ModelWarnings } from "./model-warnings.ts";
 import { fetchKeepingKeyOnOrigin } from "./redirect-safe-fetch.ts";
 import type { EvaluationSummary } from "./utils/format-evaluations.ts";
 
@@ -128,7 +129,7 @@ export interface PromptVersion {
 
 export interface PromptDetailResponse extends PromptSummary, PromptVersion {}
 
-export interface PromptMutationResponse {
+export interface PromptMutationResponse extends ModelWarnings {
   id?: string;
   handle?: string;
   name?: string;

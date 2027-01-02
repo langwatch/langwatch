@@ -6,6 +6,7 @@ import {
   type PromptTag,
   type PromptUpdateData,
 } from "../langwatch-api.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 
 // Updates a prompt via PUT, creating a new version. Re-fetches the full prompt
 // to get tags since the mutation response doesn't include them.
@@ -27,7 +28,8 @@ export async function handleUpdatePrompt(
     throw err;
   }
 
-  return renderUpdateSuccess({ idOrHandle, params, updated });
+  const text = await renderUpdateSuccess({ idOrHandle, params, updated });
+  return [text, ...modelWarningLines(updated)].join("\n");
 }
 
 interface IdentifiedVersion {

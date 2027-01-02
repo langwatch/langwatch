@@ -1,3 +1,4 @@
+import { isShutDownModel } from "@langwatch/model-provider-contract";
 import { fromDate } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -190,6 +191,26 @@ describe("resolveEligible", () => {
 
       expect(row?.modelCount).toBe(1);
       expect(row?.defaultModel).not.toBe("openai/gpt-5");
+    });
+  });
+
+  describe("when the provider lists no models", () => {
+    /** @scenario A virtual key's example call names a model still offered when the provider lists none */
+    it.each([
+      { provider: "openai", vendor: "openai" },
+      { provider: "azure", vendor: "openai" },
+      { provider: "anthropic", vendor: "anthropic" },
+      { provider: "gemini", vendor: "gemini" },
+    ])("assumes one of $provider's that is not shut down", ({ provider, vendor }) => {
+      const [row] = resolveEligible({
+        scopes: keyAtProject,
+        providers: [{ ...orgProvider, provider, models: [] }],
+        hierarchy,
+      });
+
+      const name = row?.defaultModel.split("/").at(-1) ?? "";
+      expect(name).not.toBe("");
+      expect(isShutDownModel(`${vendor}/${name}`)).toBe(false);
     });
   });
 

@@ -9,7 +9,6 @@ import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import {
-  AVAILABLE_EVALUATORS,
   codeEvaluatorConfigSchema,
   EvaluatorApi,
   evaluatorConfig,
@@ -55,6 +54,7 @@ import {
   type EvaluatorCaller,
   type EvaluatorCreationAllowance,
   type EvaluatorLabel,
+  type EvaluatorOnDefaultModel,
   type EvaluatorVersionRestore,
   type EvaluatorVersions,
   type EvaluatorVersionSelector,
@@ -62,16 +62,23 @@ import {
   type JudgeExamplesHeld,
   type RemoveEvaluatorLabelInput,
   type RestoreEvaluatorVersionInput,
+  declaredSettings,
   EvaluatorTemplateNotFoundError,
   parseEvaluatorAddress,
   takesProjectModel,
   withCodeEvaluatorOutputFields,
+  type EvaluatorModelCheck,
+  evaluatorModelsOf,
 } from "@langwatch/evaluator-contract";
 import { preconditionMatchInputSchema } from "@langwatch/evaluator-contract/evaluation-types";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
-import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  ModelNotConfiguredError,
+  ModelProviderApi,
+  type ModelSaveWarning,
+} from "@langwatch/model-provider-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { openAiApiKey } from "@langwatch/secrets";
@@ -92,6 +99,7 @@ import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-da
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
 import { EvaluatorCorrectionService } from "../services/evaluator-correction.service.ts";
 import { EvaluatorCreationCapService } from "../services/evaluator-creation-cap.service.ts";
+import { EvaluatorDefaultModelService } from "../services/evaluator-default-model.service.ts";
 import {
   EvaluatorEngineMoveService,
   type EngineMoveTenantOutcome,
@@ -181,6 +189,7 @@ type EvaluatorAppParts = Readonly<{
   examples: EvaluatorExampleService;
   /** Asks for the accepted price where a write starts PII detection. */
   piiStart: EvaluatorPiiStartService;
+  defaultModels: EvaluatorDefaultModelService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -323,6 +332,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         isOpenAiKeySet,
       }),
       examples: EvaluatorExampleService.create({ repository: repositories.evaluators, engines }),
+      defaultModels: EvaluatorDefaultModelService.create({ repository: repositories.evaluators }),
       piiStart: EvaluatorPiiStartService.create({
         repository: repositories.evaluators,
         versions,
@@ -419,6 +429,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   getAll(input: { projectId: string }): Promise<Evaluator[]> {
     return this.#dependencies.evaluators.getAll(input);
+  }
+
+  findOnDefaultModel(input: { projectId: string }): Promise<EvaluatorOnDefaultModel[]> {
+    return this.#dependencies.defaultModels.findOnDefaultModel(input);
   }
 
   /** Every evaluator in the project, with its computed input fields. */
@@ -748,6 +762,19 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       evaluatorId: evaluator.id,
     });
     return evaluator;
+  }
+
+  checkModelsForSave(input: EvaluatorModelCheck): Promise<ModelSaveWarning[]> {
+    const { type, savedConfig } = input;
+    // Creation fills `settings` from the project's defaults, so a model beside them never runs.
+    const config = savedConfig === undefined ? { settings: input.config.settings } : input.config;
+    const models = evaluatorModelsOf({ type, config });
+    if (models.length === 0) return Promise.resolve([]);
+    return this.#dependencies.modelProviders.checkModelsForSave({
+      projectId: input.projectId,
+      models,
+      savedModels: evaluatorModelsOf({ type, config: savedConfig }),
+    });
   }
 
   /**
@@ -1150,17 +1177,6 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }): Promise<EngineMoveTenantOutcome> {
     return this.#dependencies.engineMoves.migrateOrganization(args);
   }
-}
-
-/** The settings the evaluator type declares, or none for a type the catalogue does not describe. */
-function declaredSettings(config: EvaluatorConfig): Record<string, { default: unknown }> {
-  const evaluatorType = typeof config.evaluatorType === "string" ? config.evaluatorType : void 0;
-  if (!evaluatorType) return {};
-
-  const definition = AVAILABLE_EVALUATORS[evaluatorType as keyof typeof AVAILABLE_EVALUATORS];
-  if (!definition || !("settings" in definition)) return {};
-
-  return definition.settings as Record<string, { default: unknown }>;
 }
 
 /** Whether the evaluator being created names its own model for this setting. */

@@ -15,6 +15,7 @@ import {
   type RestSpendingStart,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
+import { withModelWarnings } from "@langwatch/model-provider-contract";
 import {
   MonitorApi,
   monitorAppliedTemplatesSchema,
@@ -28,6 +29,7 @@ import {
   monitorRestDeletedSchema,
   monitorRestIdParamsSchema,
   monitorRestResponseSchema,
+  savedMonitorRestResponseSchema,
   monitorRestToggledSchema,
   monitorRestToggleInputSchema,
   monitorRestUpdateInputSchema,
@@ -52,6 +54,8 @@ import {
 const ONLINE_EVALUATION = "online evaluation";
 
 const notFound = documentedResponses({ 404: badRequestSchema });
+const refused = documentedResponses({ 422: badRequestSchema });
+const notFoundOrRefused = documentedResponses({ 404: badRequestSchema, 422: badRequestSchema });
 
 /**
  * The click a monitor route asks a Langy key for, named from the monitor itself. A disable asks
@@ -309,7 +313,8 @@ export function createMonitorsRest(): Readonly<{
         tags: ["Monitors"],
         summary: "Turn on templates",
         description:
-          "Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates nothing; a refusal while creating tries to remove what the request already turned on, best effort, and logs anything left. A template that reads a span needs `span`; without it the request answers 422 monitor_template_needs_span.",
+          "Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates nothing; a refusal while creating tries to remove what the request already turned on, best effort, and logs anything left. A template that reads a span needs `span`; without it the request answers 422 monitor_template_needs_span. A model in `models` that its provider shut down is refused with 422 model_shut_down.",
+        responses: refused,
       })
       .handle(({ app, input, scope, actor }) =>
         app.applyTemplates({ ...input, projectId: scope.id, ...monitorWriterOf(actor) }),
@@ -344,24 +349,26 @@ export function createMonitorsRest(): Readonly<{
       .withAudit("monitors.create")
       .withInput(monitorRestCreateInputSchema)
       .withPermission("evaluations:create")
-      .withOutput(monitorRestResponseSchema)
+      .withOutput(savedMonitorRestResponseSchema)
       .withStatus(201)
       .withDocs({
         tags: ["Monitors"],
         description:
-          "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused.",
+          "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused. So is a model its provider shut down, with 422 model_shut_down.",
+        responses: refused,
       })
       .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope, actor }, project) =>
-        monitorWire({
-          app,
-          projectSlug: project.projectSlug,
-          monitor: await app.create({
-            ...createInputOf({ input, projectId: scope.id }),
-            ...monitorWriterOf(actor),
-          }),
-        }),
-      )
+      .handle(async ({ app, input, scope, actor }, project) => {
+        const { parameters } = input;
+        const warnings = await app.checkModelsForSave({ projectId: scope.id, parameters });
+        const monitor = await app.create({
+          ...createInputOf({ input, projectId: scope.id }),
+          ...monitorWriterOf(actor),
+        });
+        const answer = monitorWire({ app, projectSlug: project.projectSlug, monitor });
+
+        return withModelWarnings({ answer, warnings });
+      })
 
       .patch("/:id", "patchApiMonitorsById")
       .spends()
@@ -373,21 +380,26 @@ export function createMonitorsRest(): Readonly<{
       // An update that switches the monitor off is a disable, and the toggle's click covers it.
       .withConfirmation(monitorConfirmation("disable"))
       .confirmsSpending(updateSpends)
-      .withOutput(monitorRestResponseSchema)
+      .withOutput(savedMonitorRestResponseSchema)
       .withDocs({
         tags: ["Monitors"],
-        description: "Update a monitor (name, enabled state, settings, etc.)",
-        responses: notFound,
+        description:
+          "Update a monitor (name, enabled state, settings, etc.). A new model its provider shut down is refused with 422 model_shut_down.",
+        responses: notFoundOrRefused,
       })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor }, project) => {
         const { id, ...changes } = input;
-
-        return monitorWire({
-          app,
-          projectSlug: project.projectSlug,
-          monitor: await app.patch({ id, projectId: scope.id, changes, ...monitorWriterOf(actor) }),
+        const projectId = scope.id;
+        const warnings = await app.checkModelsForSave({
+          projectId,
+          id,
+          parameters: changes.parameters,
         });
+        const monitor = await app.patch({ id, projectId, changes, ...monitorWriterOf(actor) });
+        const answer = monitorWire({ app, projectSlug: project.projectSlug, monitor });
+
+        return withModelWarnings({ answer, warnings });
       })
 
       // Enabling or disabling changes the monitor that already exists — an `:update`.

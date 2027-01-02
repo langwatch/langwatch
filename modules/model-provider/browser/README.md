@@ -4,7 +4,7 @@ The browser half of [model-provider](../README.md). What a browser installs when
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
-Declared in `src/model-provider.web.ts:18` (`defineBrowserModule("model-provider")`), exported as `modelProviderWeb` at `./declaration`.
+Declared in `src/model-provider.web.ts:19` (`defineBrowserModule("model-provider")`), exported as `modelProviderWeb` at `./declaration`.
 
 Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 
@@ -33,7 +33,7 @@ Opened from lists the other modules (and `ui`, the app) whose browser source nam
 
 - `withApi(modelProviderApi)`, tRPC contracts: `modelProvider.*`, `privateModelEndpoint.*`.
 - Client packages (package.json): `@langwatch/enterprise-managed-provider-client`, `@langwatch/feature-flag-client`, `@langwatch/model-provider-client`.
-- Lends: `EditModelProviderFormToken`, `ModelDisplayToken`, `ModelSelectorToken`.
+- Lends: `EditModelProviderFormToken`, `ModelDisplayToken`, `SavedModelNoticeToken`, `ModelSelectorToken`.
 - Host APIs it requires: `ModelProviderHostApi`.
 
 <!-- readme:generated:end -->

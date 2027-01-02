@@ -1,3 +1,4 @@
+import type { ModelSaveWarning } from "@langwatch/model-provider-contract";
 import { moduleApi } from "@langwatch/module";
 import type { z } from "zod";
 
@@ -57,6 +58,17 @@ export type PromptModelCount = Readonly<{
   prompts: number;
 }>;
 
+/** One prompt whose latest or a tagged version runs the model. */
+export type PromptModelUse = Readonly<{
+  model: string;
+  projectId: string;
+  promptId: string;
+  /** Its handle without the owner in front, or its name when it has none. */
+  name: string;
+  /** Every project of the organization can run it, not only its own. */
+  isOrganizationWide: boolean;
+}>;
+
 /**
  * What the install-wide usage report counts here (ADR-156, section 10): how
  * many prompts were made, since `since` where one is given, and when the
@@ -66,6 +78,15 @@ export interface PromptUsageCount {
   readonly prompts: number;
   readonly firstPromptAt?: number;
 }
+
+/** The model a save names, and the prompt it goes to. */
+export type PromptModelCheck = Readonly<{
+  projectId: string;
+  organizationId: string;
+  /** The prompt an update or a sync writes; absent on a create. */
+  idOrHandle?: string;
+  model?: string;
+}>;
 
 /** Callable prompt operations shared by process peers after composition. */
 export interface PromptApi {
@@ -221,6 +242,8 @@ export interface PromptApi {
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<PromptUsageCount>;
   /** Prompts whose latest or a tagged version runs one of the models, in every project. */
   countByModel(input: { models: readonly string[] }): Promise<PromptModelCount[]>;
+  /** The prompts {@link countByModel} counts, each with its name. */
+  findOnModels(input: { models: readonly string[] }): Promise<PromptModelUse[]>;
   /** The project's own live prompts with at least one version; the setup checklist's step. */
   countVersionedPrompts(input: { projectId: string }): Promise<number>;
   /** The `/api/prompts` REST family's operations: its refusals keep the statuses they had. */
@@ -231,6 +254,11 @@ export interface PromptApi {
     projectId: string;
     organizationId: string;
   }): Promise<VersionedPrompt>;
+  /**
+   * Warns about the model a save through a public door names for the first time. It never refuses:
+   * the prompt may run in the customer's own code, at an address that still serves the model.
+   */
+  checkModelsForSave(input: PromptModelCheck): Promise<ModelSaveWarning[]>;
   createWithTags(
     input: CreatePromptCommand & { organizationId: string; tags?: string[] },
   ): Promise<ApiResponsePrompt>;

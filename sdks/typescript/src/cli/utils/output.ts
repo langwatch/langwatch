@@ -6,6 +6,7 @@ import { Option, type Command } from "commander";
  */
 import type * as yaml from "js-yaml";
 
+import { printModelWarnings } from "./modelWarnings";
 import { setOutputFormat } from "./outputScope";
 import { parsePositiveIntOrNull } from "./positiveInt";
 
@@ -454,6 +455,7 @@ export const emitsResult = <Args extends unknown[]>(
     const resolved = resolveActionOutputOptions(actionCommand);
     if (resolved.format === "table") {
       result.table();
+      printModelWarnings(result.data);
       return;
     }
     const out = projectResult(
@@ -461,6 +463,10 @@ export const emitsResult = <Args extends unknown[]>(
       CAPPED_COMMANDS.has(actionCommand) ? resolved : { ...resolved, limit: undefined },
     );
     console.log(await serialize(out, resolved.format));
+    // Picked fields or a jq expression can leave the warning out of what was printed.
+    if (resolved.jq || (resolved.fields && !resolved.fields.includes("warnings"))) {
+      printModelWarnings(result.data);
+    }
   });
 };
 

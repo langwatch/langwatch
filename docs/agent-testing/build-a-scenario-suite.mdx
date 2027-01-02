@@ -70,7 +70,7 @@ This form does not gate a release. For a plan such as `Refunds pre-release`, hav
 ```bash
 # Critical: 5 repetitions and a strong judge.
 langwatch run-plan run --label critical --target connected:support-agent@staging \
-  --name "Critical" --repeat 5 --judge-model openai/gpt-5 --wait
+  --name "Critical" --repeat 5 --judge-model openai/gpt-6.2-sol --wait
 
 # Production canary: only the read-only scenarios, against production.
 langwatch run-plan run --label canary --target connected:support-agent@production \

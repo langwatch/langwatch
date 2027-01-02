@@ -82,6 +82,7 @@ function buildApi(overrides: Partial<EvaluatorApi> = {}, denied?: string) {
     createWithResolvedDefaults: vi.fn(async () => evaluator),
     update: vi.fn(async () => evaluator),
     archive: vi.fn(async () => evaluator),
+    checkModelsForSave: vi.fn<EvaluatorApi["checkModelsForSave"]>(async () => []),
     ...overrides,
   };
   const stub = createApiFixture<EvaluatorApi>({

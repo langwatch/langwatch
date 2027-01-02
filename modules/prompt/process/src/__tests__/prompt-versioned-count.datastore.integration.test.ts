@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see modules/prompt/specs/prompt-versioned-count.feature
  * @see modules/staff-access/specs/staff-access-functions-platform.feature
+ * @see modules/ops/specs/model-shutdown-mail.feature
  */
 import { createLogger } from "@langwatch/observability";
 import {
@@ -25,6 +26,8 @@ type AddedVersion = { version?: number; model?: string };
 type SavedPrompt = {
   name: string;
   isDeleted?: boolean;
+  handle?: string;
+  isOrganizationWide?: boolean;
   /** Oldest first. */
   versions: { model: string; tag?: string }[];
 };
@@ -35,7 +38,7 @@ function countsByModel({
   projectId,
   save,
 }: {
-  repository: Pick<LlmConfigRepository, "countByModel">;
+  repository: Pick<LlmConfigRepository, "countByModel" | "findOnModels">;
   projectId: () => string;
   save: (prompt: SavedPrompt) => Promise<void>;
 }): void {
@@ -51,6 +54,30 @@ function countsByModel({
 
     await expect(repository.countByModel({ models: [model] })).resolves.toEqual([
       { model, projectId: projectId(), prompts: 3 },
+    ]);
+  });
+
+  /** @scenario "The prompts on a model are named across every project from what still runs" */
+  it("names each prompt that still runs the model, by its handle where it has one", async () => {
+    const model = `openai/${nanoid()}`;
+    const other = "openai/gpt-5.4";
+    const tag = `tag-${nanoid(6)}`;
+    await save({ name: "plain", versions: [{ model, tag }, { model }] });
+    await save({
+      name: "shared",
+      handle: `${projectId()}/house-style`,
+      isOrganizationWide: true,
+      versions: [{ model }],
+    });
+    await save({ name: "moved on", versions: [{ model }, { model: other }] });
+    await save({ name: "removed", isDeleted: true, versions: [{ model }] });
+
+    const found = await repository.findOnModels({ models: [model] });
+
+    const promptId = expect.any(String);
+    expect(found).toEqual([
+      { model, projectId: projectId(), promptId, name: "house-style", isOrganizationWide: true },
+      { model, projectId: projectId(), promptId, name: "plain", isOrganizationWide: false },
     ]);
   });
 }
@@ -132,12 +159,14 @@ describe.skipIf(!DB_URL)("given a project's prompts", () => {
   countsByModel({
     repository,
     projectId: () => ids.projectId,
-    save: async ({ name, isDeleted, versions }) => {
+    save: async ({ name, isDeleted, handle, isOrganizationWide, versions }) => {
       const config = await prisma.llmPromptConfig.create({
         data: {
           projectId: ids.projectId,
           organizationId: ids.organizationId,
           name,
+          handle,
+          scope: isOrganizationWide ? "ORGANIZATION" : "PROJECT",
           deletedAt: isDeleted ? new Date() : null,
         },
       });
@@ -164,15 +193,15 @@ describe("given a project's prompts in memory", () => {
   countsByModel({
     repository: MemoryLlmConfigRepository.create(state),
     projectId: () => projectId,
-    save: async ({ name, isDeleted, versions }) => {
+    save: async ({ name, isDeleted, handle = null, isOrganizationWide, versions }) => {
       state.configs.set(name, {
         ...stamps,
         id: name,
-        handle: null,
+        handle,
         name,
         projectId,
         organizationId: namespace,
-        scope: "PROJECT",
+        scope: isOrganizationWide ? "ORGANIZATION" : "PROJECT",
         copiedFromPromptId: null,
         deletedAt: isDeleted ? now : null,
       });

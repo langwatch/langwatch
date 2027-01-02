@@ -633,6 +633,50 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
       })
       .strict(),
   }),
+  "models.shutdown_mail_recipients": entry({
+    title: "Which organizations the email about a model shutdown day would go to",
+    scope: "platform",
+    answers:
+      "Who the daily email about `shutdownDate` would reach if it went out now, by the same rules " +
+      "and whatever the release flag says; nothing is sent or recorded. Per organization: whether " +
+      "the flag is on, the emails about that day already recorded, its admins with an address and " +
+      "those who would get one, and how many projects and items it would name. The limit counts " +
+      "organizations with something saved on the models, so a page can be shorter; read on while " +
+      "nextCursor is set, and total counts this page. No address and no name of an item.",
+    input: z.object({ shutdownDate: z.iso.date(), ...pageInput }).strict(),
+    output: z
+      .object({
+        /** The models whose announced shutdown day it is; empty when there are none. */
+        models: z.array(z.string()),
+        /** Organizations on this page whose use or plan could not be read. */
+        organizationsUnread: z.array(z.string()),
+        organizations: staffAccessPageSchema(
+          z
+            .object({
+              organizationId: z.string(),
+              plan: z.string(),
+              paid: z.boolean(),
+              isFlagOn: z.boolean(),
+              /** The emails about that day already recorded, one that failed to send included. */
+              sentStages: z.array(z.enum(["first", "reminder"])),
+              /** Active admins with an address. */
+              admins: z.number().int(),
+              /** Admins the email has something to name for: a personal project is its owner's. */
+              recipients: z.number().int(),
+              projects: z.number().int(),
+              /** Default models that topic clustering or an evaluator runs on, per project. */
+              defaultModels: z.number().int(),
+              onlineEvaluations: z.number().int(),
+              publishedWorkflows: z.number().int(),
+              /** Prompts; like the evaluators below, those used in the last 30 days. */
+              llmConfigs: z.number().int(),
+              evaluators: z.number().int(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  }),
   "pii.redaction_fallbacks": entry({
     title: "Strict PII batches the model did not answer per day and reason, beside model batches",
     scope: "platform",

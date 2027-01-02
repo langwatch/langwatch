@@ -32,6 +32,7 @@ vi.mock("../workflow-api.ts", () => ({
     useUtils: () => ({ workflow: { getAll: { invalidate: () => Promise.resolve() } } }),
     workflow: {
       getAll: { useQuery: (input: { projectId: string }) => listed(input) },
+      getShuttingDownModels: { useQuery: () => ({ data: undefined }) },
       copy: { useMutation: () => ({ mutateAsync: () => Promise.resolve(), isPending: false }) },
     },
   },

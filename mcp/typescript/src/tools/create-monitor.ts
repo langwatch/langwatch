@@ -8,6 +8,7 @@ import {
   type MonitorSchedule,
 } from "../langwatch-api-monitors.ts";
 import { LangWatchApiError } from "../langwatch-api.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 import {
   monitorLevelLabel,
   monitorQueryLines,
@@ -194,6 +195,7 @@ export async function handleCreateMonitor(params: CreateMonitorParams): Promise<
           ]
         : []),
       `To be told when it fails, call platform_create_trigger with monitorId "${monitor.id}" and query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '${monitor.id}' AND Passed = 0".`,
+      ...modelWarningLines(monitor),
     ].join("\n"),
   );
 }

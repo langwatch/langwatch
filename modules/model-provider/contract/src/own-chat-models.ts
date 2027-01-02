@@ -25,6 +25,7 @@ import { blendedPriceOf, isRankableByPrice } from "./catalog/tier-targets.ts";
 import { findMatchingModelCost } from "./model-cost.ts";
 import { findModelProviderDefinition, modelProviders } from "./model-provider-registry.ts";
 import type { ModelProviderExecution } from "./model-provider.ts";
+import { isVendorAddress, savedAddressesOf } from "./vendor-address.ts";
 
 type ProviderRow = Pick<
   ModelProviderExecution,
@@ -46,17 +47,6 @@ function isOwnChatProvider({ provider, row }: { provider: string; row: ProviderR
   return ownFields.some((field) => isSet(row.customKeys?.[field]));
 }
 
-/** The hosts of the vendors whose address a row can change; a regional one is below its host. */
-const VENDOR_HOSTS = ["api.openai.com", "api.anthropic.com", "mistral.ai"];
-
-/** Whether an address is a vendor's own, as https://eu.api.openai.com/v1 is OpenAI's. */
-function isVendorAddress(address: string): boolean {
-  const [, named = ""] =
-    /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/?#@]*@)?([^/?#:]*)/i.exec(address) ?? [];
-  const host = named.toLowerCase();
-  return VENDOR_HOSTS.some((vendor) => host === vendor || host.endsWith(`.${vendor}`));
-}
-
 type AddressedRow = Pick<ModelProviderExecution, "customKeys" | "serverAddress">;
 
 /**
@@ -64,11 +54,7 @@ type AddressedRow = Pick<ModelProviderExecution, "customKeys" | "serverAddress">
  * the one saved on it, else the one in the server's settings.
  */
 function hasOwnAddress(row: AddressedRow | undefined): boolean {
-  const saved = Object.entries(row?.customKeys ?? {}).flatMap(([key, value]) =>
-    typeof value === "string" && isSet(value) && /_(BASE_URL|ENDPOINT)$/.test(key)
-      ? [value.trim()]
-      : [],
-  );
+  const saved = savedAddressesOf(row?.customKeys);
   const addresses = saved.length > 0 ? saved : [row?.serverAddress ?? ""].filter(isSet);
   return addresses.some((address) => !isVendorAddress(address));
 }
@@ -167,7 +153,7 @@ type NamedModel = Readonly<{
 }>;
 
 /** Whether a model runs behind an address of the project's own, which keeps its own dates. */
-const isAtOwnAddress = ({ model, providers }: NamedModel) =>
+export const isAtOwnAddress = ({ model, providers }: NamedModel): boolean =>
   hasOwnAddress(providers[model.split("/")[0] ?? ""]);
 
 /**

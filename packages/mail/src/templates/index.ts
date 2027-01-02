@@ -21,6 +21,7 @@ import {
   joinRequestReminderTemplate,
 } from "./join-request-emails.tsx";
 import { licenseEmailTemplate } from "./license-email.tsx";
+import { modelShutdownEmailTemplate } from "./model-shutdown-email.tsx";
 import { monitorAutoPausedEmailTemplate } from "./monitor-auto-paused-email.tsx";
 import { monitorQueryRefusedEmailTemplate } from "./monitor-query-refused-email.tsx";
 import { organizationMfaRequirementEmailTemplate } from "./organization-mfa-requirement-email.tsx";
@@ -86,6 +87,7 @@ export const mailTemplates: readonly MailTemplate[] = [
   usageLimitEmailTemplate,
   automationLimitEmailTemplate,
   automationQueryRefusedEmailTemplate,
+  modelShutdownEmailTemplate,
   monitorAutoPausedEmailTemplate,
   monitorQueryRefusedEmailTemplate,
   traceErasureCompletedEmailTemplate,

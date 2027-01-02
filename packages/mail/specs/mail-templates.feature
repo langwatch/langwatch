@@ -260,3 +260,47 @@ Feature: The transactional messages LangWatch sends
     Given an unpaid renewal reached day 21 and the organization moved to the Free plan
     When the paused email is rendered
     Then its button reads "Pay now"
+
+  @unit
+  Scenario: The model shutdown email says what stops, what uses it and where to change it
+    Given one model shuts down on 14 January 2027 and two projects still use it
+    When the email is rendered
+    Then its subject and heading name the provider, the model and the day
+    And its first sentence says that calls to the model fail from that day
+    And each online evaluation, workflow, prompt and evaluator is a link to its page
+    And the default model is named with what runs on it, and with the settings page to change it on
+    And it says to publish a workflow again after the change
+
+  @unit
+  Scenario: The model shutdown reminder says so in its subject only
+    When the reminder is rendered
+    Then its subject starts with "Reminder: " and its heading is the one of the first email
+
+  @unit
+  Scenario: The model shutdown email leaves out advice nothing listed needs
+    Given no default model and no workflow is listed
+    When the email is rendered
+    Then it names neither the default model setting nor publishing a workflow again
+
+  @unit
+  Scenario: The model shutdown email says which model each name uses when several shut down
+    Given two models shut down on the same day
+    When the email is rendered
+    Then its subject names the provider and counts the models
+    And its first sentence says that calls to them fail from that day
+    And each listed name carries its model, and names over the limit of a line are counted
+    And every project over the limit of the email is a link with its name
+
+  @unit
+  Scenario: The model shutdown email gives each day its models when they shut down on several
+    Given two models shut down on 14 January 2027 and a third on 22 January
+    When the email is rendered
+    Then its subject counts the models and says from which day
+    And it lists each day with its models before what uses them
+    And it says to pick another model before each one's own shuts down
+
+  @unit
+  Scenario: The model shutdown email names no provider when the models are of several
+    Given three models of two providers shut down on the same day
+    When the email is rendered
+    Then its subject counts the models and names no provider

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from ..models.patch_api_monitors_by_id_response_200_schedule_type_0 import (
         PatchApiMonitorsByIdResponse200ScheduleType0,
     )
+    from ..models.patch_api_monitors_by_id_response_200_warnings_item import PatchApiMonitorsByIdResponse200WarningsItem
 
 
 T = TypeVar("T", bound="PatchApiMonitorsByIdResponse200")
@@ -63,6 +64,8 @@ class PatchApiMonitorsByIdResponse200:
             still spent after this time stops it again.
         match_plan (None | PatchApiMonitorsByIdResponse200MatchPlanType0 | Unset): Which conditions run on the arriving
             trace and which need the conversation or the window.
+        warnings (list[PatchApiMonitorsByIdResponse200WarningsItem] | Unset): Present when the model just saved shuts
+            down within 30 days. On a prompt, also when it was shut down already.
     """
 
     id: str
@@ -93,6 +96,7 @@ class PatchApiMonitorsByIdResponse200:
     daily_cap_usd: float | None | Unset = UNSET
     capped_until: None | str | Unset = UNSET
     match_plan: None | PatchApiMonitorsByIdResponse200MatchPlanType0 | Unset = UNSET
+    warnings: list[PatchApiMonitorsByIdResponse200WarningsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.patch_api_monitors_by_id_response_200_end_rule_type_0 import (
@@ -203,6 +207,13 @@ class PatchApiMonitorsByIdResponse200:
         else:
             match_plan = self.match_plan
 
+        warnings: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.warnings, Unset):
+            warnings = []
+            for warnings_item_data in self.warnings:
+                warnings_item = warnings_item_data.to_dict()
+                warnings.append(warnings_item)
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -244,6 +255,8 @@ class PatchApiMonitorsByIdResponse200:
             field_dict["cappedUntil"] = capped_until
         if match_plan is not UNSET:
             field_dict["matchPlan"] = match_plan
+        if warnings is not UNSET:
+            field_dict["warnings"] = warnings
 
         return field_dict
 
@@ -257,6 +270,9 @@ class PatchApiMonitorsByIdResponse200:
         )
         from ..models.patch_api_monitors_by_id_response_200_schedule_type_0 import (
             PatchApiMonitorsByIdResponse200ScheduleType0,
+        )
+        from ..models.patch_api_monitors_by_id_response_200_warnings_item import (
+            PatchApiMonitorsByIdResponse200WarningsItem,
         )
 
         d = dict(src_dict)
@@ -429,6 +445,15 @@ class PatchApiMonitorsByIdResponse200:
 
         match_plan = _parse_match_plan(d.pop("matchPlan", UNSET))
 
+        _warnings = d.pop("warnings", UNSET)
+        warnings: list[PatchApiMonitorsByIdResponse200WarningsItem] | Unset = UNSET
+        if _warnings is not UNSET:
+            warnings = []
+            for warnings_item_data in _warnings:
+                warnings_item = PatchApiMonitorsByIdResponse200WarningsItem.from_dict(warnings_item_data)
+
+                warnings.append(warnings_item)
+
         patch_api_monitors_by_id_response_200 = cls(
             id=id,
             name=name,
@@ -458,6 +483,7 @@ class PatchApiMonitorsByIdResponse200:
             daily_cap_usd=daily_cap_usd,
             capped_until=capped_until,
             match_plan=match_plan,
+            warnings=warnings,
         )
 
         return patch_api_monitors_by_id_response_200

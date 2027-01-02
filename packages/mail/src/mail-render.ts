@@ -1,5 +1,6 @@
 import type { DigestTracesWeekProps } from "./templates/digest-traces-week.tsx";
 import type { DigestWeekProps } from "./templates/digest-week.tsx";
+import type { ModelShutdownEmailProps } from "./templates/model-shutdown-email.tsx";
 import type { MonitorAutoPausedEmailProps } from "./templates/monitor-auto-paused-email.tsx";
 import type { MonitorQueryRefusedEmailProps } from "./templates/monitor-query-refused-email.tsx";
 import type { PlatformOperatorChangeEmailProps } from "./templates/platform-operator-change-email.tsx";
@@ -44,6 +45,11 @@ export abstract class MailRender {
   /** An online evaluation the privacy settings stopped, sent to its organization's admins. */
   abstract renderMonitorQueryRefused(
     input: MonitorQueryRefusedEmailProps,
+  ): Promise<{ subject: string; html: string }>;
+
+  /** A model the organization uses shuts down soon, sent to each of its admins. */
+  abstract renderModelShutdown(
+    input: ModelShutdownEmailProps,
   ): Promise<{ subject: string; html: string }>;
 
   /** A GDPR erasure request whose traces are all erased, sent to the person who filed it. */

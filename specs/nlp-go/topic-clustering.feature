@@ -102,7 +102,7 @@ Feature: Topic clustering runs on langevals
   # so a refused API key read the same as a crash of ours.
   @unit
   Scenario: A model provider refusal is answered as the customer's to fix
-    Given a batch or incremental clustering run whose model provider refuses the configured key, rate limits it, or rejects the request
+    Given a batch or incremental clustering run whose model provider refuses the configured key, rate limits it, does not offer it the model, or rejects the request
     And the same holds for a run with no model configured
     When langevals answers
     Then it answers with a 4xx carrying a stable code and fixed copy
@@ -120,6 +120,27 @@ Feature: Topic clustering runs on langevals
     Then langevals answers with a 422 carrying the model_provider_key_missing code
     And the embeddings step makes no per-trace calls after the first one fails for its key
     And the naming step makes no retries after its call fails for its key
+
+  @unit
+  Scenario: A model the provider refuses is called once
+    Given a clustering run whose embeddings or naming model was shut down by its provider
+    When the run reaches the first call to that model
+    Then langevals answers with a 422 carrying the model_provider_model_unavailable code
+    And the refused call is not sent again, and no batch after it is sent
+
+  @unit
+  Scenario: A wrong provider address reads like a model that is gone
+    Given a provider address that answers every call with a 404 of its own
+    When a clustering run calls its model
+    Then langevals answers with a 422 carrying the model_provider_model_unavailable code after one call
+    And the settings page asks to check the provider's address too
+
+  @unit
+  Scenario: A model the key has no access to is recognised in each provider's words
+    Given OpenAI, Anthropic, Bedrock and Vertex each answer 403 in their own words for a model the key may not use
+    When a clustering run receives one of those answers
+    Then the run is refused for its model
+    And a 403 about anything else is not
 
   @unit
   Scenario: A run that names no topic needs no key for the naming model

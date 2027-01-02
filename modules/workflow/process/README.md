@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable capability exposed by the composed Workflow application.
 
-Peers call these through the token, declared at `../contract/src/workflow.api.ts:211`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/workflow.api.ts:222`; nothing else in this package is public.
 
 #### `executeComponent`
 
@@ -274,6 +274,14 @@ The project's workflows, lineage redacted to what this caller may see.
 listWithCopyLineage(input: { projectId: string; viewerUserId: string; }): Promise<WorkflowListRow[]>;
 ```
 
+#### `findShuttingDownModels`
+
+Workflows whose published version, or latest when none is, runs a model that shuts down.
+
+```typescript
+findShuttingDownModels(input: { projectId: string }): Promise<WorkflowShuttingDownModels[]>;
+```
+
 #### `findWorkflowOwner`
 
 ```typescript
@@ -400,10 +408,18 @@ countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<Wo
 
 #### `countByModel`
 
-Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a node on one of the models. `publishedOnly` leaves out the latest and current versions.
+Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a node on one of the models. `publishedOnly` leaves out the latest and current versions, and a workflow that is not published, as its pinned versions do not run either.
 
 ```typescript
 countByModel(input: { models: readonly string[]; pinnedVersionIds: readonly string[]; publishedOnly?: boolean; }): Promise<WorkflowModelCount[]>;
+```
+
+#### `findOnModels`
+
+The workflows {@link countByModel} counts, each with its name.
+
+```typescript
+findOnModels(input: { models: readonly string[]; pinnedVersionIds: readonly string[]; publishedOnly?: boolean; }): Promise<WorkflowModelUse[]>;
 ```
 
 #### `listRunningRunners`
@@ -711,7 +727,7 @@ type Output = z.infer<typeof processAnswerSchema>; // ../contract/src/workflow-o
 
 ### `workflow`
 
-Contract `../contract/src/workflow.trpc.ts:57`, router `src/transport/workflow.trpc.ts:39`.
+Contract `../contract/src/workflow.trpc.ts:59`, router `src/transport/workflow.trpc.ts:39`.
 
 | Procedure                        | Kind     | Gate                            | Input                                         | Output                          |
 | -------------------------------- | -------- | ------------------------------- | --------------------------------------------- | ------------------------------- |
@@ -719,6 +735,7 @@ Contract `../contract/src/workflow.trpc.ts:57`, router `src/transport/workflow.t
 | `workflow.create`                | mutation | Permission `workflows:create`   | `workflowApiCreateInputSchema`                | `workflowWithNewVersionSchema`  |
 | `workflow.copy`                  | mutation | Permission `workflows:create`   | `workflowApiCopyInputSchema`                  | `workflowWithNewVersionSchema`  |
 | `workflow.getAll`                | query    | Permission `workflows:view`     | `workflowApiProjectInputSchema`               | inline                          |
+| `workflow.getShuttingDownModels` | query    | Permission `workflows:view`     | `workflowApiProjectInputSchema`               | inline                          |
 | `workflow.hasStandalone`         | query    | Permission `workflows:view`     | `workflowApiProjectInputSchema`               | inline                          |
 | `workflow.getCopies`             | query    | Permission `workflows:view`     | `workflowApiWorkflowInputSchema`              | inline                          |
 | `workflow.getById`               | query    | Permission `workflows:view`     | `workflowApiGetByIdInputSchema`               | `workflowWithVersionSchema`     |
@@ -742,7 +759,7 @@ Contract `../contract/src/workflow.trpc.ts:57`, router `src/transport/workflow.t
 interface Input {
   projectId: string;
 }
-// Output: workflowEngineModeSchema, ../contract/src/workflow.trpc-schemas.ts:281
+// Output: workflowEngineModeSchema, ../contract/src/workflow.trpc-schemas.ts:292
 interface Output {
   engineMode: "go";
   optimizeEnabled: false;
@@ -750,7 +767,7 @@ interface Output {
 
 // workflow.create
 type Input = z.infer<typeof workflowApiCreateInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:68
-type Output = z.infer<typeof workflowWithNewVersionSchema>; // ../contract/src/workflow.trpc-schemas.ts:270
+type Output = z.infer<typeof workflowWithNewVersionSchema>; // ../contract/src/workflow.trpc-schemas.ts:281
 
 // workflow.copy
 // Input: workflowApiCopyInputSchema, ../contract/src/workflow.trpc-schemas.ts:80
@@ -760,18 +777,26 @@ interface Input {
   sourceProjectId: string;
   copyDatasets?: boolean;
 }
-type Output = z.infer<typeof workflowWithNewVersionSchema>; // ../contract/src/workflow.trpc-schemas.ts:270
+type Output = z.infer<typeof workflowWithNewVersionSchema>; // ../contract/src/workflow.trpc-schemas.ts:281
 
 // workflow.getAll
 // Input: workflowApiProjectInputSchema, ../contract/src/workflow.trpc-schemas.ts:27
 interface Input {
   projectId: string;
 }
-// Output: workflowListRowSchema.array() (inline, ../contract/src/workflow.trpc.ts:76)
+// Output: workflowListRowSchema.array() (inline, ../contract/src/workflow.trpc.ts:78)
+
+// workflow.getShuttingDownModels
+type Input = z.infer<typeof workflowApiProjectInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:27
+// Output: inline, ../contract/src/workflow.trpc.ts:90
+type Output = {
+  workflowId: string;
+  models: string[];
+}[];
 
 // workflow.hasStandalone
 type Input = z.infer<typeof workflowApiProjectInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:27
-// Output: inline, ../contract/src/workflow.trpc.ts:89
+// Output: inline, ../contract/src/workflow.trpc.ts:103
 type Output = boolean;
 
 // workflow.getCopies
@@ -780,7 +805,7 @@ interface Input {
   projectId: string;
   workflowId: string;
 }
-// Output: inline, ../contract/src/workflow.trpc.ts:93
+// Output: inline, ../contract/src/workflow.trpc.ts:107
 type Output = {
   id: string;
   name: string;
@@ -807,7 +832,7 @@ interface Input {
   workflowId: string;
   returnDSL?: boolean | "previousVersion";
 }
-// Output: workflowVersionHistoryEntrySchema.array() (inline, ../contract/src/workflow.trpc.ts:101)
+// Output: workflowVersionHistoryEntrySchema.array() (inline, ../contract/src/workflow.trpc.ts:115)
 
 // workflow.restoreVersion
 // Input: workflowApiRestoreVersionInputSchema, ../contract/src/workflow.trpc-schemas.ts:90
@@ -840,7 +865,7 @@ type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
 
 // workflow.syncFromSource
 type Input = z.infer<typeof workflowApiWorkflowInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:38
-// Output: syncedFromSourceSchema, ../contract/src/workflow.trpc.ts:55
+// Output: syncedFromSourceSchema, ../contract/src/workflow.trpc.ts:57
 type Output = unknown;
 
 // workflow.pushToCopies
@@ -850,11 +875,11 @@ interface Input {
   workflowId: string;
   copyIds?: string[];
 }
-type Output = z.infer<typeof workflowPushToCopiesSchema>; // ../contract/src/workflow.trpc-schemas.ts:296
+type Output = z.infer<typeof workflowPushToCopiesSchema>; // ../contract/src/workflow.trpc-schemas.ts:307
 
 // workflow.getRelatedEntities
 type Input = z.infer<typeof workflowApiWorkflowInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:38
-// Output: workflowRelatedEntitiesSchema, ../contract/src/workflow.trpc-schemas.ts:306
+// Output: workflowRelatedEntitiesSchema, ../contract/src/workflow.trpc-schemas.ts:317
 interface Output {
   agents: {
     id: string;
@@ -869,7 +894,7 @@ interface Input {
   workflowId: string;
   unarchive?: boolean;
 }
-type Output = z.infer<typeof workflowCascadeArchiveSchema>; // ../contract/src/workflow.trpc-schemas.ts:317
+type Output = z.infer<typeof workflowCascadeArchiveSchema>; // ../contract/src/workflow.trpc-schemas.ts:328
 
 // workflow.archive
 type Input = z.infer<typeof workflowApiArchiveInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:148
@@ -877,7 +902,7 @@ type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
 
 // workflow.generateCommitMessage
 type Input = z.infer<typeof workflowApiGenerateCommitMessageInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:159
-// Output: inline, ../contract/src/workflow.trpc.ts:145
+// Output: inline, ../contract/src/workflow.trpc.ts:159
 type Output = string;
 
 // workflow.copyAgent
@@ -951,9 +976,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                         | Environment variable                      | Declared at                              |
 | ------ | ---------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:545`            |
-| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:546`            |
-| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:547`            |
+| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:552`            |
+| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:553`            |
+| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:554`            |
 | config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:127` |
 | config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:129` |
 | config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:130` |

@@ -6,6 +6,7 @@ from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.post_api_monitors_body import PostApiMonitorsBody
 from ...models.post_api_monitors_response_201 import PostApiMonitorsResponse201
+from ...models.post_api_monitors_response_422 import PostApiMonitorsResponse422
 from ...types import Response, safe_http_status
 
 
@@ -30,11 +31,16 @@ def _get_kwargs(
 
 def _parse_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> PostApiMonitorsResponse201 | None:
+) -> PostApiMonitorsResponse201 | PostApiMonitorsResponse422 | None:
     if response.status_code == 201:
         response_201 = PostApiMonitorsResponse201.from_dict(response.json())
 
         return response_201
+
+    if response.status_code == 422:
+        response_422 = PostApiMonitorsResponse422.from_dict(response.json())
+
+        return response_422
 
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
@@ -44,7 +50,7 @@ def _parse_response(
 
 def _build_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> Response[PostApiMonitorsResponse201]:
+) -> Response[PostApiMonitorsResponse201 | PostApiMonitorsResponse422]:
     # LangWatch override: use safe_http_status to tolerate non-IANA status codes
     # (Cloudflare 520-527, AWS WAF 561, etc). Upstream still crashes here.
     # Tracked upstream: https://github.com/openapi-generators/openapi-python-client/pull/1407
@@ -60,9 +66,9 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
     body: PostApiMonitorsBody,
-) -> Response[PostApiMonitorsResponse201]:
+) -> Response[PostApiMonitorsResponse201 | PostApiMonitorsResponse422]:
     """Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings
-    refuse, is refused.
+    refuse, is refused. So is a model its provider shut down, with 422 model_shut_down.
 
     Args:
         body (PostApiMonitorsBody):
@@ -72,7 +78,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiMonitorsResponse201]
+        Response[PostApiMonitorsResponse201 | PostApiMonitorsResponse422]
     """
 
     kwargs = _get_kwargs(
@@ -90,9 +96,9 @@ def sync(
     *,
     client: AuthenticatedClient,
     body: PostApiMonitorsBody,
-) -> PostApiMonitorsResponse201 | None:
+) -> PostApiMonitorsResponse201 | PostApiMonitorsResponse422 | None:
     """Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings
-    refuse, is refused.
+    refuse, is refused. So is a model its provider shut down, with 422 model_shut_down.
 
     Args:
         body (PostApiMonitorsBody):
@@ -102,7 +108,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiMonitorsResponse201
+        PostApiMonitorsResponse201 | PostApiMonitorsResponse422
     """
 
     return sync_detailed(
@@ -115,9 +121,9 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
     body: PostApiMonitorsBody,
-) -> Response[PostApiMonitorsResponse201]:
+) -> Response[PostApiMonitorsResponse201 | PostApiMonitorsResponse422]:
     """Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings
-    refuse, is refused.
+    refuse, is refused. So is a model its provider shut down, with 422 model_shut_down.
 
     Args:
         body (PostApiMonitorsBody):
@@ -127,7 +133,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiMonitorsResponse201]
+        Response[PostApiMonitorsResponse201 | PostApiMonitorsResponse422]
     """
 
     kwargs = _get_kwargs(
@@ -143,9 +149,9 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
     body: PostApiMonitorsBody,
-) -> PostApiMonitorsResponse201 | None:
+) -> PostApiMonitorsResponse201 | PostApiMonitorsResponse422 | None:
     """Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings
-    refuse, is refused.
+    refuse, is refused. So is a model its provider shut down, with 422 model_shut_down.
 
     Args:
         body (PostApiMonitorsBody):
@@ -155,7 +161,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiMonitorsResponse201
+        PostApiMonitorsResponse201 | PostApiMonitorsResponse422
     """
 
     return (

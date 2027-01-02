@@ -17,6 +17,7 @@ import { OpsModule } from "#app/ops.app";
 import { opsChannels } from "#channels/ops-channels.registry";
 import { anomalyDetectionEventing } from "#eventing/ops-anomaly-detection.pipeline";
 import { groupQueueReaperEventing } from "#eventing/ops-group-queue-reaper.pipeline";
+import { modelShutdownMailEventing } from "#eventing/ops-model-shutdown-mail.pipeline";
 import { platformOperatorSeedEventing } from "#eventing/ops-platform-operator-seed.pipeline";
 import { projectionReplayEventing } from "#eventing/ops-projection-replay.pipeline";
 import { seatSharingEventing } from "#eventing/ops-seat-sharing.pipeline";
@@ -80,6 +81,7 @@ export const opsProcessModule: PublishedProcessModule<"ops", OpsApi, OpsServerCo
     .withEventing(anomalyDetectionEventing)
     .withEventing(storageStatsEventing)
     .withEventing(seatSharingEventing)
+    .withEventing(modelShutdownMailEventing)
     .withEventing(groupQueueReaperEventing)
     .withEventing(upgradeAlertsEventing)
     .withEventing(projectionReplayEventing)

@@ -65,6 +65,7 @@ export async function createScenarioRestTestApp(
     featureFlags?: Partial<FeatureFlagApi>;
     projects?: Partial<ProjectApi>;
     judges?: Partial<InstantEvalJudgeApi>;
+    modelProviders?: Partial<ModelProviderApi>;
     /** Whether the install is LangWatch Cloud; absent, it is self-hosted. */
     isSaas?: boolean;
   } = {},
@@ -98,7 +99,10 @@ export async function createScenarioRestTestApp(
         },
         "Entitlement API",
       ),
-      modelProviders: createApiFixture<ModelProviderApi>(),
+      modelProviders: createApiFixture<ModelProviderApi>({
+        checkModelsForSave: async () => [],
+        ...options.modelProviders,
+      }),
       presence: createApiFixture<PresenceApi>({
         getTenantEmitter: () => new EventEmitter(),
         cleanupTenantEmitter: () => {},

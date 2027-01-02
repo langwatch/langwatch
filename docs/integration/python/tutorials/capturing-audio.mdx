@@ -31,7 +31,7 @@ def transcribe(prompt: str, path: str) -> str:
 
     encoded = base64.b64encode(open(path, "rb").read()).decode("utf-8")
     completion = client.chat.completions.create(
-        model="gpt-audio-mini",
+        model="gpt-audio-1.5",
         messages=[
             {
                 "role": "user",

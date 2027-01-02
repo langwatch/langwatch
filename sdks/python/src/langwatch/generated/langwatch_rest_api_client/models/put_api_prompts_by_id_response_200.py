@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     )
     from ..models.put_api_prompts_by_id_response_200_response_format import PutApiPromptsByIdResponse200ResponseFormat
     from ..models.put_api_prompts_by_id_response_200_tags_item import PutApiPromptsByIdResponse200TagsItem
+    from ..models.put_api_prompts_by_id_response_200_warnings_item import PutApiPromptsByIdResponse200WarningsItem
 
 
 T = TypeVar("T", bound="PutApiPromptsByIdResponse200")
@@ -53,6 +54,8 @@ class PutApiPromptsByIdResponse200:
         prompting_technique (PutApiPromptsByIdResponse200PromptingTechnique | Unset):
         response_format (PutApiPromptsByIdResponse200ResponseFormat | Unset):
         platform_url (str | Unset):
+        warnings (list[PutApiPromptsByIdResponse200WarningsItem] | Unset): Present when the model just saved shuts down
+            within 30 days. On a prompt, also when it was shut down already.
     """
 
     id: str
@@ -80,6 +83,7 @@ class PutApiPromptsByIdResponse200:
     prompting_technique: PutApiPromptsByIdResponse200PromptingTechnique | Unset = UNSET
     response_format: PutApiPromptsByIdResponse200ResponseFormat | Unset = UNSET
     platform_url: str | Unset = UNSET
+    warnings: list[PutApiPromptsByIdResponse200WarningsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         id = self.id
@@ -159,6 +163,13 @@ class PutApiPromptsByIdResponse200:
 
         platform_url = self.platform_url
 
+        warnings: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.warnings, Unset):
+            warnings = []
+            for warnings_item_data in self.warnings:
+                warnings_item = warnings_item_data.to_dict()
+                warnings.append(warnings_item)
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -198,6 +209,8 @@ class PutApiPromptsByIdResponse200:
             field_dict["responseFormat"] = response_format
         if platform_url is not UNSET:
             field_dict["platformUrl"] = platform_url
+        if warnings is not UNSET:
+            field_dict["warnings"] = warnings
 
         return field_dict
 
@@ -217,6 +230,7 @@ class PutApiPromptsByIdResponse200:
             PutApiPromptsByIdResponse200ResponseFormat,
         )
         from ..models.put_api_prompts_by_id_response_200_tags_item import PutApiPromptsByIdResponse200TagsItem
+        from ..models.put_api_prompts_by_id_response_200_warnings_item import PutApiPromptsByIdResponse200WarningsItem
 
         d = dict(src_dict)
         id = d.pop("id")
@@ -323,6 +337,15 @@ class PutApiPromptsByIdResponse200:
 
         platform_url = d.pop("platformUrl", UNSET)
 
+        _warnings = d.pop("warnings", UNSET)
+        warnings: list[PutApiPromptsByIdResponse200WarningsItem] | Unset = UNSET
+        if _warnings is not UNSET:
+            warnings = []
+            for warnings_item_data in _warnings:
+                warnings_item = PutApiPromptsByIdResponse200WarningsItem.from_dict(warnings_item_data)
+
+                warnings.append(warnings_item)
+
         put_api_prompts_by_id_response_200 = cls(
             id=id,
             handle=handle,
@@ -349,6 +372,7 @@ class PutApiPromptsByIdResponse200:
             prompting_technique=prompting_technique,
             response_format=response_format,
             platform_url=platform_url,
+            warnings=warnings,
         )
 
         return put_api_prompts_by_id_response_200

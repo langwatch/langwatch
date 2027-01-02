@@ -1,3 +1,4 @@
+import { modelSaveWarningsField } from "@langwatch/model-provider-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -132,6 +133,14 @@ const promptWireSchemaDefinition = z.object({
 export interface PromptWireSchema extends Named<typeof promptWireSchemaDefinition> {}
 export const promptWireSchema: PromptWireSchema = promptWireSchemaDefinition;
 
+const savedPromptWireSchemaDefinition = z.object({
+  ...promptWireSchema.shape,
+  warnings: modelSaveWarningsField,
+});
+export interface SavedPromptWireSchema extends Named<typeof savedPromptWireSchemaDefinition> {}
+/** What a create or an update answers: the saved item, and what to know of its model. */
+export const savedPromptWireSchema: SavedPromptWireSchema = savedPromptWireSchemaDefinition;
+
 const assignTagResponseSchemaDefinition = z.object({
   configId: z.string(),
   versionId: z.string(),
@@ -176,6 +185,7 @@ const documentedSyncResultSchemaDefinition = z.object({
       remoteParameters: z.record(z.string(), z.unknown()).optional(),
     })
     .optional(),
+  warnings: modelSaveWarningsField,
 });
 export interface DocumentedSyncResultSchema extends Named<
   typeof documentedSyncResultSchemaDefinition

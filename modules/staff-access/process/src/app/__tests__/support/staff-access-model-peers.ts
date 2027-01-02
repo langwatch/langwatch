@@ -120,6 +120,9 @@ const RUNS: EvaluatorModelUse[] = [
 ];
 
 const online = (evaluatorId: string, evaluatorLabel: string | null): MonitorModelRun => ({
+  monitorId: `monitor_${evaluatorId}`,
+  name: evaluatorId,
+  hasQuery: false,
   projectId: PROJECTS.acme,
   evaluatorId,
   evaluatorLabel,

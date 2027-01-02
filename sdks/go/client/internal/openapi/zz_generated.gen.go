@@ -18348,6 +18348,24 @@ func (e PostApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen) Valid()
 	}
 }
 
+// Defines values for PostApiEvaluators200JSONResponseBodyWarningsCode.
+const (
+	PostApiEvaluators200JSONResponseBodyWarningsCodeModelShutDown     PostApiEvaluators200JSONResponseBodyWarningsCode = "model_shut_down"
+	PostApiEvaluators200JSONResponseBodyWarningsCodeModelShuttingDown PostApiEvaluators200JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluators200JSONResponseBodyWarningsCode enum.
+func (e PostApiEvaluators200JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case PostApiEvaluators200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
+	case PostApiEvaluators200JSONResponseBodyWarningsCodeModelShuttingDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine.
 const (
 	GetApiEvaluatorsTemplates200JSONResponseBodyJudge0EngineLlmJudge GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine = "llm_judge"
@@ -18828,6 +18846,24 @@ const (
 func (e PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen) Valid() bool {
 	switch e {
 	case Fail:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiEvaluatorsById200JSONResponseBodyWarningsCode.
+const (
+	PutApiEvaluatorsById200JSONResponseBodyWarningsCodeModelShutDown     PutApiEvaluatorsById200JSONResponseBodyWarningsCode = "model_shut_down"
+	PutApiEvaluatorsById200JSONResponseBodyWarningsCodeModelShuttingDown PutApiEvaluatorsById200JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PutApiEvaluatorsById200JSONResponseBodyWarningsCode enum.
+func (e PutApiEvaluatorsById200JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case PutApiEvaluatorsById200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
+	case PutApiEvaluatorsById200JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
 		return false
@@ -29463,6 +29499,24 @@ func (e PostApiMonitors201JSONResponseBodyMatchPlan0Version) Valid() bool {
 	}
 }
 
+// Defines values for PostApiMonitors201JSONResponseBodyWarningsCode.
+const (
+	PostApiMonitors201JSONResponseBodyWarningsCodeModelShutDown     PostApiMonitors201JSONResponseBodyWarningsCode = "model_shut_down"
+	PostApiMonitors201JSONResponseBodyWarningsCodeModelShuttingDown PostApiMonitors201JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyWarningsCode enum.
+func (e PostApiMonitors201JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyWarningsCodeModelShutDown:
+		return true
+	case PostApiMonitors201JSONResponseBodyWarningsCodeModelShuttingDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiMonitorsDefaultsParamsLevel.
 const (
 	GetApiMonitorsDefaultsParamsLevelBatch        GetApiMonitorsDefaultsParamsLevel = "batch"
@@ -30438,6 +30492,24 @@ func (e GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric) Valid(
 	}
 }
 
+// Defines values for PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode.
+const (
+	PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCodeModelShutDown     PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode = "model_shut_down"
+	PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCodeModelShuttingDown PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode enum.
+func (e PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCodeModelShutDown:
+		return true
+	case PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCodeModelShuttingDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiMonitorsById200JSONResponseBodyExecutionMode.
 const (
 	GetApiMonitorsById200JSONResponseBodyExecutionModeASGUARDRAIL GetApiMonitorsById200JSONResponseBodyExecutionMode = "AS_GUARDRAIL"
@@ -31059,6 +31131,24 @@ func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version) Valid() bool {
 	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VersionN1:
 		return true
 	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VersionN2:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyWarningsCode.
+const (
+	PatchApiMonitorsById200JSONResponseBodyWarningsCodeModelShutDown     PatchApiMonitorsById200JSONResponseBodyWarningsCode = "model_shut_down"
+	PatchApiMonitorsById200JSONResponseBodyWarningsCodeModelShuttingDown PatchApiMonitorsById200JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyWarningsCode enum.
+func (e PatchApiMonitorsById200JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
 		return false
@@ -35565,6 +35655,24 @@ func (e PostApiPrompts200JSONResponseBodyScope) Valid() bool {
 	}
 }
 
+// Defines values for PostApiPrompts200JSONResponseBodyWarningsCode.
+const (
+	PostApiPrompts200JSONResponseBodyWarningsCodeModelShutDown     PostApiPrompts200JSONResponseBodyWarningsCode = "model_shut_down"
+	PostApiPrompts200JSONResponseBodyWarningsCodeModelShuttingDown PostApiPrompts200JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PostApiPrompts200JSONResponseBodyWarningsCode enum.
+func (e PostApiPrompts200JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case PostApiPrompts200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
+	case PostApiPrompts200JSONResponseBodyWarningsCodeModelShuttingDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiPromptsById200JSONResponseBodyDemonstrationsInlineColumnTypesType.
 const (
 	GetApiPromptsById200JSONResponseBodyDemonstrationsInlineColumnTypesTypeAnnotations  GetApiPromptsById200JSONResponseBodyDemonstrationsInlineColumnTypesType = "annotations"
@@ -36183,6 +36291,24 @@ func (e PutApiPromptsById200JSONResponseBodyScope) Valid() bool {
 	case PutApiPromptsById200JSONResponseBodyScopeORGANIZATION:
 		return true
 	case PutApiPromptsById200JSONResponseBodyScopePROJECT:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiPromptsById200JSONResponseBodyWarningsCode.
+const (
+	PutApiPromptsById200JSONResponseBodyWarningsCodeModelShutDown     PutApiPromptsById200JSONResponseBodyWarningsCode = "model_shut_down"
+	PutApiPromptsById200JSONResponseBodyWarningsCodeModelShuttingDown PutApiPromptsById200JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PutApiPromptsById200JSONResponseBodyWarningsCode enum.
+func (e PutApiPromptsById200JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case PutApiPromptsById200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
+	case PutApiPromptsById200JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
 		return false
@@ -36918,6 +37044,24 @@ func (e PostApiPromptsByIdSync200JSONResponseBodyPromptScope) Valid() bool {
 	case PostApiPromptsByIdSync200JSONResponseBodyPromptScopeORGANIZATION:
 		return true
 	case PostApiPromptsByIdSync200JSONResponseBodyPromptScopePROJECT:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiPromptsByIdSync200JSONResponseBodyWarningsCode.
+const (
+	PostApiPromptsByIdSync200JSONResponseBodyWarningsCodeModelShutDown     PostApiPromptsByIdSync200JSONResponseBodyWarningsCode = "model_shut_down"
+	PostApiPromptsByIdSync200JSONResponseBodyWarningsCodeModelShuttingDown PostApiPromptsByIdSync200JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PostApiPromptsByIdSync200JSONResponseBodyWarningsCode enum.
+func (e PostApiPromptsByIdSync200JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case PostApiPromptsByIdSync200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
+	case PostApiPromptsByIdSync200JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
 		return false
@@ -42759,6 +42903,24 @@ func (e PostApiScenarios201JSONResponseBodyParametersType) Valid() bool {
 	}
 }
 
+// Defines values for PostApiScenarios201JSONResponseBodyWarningsCode.
+const (
+	PostApiScenarios201JSONResponseBodyWarningsCodeModelShutDown     PostApiScenarios201JSONResponseBodyWarningsCode = "model_shut_down"
+	PostApiScenarios201JSONResponseBodyWarningsCodeModelShuttingDown PostApiScenarios201JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PostApiScenarios201JSONResponseBodyWarningsCode enum.
+func (e PostApiScenarios201JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case PostApiScenarios201JSONResponseBodyWarningsCodeModelShutDown:
+		return true
+	case PostApiScenarios201JSONResponseBodyWarningsCodeModelShuttingDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiScenariosById200JSONResponseBodyParametersType.
 const (
 	GetApiScenariosById200JSONResponseBodyParametersTypeBoolean GetApiScenariosById200JSONResponseBodyParametersType = "boolean"
@@ -42822,6 +42984,24 @@ func (e PatchApiScenariosById200JSONResponseBodyParametersType) Valid() bool {
 	}
 }
 
+// Defines values for PatchApiScenariosById200JSONResponseBodyWarningsCode.
+const (
+	PatchApiScenariosById200JSONResponseBodyWarningsCodeModelShutDown     PatchApiScenariosById200JSONResponseBodyWarningsCode = "model_shut_down"
+	PatchApiScenariosById200JSONResponseBodyWarningsCodeModelShuttingDown PatchApiScenariosById200JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiScenariosById200JSONResponseBodyWarningsCode enum.
+func (e PatchApiScenariosById200JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case PatchApiScenariosById200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
+	case PatchApiScenariosById200JSONResponseBodyWarningsCodeModelShuttingDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PutApiScenariosByIdJSONBodyParametersType.
 const (
 	PutApiScenariosByIdJSONBodyParametersTypeBoolean PutApiScenariosByIdJSONBodyParametersType = "boolean"
@@ -42858,6 +43038,24 @@ func (e PutApiScenariosById200JSONResponseBodyParametersType) Valid() bool {
 	case PutApiScenariosById200JSONResponseBodyParametersTypeNumber:
 		return true
 	case PutApiScenariosById200JSONResponseBodyParametersTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PutApiScenariosById200JSONResponseBodyWarningsCode.
+const (
+	ModelShutDown     PutApiScenariosById200JSONResponseBodyWarningsCode = "model_shut_down"
+	ModelShuttingDown PutApiScenariosById200JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PutApiScenariosById200JSONResponseBodyWarningsCode enum.
+func (e PutApiScenariosById200JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case ModelShutDown:
+		return true
+	case ModelShuttingDown:
 		return true
 	default:
 		return false
@@ -63071,6 +63269,9 @@ type PostApiEvaluators200JSONResponseBody_Version struct {
 	union json.RawMessage
 }
 
+// PostApiEvaluators200JSONResponseBodyWarningsCode defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBodyWarningsCode string
+
 // GetApiEvaluatorsTemplates200JSONResponseBodyJudge0 defines parameters for GetApiEvaluatorsTemplates.
 type GetApiEvaluatorsTemplates200JSONResponseBodyJudge0 struct {
 	Categories *[]struct {
@@ -63570,6 +63771,9 @@ type PutApiEvaluatorsById200JSONResponseBodyVersion0 = int
 type PutApiEvaluatorsById200JSONResponseBody_Version struct {
 	union json.RawMessage
 }
+
+// PutApiEvaluatorsById200JSONResponseBodyWarningsCode defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBodyWarningsCode string
 
 // PostApiEventsTrackJSONBody defines parameters for PostApiEventsTrack.
 type PostApiEventsTrackJSONBody struct {
@@ -67291,6 +67495,9 @@ type PostApiMonitors201JSONResponseBody_Query struct {
 	union json.RawMessage
 }
 
+// PostApiMonitors201JSONResponseBodyWarningsCode defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyWarningsCode string
+
 // GetApiMonitorsDefaultsParams defines parameters for GetApiMonitorsDefaults.
 type GetApiMonitorsDefaultsParams struct {
 	// Level trace, conversation (or thread, its older name), or batch.
@@ -67775,6 +67982,9 @@ type PostApiMonitorsTemplatesApplyJSONBody struct {
 	} `json:"templates"`
 }
 
+// PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode defines parameters for PostApiMonitorsTemplatesApply.
+type PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode string
+
 // GetApiMonitorsById200JSONResponseBodyExecutionMode defines parameters for GetApiMonitorsById.
 type GetApiMonitorsById200JSONResponseBodyExecutionMode string
 
@@ -68024,6 +68234,9 @@ type PatchApiMonitorsById200JSONResponseBodyQuery0 = string
 type PatchApiMonitorsById200JSONResponseBody_Query struct {
 	union json.RawMessage
 }
+
+// PatchApiMonitorsById200JSONResponseBodyWarningsCode defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyWarningsCode string
 
 // PostApiMonitorsByIdToggleJSONBody defines parameters for PostApiMonitorsByIdToggle.
 type PostApiMonitorsByIdToggleJSONBody struct {
@@ -69162,6 +69375,9 @@ type PostApiPrompts200JSONResponseBodyResponseFormatType string
 // PostApiPrompts200JSONResponseBodyScope defines parameters for PostApiPrompts.
 type PostApiPrompts200JSONResponseBodyScope string
 
+// PostApiPrompts200JSONResponseBodyWarningsCode defines parameters for PostApiPrompts.
+type PostApiPrompts200JSONResponseBodyWarningsCode string
+
 // PostApiPromptsTagsJSONBody defines parameters for PostApiPromptsTags.
 type PostApiPromptsTagsJSONBody struct {
 	Name string `json:"name"`
@@ -69286,6 +69502,9 @@ type PutApiPromptsById200JSONResponseBodyResponseFormatType string
 
 // PutApiPromptsById200JSONResponseBodyScope defines parameters for PutApiPromptsById.
 type PutApiPromptsById200JSONResponseBodyScope string
+
+// PutApiPromptsById200JSONResponseBodyWarningsCode defines parameters for PutApiPromptsById.
+type PutApiPromptsById200JSONResponseBodyWarningsCode string
 
 // PostApiPromptsByIdSyncJSONBody defines parameters for PostApiPromptsByIdSync.
 type PostApiPromptsByIdSyncJSONBody struct {
@@ -69445,6 +69664,9 @@ type PostApiPromptsByIdSync200JSONResponseBodyPromptResponseFormatType string
 
 // PostApiPromptsByIdSync200JSONResponseBodyPromptScope defines parameters for PostApiPromptsByIdSync.
 type PostApiPromptsByIdSync200JSONResponseBodyPromptScope string
+
+// PostApiPromptsByIdSync200JSONResponseBodyWarningsCode defines parameters for PostApiPromptsByIdSync.
+type PostApiPromptsByIdSync200JSONResponseBodyWarningsCode string
 
 // PutApiPromptsByIdTagsByTagJSONBody defines parameters for PutApiPromptsByIdTagsByTag.
 type PutApiPromptsByIdTagsByTagJSONBody struct {
@@ -71766,6 +71988,9 @@ type PostApiScenarios201JSONResponseBody_TraceWaitTimeoutMs struct {
 	union json.RawMessage
 }
 
+// PostApiScenarios201JSONResponseBodyWarningsCode defines parameters for PostApiScenarios.
+type PostApiScenarios201JSONResponseBodyWarningsCode string
+
 // GetApiScenariosById200JSONResponseBodyFields0 defines parameters for GetApiScenariosById.
 type GetApiScenariosById200JSONResponseBodyFields0 = string
 
@@ -72104,6 +72329,9 @@ type PatchApiScenariosById200JSONResponseBody_TraceWaitTimeoutMs struct {
 	union json.RawMessage
 }
 
+// PatchApiScenariosById200JSONResponseBodyWarningsCode defines parameters for PatchApiScenariosById.
+type PatchApiScenariosById200JSONResponseBodyWarningsCode string
+
 // PutApiScenariosByIdJSONBody defines parameters for PutApiScenariosById.
 type PutApiScenariosByIdJSONBody struct {
 	Criteria *[]string `json:"criteria,omitempty"`
@@ -72348,6 +72576,9 @@ type PutApiScenariosById200JSONResponseBodyTraceWaitTimeoutMs0 = int
 type PutApiScenariosById200JSONResponseBody_TraceWaitTimeoutMs struct {
 	union json.RawMessage
 }
+
+// PutApiScenariosById200JSONResponseBodyWarningsCode defines parameters for PutApiScenariosById.
+type PutApiScenariosById200JSONResponseBodyWarningsCode string
 
 // GetApiScenariosByIdVersionsParams defines parameters for GetApiScenariosByIdVersions.
 type GetApiScenariosByIdVersionsParams struct {
@@ -208932,10 +209163,28 @@ type PostApiEvaluatorsResponse struct {
 		UpdatedBy *PostApiEvaluators200JSONResponseBody_UpdatedBy `json:"updatedBy"`
 
 		// Version The version this response shows: the latest, unless a label or a version was asked for.
-		Version      *PostApiEvaluators200JSONResponseBody_Version `json:"version"`
-		WorkflowIcon *string                                       `json:"workflowIcon,omitempty"`
-		WorkflowId   *string                                       `json:"workflowId"`
-		WorkflowName *string                                       `json:"workflowName,omitempty"`
+		Version *PostApiEvaluators200JSONResponseBody_Version `json:"version"`
+
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
+			Code    PostApiEvaluators200JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                           `json:"message"`
+			Model   string                                           `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
+		WorkflowIcon *string `json:"workflowIcon,omitempty"`
+		WorkflowId   *string `json:"workflowId"`
+		WorkflowName *string `json:"workflowName,omitempty"`
+	}
+	JSON422 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
 	}
 }
 
@@ -209398,16 +209647,34 @@ type PutApiEvaluatorsByIdResponse struct {
 		UpdatedBy *PutApiEvaluatorsById200JSONResponseBody_UpdatedBy `json:"updatedBy"`
 
 		// Version The version this response shows: the latest, unless a label or a version was asked for.
-		Version      *PutApiEvaluatorsById200JSONResponseBody_Version `json:"version"`
-		WorkflowIcon *string                                          `json:"workflowIcon,omitempty"`
-		WorkflowId   *string                                          `json:"workflowId"`
-		WorkflowName *string                                          `json:"workflowName,omitempty"`
+		Version *PutApiEvaluatorsById200JSONResponseBody_Version `json:"version"`
+
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
+			Code    PutApiEvaluatorsById200JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                              `json:"message"`
+			Model   string                                              `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
+		WorkflowIcon *string `json:"workflowIcon,omitempty"`
+		WorkflowId   *string `json:"workflowId"`
+		WorkflowName *string `json:"workflowName,omitempty"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
 		Message *string `json:"message,omitempty"`
 	}
 	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON422 *struct {
 		Error   string  `json:"error"`
 		Message *string `json:"message,omitempty"`
 	}
@@ -218468,6 +218735,24 @@ type PostApiMonitorsResponse struct {
 
 		// UpdatedById The user who changed the monitor last.
 		UpdatedById *string `json:"updatedById"`
+
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
+			Code    PostApiMonitors201JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                         `json:"message"`
+			Model   string                                         `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
+	}
+	JSON422 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
 	}
 }
 
@@ -218737,6 +219022,24 @@ type PostApiMonitorsTemplatesApplyResponse struct {
 			Name        string `json:"name"`
 			TemplateId  string `json:"templateId"`
 		} `json:"created"`
+
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
+			Code    PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                                       `json:"message"`
+			Model   string                                                       `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
+	}
+	JSON422 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
 	}
 }
 
@@ -218946,8 +219249,26 @@ type PatchApiMonitorsByIdResponse struct {
 
 		// UpdatedById The user who changed the monitor last.
 		UpdatedById *string `json:"updatedById"`
+
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
+			Code    PatchApiMonitorsById200JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                              `json:"message"`
+			Model   string                                              `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
 	}
 	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON422 *struct {
 		Error   string  `json:"error"`
 		Message *string `json:"message,omitempty"`
 	}
@@ -222781,6 +223102,20 @@ type PostApiPromptsResponse struct {
 		UpdatedAt   time.Time `json:"updatedAt"`
 		Version     float32   `json:"version"`
 		VersionId   string    `json:"versionId"`
+
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
+			Code    PostApiPrompts200JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                        `json:"message"`
+			Model   string                                        `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -223269,6 +223604,20 @@ type PutApiPromptsByIdResponse struct {
 		UpdatedAt   time.Time `json:"updatedAt"`
 		Version     float32   `json:"version"`
 		VersionId   string    `json:"versionId"`
+
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
+			Code    PutApiPromptsById200JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                           `json:"message"`
+			Model   string                                           `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -223466,6 +223815,20 @@ type PostApiPromptsByIdSyncResponse struct {
 			Version     float32   `json:"version"`
 			VersionId   string    `json:"versionId"`
 		} `json:"prompt,omitempty"`
+
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
+			Code    PostApiPromptsByIdSync200JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                                `json:"message"`
+			Model   string                                                `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -225426,6 +225789,23 @@ type PostApiScenariosResponse struct {
 
 		// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 		TraceWaitTimeoutMs *PostApiScenarios201JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
+
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
+			Code    PostApiScenarios201JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                          `json:"message"`
+			Model   string                                          `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
+	}
+	JSON422 *struct {
+		Error string `json:"error"`
 	}
 }
 
@@ -225605,8 +225985,25 @@ type PatchApiScenariosByIdResponse struct {
 
 		// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 		TraceWaitTimeoutMs *PatchApiScenariosById200JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
+
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
+			Code    PatchApiScenariosById200JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                               `json:"message"`
+			Model   string                                               `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
 	}
 	JSON404 *struct {
+		Error string `json:"error"`
+	}
+	JSON422 *struct {
 		Error string `json:"error"`
 	}
 }
@@ -225678,8 +226075,25 @@ type PutApiScenariosByIdResponse struct {
 
 		// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 		TraceWaitTimeoutMs *PutApiScenariosById200JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
+
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
+			Code    PutApiScenariosById200JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                             `json:"message"`
+			Model   string                                             `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
 	}
 	JSON404 *struct {
+		Error string `json:"error"`
+	}
+	JSON422 *struct {
 		Error string `json:"error"`
 	}
 }
@@ -250708,15 +251122,39 @@ func ParsePostApiEvaluatorsResponse(rsp *http.Response) (*PostApiEvaluatorsRespo
 			UpdatedBy *PostApiEvaluators200JSONResponseBody_UpdatedBy `json:"updatedBy"`
 
 			// Version The version this response shows: the latest, unless a label or a version was asked for.
-			Version      *PostApiEvaluators200JSONResponseBody_Version `json:"version"`
-			WorkflowIcon *string                                       `json:"workflowIcon,omitempty"`
-			WorkflowId   *string                                       `json:"workflowId"`
-			WorkflowName *string                                       `json:"workflowName,omitempty"`
+			Version *PostApiEvaluators200JSONResponseBody_Version `json:"version"`
+
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
+				Code    PostApiEvaluators200JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                           `json:"message"`
+				Model   string                                           `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
+			WorkflowIcon *string `json:"workflowIcon,omitempty"`
+			WorkflowId   *string `json:"workflowId"`
+			WorkflowName *string `json:"workflowName,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
@@ -251190,10 +251628,24 @@ func ParsePutApiEvaluatorsByIdResponse(rsp *http.Response) (*PutApiEvaluatorsByI
 			UpdatedBy *PutApiEvaluatorsById200JSONResponseBody_UpdatedBy `json:"updatedBy"`
 
 			// Version The version this response shows: the latest, unless a label or a version was asked for.
-			Version      *PutApiEvaluatorsById200JSONResponseBody_Version `json:"version"`
-			WorkflowIcon *string                                          `json:"workflowIcon,omitempty"`
-			WorkflowId   *string                                          `json:"workflowId"`
-			WorkflowName *string                                          `json:"workflowName,omitempty"`
+			Version *PutApiEvaluatorsById200JSONResponseBody_Version `json:"version"`
+
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
+				Code    PutApiEvaluatorsById200JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                              `json:"message"`
+				Model   string                                              `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
+			WorkflowIcon *string `json:"workflowIcon,omitempty"`
+			WorkflowId   *string `json:"workflowId"`
+			WorkflowName *string `json:"workflowName,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -251219,6 +251671,16 @@ func ParsePutApiEvaluatorsByIdResponse(rsp *http.Response) (*PutApiEvaluatorsByI
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
@@ -261184,11 +261646,35 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 
 			// UpdatedById The user who changed the monitor last.
 			UpdatedById *string `json:"updatedById"`
+
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
+				Code    PostApiMonitors201JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                         `json:"message"`
+				Model   string                                         `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
@@ -261435,11 +261921,35 @@ func ParsePostApiMonitorsTemplatesApplyResponse(rsp *http.Response) (*PostApiMon
 				Name        string `json:"name"`
 				TemplateId  string `json:"templateId"`
 			} `json:"created"`
+
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
+				Code    PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                                       `json:"message"`
+				Model   string                                                       `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
@@ -261644,6 +262154,20 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 
 			// UpdatedById The user who changed the monitor last.
 			UpdatedById *string `json:"updatedById"`
+
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
+				Code    PatchApiMonitorsById200JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                              `json:"message"`
+				Model   string                                              `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -261659,6 +262183,16 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
@@ -265824,6 +266358,20 @@ func ParsePostApiPromptsResponse(rsp *http.Response) (*PostApiPromptsResponse, e
 			UpdatedAt   time.Time `json:"updatedAt"`
 			Version     float32   `json:"version"`
 			VersionId   string    `json:"versionId"`
+
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
+				Code    PostApiPrompts200JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                        `json:"message"`
+				Model   string                                        `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -266470,6 +267018,20 @@ func ParsePutApiPromptsByIdResponse(rsp *http.Response) (*PutApiPromptsByIdRespo
 			UpdatedAt   time.Time `json:"updatedAt"`
 			Version     float32   `json:"version"`
 			VersionId   string    `json:"versionId"`
+
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
+				Code    PutApiPromptsById200JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                           `json:"message"`
+				Model   string                                           `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -266699,6 +267261,20 @@ func ParsePostApiPromptsByIdSyncResponse(rsp *http.Response) (*PostApiPromptsByI
 				Version     float32   `json:"version"`
 				VersionId   string    `json:"versionId"`
 			} `json:"prompt,omitempty"`
+
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
+				Code    PostApiPromptsByIdSync200JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                                `json:"message"`
+				Model   string                                                `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -268849,11 +269425,34 @@ func ParsePostApiScenariosResponse(rsp *http.Response) (*PostApiScenariosRespons
 
 			// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 			TraceWaitTimeoutMs *PostApiScenarios201JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
+
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
+				Code    PostApiScenarios201JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                          `json:"message"`
+				Model   string                                          `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
@@ -269028,6 +269627,20 @@ func ParsePatchApiScenariosByIdResponse(rsp *http.Response) (*PatchApiScenariosB
 
 			// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 			TraceWaitTimeoutMs *PatchApiScenariosById200JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
+
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
+				Code    PatchApiScenariosById200JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                               `json:"message"`
+				Model   string                                               `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -269042,6 +269655,15 @@ func ParsePatchApiScenariosByIdResponse(rsp *http.Response) (*PatchApiScenariosB
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
@@ -269103,6 +269725,20 @@ func ParsePutApiScenariosByIdResponse(rsp *http.Response) (*PutApiScenariosByIdR
 
 			// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 			TraceWaitTimeoutMs *PutApiScenariosById200JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
+
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
+			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
+				Code    PutApiScenariosById200JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                             `json:"message"`
+				Model   string                                             `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -269117,6 +269753,15 @@ func ParsePutApiScenariosByIdResponse(rsp *http.Response) (*PutApiScenariosByIdR
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 

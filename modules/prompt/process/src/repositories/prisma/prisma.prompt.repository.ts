@@ -2,11 +2,11 @@ import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import { uniqueConstraintTargets } from "@langwatch/prisma-client/errors";
-import type {
-  LlmPromptConfig,
-  LlmPromptConfigVersion,
+import {
+  type LlmPromptConfig,
+  type LlmPromptConfigVersion,
   Prisma,
-  PrismaClient,
+  type PrismaClient,
 } from "@langwatch/prisma-client/generated";
 import {
   SchemaVersion,
@@ -22,6 +22,7 @@ import {
   parseRuntimeParameters,
   sortKeysDeep,
   type PromptModelCount,
+  type PromptModelUse,
   type PromptUsageCount,
 } from "@langwatch/prompt-contract";
 import { nowInstant, toDate } from "@langwatch/time";
@@ -35,6 +36,14 @@ import {
 import { PrismaLlmConfigVersionsRepository } from "./prisma.prompt-version.repository.ts";
 
 const logger = createLogger("langwatch:prompt-config:prisma.prompt.repository");
+
+/** A version a prompt can still run: its latest one, or one with a tag. */
+const RUNNING_VERSION = Prisma.sql`(
+  v."version" = (
+    SELECT MAX(l."version") FROM "LlmPromptConfigVersion" l WHERE l."configId" = c."id"
+  )
+  OR EXISTS (SELECT 1 FROM "PromptTagAssignment" t WHERE t."versionId" = v."id")
+)`;
 
 /** Parses a stored version, tolerating (and logging) legacy prompting_technique values. */
 const parseLlmConfigVersion: typeof parseLlmConfigVersionStrict = (version) =>
@@ -109,15 +118,28 @@ export class PrismaLlmConfigRepository extends LlmConfigRepository {
       JOIN "LlmPromptConfigVersion" v ON v."configId" = c."id"
       WHERE c."deletedAt" IS NULL
         AND v."config"->>'model' = ANY(${[...models]})
-        AND (
-          v."version" = (
-            SELECT MAX(l."version") FROM "LlmPromptConfigVersion" l WHERE l."configId" = c."id"
-          )
-          OR EXISTS (SELECT 1 FROM "PromptTagAssignment" t WHERE t."versionId" = v."id")
-        )
+        AND ${RUNNING_VERSION}
       GROUP BY 1, 2
       ${skipTenantCheck({
         // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+  }
+
+  findOnModels({ models }: { models: readonly string[] }): Promise<PromptModelUse[]> {
+    return this.prisma.$queryRaw<PromptModelUse[]>`
+      SELECT DISTINCT v."config"->>'model' AS "model", c."projectId", c."id" AS "promptId",
+        COALESCE(REGEXP_REPLACE(NULLIF(c."handle", ''), '^[^/]*/', ''), c."name") AS "name",
+        c."scope" = 'ORGANIZATION' AS "isOrganizationWide"
+      FROM "LlmPromptConfig" c
+      JOIN "LlmPromptConfigVersion" v ON v."configId" = c."id"
+      WHERE c."deletedAt" IS NULL
+        AND v."config"->>'model' = ANY(${[...models]})
+        AND ${RUNNING_VERSION}
+      ORDER BY 4, 3
+      ${skipTenantCheck({
+        // The shutdown mail names what runs on a model, in every project (ops model-shutdown-mail)
         SKIP_TENANT_CHECK: true,
       })}
     `;

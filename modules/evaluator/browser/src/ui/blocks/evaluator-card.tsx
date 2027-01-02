@@ -1,9 +1,10 @@
 import type { WireOf } from "@langwatch/api/web";
 import { Badge, Box } from "@langwatch/design-system/primitives";
 import { ResourceTile } from "@langwatch/design-system/resource-tile";
-import type { Evaluator } from "@langwatch/evaluator-contract";
+import { type Evaluator, evaluatorModelsOf } from "@langwatch/evaluator-contract";
 import { CheckSquare, Workflow } from "lucide-react";
 
+import { SavedModelNotice } from "../../behavior/lent-model-provider.tsx";
 import { type EvaluatorCardActions, EvaluatorCardMenu } from "./evaluator-card-menu.tsx";
 
 const evaluatorTypeIcons = {
@@ -44,11 +45,14 @@ export function EvaluatorCard({
       }
       title={evaluator.name}
       badges={
-        evaluator.version ? (
-          <Badge size="xs" variant="subtle" data-testid={`evaluator-version-${evaluator.id}`}>
-            v{evaluator.version}
-          </Badge>
-        ) : undefined
+        <>
+          {evaluator.version && (
+            <Badge size="xs" variant="subtle" data-testid={`evaluator-version-${evaluator.id}`}>
+              v{evaluator.version}
+            </Badge>
+          )}
+          <SavedModelNotice models={evaluatorModelsOf(evaluator)} />
+        </>
       }
       meta={[
         typeLabel,

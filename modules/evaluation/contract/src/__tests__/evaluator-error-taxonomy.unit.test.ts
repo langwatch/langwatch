@@ -149,6 +149,18 @@ describe("evaluatorFailureOf", () => {
     expect(evaluatorErrorTextOf(stored)).toBe(stored);
   });
 
+  /** @scenario "A message stored in earlier words reads back as the same cause" */
+  it("files a refused model's earlier sentence as before, and shows today's", () => {
+    const earlier =
+      "The evaluator's model is retired or no longer exists at the provider. Pick a current model in the evaluator's settings.";
+    const today = evaluatorFailureHintOf("evaluator_model_retired");
+
+    expect(today).not.toBe(earlier);
+    expect(evaluatorFailureOf(earlier).cause).toBe("evaluator_model_retired");
+    expect(parseEvaluatorFailureHint(earlier)).toBe("evaluator_model_retired");
+    expect(evaluatorErrorTextOf(`OpenAI: ${earlier}`)).toBe(`OpenAI: ${today}`);
+  });
+
   /** @scenario "A bare not found asks for the provider's address and the model's name" */
   it.each(["Not Found", "provider error: Not Found", "404 page not found"])(
     "names no Azure setting for %j",

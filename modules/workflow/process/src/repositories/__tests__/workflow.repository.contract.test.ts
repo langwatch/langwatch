@@ -169,6 +169,7 @@ describe.each(backends)("given the $name workflow backend", (backend) => {
   });
 
   describe("when staff count the workflows saved on a model", () => {
+    /** @scenario "A workflow's models are read from the version that runs" */
     it("reads the model of an llm parameter in the latest version", async () => {
       const repositories = backend.create();
       await withWorkflow(repositories);
@@ -210,7 +211,8 @@ describe.each(backends)("given the $name workflow backend", (backend) => {
           publishedOnly: true,
         });
       await expect(published([])).resolves.toEqual([]);
-      await expect(published(["version_1"])).resolves.toHaveLength(1);
+      // A version an evaluator is pinned to does not run while the workflow is not published.
+      await expect(published(["version_1"])).resolves.toEqual([]);
 
       await repositories.workflows.createVersion({
         id: "version_2",
@@ -232,9 +234,40 @@ describe.each(backends)("given the $name workflow backend", (backend) => {
         repositories.workflowRows.countByModel({ models: ["openai/gpt-6-luna"], pinnedVersionIds });
 
       await expect(replacedOn([])).resolves.toEqual([]);
+      const running = () =>
+        repositories.workflowRows.findRunningModels({ projectId, models: ["openai/gpt-6-luna"] });
+      await expect(running()).resolves.toEqual([]);
+      await repositories.workflows.publish({
+        id: "workflow_1",
+        projectId,
+        versionId: "version_1",
+      });
+      await expect(running()).resolves.toEqual([
+        { workflowId: "workflow_1", models: ["openai/gpt-6-luna"] },
+      ]);
       await expect(replacedOn(["version_1"])).resolves.toEqual([
         { model: "openai/gpt-6-luna", projectId, workflows: 1 },
       ]);
+
+      const namedOnceLive = async (versionId: string) => {
+        await repositories.workflows.publish({ id: "workflow_1", projectId, versionId });
+        const [use] = await repositories.workflowRows.findOnModels({
+          models: ["openai/gpt-6-luna"],
+          pinnedVersionIds: ["version_1"],
+          publishedOnly: true,
+        });
+        return use;
+      };
+      const named = {
+        model: "openai/gpt-6-luna",
+        projectId,
+        workflowId: "workflow_1",
+        name: expect.any(String),
+        isPinned: true,
+      };
+      await expect(namedOnceLive("version_2")).resolves.toEqual(named);
+      await expect(namedOnceLive("version_1")).resolves.toEqual(named);
+      await expect(published([])).resolves.toHaveLength(1);
     });
   });
 });

@@ -304,6 +304,8 @@ export interface ApplyMonitorTemplatesBody {
 
 export interface AppliedMonitorTemplates {
   created: { templateId: string; monitorId: string; evaluatorId: string; name: string }[];
+  /** Present when a model the request names shuts down within 30 days. */
+  warnings?: { code: string; message: string }[];
 }
 
 export interface MonitorDeleteResponse {

@@ -11,7 +11,7 @@ Evaluators: their definitions, and executing them as code or native checks with 
 | Classification | core (`modules/catalogue.json`)                                                                                |
 | Subjects       | evaluator                                                                                                      |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)                    |
-| Api token      | `EvaluatorApi` = `moduleApi<EvaluatorApi>()("evaluator")`, `contract/src/evaluator.api.ts:430` (57 operations) |
+| Api token      | `EvaluatorApi` = `moduleApi<EvaluatorApi>()("evaluator")`, `contract/src/evaluator.api.ts:453` (59 operations) |
 | Other token    | `EvaluatorBrowserApi`, `process/src/transport/evaluator.trpc.ts:35`                                            |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                     |
 
@@ -23,7 +23,7 @@ Evaluators: their definitions, and executing them as code or native checks with 
 | Postgres table  | `EvaluatorVersion`                              | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
 | Postgres table  | `EvaluatorVersionLabel`                         | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
 | Stores required |                                                 | `process/src/channels/evaluator.channels.ts:21`                      |
-| Secrets         | `openAi` (OPENAI_API_KEY)                       | `process/src/app/evaluator.app.ts:210`                               |
+| Secrets         | `openAi` (OPENAI_API_KEY)                       | `process/src/app/evaluator.app.ts:219`                               |
 | Config          | `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/evaluator.config.ts:7`                                 |
 
 Anything else evaluator needs belongs to another module and is reached through its `*Api`.
@@ -44,6 +44,6 @@ Anything else evaluator needs belongs to another module and is reached through i
 
 ## Who depends on evaluator
 
-[automation](../automation/README.md), [evaluation](../evaluation/README.md), [experiment](../experiment/README.md), [gateway](../gateway/README.md), [langy](../langy/README.md), [monitor](../monitor/README.md), [scenario](../scenario/README.md), [staff-access](../staff-access/README.md), [suite](../suite/README.md), [topic](../topic/README.md), [trace](../trace/README.md) (as a peer).
+[automation](../automation/README.md), [evaluation](../evaluation/README.md), [experiment](../experiment/README.md), [gateway](../gateway/README.md), [langy](../langy/README.md), [monitor](../monitor/README.md), [ops](../ops/README.md), [scenario](../scenario/README.md), [staff-access](../staff-access/README.md), [suite](../suite/README.md), [topic](../topic/README.md), [trace](../trace/README.md) (as a peer).
 
 <!-- readme:generated:end -->

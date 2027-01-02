@@ -7,6 +7,7 @@ import {
   type MonitorSummary,
 } from "../langwatch-api-monitors.ts";
 import { LangWatchApiError } from "../langwatch-api.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 import {
   isConversationLevel,
   monitorToolError,
@@ -125,6 +126,7 @@ export async function handleUpdateMonitor(params: UpdateMonitorParams): Promise<
       ...(monitor.level ? [`- Level: ${monitorLevelLabel(monitor.level)}`] : []),
       ...monitorRunLines(monitor),
       ...monitorQueryLines(monitor),
+      ...modelWarningLines(monitor),
     ].join("\n"),
   );
 }

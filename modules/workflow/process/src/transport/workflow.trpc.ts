@@ -80,6 +80,12 @@ export const workflowTrpcTransport: TrpcRouterDeclaration<WorkflowBrowserApi, ty
       app.workflows().listWithCopyLineage({ projectId: input.projectId, viewerUserId: actor.id }),
     )
 
+    .procedure("getShuttingDownModels")
+    .withPermission("workflows:view")
+    .handle(({ app, input }) =>
+      app.workflows().findShuttingDownModels({ projectId: input.projectId }),
+    )
+
     .procedure("hasStandalone")
     .withPermission("workflows:view")
     .handle(({ app, input }) =>

@@ -26,6 +26,7 @@ vi.mock("../../utils/fileManager", () => ({
 }));
 
 import * as fs from "fs";
+import { readFile } from "node:fs/promises";
 
 import { createCommand } from "../create";
 
@@ -50,5 +51,21 @@ describe("prompt sync fidelity — langwatch prompt create", () => {
     const model = modelLine![1]!;
     // Not a legacy gpt-4 / gpt-3.x generation
     expect(model).not.toMatch(/^openai\/gpt-[0-4]([.-]|$)/);
+  });
+
+  /** @scenario The model a new prompt file of the CLI starts with has no shutdown date */
+  it("writes a model its provider has announced no shutdown for", async () => {
+    const shutdowns = await readFile(
+      "../../modules/model-provider/contract/src/catalog/model-shutdowns.ts",
+      "utf8",
+    );
+
+    await createCommand("my-prompt");
+    const written = vi.mocked(fs.writeFileSync).mock.calls[0]![1] as string;
+    const model = /^model:\s*(\S+)/m.exec(written)?.[1];
+
+    expect(shutdowns).toContain('"openai/gpt-5": "2026-12-11"');
+    expect(model).toMatch(/^openai\//);
+    expect(shutdowns).not.toContain(`"${model}"`);
   });
 });

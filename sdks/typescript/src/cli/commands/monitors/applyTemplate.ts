@@ -40,7 +40,8 @@ export const applyMonitorTemplateCommand = async (
   await resolveCredentials();
   const spinner = createSpinner(`Turning on "${templateId}"...`).start();
 
-  let created: AppliedMonitorTemplates["created"][number];
+  let created: AppliedMonitorTemplates["created"][number] &
+    Pick<AppliedMonitorTemplates, "warnings">;
   try {
     const service = new MonitorsApiService({ endpoint: resolveControlPlaneUrl() });
     const models = {
@@ -53,7 +54,7 @@ export const applyMonitorTemplateCommand = async (
     });
     const [first] = answer.created;
     if (!first) throw refusal(`"${templateId}" created nothing`, ["templateId"]);
-    created = first;
+    created = { ...first, ...(answer.warnings ? { warnings: answer.warnings } : {}) };
     spinner.succeed(`"${created.name}" is on (${created.monitorId})`);
   } catch (error) {
     failSpinner({ spinner, error: withHint(error), action: "turn the template on" });

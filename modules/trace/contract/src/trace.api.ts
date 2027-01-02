@@ -621,6 +621,8 @@ export interface TraceApi
   findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
   /** The traces whose latest vote in the range is a thumbs down, the latest vote first. */
   findThumbsDownTraceIds(input: ThumbsDownTracesInput): Promise<string[]>;
+  /** The prompts the range's traces ran, as they named them: a handle or an id, or `handle:3`. */
+  findUsedPromptIds(input: TraceCandidateRange): Promise<string[]>;
   /**
    * Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after
    * they started, counted from each moment of `since` (epoch ms), in the order asked.

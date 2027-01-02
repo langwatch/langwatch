@@ -8,6 +8,7 @@ import type {
   StoredErrorLeftoversPage,
   StoredErrorLeftoversQuery,
 } from "@langwatch/evaluation-contract/stored-error-leftovers";
+import type { ModelSaveWarning } from "@langwatch/model-provider-contract";
 import { moduleApi } from "@langwatch/module";
 import type { UserFullProfile, UserProfilesInput } from "@langwatch/user-contract";
 import type { z } from "zod";
@@ -275,6 +276,15 @@ export type ScenarioLaunchModels = Readonly<ResolvedRunModels>;
 export type ScenarioLaunchRunInput = z.infer<typeof scenarioTrpcRunSchema> &
   Readonly<{ actor: RunActor | undefined; models?: ScenarioLaunchModels | undefined }>;
 
+/** The models a save names, against the ones the scenario has. */
+export type ScenarioModelCheck = Readonly<{
+  projectId: string;
+  simulatorModel?: string | null;
+  judgeModel?: string | null;
+  /** The scenario an update changes; absent on a create. */
+  saved?: Pick<Scenario, "simulatorModel" | "judgeModel">;
+}>;
+
 /** The scenario application: what every scenario door calls, and what peer
  * features such as Suite reach it by. */
 export interface ScenarioApi {
@@ -346,6 +356,11 @@ export interface ScenarioApi {
   getById(input: ScenarioIdInput): Promise<Scenario>;
   /** The same read, archived rows included; a miss is `found: false`, not a refusal. */
   readByIdIncludingArchived(input: ScenarioIdInput): Promise<ScenarioLookup>;
+  /**
+   * Checks the models a save through a public door names for the first time.
+   * @throws ModelShutDownError when a model's provider already shut it down.
+   */
+  checkModelsForSave(input: ScenarioModelCheck): Promise<ModelSaveWarning[]>;
   /**
    * `sourceTemplateId` marks a scenario a suite template apply creates: the Free scenario cap
    * skips the check and never counts it. Every other create, a copy included, counts.

@@ -9,6 +9,7 @@ import type {
   SchemaVersion,
   VersionedPrompt,
   PromptModelCount,
+  PromptModelUse,
   PromptUsageCount,
 } from "@langwatch/prompt-contract";
 import type { TimeInput } from "@langwatch/time";
@@ -78,6 +79,9 @@ export abstract class LlmConfigRepository {
 
   /** Prompts not deleted whose latest or a tagged version names one of the models. */
   abstract countByModel(input: { models: readonly string[] }): Promise<PromptModelCount[]>;
+
+  /** The same prompts, each with its name. */
+  abstract findOnModels(input: { models: readonly string[] }): Promise<PromptModelUse[]>;
 
   /** The project's own prompts, not deleted, holding at least one version. */
   abstract countVersioned(input: { projectId: string }): Promise<number>;

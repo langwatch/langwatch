@@ -8,6 +8,7 @@ import {
   TRACE_MAPPINGS,
   type MappingState,
 } from "@langwatch/dataset-contract";
+import { modelSaveWarningsField } from "@langwatch/model-provider-contract";
 import type { Named } from "@langwatch/module";
 /** Wire shapes for `/api/monitors`, distinct from domain schemas. */
 import { z } from "zod";
@@ -197,6 +198,17 @@ export interface MonitorRestResponseSchema extends Named<
 export const monitorRestResponseSchema: MonitorRestResponseSchema =
   monitorRestResponseSchemaDefinition;
 export type MonitorRestResponse = z.infer<typeof monitorRestResponseSchema>;
+
+const savedMonitorRestResponseSchemaDefinition = z.object({
+  ...monitorRestResponseSchema.shape,
+  warnings: modelSaveWarningsField,
+});
+export interface SavedMonitorRestResponseSchema extends Named<
+  typeof savedMonitorRestResponseSchemaDefinition
+> {}
+/** What a create or an update answers: the saved item, and what to know of its model. */
+export const savedMonitorRestResponseSchema: SavedMonitorRestResponseSchema =
+  savedMonitorRestResponseSchemaDefinition;
 
 const monitorRestCreateInputSchemaDefinition = z.object({
   name: z.string().min(1, "name is required"),

@@ -1,4 +1,5 @@
 import type { EvaluatorPromptTagCounts } from "@langwatch/evaluator-contract";
+import type { ModelSaveWarning } from "@langwatch/model-provider-contract";
 import { moduleApi } from "@langwatch/module";
 
 import type { MonitorQueryDefaults } from "./monitor-default-query.ts";
@@ -69,6 +70,10 @@ export type MonitorPromptConditions = Readonly<{
 
 /** An enabled monitor that runs one of the asked models, or one of the asked evaluators. */
 export type MonitorModelRun = Readonly<{
+  monitorId: string;
+  name: string;
+  /** Whether it judges the rows of a query, which gives it a page of its own. */
+  hasQuery: boolean;
   projectId: string;
   evaluatorId: string | null;
   /** The deploy label it runs its evaluator at; null runs the latest. */
@@ -97,6 +102,14 @@ export interface MonitorDependent {
   /** 1 runs after nothing; null when the evaluations it runs after loop (ADR-254). */
   readonly chainPlace: number | null;
 }
+
+/** The parameters a save writes, and the monitor they go to. */
+export type MonitorModelCheck = Readonly<{
+  projectId: string;
+  /** The monitor an update changes; absent on a create. */
+  id?: string;
+  parameters: unknown;
+}>;
 
 export interface MonitorApi {
   /** Every monitor configured on the project, with its evaluator. */
@@ -155,6 +168,11 @@ export interface MonitorApi {
   /** The guardrails that run one evaluator, on or off, each with the version it runs. */
   findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]>;
   isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }>;
+  /**
+   * Checks the models a save through a public door names for the first time.
+   * @throws ModelShutDownError when a model's provider already shut it down.
+   */
+  checkModelsForSave(input: MonitorModelCheck): Promise<ModelSaveWarning[]>;
   /** Refuses, before anything is written, a check type or settings no run can use. */
   create(input: MonitorCreateInput): Promise<Monitor>;
   /** What {@link create} would switch on, after the same checks and the same refusals. */

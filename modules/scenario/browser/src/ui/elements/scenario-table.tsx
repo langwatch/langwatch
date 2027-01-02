@@ -30,6 +30,8 @@ export type ScenarioTableProps = {
   onArchive: (scenario: ScenarioListItem) => void;
   formatUpdatedAt: (updatedAt: Instant) => string;
   renderLabels: (labels: string[]) => ReactNode;
+  /** What the row says under the name about the models it is saved on. */
+  renderModelNotice?: (models: string[]) => ReactNode;
   /**
    * Wraps one rendered row. `row` is the single `<Table.Row>` element: the app's
    * wrapper `cloneElement`s it to add `className` and `style`, so the element
@@ -67,6 +69,7 @@ export function ScenarioTable({
   onArchive,
   formatUpdatedAt,
   renderLabels,
+  renderModelNotice,
   renderRow,
 }: ScenarioTableProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -95,7 +98,12 @@ export function ScenarioTable({
       }),
       columnHelper.accessor("name", {
         header: "Name",
-        cell: (info) => <Text fontWeight="medium">{info.getValue()}</Text>,
+        cell: (info) => (
+          <>
+            <Text fontWeight="medium">{info.getValue()}</Text>
+            {renderModelNotice?.(info.row.original.models ?? [])}
+          </>
+        ),
       }),
       columnHelper.accessor("labels", {
         header: "Labels",
@@ -140,7 +148,7 @@ export function ScenarioTable({
         enableSorting: false,
       }),
     ],
-    [formatUpdatedAt, onArchive, renderLabels],
+    [formatUpdatedAt, onArchive, renderLabels, renderModelNotice],
   );
 
   const table = useReactTable({

@@ -19,6 +19,9 @@ export const CLUSTERING_ERROR_CODES = {
   /** The instance's outbound policy refused the model endpoint, so no call was
    *  sent: langevals' `model_provider_endpoint_refused` failure code. */
   MODEL_PROVIDER_ENDPOINT_REFUSED: "model_provider_endpoint_refused",
+  /** The model provider shut the model down, or the key has no access to it: langevals'
+   *  `model_provider_model_unavailable` failure code. */
+  MODEL_UNAVAILABLE: "model_unavailable",
   /** The model provider refused for rate or quota reasons, as named by
    *  langevals' `model_provider_rate_limited` failure code. */
   MODEL_PROVIDER_QUOTA: "model_provider_quota",
@@ -55,6 +58,7 @@ const USER_ACTIONABLE_CODES = new Set<ClusteringErrorCode>([
   CLUSTERING_ERROR_CODES.MODEL_PROVIDER_AUTH,
   CLUSTERING_ERROR_CODES.MODEL_PROVIDER_KEY_MISSING,
   CLUSTERING_ERROR_CODES.MODEL_PROVIDER_ENDPOINT_REFUSED,
+  CLUSTERING_ERROR_CODES.MODEL_UNAVAILABLE,
   CLUSTERING_ERROR_CODES.MODEL_PROVIDER_QUOTA,
   CLUSTERING_ERROR_CODES.MODEL_RESTRICTED,
 ]);

@@ -1,4 +1,5 @@
 import { createPrompt as apiCreatePrompt } from "../langwatch-api.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 
 const HANDLE_PATTERN = /^[a-z0-9_-]+(?:\/[a-z0-9_-]+)?$/;
 
@@ -44,6 +45,8 @@ export async function handleCreatePrompt(params: {
   lines.push(`**Model**: ${params.model}`);
   if (result.latestVersionNumber != null) lines.push(`**Version**: v${result.latestVersionNumber}`);
   if (params.tags && params.tags.length > 0) lines.push(`**Tags**: ${params.tags.join(", ")}`);
+
+  lines.push(...modelWarningLines(result));
 
   return lines.join("\n");
 }

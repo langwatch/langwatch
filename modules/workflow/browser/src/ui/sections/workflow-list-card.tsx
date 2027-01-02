@@ -3,11 +3,13 @@
  */
 
 import { formatTimeAgo } from "@langwatch/browser-host/format-time-ago";
+import { Box } from "@langwatch/design-system/primitives";
 import { type WorkflowCardBase, WorkflowCardDisplay } from "@langwatch/design-system/workflow-card";
 import { toEpochMs } from "@langwatch/time";
 import type { WorkflowCascadeArchive } from "@langwatch/workflow-contract";
 import { useCallback, useState, type ComponentProps, type ReactNode } from "react";
 
+import { SavedModelNotice } from "../../behavior/lent-model-provider.tsx";
 import { useWorkflowArchivePreview } from "../../behavior/use-workflow-archive-preview.ts";
 import { workflowApi, type WorkflowListRow } from "../../behavior/workflow-api.ts";
 import { useWorkflowHost } from "../../model/workflow-host.ts";
@@ -22,6 +24,7 @@ export function WorkflowListCard({
   name,
   icon,
   description,
+  shuttingDownModels = [],
   children,
   ...props
 }: {
@@ -31,6 +34,8 @@ export function WorkflowListCard({
   name: string;
   icon: ReactNode;
   description?: string;
+  /** The models it runs that shut down, or shut down within 30 days. */
+  shuttingDownModels?: readonly string[] | undefined;
   children?: ReactNode;
 } & ComponentProps<typeof WorkflowCardBase>) {
   const host = useWorkflowHost();
@@ -126,6 +131,7 @@ export function WorkflowListCard({
   return (
     <>
       <WorkflowCardDisplay
+        {...(shuttingDownModels.length > 0 ? { height: "auto", minHeight: "142px" } : {})}
         {...props}
         name={name}
         icon={icon}
@@ -146,6 +152,11 @@ export function WorkflowListCard({
         }
       >
         {children}
+        {shuttingDownModels.length > 0 && (
+          <Box paddingX={4}>
+            <SavedModelNotice models={shuttingDownModels} />
+          </Box>
+        )}
       </WorkflowCardDisplay>
 
       <WorkflowCascadeArchiveDialog

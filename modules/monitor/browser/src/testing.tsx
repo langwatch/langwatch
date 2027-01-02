@@ -11,6 +11,10 @@ import { uiDeclarations } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { type LangyAsk, LangyAskToken } from "@langwatch/langy-client";
+import {
+  type SavedModelNoticeProps,
+  SavedModelNoticeToken,
+} from "@langwatch/model-provider-client";
 import { type PromptTextareaProps, PromptTextareaToken } from "@langwatch/prompt-client";
 import { type TraceListRowProps, TraceListRowToken } from "@langwatch/trace-client";
 import { type CodeBlockEditorProps, CodeBlockEditorToken } from "@langwatch/workflow-client";
@@ -207,8 +211,22 @@ const LANGY_ASK_DOUBLE: LangyAsk = {
   onScreen: () => void 0,
 };
 
+/** Model-provider's shutdown notice as the models it was asked about. */
+function SavedModelNoticeDouble({ models }: SavedModelNoticeProps) {
+  return models.length > 0 ? <p>Notice for {models.join(", ")}</p> : null;
+}
+
 /** The editors, rows and Langy operations other modules lend the screens, as plain doubles. */
 export const MONITOR_TEST_LENDERS = [
+  {
+    name: "model-provider",
+    installation: {
+      capabilities: {},
+      lends: [
+        { token: SavedModelNoticeToken, load: async () => ({ default: SavedModelNoticeDouble }) },
+      ],
+    },
+  },
   {
     name: "trace",
     installation: {

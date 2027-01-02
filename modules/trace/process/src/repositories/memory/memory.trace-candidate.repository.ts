@@ -95,6 +95,20 @@ export class MemoryTraceCandidateRepository extends TraceCandidateRepository {
       .map(([traceId]) => traceId);
   }
 
+  async findPromptIds({ projectId, from, to }: TraceCandidateRange): Promise<string[]> {
+    const removed = this.removedIn(projectId);
+    const spans = this.deps.spans.findByTenants({ tenantIds: [projectId] });
+    const startedAt = new Map<string, number>();
+    for (const { traceId, startTimeUnixMs: at } of spans) {
+      startedAt.set(traceId, Math.min(startedAt.get(traceId) ?? Infinity, at));
+    }
+    const isInRange = (at = Infinity) => at >= from && at < to;
+    const ids = spans
+      .filter(({ traceId }) => !removed.has(traceId) && isInRange(startedAt.get(traceId)))
+      .flatMap((span) => textAttributesOf(span)["langwatch.prompt.id"] || []);
+    return [...new Set(ids)].toSorted();
+  }
+
   private inRange({ projectId, from, to }: TraceCandidateRange): TraceCandidate[] {
     const leftOut = this.removedIn(projectId);
     const traces = new Map<string, TraceCandidate>();

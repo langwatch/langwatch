@@ -24,6 +24,7 @@ import type {
   WorkflowCascadeArchive,
   WorkflowCopyRow,
   WorkflowListRow,
+  WorkflowShuttingDownModels,
   WorkflowProjectPath,
   WorkflowPushToCopies,
   WorkflowRelatedEntities,
@@ -195,6 +196,16 @@ export type WorkflowModelCount = Readonly<{
   model: string;
   projectId: string;
   workflows: number;
+}>;
+
+/** One workflow that runs the model. */
+export type WorkflowModelUse = Readonly<{
+  model: string;
+  projectId: string;
+  workflowId: string;
+  name: string;
+  /** Whether one of the asked `pinnedVersionIds` is among its versions on the model. */
+  isPinned: boolean;
 }>;
 
 /**
@@ -388,6 +399,8 @@ export interface WorkflowApi {
     projectId: string;
     viewerUserId: string;
   }): Promise<WorkflowListRow[]>;
+  /** Workflows whose published version, or latest when none is, runs a model that shuts down. */
+  findShuttingDownModels(input: { projectId: string }): Promise<WorkflowShuttingDownModels[]>;
   findWorkflowOwner(input: {
     workflowId: string;
     projectId: string;
@@ -473,13 +486,20 @@ export interface WorkflowApi {
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<WorkflowUsageCount>;
   /**
    * Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a
-   * node on one of the models. `publishedOnly` leaves out the latest and current versions.
+   * node on one of the models. `publishedOnly` leaves out the latest and current versions,
+   * and a workflow that is not published, as its pinned versions do not run either.
    */
   countByModel(input: {
     models: readonly string[];
     pinnedVersionIds: readonly string[];
     publishedOnly?: boolean;
   }): Promise<WorkflowModelCount[]>;
+  /** The workflows {@link countByModel} counts, each with its name. */
+  findOnModels(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+    publishedOnly?: boolean;
+  }): Promise<WorkflowModelUse[]>;
 
   // -- suspension (ADR-209) ---------------------------------------------------
 

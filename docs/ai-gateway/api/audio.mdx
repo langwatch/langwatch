@@ -23,8 +23,8 @@ curl https://gateway.langwatch.ai/v1/audio/speech \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openai/gpt-4o-mini-tts",
-    "voice": "nova",
+    "model": "elevenlabs/eleven_flash_v2_5",
+    "voice": "EXAVITQu4vr4xnSDxMaL",
     "input": "Hello from the gateway.",
     "response_format": "mp3"
   }' --output hello.mp3
@@ -43,7 +43,7 @@ The response body is the audio bytes, with no JSON envelope, sent as the provide
 
 For an ElevenLabs model, put the ElevenLabs voice id in `voice`. `pcm` on ElevenLabs is requested as `pcm_24000`, which matches OpenAI's raw PCM16 at 24 kHz.
 
-OpenAI shuts down `tts-1`, `tts-1-hd` and the dated `gpt-4o-mini-tts` snapshots on 2027-01-06.
+OpenAI shuts down `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` on 2027-01-06 and names `gpt-realtime-2.1-mini` as the replacement, which runs on the [Realtime API](/ai-gateway/api/realtime). Use ElevenLabs or an Azure OpenAI deployment on this route after that day.
 
 ### Parameters the gateway changes or refuses
 
@@ -140,8 +140,8 @@ curl -N https://gateway.langwatch.ai/v1/audio/speech \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openai/gpt-4o-mini-tts",
-    "voice": "nova",
+    "model": "elevenlabs/eleven_flash_v2_5",
+    "voice": "EXAVITQu4vr4xnSDxMaL",
     "input": "Hello from the gateway.",
     "response_format": "pcm"
   }' --output - | ffplay -f s16le -ar 24000 -i -
@@ -155,7 +155,7 @@ With `"stream_format": "sse"` the response is `text/event-stream`. The provider'
 curl -N https://gateway.langwatch.ai/v1/audio/speech \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model": "openai/gpt-4o-mini-tts", "voice": "nova", "input": "Hello.", "stream_format": "sse"}'
+  -d '{"model": "azure/my-speech-deployment", "voice": "nova", "input": "Hello.", "stream_format": "sse"}'
 ```
 
 ```text

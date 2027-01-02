@@ -207,6 +207,7 @@ function codexStarterProfile(id: string): UserProfile {
 function forwarded(app: ModelProviderModule): ModelProviderApi {
   return {
     estimateCost: (...args) => app.estimateCost(...args),
+    checkModelsForSave: (...args) => app.checkModelsForSave(...args),
     countUsage: (...args) => app.countUsage(...args),
     countDefaultsByModel: (...args) => app.countDefaultsByModel(...args),
     findOpsFactsForOrganization: (...args) => app.findOpsFactsForOrganization(...args),

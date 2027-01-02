@@ -231,6 +231,44 @@ describe.skipIf(!databaseUrl)("persisted workflow linkage", () => {
     ]);
   });
 
+  /** @scenario "A workflow's models are read from the version that runs" */
+  it("reads a project's running models from the published version, else from the latest", async () => {
+    const model = `openai/${nanoid()}`;
+    const published = await createWorkflow([]);
+    const live = await commitVersion(published, [], model);
+    await commitVersion(published, []);
+    await database().workflow.update({
+      where: { id: published, projectId },
+      data: { publishedId: live.id },
+    });
+    const draft = await createWorkflow([]);
+    await commitVersion(draft, [], model);
+    const replaced = await createWorkflow([]);
+    const old = await commitVersion(replaced, []);
+    await commitVersion(replaced, [], model);
+    await database().workflow.update({
+      where: { id: replaced, projectId },
+      data: { publishedId: old.id },
+    });
+    const archived = await createWorkflow([]);
+    await commitVersion(archived, [], model);
+    await repository().archiveLinked({ projectId, workflowId: archived });
+    const rows = WorkflowRowPrismaRepository.create({ database: database() });
+
+    const found = await rows.findRunningModels({ projectId, models: [model, "openai/other"] });
+
+    expect(found).toHaveLength(2);
+    expect(new Map(found.map(({ workflowId, models }) => [workflowId, models]))).toEqual(
+      new Map([
+        [published, [model]],
+        [draft, [model]],
+      ]),
+    );
+    await expect(
+      rows.findRunningModels({ projectId: "project_other", models: [model] }),
+    ).resolves.toEqual([]);
+  });
+
   /** @scenario "What runs by itself on a model is read across every project" */
   it("counts only the published and the pinned versions when asked for what is published", async () => {
     const model = `openai/${nanoid()}`;
@@ -238,15 +276,26 @@ describe.skipIf(!databaseUrl)("persisted workflow linkage", () => {
     const pin = await commitVersion(edited, [], model);
     const published = await createWorkflow([]);
     const live = await commitVersion(published, [], model);
-    await database().workflow.update({
-      where: { id: published, projectId },
-      data: { publishedId: live.id },
-    });
+    const moved = await createWorkflow([]);
+    const movedPin = await commitVersion(moved, [], model);
+    const movedLive = await commitVersion(moved, []);
+    for (const [id, publishedId] of [
+      [published, live.id],
+      [moved, movedLive.id],
+    ] as const) {
+      await database().workflow.update({ where: { id, projectId }, data: { publishedId } });
+    }
     const rows = WorkflowRowPrismaRepository.create({ database: database() });
     const count = (pinnedVersionIds: string[]) =>
       rows.countByModel({ models: [model], pinnedVersionIds, publishedOnly: true });
 
     await expect(count([])).resolves.toEqual([{ model, projectId, workflows: 1 }]);
-    await expect(count([pin.id])).resolves.toEqual([{ model, projectId, workflows: 2 }]);
+    await expect(count([movedPin.id])).resolves.toEqual([{ model, projectId, workflows: 2 }]);
+    // The pin of a workflow that is not published does not run.
+    await expect(count([pin.id])).resolves.toEqual([{ model, projectId, workflows: 1 }]);
+    const pinnedVersionIds = [live.id];
+    await expect(
+      rows.findOnModels({ models: [model], pinnedVersionIds, publishedOnly: true }),
+    ).resolves.toMatchObject([{ workflowId: published, isPinned: true }]);
   });
 });

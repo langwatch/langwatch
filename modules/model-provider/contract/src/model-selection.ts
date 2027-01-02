@@ -12,6 +12,7 @@ import {
   isChatSurfaceCatalogModel,
 } from "./catalog/model-catalog.ts";
 import {
+  formerCatalogueNameOf,
   isShutDownModel,
   modelShutdownOf,
   upcomingModelShutdownOf,
@@ -23,6 +24,7 @@ import {
   findModelProviderDefinition,
   type ModelProviderEditorValue as MaybeStoredModelProvider,
 } from "./model-provider-registry.ts";
+import { isVendorAddress, savedAddressesOf } from "./vendor-address.ts";
 
 export type ModelOptionGroup = {
   provider: string;
@@ -106,7 +108,21 @@ export function shutdownReasonOr({
 
 /** The model's catalogue name without the provider's, such as "GPT-4.1 Mini". */
 const catalogueNameOf = (modelId: string): string =>
-  findModelById(modelId)[0]?.name.replace(/^[^:]+: /, "") ?? modelId;
+  findModelById(modelId)[0]?.name.replace(/^[^:]+: /, "") ?? formerCatalogueNameOf(modelId);
+
+/** A shutdown as a sentence names it: the model, who runs it, and the day. */
+export function modelShutdownWordsOf({ modelId, date }: { modelId: string; date: string }): {
+  model: string;
+  provider: string;
+  day: string;
+} {
+  const provider = modelId.split("/")[0] ?? "";
+  return {
+    model: catalogueNameOf(modelId),
+    provider: findModelProviderDefinition(provider)?.name ?? provider,
+    day: dateInWords(date),
+  };
+}
 
 /** What to say about a model that shuts down soon: a short mark, and the sentence behind it. */
 export type ModelShutdownNotice =
@@ -144,14 +160,24 @@ export function savedModelNoticeOf({ modelId }: { modelId: string }): SavedModel
     : { isDue: false };
 }
 
-/** Whether an admin added the model as a custom one, which no provider's shutdown touches. */
+/**
+ * Whether an admin added the model as a custom one, which no provider's shutdown touches. Saving a
+ * vendor's regional address adds all of its models that way; those stop on the vendor's day.
+ */
 export const isCustomModelOf = ({
   modelId,
   providers,
 }: {
   modelId: string;
   providers: readonly MaybeStoredModelProvider[];
-}): boolean => enabledCustomModelIds(mergeProviderRowsByKey(providers), "chat").includes(modelId);
+}): boolean => {
+  const rows = mergeProviderRowsByKey(
+    providers.filter(({ customKeys }) => !savedAddressesOf(customKeys).some(isVendorAddress)),
+  );
+  return (["chat", "embedding"] as const).some((mode) =>
+    enabledCustomModelIds(rows, mode).includes(modelId),
+  );
+};
 
 /**
  * Why the project cannot run the chosen model, with the remedy that works: re-adding a provider

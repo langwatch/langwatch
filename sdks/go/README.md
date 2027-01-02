@@ -367,8 +367,8 @@ span.
     SetInput("What is the capital of France?").
     SetOutput("The capital of France is Paris.").
     // Set model information
-    SetRequestModel("gpt-4-turbo").
-    SetResponseModel("gpt-4-turbo-2024-04-09").
+    SetRequestModel("gpt-6.2-sol").
+    SetResponseModel("gpt-6.2-sol").
     // Attach trace identity (hoisted to the trace by the server)
     SetThreadID("conversation-123").
     SetUserID("user-42").

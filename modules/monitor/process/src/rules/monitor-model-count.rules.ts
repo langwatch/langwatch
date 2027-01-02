@@ -64,6 +64,9 @@ export function monitorModelRunOf({
 }): MonitorModelRun {
   const { models: named, isOwn } = monitorModelsOf({ ...row, recoveryDisabled });
   return {
+    monitorId: row.monitorId,
+    name: row.name,
+    hasQuery: row.hasQuery,
     projectId: row.projectId,
     evaluatorId: row.evaluatorId,
     evaluatorLabel: row.evaluatorLabel,

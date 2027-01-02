@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable prompt operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/prompt.api.ts:71`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/prompt.api.ts:92`; nothing else in this package is public.
 
 #### `executePlayground`
 
@@ -292,6 +292,14 @@ Prompts whose latest or a tagged version runs one of the models, in every projec
 countByModel(input: { models: readonly string[] }): Promise<PromptModelCount[]>;
 ```
 
+#### `findOnModels`
+
+The prompts {@link countByModel} counts, each with its name.
+
+```typescript
+findOnModels(input: { models: readonly string[] }): Promise<PromptModelUse[]>;
+```
+
 #### `countVersionedPrompts`
 
 The project's own live prompts with at least one version; the setup checklist's step.
@@ -306,6 +314,14 @@ The `/api/prompts` REST family's operations: its refusals keep the statuses they
 
 ```typescript
 getByAddress(input: { address: string; version?: number; tag?: string; projectId: string; organizationId: string; }): Promise<VersionedPrompt>;
+```
+
+#### `checkModelsForSave`
+
+Warns about the model a save through a public door names for the first time. It never refuses: the prompt may run in the customer's own code, at an address that still serves the model.
+
+```typescript
+checkModelsForSave(input: PromptModelCheck): Promise<ModelSaveWarning[]>;
 ```
 
 #### `createWithTags`
@@ -379,7 +395,7 @@ type Response = unknown;
 
 |             |                                        |
 | ----------- | -------------------------------------- |
-| Declared at | `src/transport/prompt.rest.ts:68`      |
+| Declared at | `src/transport/prompt.rest.ts:70`      |
 | Base URL    | none: each route's path is its address |
 | Addressing  | literal                                |
 | Credential  | project                                |
@@ -388,33 +404,33 @@ type Response = unknown;
 
 Get all prompts for a project
 
-Permission `prompts:view`. Declared at `src/transport/prompt.rest.ts:73`.
+Permission `prompts:view`. Declared at `src/transport/prompt.rest.ts:75`.
 
 Answers at `/api/prompts`, `/api/v1/prompts`.
 
 ```typescript
-// Response: z.array(promptWireSchema) (inline, src/transport/prompt.rest.ts:75)
+// Response: z.array(promptWireSchema) (inline, src/transport/prompt.rest.ts:77)
 ```
 
 #### `PUT /api/prompts/:id{.+?}/tags/:tag` · `putApiPromptsByIdTagsByTag`
 
 Assign a tag (e.g. "production", "staging") to a specific prompt version
 
-Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:104`.
+Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:106`.
 
 Answers at `/api/prompts/:id{.+?}/tags/:tag`, `/api/v1/prompts/:id{.+?}/tags/:tag`.
 
 ```typescript
-// Params: idTagParamsSchema, ../contract/src/prompt-rest.schemas.ts:193
+// Params: idTagParamsSchema, ../contract/src/prompt-rest.schemas.ts:203
 interface Params {
   id: string;
   tag: string;
 }
-// Body: assignTagInputSchema, ../contract/src/prompt-rest.schemas.ts:145
+// Body: assignTagInputSchema, ../contract/src/prompt-rest.schemas.ts:154
 interface Body {
   versionId: string;
 }
-// Response: assignTagResponseSchema, ../contract/src/prompt-rest.schemas.ts:142
+// Response: assignTagResponseSchema, ../contract/src/prompt-rest.schemas.ts:151
 interface Response {
   configId: string;
   versionId: string;
@@ -427,12 +443,12 @@ interface Response {
 
 List all prompt tag definitions for the organization
 
-Permission `prompts:view`. Declared at `src/transport/prompt.rest.ts:143`.
+Permission `prompts:view`. Declared at `src/transport/prompt.rest.ts:145`.
 
 Answers at `/api/prompts/tags`, `/api/v1/prompts/tags`.
 
 ```typescript
-// Response: inline, src/transport/prompt.rest.ts:145
+// Response: inline, src/transport/prompt.rest.ts:147
 type Response = {
   id: string;
   name: string;
@@ -444,16 +460,16 @@ type Response = {
 
 Create a custom prompt tag definition for the organization
 
-Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:160`.
+Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:162`.
 
 Answers at `/api/prompts/tags`, `/api/v1/prompts/tags`.
 
 ```typescript
-// Body: createTagInputSchema, ../contract/src/prompt-rest.schemas.ts:155
+// Body: createTagInputSchema, ../contract/src/prompt-rest.schemas.ts:164
 interface Body {
   name: string;
 }
-// Response: tagDefinitionSchema, ../contract/src/prompt-rest.schemas.ts:152
+// Response: tagDefinitionSchema, ../contract/src/prompt-rest.schemas.ts:161
 interface Response {
   id: string;
   name: string;
@@ -465,33 +481,33 @@ interface Response {
 
 Rename a prompt tag definition
 
-Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:184`.
+Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:186`.
 
 Answers at `/api/prompts/tags/:tag`, `/api/v1/prompts/tags/:tag`.
 
 ```typescript
-// Params: tagParamsSchema, ../contract/src/prompt-rest.schemas.ts:196
+// Params: tagParamsSchema, ../contract/src/prompt-rest.schemas.ts:206
 interface Params {
   tag: string;
 }
-// Body: renameTagInputSchema, ../contract/src/prompt-rest.schemas.ts:158
+// Body: renameTagInputSchema, ../contract/src/prompt-rest.schemas.ts:167
 interface Body {
   name: string;
 }
-type Response = z.infer<typeof tagDefinitionSchema>; // ../contract/src/prompt-rest.schemas.ts:152
+type Response = z.infer<typeof tagDefinitionSchema>; // ../contract/src/prompt-rest.schemas.ts:161
 ```
 
 #### `DELETE /api/prompts/tags/:tag` · `deleteApiPromptsTagsByTag`
 
 Delete a prompt tag definition and cascade to assignments
 
-Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:209`.
+Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:211`.
 
 Answers at `/api/prompts/tags/:tag`, `/api/v1/prompts/tags/:tag`.
 
 ```typescript
-type Params = z.infer<typeof tagParamsSchema>; // ../contract/src/prompt-rest.schemas.ts:196
-// Response: inline, src/transport/prompt.rest.ts:219
+type Params = z.infer<typeof tagParamsSchema>; // ../contract/src/prompt-rest.schemas.ts:206
+// Response: inline, src/transport/prompt.rest.ts:221
 type Response = unknown;
 ```
 
@@ -499,106 +515,106 @@ type Response = unknown;
 
 Get all versions for a prompt. Does not include base prompt data, only versioned data.
 
-Permission `prompts:view`. Declared at `src/transport/prompt.rest.ts:229`.
+Permission `prompts:view`. Declared at `src/transport/prompt.rest.ts:231`.
 
 Answers at `/api/prompts/:id{.+?}/versions`, `/api/v1/prompts/:id{.+?}/versions`.
 
 ```typescript
-// Params: idParamsSchema, ../contract/src/prompt-rest.schemas.ts:187
+// Params: idParamsSchema, ../contract/src/prompt-rest.schemas.ts:197
 interface Params {
   id: string;
 }
-// Response: z.array(promptWireSchema) (inline, src/transport/prompt.rest.ts:232)
+// Response: z.array(promptWireSchema) (inline, src/transport/prompt.rest.ts:234)
 ```
 
 #### `POST /api/prompts/:id{.+?}/versions/:versionId/restore` · `postApiPromptsByIdVersionsByVersionIdRestore`
 
 Restore a prompt to a previous version. Creates a new version with the same config data as the specified version.
 
-Permission `prompts:update`. Declared at `src/transport/prompt.rest.ts:265`.
+Permission `prompts:update`. Declared at `src/transport/prompt.rest.ts:267`.
 
 Answers at `/api/prompts/:id{.+?}/versions/:versionId/restore`, `/api/v1/prompts/:id{.+?}/versions/:versionId/restore`.
 
 ```typescript
-// Params: idVersionParamsSchema, ../contract/src/prompt-rest.schemas.ts:202
+// Params: idVersionParamsSchema, ../contract/src/prompt-rest.schemas.ts:212
 interface Params {
   id: string;
   versionId: string;
 }
-// Body: restorePromptVersionBodySchema, ../contract/src/prompt-rest.schemas.ts:210
+// Body: restorePromptVersionBodySchema, ../contract/src/prompt-rest.schemas.ts:220
 type Body = Record<string, unknown>;
-type Response = z.infer<typeof promptWireSchema>; // ../contract/src/prompt-rest.schemas.ts:133
+type Response = z.infer<typeof promptWireSchema>; // ../contract/src/prompt-rest.schemas.ts:134
 ```
 
 #### `GET /api/prompts/:id{.+}` · `getApiPromptsById`
 
 Get a specific prompt by slug, with optional shorthand syntax for tags and versions. Pass a bare slug like "pizza-prompt" to get the latest version, "pizza-prompt:production" to resolve a tagged version, or "pizza-prompt:2" to fetch version 2. Alternatively, use the tag or version query parameters with a bare slug.
 
-Permission `prompts:view`. Declared at `src/transport/prompt.rest.ts:314`.
+Permission `prompts:view`. Declared at `src/transport/prompt.rest.ts:316`.
 
 Answers at `/api/prompts/:id{.+}`, `/api/v1/prompts/:id{.+}`.
 
 ```typescript
-type Params = z.infer<typeof idParamsSchema>; // ../contract/src/prompt-rest.schemas.ts:187
-// Query: promptWindowQuerySchema, ../contract/src/prompt-rest.schemas.ts:216
+type Params = z.infer<typeof idParamsSchema>; // ../contract/src/prompt-rest.schemas.ts:197
+// Query: promptWindowQuerySchema, ../contract/src/prompt-rest.schemas.ts:226
 interface Query {
   version?: number;
   tag?: string;
 }
-type Response = z.infer<typeof promptWireSchema>; // ../contract/src/prompt-rest.schemas.ts:133
+type Response = z.infer<typeof promptWireSchema>; // ../contract/src/prompt-rest.schemas.ts:134
 ```
 
 #### `POST /api/prompts` · `postApiPrompts`
 
 Create a new prompt with default initial version
 
-Permission `prompts:create`. Declared at `src/transport/prompt.rest.ts:353`.
+Permission `prompts:create`. Declared at `src/transport/prompt.rest.ts:355`.
 
 Answers at `/api/prompts`, `/api/v1/prompts`.
 
 ```typescript
-type Body = z.infer<typeof createPromptInputSchema>; // ../contract/src/prompt-rest.schemas.ts:49
-type Response = z.infer<typeof promptWireSchema>; // ../contract/src/prompt-rest.schemas.ts:133
+type Body = z.infer<typeof createPromptInputSchema>; // ../contract/src/prompt-rest.schemas.ts:50
+type Response = z.infer<typeof savedPromptWireSchema>; // ../contract/src/prompt-rest.schemas.ts:142
 ```
 
 #### `POST /api/prompts/:id{.+?}/sync` · `postApiPromptsByIdSync`
 
 Sync/upsert a prompt with local content
 
-Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:381`.
+Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:385`.
 
 Answers at `/api/prompts/:id{.+?}/sync`, `/api/v1/prompts/:id{.+?}/sync`.
 
 ```typescript
-type Params = z.infer<typeof idParamsSchema>; // ../contract/src/prompt-rest.schemas.ts:187
-type Body = z.infer<typeof syncInputSchema>; // ../contract/src/prompt-rest.schemas.ts:166
-type Response = z.infer<typeof promptSyncResultSchema>; // ../contract/src/prompt.ts:241
+type Params = z.infer<typeof idParamsSchema>; // ../contract/src/prompt-rest.schemas.ts:197
+type Body = z.infer<typeof syncInputSchema>; // ../contract/src/prompt-rest.schemas.ts:175
+type Response = z.infer<typeof promptSyncResultSchema>; // ../contract/src/prompt.ts:243
 ```
 
 #### `PUT /api/prompts/:id{.+}` · `putApiPromptsById`
 
 Update a prompt
 
-Permission `prompts:update`, and `prompts:manage` when `tags` is sent. Declared at `src/transport/prompt.rest.ts:411`.
+Permission `prompts:update`, and `prompts:manage` when `tags` is sent. Declared at `src/transport/prompt.rest.ts:415`.
 
 Answers at `/api/prompts/:id{.+}`, `/api/v1/prompts/:id{.+}`.
 
 ```typescript
-type Params = z.infer<typeof idParamsSchema>; // ../contract/src/prompt-rest.schemas.ts:187
-type Body = z.infer<typeof updatePromptInputSchema>; // ../contract/src/prompt-rest.schemas.ts:59
-type Response = z.infer<typeof promptWireSchema>; // ../contract/src/prompt-rest.schemas.ts:133
+type Params = z.infer<typeof idParamsSchema>; // ../contract/src/prompt-rest.schemas.ts:197
+type Body = z.infer<typeof updatePromptInputSchema>; // ../contract/src/prompt-rest.schemas.ts:60
+type Response = z.infer<typeof savedPromptWireSchema>; // ../contract/src/prompt-rest.schemas.ts:142
 ```
 
 #### `DELETE /api/prompts/:id{.+}` · `deleteApiPromptsById`
 
 Delete a prompt
 
-Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:450`.
+Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:453`.
 
 Answers at `/api/prompts/:id{.+}`, `/api/v1/prompts/:id{.+}`.
 
 ```typescript
-type Params = z.infer<typeof idParamsSchema>; // ../contract/src/prompt-rest.schemas.ts:187
+type Params = z.infer<typeof idParamsSchema>; // ../contract/src/prompt-rest.schemas.ts:197
 // Response: successSchema, ../../../packages/api/src/rest/response.ts:258
 interface Response {
   success: boolean;
@@ -641,7 +657,7 @@ interface Input {
   projectId: string;
   name: string;
 }
-// Output: promptTagSchema, ../contract/src/prompt.ts:115
+// Output: promptTagSchema, ../contract/src/prompt.ts:116
 interface Output {
   id: string;
   organizationId: string;
@@ -659,11 +675,11 @@ interface Input {
   oldName: string;
   newName: string;
 }
-type Output = z.infer<typeof promptTagSchema>; // ../contract/src/prompt.ts:115
+type Output = z.infer<typeof promptTagSchema>; // ../contract/src/prompt.ts:116
 
 // promptTags.delete
 type Input = z.infer<typeof promptTagNameTrpcInputSchema>; // ../contract/src/prompt-tag.trpc.ts:28
-// Output: promptDeleteResultSchema, ../contract/src/prompt.ts:175
+// Output: promptDeleteResultSchema, ../contract/src/prompt.ts:176
 interface Output {
   success: boolean;
 }
@@ -725,15 +741,15 @@ interface Input {
   versionId: string;
   projectId: string;
 }
-type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:167
+type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:168
 
 // prompts.create
 type Input = z.infer<typeof promptCreateTrpcInputSchema>; // ../contract/src/prompt.trpc.ts:43
-type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:167
+type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:168
 
 // prompts.update
 type Input = z.infer<typeof promptUpdateTrpcInputSchema>; // ../contract/src/prompt.trpc.ts:53
-type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:167
+type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:168
 
 // prompts.updateHandle
 // Input: promptUpdateHandleTrpcInputSchema, ../contract/src/prompt.trpc-schemas.ts:196
@@ -745,7 +761,7 @@ interface Input {
     scope: "PROJECT" | "ORGANIZATION";
   };
 }
-type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:167
+type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:168
 
 // prompts.getByIdOrHandle
 // Input: promptGetByIdOrHandleTrpcInputSchema, ../contract/src/prompt.trpc-schemas.ts:212
@@ -770,7 +786,7 @@ type Output = boolean;
 
 // prompts.checkModifyPermission
 type Input = z.infer<typeof promptIdOrHandleTrpcInputSchema>; // ../contract/src/prompt.trpc-schemas.ts:38
-// Output: promptModifyPermissionSchema, ../contract/src/prompt.ts:185
+// Output: promptModifyPermissionSchema, ../contract/src/prompt.ts:186
 interface Output {
   hasPermission: boolean;
   reason?: string;
@@ -782,7 +798,7 @@ type Input = z.infer<typeof promptIdOrHandleTrpcInputSchema>; // ../contract/src
 
 // prompts.delete
 type Input = z.infer<typeof promptIdOrHandleTrpcInputSchema>; // ../contract/src/prompt.trpc-schemas.ts:38
-type Output = z.infer<typeof promptDeleteResultSchema>; // ../contract/src/prompt.ts:175
+type Output = z.infer<typeof promptDeleteResultSchema>; // ../contract/src/prompt.ts:176
 
 // prompts.copy
 // Input: promptCopyTrpcInputSchema, ../contract/src/prompt.trpc-schemas.ts:234
@@ -791,15 +807,15 @@ interface Input {
   projectId: string;
   sourceProjectId: string;
 }
-type Output = z.infer<typeof copiedPromptSchema>; // ../contract/src/prompt.ts:280
+type Output = z.infer<typeof copiedPromptSchema>; // ../contract/src/prompt.ts:282
 
 // prompts.duplicate
 type Input = z.infer<typeof promptIdOrHandleTrpcInputSchema>; // ../contract/src/prompt.trpc-schemas.ts:38
-type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:167
+type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:168
 
 // prompts.syncFromSource
 type Input = z.infer<typeof promptIdOrHandleTrpcInputSchema>; // ../contract/src/prompt.trpc-schemas.ts:38
-type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:167
+type Output = z.infer<typeof versionedPromptSchema>; // ../contract/src/prompt.ts:168
 
 // prompts.pushToCopies
 // Input: promptPushToCopiesTrpcInputSchema, ../contract/src/prompt.trpc-schemas.ts:245
@@ -808,7 +824,7 @@ interface Input {
   idOrHandle: string;
   copyIds?: string[];
 }
-type Output = z.infer<typeof promptPushToCopiesResultSchema>; // ../contract/src/prompt.ts:308
+type Output = z.infer<typeof promptPushToCopiesResultSchema>; // ../contract/src/prompt.ts:310
 
 // prompts.getTagsForConfig
 // Input: promptConfigTagsTrpcInputSchema, ../contract/src/prompt.trpc-schemas.ts:255
@@ -826,7 +842,7 @@ interface Input {
   versionId: string;
   tag: string;
 }
-type Output = z.infer<typeof promptTagAssignmentSchema>; // ../contract/src/prompt.ts:200
+type Output = z.infer<typeof promptTagAssignmentSchema>; // ../contract/src/prompt.ts:201
 ```
 
 ## Sockets
