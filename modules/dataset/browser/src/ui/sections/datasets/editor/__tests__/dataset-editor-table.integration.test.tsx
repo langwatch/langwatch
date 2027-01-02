@@ -45,10 +45,10 @@ vi.mock("@langwatch/dataset-client", () => ({
         useQuery: (...args: unknown[]) => getAllQuery(...args),
       },
       update: {
-        useMutation: () => ({ mutate: updateMutate }),
+        useMutation: () => ({ mutateAsync: updateMutate }),
       },
       deleteMany: {
-        useMutation: () => ({ mutate: deleteManyMutate }),
+        useMutation: () => ({ mutateAsync: deleteManyMutate }),
       },
       create: {
         useMutation: () => ({ mutate: vi.fn() }),
@@ -479,9 +479,7 @@ describe("given a saved dataset", () => {
   describe("when a cell edit is saved", () => {
     /** @scenario Cell edits autosave to the dataset */
     it("syncs the full record to the database and confirms in the status chip", async () => {
-      updateMutate.mockImplementation((_args: unknown, opts: { onSuccess: () => void }) => {
-        opts.onSuccess();
-      });
+      updateMutate.mockResolvedValue(void 0);
       const user = userEvent.setup();
       renderWithDesignSystem(<DatasetEditorTable datasetId="ds-1" />);
 
@@ -504,7 +502,6 @@ describe("given a saved dataset", () => {
                 expected_output: "world",
               }),
             }),
-            expect.anything(),
           );
         },
         { timeout: 2000 },
@@ -516,11 +513,7 @@ describe("given a saved dataset", () => {
   describe("when saving to the server fails", () => {
     /** @scenario A failed save is visible, never silent */
     it("shows a failed-to-save state instead of pretending success", async () => {
-      updateMutate.mockImplementation(
-        (_args: unknown, opts: { onError: (e: { message: string }) => void }) => {
-          opts.onError({ message: "Plan limit reached" });
-        },
-      );
+      updateMutate.mockRejectedValue(new Error("Plan limit reached"));
       const user = userEvent.setup();
       renderWithDesignSystem(<DatasetEditorTable datasetId="ds-1" />);
 
@@ -543,9 +536,7 @@ describe("given a saved dataset", () => {
 
   describe("when rows are deleted", () => {
     it("syncs the deletion to the database", async () => {
-      deleteManyMutate.mockImplementation((_args: unknown, opts: { onSuccess: () => void }) => {
-        opts.onSuccess();
-      });
+      deleteManyMutate.mockResolvedValue(void 0);
       const user = userEvent.setup();
       renderWithDesignSystem(<DatasetEditorTable datasetId="ds-1" />);
 
@@ -561,7 +552,6 @@ describe("given a saved dataset", () => {
               datasetId: "ds-1",
               recordIds: ["rec-1"],
             }),
-            expect.anything(),
           );
         },
         { timeout: 2000 },
@@ -585,12 +575,8 @@ describe("given a saved dataset with two rows and a third typed into the trailin
       isLoading: false,
       refetch: vi.fn(),
     });
-    updateMutate.mockImplementation((_args: unknown, opts: { onSuccess: () => void }) => {
-      opts.onSuccess();
-    });
-    deleteManyMutate.mockImplementation((_args: unknown, opts: { onSuccess: () => void }) => {
-      opts.onSuccess();
-    });
+    updateMutate.mockResolvedValue(void 0);
+    deleteManyMutate.mockResolvedValue(void 0);
   });
 
   describe("when only the third row is ticked and deleted", () => {
@@ -828,9 +814,7 @@ describe("given a saved dataset larger than one page", () => {
 
   /** @scenario Edits on a page are saved to the right record */
   it("saves an edit made on a later page to that page's own record", async () => {
-    updateMutate.mockImplementation((_args: unknown, opts?: { onSuccess?: () => void }) =>
-      opts?.onSuccess?.(),
-    );
+    updateMutate.mockResolvedValue(void 0);
     const user = userEvent.setup();
     renderPaged();
     await screen.findByTestId("pagination-indicator");
@@ -854,7 +838,6 @@ describe("given a saved dataset larger than one page", () => {
             recordId: "p2r1",
             updatedRecord: expect.objectContaining({ input: "edited" }),
           }),
-          expect.anything(),
         ),
       { timeout: 2000 },
     );
@@ -932,9 +915,7 @@ describe("given the editor is switched to a different dataset", () => {
     // Regression: robustness of the keepPreviousData hold across a datasetId
     // switch — not a feature scenario, so deliberately not @scenario-bound.
     it("never hydrates the new dataset id with the previous dataset's rows", async () => {
-      updateMutate.mockImplementation((_args: unknown, opts?: { onSuccess?: () => void }) =>
-        opts?.onSuccess?.(),
-      );
+      updateMutate.mockResolvedValue(void 0);
       getAllQuery.mockReset();
       getAllQuery.mockReturnValue(datasetAResult(false));
 
@@ -961,7 +942,6 @@ describe("given the editor is switched to a different dataset", () => {
       // B-id-with-A-rows and corrupt dataset B.
       expect(updateMutate).not.toHaveBeenCalledWith(
         expect.objectContaining({ datasetId: "dataset_b" }),
-        expect.anything(),
       );
     });
   });
@@ -974,9 +954,7 @@ describe("given rows are deleted from a paginated dataset", () => {
   describe("when the deletion is saved", () => {
     // Regression: post-delete count refresh — not a feature scenario.
     it("refreshes the server total so the pager cannot strand an empty page", async () => {
-      deleteManyMutate.mockImplementation((_args: unknown, opts?: { onSuccess?: () => void }) =>
-        opts?.onSuccess?.(),
-      );
+      deleteManyMutate.mockResolvedValue(void 0);
       const refetchSpy = vi.fn();
       getAllQuery.mockReset();
       getAllQuery.mockReturnValue({
@@ -1019,13 +997,17 @@ describe("given rows are deleted from a paginated dataset", () => {
       // Test: delete commits, update fails; collect all callbacks to avoid debounce splitting.
       const resolveDeletes: (() => void)[] = [];
       const rejectUpdates: ((e: { message: string }) => void)[] = [];
-      deleteManyMutate.mockImplementation((_args: unknown, opts?: { onSuccess?: () => void }) => {
-        if (opts?.onSuccess) resolveDeletes.push(opts.onSuccess);
-      });
+      deleteManyMutate.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveDeletes.push(resolve);
+          }),
+      );
       updateMutate.mockImplementation(
-        (_args: unknown, opts?: { onError?: (e: { message: string }) => void }) => {
-          if (opts?.onError) rejectUpdates.push(opts.onError);
-        },
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectUpdates.push(reject);
+          }),
       );
       const refetchSpy = vi.fn();
       getAllQuery.mockReset();

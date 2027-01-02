@@ -39,7 +39,7 @@ vi.mock("@langwatch/dataset-client", () => ({
     datasetRecord: {
       getAll: { useQuery: (...args: unknown[]) => listPaginatedQuery(...args) },
       listPaginated: { useQuery: (...args: unknown[]) => listPaginatedQuery(...args) },
-      update: { useMutation: () => ({ mutate: updateMutate }) },
+      update: { useMutation: () => ({ mutateAsync: updateMutate }) },
       deleteMany: { useMutation: () => ({ mutate: vi.fn() }) },
       create: { useMutation: () => ({ mutate: vi.fn() }) },
       download: { useMutation: () => ({ mutateAsync: downloadAsync, isLoading: false }) },
@@ -435,7 +435,7 @@ describe("given the dataset page's reading tools", () => {
 
   describe("when an edit has not finished saving", () => {
     const filterHamThenEditFirstRow = async () => {
-      updateMutate.mockImplementation(() => undefined);
+      updateMutate.mockReturnValue(new Promise<void>(() => void 0));
       const user = userEvent.setup();
       serve(smallRows);
       renderEditor();
@@ -473,9 +473,7 @@ describe("given the dataset page's reading tools", () => {
   describe("when a cell is edited while a filter read is still loading", () => {
     const editWhileHeld = async () => {
       const user = userEvent.setup();
-      updateMutate.mockImplementation((_input: unknown, options?: { onSuccess?: () => void }) =>
-        options?.onSuccess?.(),
-      );
+      updateMutate.mockResolvedValue(void 0);
       serve(smallRows);
       const land = holdReads((input) => !!input?.columnFilters?.length);
       renderEditor();
@@ -502,7 +500,6 @@ describe("given the dataset page's reading tools", () => {
               recordId: "r1",
               updatedRecord: expect.objectContaining({ label: "ham", text: "edited 1" }),
             }),
-            expect.anything(),
           ),
         { timeout: 3000 },
       );
@@ -521,7 +518,6 @@ describe("given the dataset page's reading tools", () => {
               recordId: "r0",
               updatedRecord: expect.objectContaining({ label: "spam", text: "edited 0" }),
             }),
-            expect.anything(),
           ),
         { timeout: 3000 },
       );
@@ -891,7 +887,7 @@ describe("given the row panel", () => {
 
   /** @scenario The panel shows an unsaved edit */
   it("shows a cell edit that has not finished saving", async () => {
-    updateMutate.mockImplementation(() => undefined);
+    updateMutate.mockReturnValue(new Promise<void>(() => void 0));
     const user = userEvent.setup();
     serve(smallRows);
     renderEditor();

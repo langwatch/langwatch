@@ -46,7 +46,7 @@ vi.mock("@langwatch/dataset-client", () => ({
       listPaginated: {
         useQuery: (...args: unknown[]) => listPaginatedQuery(...args),
       },
-      update: { useMutation: () => ({ mutate: updateMutate }) },
+      update: { useMutation: () => ({ mutateAsync: updateMutate }) },
       deleteMany: { useMutation: () => ({ mutate: deleteManyMutate }) },
       create: { useMutation: () => ({ mutate: vi.fn() }) },
       download: {
@@ -368,7 +368,7 @@ describe("given a saved dataset", () => {
     it("holds the search until the save settles, so the edit is not stranded", async () => {
       // The mutation never calls back, so the write stays pending — the state
       // in which reloading the grid would drop the edited row's record.
-      updateMutate.mockImplementation(() => undefined);
+      updateMutate.mockReturnValue(new Promise<void>(() => void 0));
       const user = userEvent.setup();
       serveDataset(singlePageRecords);
       renderWithDesignSystem(<DatasetEditorTable datasetId="ds" />);
@@ -391,9 +391,7 @@ describe("given a saved dataset", () => {
       // and strand any further edit to the same row — its grid position now
       // belongs to a different record, which is what `selectedRows` and
       // `rowData` address rows by. The grid answers the search as it was run.
-      updateMutate.mockImplementation((_args: unknown, opts: { onSuccess: () => void }) =>
-        opts.onSuccess(),
-      );
+      updateMutate.mockResolvedValue(void 0);
       const user = userEvent.setup();
       const requests = serveDataset(singlePageRecords);
       renderWithDesignSystem(<DatasetEditorTable datasetId="ds" />);
