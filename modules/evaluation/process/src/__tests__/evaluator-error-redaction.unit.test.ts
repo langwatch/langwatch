@@ -157,5 +157,21 @@ describe("given an online evaluation whose judge provider rejects its key", () =
       expect(row.details).toMatch(SETUP_HINT);
       expect(row.details).not.toMatch(KEY_FRAGMENT);
     });
+
+    /** @scenario "An error of the member's own code never reads as a used-up limit" */
+    it.each([
+      ["CodeRaised", "evaluator_error"],
+      ["APIStatusError", "evaluator_out_of_credit"],
+    ])("names the cause of a %s as %s", (errorType, failureCause) => {
+      const details = "Payment required for order 402";
+      const row = draftTestTraceOf({
+        traceId: "trace-1",
+        variables: {},
+        result: { status: "error", error_type: errorType, details, traceback: [] },
+      });
+
+      expect(row.failureCause).toBe(failureCause);
+      expect(row.details === details).toBe(failureCause === "evaluator_error");
+    });
   });
 });

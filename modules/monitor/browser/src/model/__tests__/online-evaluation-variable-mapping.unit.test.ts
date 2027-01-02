@@ -12,9 +12,33 @@ import {
   variableMappingSourcesOf,
   VARIABLE_SOURCE_ID,
   withMappedVariable,
+  withUsualVariables,
 } from "../online-evaluation-variable-mapping.ts";
 
 const FIELDS = { spanNames: ["get_order"], metadataKeys: ["customer_tier"] };
+
+describe("a variable's usual field", () => {
+  const parts = { conditions: [], variables: [] };
+
+  /** @scenario "A variable's usual field follows the level" */
+  it.each([
+    { level: "trace" as const, input: "CapturedInput", output: "CapturedOutput" },
+    {
+      level: "conversation" as const,
+      input: "first_user_message(ConversationId)",
+      output: "llm_readable_trace(TraceId, 8000)",
+    },
+  ])("reads the $level's own texts", ({ level, input, output }) => {
+    const names = ["input", "question", "answer", "output"];
+    expect(withUsualVariables({ parts, names, level })?.variables).toEqual([
+      { name: "input", expression: input },
+      { name: "question", expression: input },
+      { name: "answer", expression: output },
+      { name: "output", expression: output },
+    ]);
+    expect(withUsualVariables({ parts, names: ["input", "policy"], level })).toBeUndefined();
+  });
+});
 
 describe("the variable mapping", () => {
   /** @scenario "A variable maps to its source, or to the expression it reads" */

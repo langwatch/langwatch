@@ -2,8 +2,12 @@
  * The reads and the save behind the follow-up actions block: the evaluation's stored actions, the
  * destinations a picker offers, and saveFollowUpActions writing the whole set after the evaluation.
  */
-import type { FollowUpActionDraft } from "@langwatch/automation-contract";
+import type {
+  AutomationFollowUpPrivacy,
+  FollowUpActionDraft,
+} from "@langwatch/automation-contract";
 
+import { columnsOf } from "../features/authoring/model/dataset-mapping.ts";
 import { provesDatasetDeletion } from "../model/dataset-list.ts";
 import type { NamedRef } from "../model/delivery-draft.ts";
 import type { FollowUpBlockState } from "../model/follow-up-block.ts";
@@ -28,6 +32,25 @@ export function useFollowUpActions({
     { projectId, monitorId: monitorId ?? "" },
     { enabled: !!projectId && !!monitorId },
   );
+}
+
+const NOTHING_HIDDEN: AutomationFollowUpPrivacy = {
+  hidesVariables: false,
+  hidesInput: false,
+  hidesOutput: false,
+};
+
+/** What the project's privacy rules leave out of a follow-up's dataset rows. */
+export function useFollowUpPrivacy({
+  projectId,
+}: {
+  projectId: string;
+}): AutomationFollowUpPrivacy {
+  const privacy = api.automation.getFollowUpPrivacy.useQuery(
+    { projectId },
+    { enabled: !!projectId },
+  );
+  return privacy.data ?? NOTHING_HIDDEN;
 }
 
 /** How many live follow-up actions an evaluation has, for its delete prompt. */
@@ -55,7 +78,11 @@ export function useFollowUpDestinations({ projectId }: { projectId: string }) {
       name,
       kind,
     })),
-    datasets: (datasets.data ?? []).map(({ id, name }) => ({ id, name })),
+    datasets: (datasets.data ?? []).map((dataset) => ({
+      id: dataset.id,
+      name: dataset.name,
+      columns: columnsOf(dataset).map((column) => column.name),
+    })),
     datasetsLoaded: provesDatasetDeletion(datasets),
   };
 }

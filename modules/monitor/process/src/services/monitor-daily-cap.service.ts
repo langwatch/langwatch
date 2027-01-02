@@ -20,7 +20,7 @@ export class MonitorCappedMarkRaceError extends Error {
 }
 
 /**
- * Marks a monitor stopped by its daily cap or a gateway budget, for the UTC day at most, so
+ * Marks a monitor stopped by its daily cap or a gateway budget, until that limit resets, so
  * every monitor read says so. ADR-275. Spec: modules/monitor/specs/monitor-daily-cap.feature
  */
 export class MonitorDailyCapService {
@@ -40,12 +40,15 @@ export class MonitorDailyCapService {
     if (!monitor) return;
     if (!fact.budget && monitor.dailyCapUsd !== fact.capUsd) return;
     if (monitor.updatedAt.getTime() !== fact.monitorRevision) return;
-    if ((monitor.cappedUntil?.getTime() ?? 0) >= fact.resumesAt) return;
+    const markedUntil = monitor.cappedUntil?.getTime() ?? 0;
+    const isReplaced = markedUntil === fact.replacesUntil;
+    if (markedUntil >= fact.resumesAt && !isReplaced) return;
 
     const marked = await this.repository.markCapped({
       ...key,
       revision: fromDate(monitor.updatedAt),
       until: Temporal.Instant.fromEpochMilliseconds(fact.resumesAt),
+      ...(isReplaced ? { replaces: Temporal.Instant.fromEpochMilliseconds(markedUntil) } : {}),
     });
     if (!marked) throw new MonitorCappedMarkRaceError(fact.monitorId);
     logger.info(

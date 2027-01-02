@@ -45,7 +45,7 @@ import { OnlyWhenSummary } from "../blocks/only-when-conditions.tsx";
 import { TestCountSelect, TestRangeControls } from "../blocks/test-range-controls.tsx";
 import { VariableMenu } from "../blocks/variable-menu.tsx";
 import { SourceTrigger } from "../elements/source-trigger.tsx";
-import { TemplateOriginSection } from "./template-origin.tsx";
+import { TemplateSpanPicker } from "./template-span-picker.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
 
 /** One source as Test it draws it. */
@@ -137,6 +137,7 @@ function QueryCard({
   start,
   isSharedChanged,
   langy,
+  onReadVariable,
 }: {
   projectId: string;
   /** The online evaluation whose query it is; absent for the member's own. */
@@ -146,6 +147,7 @@ function QueryCard({
   start: TemplateStart | undefined;
   isSharedChanged: boolean;
   langy: LangyEdit;
+  onReadVariable: (name: string) => void;
 }) {
   const { what } = query;
   return (
@@ -158,7 +160,7 @@ function QueryCard({
       paddingY={2.5}
       data-testid="judge-test-query"
     >
-      {start && <TemplateOriginSection projectId={projectId} start={start} what={what} />}
+      {start && <TemplateSpanPicker projectId={projectId} start={start} what={what} />}
       <WhatToEvaluateSection
         what={what}
         reading={sentenceReadingOf(judge)}
@@ -166,6 +168,7 @@ function QueryCard({
           judge,
           variables: what.parts.variables.map(({ name }) => name),
         })}
+        onReadVariable={onReadVariable}
         langy={langy}
         renderFrame={queryFrame}
       />
@@ -197,6 +200,7 @@ export function QuerySource({
   isSharedChanged = false,
   saved,
   onQuery,
+  onReadVariable,
   children,
 }: {
   projectId: string;
@@ -215,6 +219,8 @@ export function QuerySource({
   /** The online evaluation's query as this page last saved it; absent while it did not. */
   saved?: SavedStatement | undefined;
   onQuery?: (query: SharedQuery) => void;
+  /** Writes a variable of the query into the judge's prompt. */
+  onReadVariable: (name: string) => void;
   children: (view: RowsView) => ReactNode;
 }) {
   const query = useQueryRows({ projectId, evaluatorId, origin, start, own, variables, isShown });
@@ -256,6 +262,7 @@ export function QuerySource({
             start={start}
             isSharedChanged={isSharedChanged}
             langy={langy}
+            onReadVariable={onReadVariable}
           />
         ),
         columnSource: (name) => <QueryField name={name} query={query} />,

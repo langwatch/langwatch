@@ -122,6 +122,46 @@ Feature: Online evaluation results in the list and the Results tab
       Then the evaluation reads as capped until tomorrow
 
     @unit
+    Scenario: An evaluation whose budget has room again is not shown as stopped
+      Given an evaluation a budget stopped until next month, whose budget was raised since
+      When the viewer opens the online evaluations list before another trace arrives
+      Then the evaluation does not read as stopped
+      But it still does when the budget cannot be read
+
+    @unit
+    Scenario: An evaluation no limit can stop is not shown as stopped
+      Given an evaluation a budget stopped until next month
+      When it is switched to a check that calls no model, a query or a guardrail
+      Then the online evaluations list does not show it as stopped, before another trace arrives
+
+    @unit
+    Scenario: A stopped evaluation shows the date of the budget that stops it now
+      Given an evaluation a budget stopped until next month, whose budget was raised since
+      And its own daily cap is spent
+      When the viewer opens the online evaluations list
+      Then it reads as stopped until tomorrow
+      But it still reads as stopped until next month while that budget cannot be read
+
+    @unit
+    Scenario: A retired check's stop is read on the model that judges it
+      Given a retired check stopped until next month by the budget of the model that judges it
+      When the viewer opens the online evaluations list
+      Then it still reads as stopped until next month, whatever model it was saved with
+
+    @unit
+    Scenario: A slow budget does not hold the list back
+      Given two stopped evaluations, one whose budget does not answer in time and one with room again
+      When the viewer opens the online evaluations list
+      Then the first still reads as stopped and the second does not
+
+    @unit
+    Scenario: A stop says whether only a raise ends it
+      Given an evaluation that judged traces this week and is stopped by a budget
+      When the viewer opens the online evaluations list
+      Then the stop says it waits for a raise when the budget never resets by itself
+      And says it does not when the budget resets
+
+    @unit
     Scenario: A cap that has passed is not shown
       Given an evaluation whose cap ended an hour ago
       When the viewer opens the online evaluations list
@@ -318,6 +358,7 @@ Feature: Online evaluation results in the list and the Results tab
       When the Results tab reads the window
       Then the two count as one skip reason with its code
       And the latest results name the code of the newer run only
+      And a run that failed names the cause it was stored with
 
     @integration
     Scenario: A failure reason counts each result once, at its latest revision

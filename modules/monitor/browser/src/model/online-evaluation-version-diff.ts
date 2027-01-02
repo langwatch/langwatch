@@ -4,6 +4,7 @@
  * prose compared word by word, single settings as before and after. Pure.
  */
 
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 import {
   EXACT_CHECK_LABELS,
   EXACT_MATCH_CHOICES,
@@ -11,9 +12,11 @@ import {
   isMessagesJudge,
   type JudgeDraft,
   judgeOfEvaluator,
+  judgePromptText,
   PII_ENTITY_CHOICES,
 } from "@langwatch/monitor-contract/draft";
 
+import { judgeModelNameOf } from "./decision-models.ts";
 import { exactWordsOf } from "./online-evaluation-judged-on.ts";
 import { exampleRowsOf, type ReviewExampleRow } from "./online-evaluation-review.ts";
 
@@ -53,7 +56,7 @@ const ENGINE_LABELS = {
   query: "Query result",
   pii: "PII detection",
   topics: "Topic clustering",
-  specialised: "Specialised model",
+  specialised: "Another evaluator",
 } as const;
 
 /** A deterministic judge's parts: its result type, its column and whether a match fails. */
@@ -100,14 +103,9 @@ function withExactFields(
   return fields;
 }
 
-function modelTextOf(judge: JudgeDraft): string {
-  if (judge.engine === "decision") return judge.decisionModel;
-  return judge.isOnProjectModel ? "The project's default model" : judge.llmModel;
-}
-
 /** The prompt as compared: a messages judge's messages each under its role. */
 function promptFieldText(judge: JudgeDraft): string {
-  if (!isMessagesJudge(judge)) return judge.prompt;
+  if (!isMessagesJudge(judge)) return judgePromptText(judge);
   return judge.messages
     .map(({ role, content }) => `${ROLE_LABELS[role]}:\n${content}`)
     .join("\n\n");
@@ -124,10 +122,27 @@ function exampleFieldText({
   return [judged, [`Should be ${expected}`, note].filter(Boolean).join(". ")].join("\n");
 }
 
+/** The judge's model as compared: a decision model by its name, any other with its provider. */
+function comparedModelOf({
+  judge,
+  isJudgeRouted,
+}: {
+  judge: JudgeDraft;
+  isJudgeRouted: boolean;
+}): string {
+  if (judge.engine !== "decision" && judge.isOnProjectModel) return "The project's default model";
+  const isNamed = judge.engine === "decision" || isInstantEvalJudgedModelId(judge.llmModel);
+  return isNamed ? judgeModelNameOf({ judge, isJudgeRouted }) : judge.llmModel;
+}
+
 /** Each part of a judge a reader compares, as words; absent when the version does not have it. */
-function fieldsOf(
-  judge: JudgeDraft,
-): Map<string, { label: string; kind: "text" | "value"; text: string }> {
+function fieldsOf({
+  judge,
+  isJudgeRouted,
+}: {
+  judge: JudgeDraft;
+  isJudgeRouted: boolean;
+}): Map<string, { label: string; kind: "text" | "value"; text: string }> {
   const fields = new Map<string, { label: string; kind: "text" | "value"; text: string }>();
   if (judge.engine)
     fields.set("engine", {
@@ -146,7 +161,7 @@ function fieldsOf(
   fields.set("model", {
     label: "Model",
     kind: "value",
-    text: modelTextOf(judge),
+    text: comparedModelOf({ judge, isJudgeRouted }),
   });
   fields.set("result", { label: "Result", kind: "value", text: RESULT_LABELS[judge.resultType] });
   fields.set("prompt", { label: "Prompt", kind: "text", text: promptFieldText(judge) });
@@ -232,13 +247,16 @@ function statusOf({
 function fieldsOfVersion({
   version,
   judge,
+  isJudgeRouted,
   isRaw,
 }: {
   version: EvaluatorVersionSnapshot;
   judge: JudgeDraft | undefined;
+  isJudgeRouted: boolean;
   isRaw: boolean;
 }): Map<string, Field> {
-  return isRaw || !judge ? rawFieldsOf(version) : fieldsOf(judge);
+  if (isRaw || !judge) return rawFieldsOf(version);
+  return withKeptPiiSettings(fieldsOf({ judge, isJudgeRouted }), version);
 }
 
 function recordOf(value: unknown): Record<string, unknown> {
@@ -269,14 +287,17 @@ function storesDifferently(before: EvaluatorVersionSnapshot, after: EvaluatorVer
 export function evaluatorVersionChanges({
   before,
   after,
+  isJudgeRouted,
 }: {
   before: EvaluatorVersionSnapshot | undefined;
   after: EvaluatorVersionSnapshot;
+  /** Whether LangWatch's judge router answers for the organization, which names its models. */
+  isJudgeRouted: boolean;
 }): VersionChange[] {
-  const read = changesOf({ before, after, raw: false });
+  const read = changesOf({ before, after, isJudgeRouted, raw: false });
   // A change only in a setting the editor keeps but does not show reads from the stored settings.
   if (read.length === 0 && before && storesDifferently(before, after)) {
-    return changesOf({ before, after, raw: true });
+    return changesOf({ before, after, isJudgeRouted, raw: true });
   }
   return read;
 }
@@ -284,19 +305,22 @@ export function evaluatorVersionChanges({
 function changesOf({
   before,
   after,
+  isJudgeRouted,
   raw,
 }: {
   before: EvaluatorVersionSnapshot | undefined;
   after: EvaluatorVersionSnapshot;
+  isJudgeRouted: boolean;
   raw: boolean;
 }): VersionChange[] {
   const afterJudge = judgeOf(after);
   const beforeJudge = before ? judgeOf(before) : undefined;
   // A judge the editor cannot read is compared by its stored settings, so a change still shows.
   const isRaw = raw || !afterJudge || (before !== undefined && !beforeJudge);
-  const afterFields = isRaw ? rawFieldsOf(after) : withKeptPiiSettings(fieldsOf(afterJudge), after);
+  const read = { isJudgeRouted, isRaw };
+  const afterFields = fieldsOfVersion({ version: after, judge: afterJudge, ...read });
   const beforeFields = before
-    ? withKeptPiiSettings(fieldsOfVersion({ version: before, judge: beforeJudge, isRaw }), before)
+    ? fieldsOfVersion({ version: before, judge: beforeJudge, ...read })
     : new Map<string, Field>();
   const keys = [...new Set([...afterFields.keys(), ...beforeFields.keys()])];
   return keys.flatMap((key) => {

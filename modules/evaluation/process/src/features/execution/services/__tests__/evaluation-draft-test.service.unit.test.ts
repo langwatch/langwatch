@@ -21,6 +21,7 @@ import {
   type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import { judgeExamplesOf, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
 import { ModelNotConfiguredError } from "@langwatch/model-provider-contract";
 import {
   MonitorQueryInvalidError,
@@ -39,6 +40,7 @@ import {
   taughtJudge,
 } from "../../../../__tests__/support/evaluation-draft-examples.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
+import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
 import type { JudgeTraceMedia } from "../../../../rules/evaluation-judge-media-scan.rules.ts";
 import { EvaluationDraftPreconditionService } from "../evaluation-draft-precondition.service.ts";
@@ -128,6 +130,103 @@ describe("given a draft of a saved judge that holds corrected examples", () => {
   });
 });
 
+describe("given a project whose budget is spent", () => {
+  const stopped = (resumesAt: number | null) => async (): Promise<OnlineEvaluationBudgetCheck> => ({
+    decision: "stop",
+    stop: {
+      budget: { kind: "budget", id: "budget_1", name: "Company AI", scope: "ORGANIZATION" },
+      limitUsd: 5,
+      spentUsd: 5.2,
+      resumesAt,
+    },
+  });
+
+  /** @scenario "A test says which spent budget skips the online runs" */
+  it.each([
+    [Date.UTC(2027, 0, 1), "2027-01-01T00:00:00Z"],
+    [null, null],
+  ])("judges the traces and names the budget resetting at %s", async (resumesAt, answered) => {
+    const { service, budgets } = harness({ budgetCheck: stopped(resumesAt) });
+    const settings = { model: "openai/gpt-5-mini" };
+    const result = await service.test({ input: inputOf({ settings }), by: USER });
+    expect(result.traces.map((trace) => trace.status)).toEqual(["processed"]);
+    expect(result.budgetStop).toEqual({ name: "Company AI", resumesAt: answered });
+    expect(budgets.checked).toMatchObject([
+      { projectId: PROJECT_ID, dailyCapUsd: null, model: "openai/gpt-5-mini" },
+    ]);
+  });
+
+  /** @scenario "A test says which spent budget skips the online runs" */
+  it("asks for both models of a grouping, and names the budget only one of them spends", async () => {
+    const isNaming = ({ model }: { model?: string }) => model === "openai/naming";
+    const { service, budgets } = harness({
+      budgetCheck: async (asked) =>
+        isNaming(asked) ? stopped(null)() : { decision: "allow" as const },
+      topicModels: {
+        "analytics.topic_clustering_embeddings": "openai/embeddings",
+        "analytics.topic_clustering_llm": "openai/naming",
+      },
+    });
+    const grouping = "langwatch/topic_clustering";
+    const input = inputOf({
+      level: "batch",
+      evaluatorType: grouping,
+      settings: {},
+      engine: { kind: "specialised", evaluatorType: grouping },
+    });
+    const result = await service.test({ input, by: USER });
+    expect(result.budgetStop).toEqual({ name: "Company AI", resumesAt: null });
+    expect(budgets.checked.map(({ model }) => model)).toEqual([
+      "openai/embeddings",
+      "openai/naming",
+    ]);
+  });
+
+  /** @scenario "A test says which spent budget skips the online runs" */
+  it.each([
+    [Date.UTC(2026, 11, 14), Date.UTC(2027, 0, 1), "2027-01-01T00:00:00Z"],
+    [Date.UTC(2027, 0, 1), Date.UTC(2026, 11, 14), "2027-01-01T00:00:00Z"],
+    [Date.UTC(2027, 0, 1), null, null],
+    [null, Date.UTC(2027, 0, 1), null],
+  ])(
+    "given a grouping's budgets that reset at %s and %s, names %s",
+    async (embeddings, naming, answered) => {
+      const { service } = harness({
+        budgetCheck: ({ model }) => stopped(model === "openai/naming" ? naming : embeddings)(),
+        topicModels: {
+          "analytics.topic_clustering_embeddings": "openai/embeddings",
+          "analytics.topic_clustering_llm": "openai/naming",
+        },
+      });
+      const evaluatorType = "langwatch/topic_clustering";
+      const engine = { kind: "specialised" as const, evaluatorType };
+      const input = inputOf({ level: "batch", evaluatorType, settings: {}, engine });
+      const result = await service.test({ input, by: USER });
+      expect(result.budgetStop).toEqual({ name: "Company AI", resumesAt: answered });
+    },
+  );
+
+  /** @scenario "A test answers without the budgets when they cannot be read or do not matter" */
+  it.each([
+    ["cannot be read", () => Promise.reject(new Error("the ledger is down"))],
+    ["do not answer", () => new Promise<never>(() => undefined)],
+  ])("judges without them when the budgets %s", async (_words, budgetCheck) => {
+    const { service } = harness({ budgetCheck, budgetsTimeoutMs: 20 });
+    const result = await service.test({ input: inputOf(), by: USER });
+    expect(result.traces.map((trace) => trace.status)).toEqual(["processed"]);
+    expect(result).not.toHaveProperty("budgetStop");
+  });
+
+  /** @scenario "A test answers without the budgets when they cannot be read or do not matter" */
+  it("asks no budget for a check that calls no model", async () => {
+    const { service, budgets } = harness({ budgetCheck: stopped(null) });
+    const input = inputOf({ evaluatorType: "langevals/exact_match" });
+    const result = await service.test({ input, by: USER });
+    expect(budgets.checked).toEqual([]);
+    expect(result).not.toHaveProperty("budgetStop");
+  });
+});
+
 /** The traces' summaries, as the kept conditions read them. */
 function summariesOf({
   traces,
@@ -181,7 +280,15 @@ function harness({
   keptDays = 0,
   canSeeContent = true,
   files = {},
+  budgetCheck = async () => ({ decision: "allow" }),
+  budgetsTimeoutMs = 1_000,
+  topicModels = {},
 }: {
+  /** Where the project's budgets stand. */
+  budgetCheck?: (asked: { model?: string }) => Promise<OnlineEvaluationBudgetCheck>;
+  budgetsTimeoutMs?: number;
+  /** The model each topic clustering feature runs on. */
+  topicModels?: Record<string, string>;
   /** Whether the member may read the traces' captured input and output. */
   canSeeContent?: boolean;
   /** The files of each trace's input and output, or a store that cannot give a trace. */
@@ -287,7 +394,9 @@ function harness({
   });
   const costs: EvaluationCostRecord[] = [];
   const topics = MemoryEvaluationTopicsChannel.create();
+  const budgets = MemoryProviderSpendChannel.create({ check: budgetCheck });
   const service = EvaluationDraftTestService.create({
+    stored: createApiFixture({}, "stored verdicts"),
     examples: taughtJudge().examples,
     flag: { isOn: async () => flag },
     monitors,
@@ -323,6 +432,9 @@ function harness({
       },
     },
     topics,
+    budgets,
+    budgetsTimeoutMs,
+    models: { findModelToCall: async ({ featureKey }) => topicModels[featureKey] ?? null },
     traces: { resolveViewerProtections: async () => ({ canSeeCosts }) as never },
     retention: { getRetentionDays: async () => keptDays },
     now: () => NOW,
@@ -341,6 +453,7 @@ function harness({
     described,
     describedSchedules,
     topics,
+    budgets,
   };
 }
 
@@ -397,6 +510,34 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         ["trace-b", traces["trace-b"]],
       ]);
       expect(result.hasMore).toBe(false);
+    });
+
+    /** @scenario "Each judged trace says how long its judge took" */
+    it("answers the milliseconds each judge took", async () => {
+      const { service } = harness({
+        traces,
+        run: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          return { status: "processed", passed: true };
+        },
+      });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(result.traces).toHaveLength(2);
+      for (const trace of result.traces) expect(trace.durationMs).toBeGreaterThanOrEqual(25);
+    });
+
+    /** @scenario "Each judged trace says how long its judge took" */
+    it("names no time on a check that asks no model", async () => {
+      const { service, runs } = harness({ traces });
+      const evaluatorType = "langevals/exact_match";
+      const draft = { evaluatorType, engine: { kind: "specialised" as const, evaluatorType } };
+
+      const result = await service.test({ input: inputOf(draft), by: USER });
+
+      expect(runs).toHaveLength(2);
+      expect(result.traces.map((trace) => trace.durationMs)).toEqual([undefined, undefined]);
     });
 
     /** @scenario "The keys and page passes read the last 7 days only" */
@@ -550,6 +691,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         ["trace-a", false, "Matched"],
         ["trace-b", true, "No match"],
       ]);
+      expect(result.traces.map((trace) => trace.durationMs)).toEqual([undefined, undefined]);
       expect(result.totalCostUsd).toBe(0);
     });
   });
@@ -739,7 +881,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       const result = await service.test({ input: inputOf({}, 11), by: USER });
 
-      expect(timeout.mock.calls).toEqual([[500]]);
+      expect(timeout.mock.calls).toContainEqual([500]);
       expect(runs).toHaveLength(10);
       expect(aborted).toEqual(Object.keys(traces).slice(0, 10));
       expect(result.traces.slice(0, 10).map((trace) => trace.details)).toEqual(
@@ -750,6 +892,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         status: "skipped",
         details: "The test ran out of time before this was judged.",
       });
+      expect(result.traces[10]).not.toHaveProperty("durationMs");
       expect(result.hasLateCosts).toBe(true);
     });
 
@@ -1220,6 +1363,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
           variables: {},
         }),
       ]);
+      expect(result.traces[1]).not.toHaveProperty("durationMs");
     });
 
     /** @scenario "Test it and a backtest send a moved check what its online run sends" */

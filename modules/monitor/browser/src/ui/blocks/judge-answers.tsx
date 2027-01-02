@@ -40,8 +40,8 @@ function NewAnswer({ onAdd }: { onAdd: (name: string) => void }) {
         borderRadius="full"
         borderStyle="dashed"
         textStyle="xs"
-        placeholder="Add an answer"
-        aria-label="New answer"
+        placeholder="Add an option"
+        aria-label="New option"
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {

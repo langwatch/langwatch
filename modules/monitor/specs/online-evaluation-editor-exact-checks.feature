@@ -13,10 +13,21 @@ Feature: Exact checks in the online evaluation editor
   # The tile
 
   @integration
-  Scenario: Exact checks opens on Exact match and offers Text rules and Query result
-    When the member picks Exact checks
-    Then the check is Exact match, with Text rules and Query result beside it
-    And case, outer spaces and punctuation are ignored
+  Scenario: Exact checks opens on the check the query can run
+    When the member picks Exact checks over a query that selects no expected_output
+    Then the check is Text rules, with Exact match and Query result beside it
+    And nothing is said to be missing
+
+  @integration
+  Scenario: Exact checks opens on Exact match where the query selects what it compares
+    When the member picks Exact checks over a query that selects expected_output
+    Then the check is Exact match, ignoring case, outer spaces and punctuation
+
+  @integration
+  Scenario: Exact checks opens on the check picked last
+    Given the member picked Exact match over a query that selects no expected_output
+    When the member picks LLM judge, then Exact checks again
+    Then the check is Exact match
 
   @integration
   Scenario: Switching the check keeps what each one holds
@@ -38,13 +49,28 @@ Feature: Exact checks in the online evaluation editor
     Given the query selects only the trace's input and output
     When the member picks Exact match and presses Save
     Then nothing is written
-    And Exact match says the query does not select expected_output
+    And Exact match asks to pick the two fields to compare
 
   @integration
-  Scenario: A check says what the query does not select before anyone saves
+  Scenario: Exact match shows the two fields it compares and takes another
     Given the query selects only the trace's input and output
     When the member picks Exact match
-    Then it says the query does not select expected_output
+    Then Compare shows the output beside an empty field
+    And picking a field there selects it as expected_output, and nothing is missing any more
+    And clearing a field takes it out of the query
+
+  @integration
+  Scenario: Exact match says why its two fields are off
+    Given the query says more than its words can show, or has an issue
+    When the member picks Exact match
+    Then both fields under Compare are off, with the reason under them
+    And Open Query there opens the query, where they are written
+
+  @integration
+  Scenario: A field Text rules reads is added with one press
+    Given a query that selects only the output, and a rule on the input
+    When the member presses Add input
+    Then the query selects the input and nothing is missing any more
 
   @integration
   Scenario: Text rules saves its rules

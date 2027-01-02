@@ -4,7 +4,11 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
-import type { EvaluatorJudgeEngine, Evaluators } from "@langwatch/evaluator-contract";
+import {
+  judgeCategoryNamesOf,
+  type EvaluatorJudgeEngine,
+  type Evaluators,
+} from "@langwatch/evaluator-contract";
 import {
   estimateJudgedTextTokens,
   INSTANT_EVAL_CLASSIFIER_LIMITS,
@@ -224,8 +228,19 @@ export function instantEvalVerdictQuestionOf({
     case "langevals/llm_score":
       return { id, kind: "score", instructions, range: askedRangeOf(judge.settings) };
     case "langevals/llm_category":
-      return { id, kind: "category", instructions, options: judge.settings.categories };
+      return { id, kind: "category", instructions, options: answersOnceOf(judge.settings) };
   }
+}
+
+/** Whether a category judge names no answer: every name it lists is blank. */
+export function isWithoutAnswers(judge: InstantEvalJudge): boolean {
+  if (judge.evaluatorType !== "langevals/llm_category") return false;
+  return judgeCategoryNamesOf(judge.settings).length === 0;
+}
+
+/** Each answer name once, as the classifier reads a repeat: first place, last description. */
+function answersOnceOf({ categories }: Pick<SettingsOf<"langevals/llm_category">, "categories">) {
+  return [...new Map(categories.map((category) => [category.name, category])).values()];
 }
 
 /** A named variable the text carries reads as a pointer to its section, never as raw braces. */

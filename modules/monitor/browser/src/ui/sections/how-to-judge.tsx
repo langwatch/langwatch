@@ -1,7 +1,7 @@
 /**
  * The editor's "How to judge" section: the engine, then its body. LLM judge and Decision model
  * share a prompt and answers; code takes the query's variables; Exact checks holds three checks;
- * Specialised model picks an evaluator. @see online-evaluation-editor-how-to-judge.feature
+ * Workflow picks an evaluator of the project. @see online-evaluation-editor-how-to-judge.feature
  */
 import { Lent } from "@langwatch/browser-host/lent";
 import {
@@ -18,56 +18,67 @@ import { ProviderModelSelector } from "@langwatch/design-system/provider-model-s
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { EvaluatorJudgeResultType } from "@langwatch/evaluator-contract";
 import { ModelSelectorToken } from "@langwatch/model-provider-client";
-import { allModelOptions } from "@langwatch/model-provider-contract";
+import { allModelOptions, isLangWatchJudgeModelId } from "@langwatch/model-provider-contract";
 import {
-  codeForVariables,
   engineTileOf,
-  exactCheckMissingOf,
   isExactCheck,
   isMessagesJudge,
-  isStarterCode,
+  isOwnModelJudge,
   type JudgeDraft,
   type JudgeEngineKind,
   type JudgeIssue,
   type JudgeMessage,
   type JudgePromptMode,
+  judgePromptText,
   type SavedEvaluator,
+  TOPICS_NEED_BATCH,
   withLlmModel,
   withMessages,
   withPrompt,
   withPromptMode,
-  withQueryColumnFor,
   withResultType,
 } from "@langwatch/monitor-contract/draft";
 import { PromptTextareaToken } from "@langwatch/prompt-client";
 import { useId, useState, type ReactNode } from "react";
 
+import type { QueryFixes } from "../../behavior/query-fixes.ts";
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
 import type { DefaultJudgeModel } from "../../behavior/use-default-judge-model.ts";
+import { useEvalsJudgeModel } from "../../behavior/use-evals-judge-model.ts";
 import {
   DATA_PRIVACY_SETTINGS_PATH,
   usePiiModelUnavailability,
   usePiiRedaction,
 } from "../../behavior/use-pii-redaction.ts";
-import { decisionModelRowsOf, decisionModelsListedOf } from "../../model/decision-models.ts";
+import { useWorkflowEvaluators } from "../../behavior/use-workflow-evaluators.ts";
+import {
+  decisionModelRowsOf,
+  decisionModelsListedOf,
+  EVALS_JUDGE_MODEL,
+  LANGWATCH_JUDGE_MODEL,
+  LANGWATCH_JUDGE_OFF,
+  HOSTED_DECISION_MODEL,
+  shownDecisionModelOf,
+} from "../../model/decision-models.ts";
+import { engineOfTile, withEngine } from "../../model/judge-engine-pick.ts";
+import { missingVariablesOf } from "../../model/judge-missing-variables.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { savedTileShownOf, shownTileOf } from "../../model/online-evaluation-evaluator-picker.ts";
 import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
 import { CodeJudgeBody } from "../blocks/code-judge-body.tsx";
 import { type EngineKind, EnginePicker } from "../blocks/engine-picker.tsx";
-import { ExactCheckPicker, ExactChecksBody } from "../blocks/exact-checks-body.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
 import { OwnInputsNote } from "../blocks/own-inputs-note.tsx";
 import { PiiJudgeBody } from "../blocks/pii-judge-body.tsx";
-import { QueryJudgeBody } from "../blocks/query-judge-body.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
 import { RowField } from "../elements/editor-row.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
+import { PromptModeSwitch } from "../elements/prompt-mode-switch.tsx";
+import { QueryFixButton } from "../elements/query-fix-button.tsx";
+import { ExactChecksJudge } from "./exact-checks-judge.tsx";
 import { JudgeExamplesField } from "./judge-examples-field.tsx";
 import { SavedEvaluatorJudge } from "./saved-evaluator-judge.tsx";
 import type { UsesVersion } from "./version-history-dialog.tsx";
-
-const DECISION_TAKES_ONE_PROMPT =
-  "A decision model reads one question, so it takes a single prompt.";
 
 const RESULT_TYPES = [
   { value: "pass_fail", label: "Pass or fail" },
@@ -85,8 +96,8 @@ function readsVariables({ engine }: JudgeDraft): boolean {
   return engine === "llm_judge" || engine === "decision" || engine === "code";
 }
 
-/** Room for the model's name and, once priced, its whole price; never wider than a narrow row. */
-const modelWidthOf = (price: string | undefined) => (price ? "min(100%, 400px)" : "200px");
+/** Beside the result type in the narrowest form; its price is never what takes it to a new line. */
+const MODEL_WIDTH = { flex: "1 1 260px", minWidth: 0, maxWidth: "460px" } as const;
 
 function DecisionModelField({
   projectId,
@@ -104,15 +115,20 @@ function DecisionModelField({
   price?: string | undefined;
 }) {
   const models = useDecisionModels({ projectId, enabled: true });
+  const isJudgeRouted = useMonitorHost().isJudgeRouted() === true;
   const errorId = useId();
-  const listed =
-    models.status === "ready"
-      ? decisionModelsListedOf({ models: models.models, saved: judge.decisionModel })
-      : [];
+  const isLoading = models.status === "loading";
+  // LangWatch's own is what a judge starts on, so it shows while the others are read.
+  const read = models.status === "ready" ? models.models : [];
+  const listed = decisionModelsListedOf({
+    models: isLoading ? [HOSTED_DECISION_MODEL] : read,
+    saved: judge.decisionModel,
+    isJudgeRouted,
+  });
+  const shown = shownDecisionModelOf({ saved: judge.decisionModel, isJudgeRouted });
   const detail = judge.decisionModel ? price : undefined;
   return (
     <RowField label="Model" invalid={!!error}>
-      {models.status === "loading" && <Skeleton height="32px" width="260px" />}
       {models.status === "failed" && (
         <Alert.Root status="error" size="sm">
           <Alert.Indicator />
@@ -130,15 +146,15 @@ function DecisionModelField({
           Model providers.
         </Text>
       )}
-      {models.status === "ready" && listed.length > 0 && (
+      {models.status !== "failed" && listed.length > 0 && (
         <HStack gap={2} flexWrap="wrap">
-          <Box flex="1 1 300px" minWidth={modelWidthOf(detail)} maxWidth="460px">
+          <Box {...MODEL_WIDTH}>
             <ProviderModelSelector
-              model={judge.decisionModel}
+              model={shown || (isLoading ? HOSTED_DECISION_MODEL.value : "")}
               query={{ data: decisionModelRowsOf(listed), isLoading: false }}
               onChange={(decisionModel) => onChange({ ...judge, decisionModel })}
               size="sm"
-              placeholder="Pick a decision model"
+              placeholder="Choose a model"
               detail={detail}
               ariaDescribedBy={error ? errorId : undefined}
             />
@@ -153,6 +169,7 @@ function DecisionModelField({
 
 /** The LLM judge's model, once the project's own default is known. */
 function LlmModelField({
+  projectId,
   judge,
   onChange,
   defaultModel,
@@ -160,6 +177,7 @@ function LlmModelField({
   resultType,
   price,
 }: {
+  projectId: string;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   defaultModel: DefaultJudgeModel;
@@ -167,8 +185,18 @@ function LlmModelField({
   resultType: ReactNode;
   price?: string | undefined;
 }) {
+  const offered = useEvalsJudgeModel({ projectId, enabled: true });
+  const isJudgeOff = useMonitorHost().isLangWatchJudgeOn() === false;
+  // A judge saved on LangWatch's model keeps it in the list where it is not offered any more.
+  const isOnJudge = isLangWatchJudgeModelId(judge.llmModel);
+  const isOnEvals = isOwnModelJudge(judge) && !isOnJudge;
+  const builtInModels = [
+    ...(offered.isOffered || isOnEvals ? [EVALS_JUDGE_MODEL] : []),
+    ...(offered.isLangWatchJudgeOffered || isOnJudge ? [LANGWATCH_JUDGE_MODEL] : []),
+  ];
+  const problem = error ?? (isOnJudge && isJudgeOff ? LANGWATCH_JUDGE_OFF : undefined);
   return (
-    <RowField label="Model" invalid={!!error}>
+    <RowField label="Model" invalid={!!problem}>
       {defaultModel.status === "loading" && (
         <Skeleton height="32px" width="260px" data-testid="llm-model-loading" />
       )}
@@ -185,16 +213,14 @@ function LlmModelField({
       )}
       <HStack gap={2} flexWrap="wrap">
         {!["loading", "failed"].includes(defaultModel.status) && (
-          <Box
-            flex="1 1 280px"
-            minWidth={judge.llmModel === "" ? "264px" : modelWidthOf(price)}
-            maxWidth="460px"
-          >
+          <Box {...MODEL_WIDTH}>
             <Lent
               of={ModelSelectorToken}
               props={{
                 model: judge.llmModel,
                 options: allModelOptions,
+                builtInModels,
+                builtInModelsHeading: "LangWatch",
                 onChange: (model: string) => onChange(withLlmModel({ judge, model })),
                 size: "sm",
                 showConfigureAction: true,
@@ -223,9 +249,14 @@ function LlmModelField({
           An LLM judge calls a model from your own provider. Add one in Model providers.
         </Text>
       )}
-      {error && <Field.ErrorText>{error}</Field.ErrorText>}
+      {problem && <Field.ErrorText>{problem}</Field.ErrorText>}
     </RowField>
   );
+}
+
+function promptLabelOf(judge: JudgeDraft): string {
+  if (judge.engine === "decision") return "Question";
+  return isMessagesJudge(judge) ? "Messages" : "Prompt";
 }
 
 function JudgeBody({
@@ -237,9 +268,12 @@ function JudgeBody({
   issues,
   modelPrice,
   defaultModel,
+  fixMissing,
 }: {
   projectId: string;
   evaluatorId: string | undefined;
+  /** What selects the names a prompt reads and the query does not. */
+  fixMissing: QueryFixes["missing"] | undefined;
   defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
@@ -250,6 +284,7 @@ function JudgeBody({
 }) {
   const promptError = issueOf(issues, "prompt");
   const promptErrorId = useId();
+  const mode: JudgePromptMode = isMessagesJudge(judge) ? "messages" : "prompt";
   const resultType = (
     <SegmentedControl
       size="xs"
@@ -274,6 +309,7 @@ function JudgeBody({
         />
       ) : (
         <LlmModelField
+          projectId={projectId}
           judge={judge}
           onChange={onChange}
           defaultModel={defaultModel}
@@ -283,26 +319,40 @@ function JudgeBody({
         />
       )}
 
-      <RowField label={judge.engine === "decision" ? "Question" : "Prompt"} invalid={!!promptError}>
+      <RowField
+        label={promptLabelOf(judge)}
+        labelAction={
+          judge.engine === "llm_judge" &&
+          !isOwnModelJudge(judge) && (
+            <PromptModeSwitch
+              mode={mode}
+              onChange={(next) => onChange(withPromptMode({ judge, mode: next }))}
+            />
+          )
+        }
+        invalid={!!promptError}
+      >
         <Lent
           of={PromptTextareaToken}
           props={{
-            value: judge.prompt,
+            value: judgePromptText(judge),
             onChange: (prompt: string) => onChange(withPrompt({ judge, prompt })),
             variables,
             hasError: !!promptError,
+            ...(fixMissing ? { fixMissing } : {}),
             minHeight: "96px",
             "aria-label": "Prompt",
             ...(promptError ? { "aria-describedby": promptErrorId } : {}),
             "data-testid": "judge-prompt",
-            messages: {
-              mode: isMessagesJudge(judge) ? "messages" : "prompt",
-              onModeChange: (mode: JudgePromptMode) => onChange(withPromptMode({ judge, mode })),
-              value: judge.messages,
-              onChange: (messages: readonly JudgeMessage[]) =>
-                onChange(withMessages({ judge, messages })),
-              ...(judge.engine === "decision" ? { unavailable: DECISION_TAKES_ONE_PROMPT } : {}),
-            },
+            ...(mode === "messages"
+              ? {
+                  messages: {
+                    value: judge.messages,
+                    onChange: (messages: readonly JudgeMessage[]) =>
+                      onChange(withMessages({ judge, messages })),
+                  },
+                }
+              : {}),
           }}
           fallback={<Skeleton height="96px" borderRadius="xl" />}
         />
@@ -342,88 +392,19 @@ function PiiBody({
   );
 }
 
-/** Topic clustering asks nothing: it uses the project's topic clustering models (ADR-262). */
-function TopicsBody({ error }: { error?: string | undefined }) {
-  if (!error) return null;
+/**
+ * Topic clustering asks nothing: it uses the project's topic clustering models (ADR-262). Off
+ * batch level it cannot run, which it says at once with the way back.
+ */
+function TopicsBody({ isBatch, query }: { isBatch: boolean; query: QueryFixes | undefined }) {
+  if (isBatch) return null;
   return (
-    <Text textStyle="sm" color="fg.error" role="alert" data-testid="topics-error">
-      {error}
-    </Text>
-  );
-}
-
-/** The draft with the engine picked, its body seeded from the query where it reads one. */
-function withEngine({
-  judge,
-  engine,
-  variables,
-}: {
-  judge: JudgeDraft;
-  engine: JudgeEngineKind;
-  variables: readonly string[];
-}): JudgeDraft {
-  if (engine === "code" && isStarterCode(judge.code)) {
-    return { ...judge, engine, code: codeForVariables({ code: judge.code, variables }) };
-  }
-  if (engine === "query") {
-    return { ...judge, engine, query: withQueryColumnFor(judge.query, variables) };
-  }
-  return { ...judge, engine };
-}
-
-/** The engine a tile opens on: Exact checks opens on the check last edited, else Exact match. */
-function engineOfTile({ judge, tile }: { judge: JudgeDraft; tile: EngineKind }): JudgeEngineKind {
-  if (tile !== "exact_checks") return tile;
-  if (judge.engine && engineTileOf(judge.engine) === tile) return judge.engine;
-  return judge.ownCode?.check ?? "exact_match";
-}
-
-/** Exact checks: the check picked, then its own form (ADR-247 for Query result). */
-function ExactChecks({
-  judge,
-  onChange,
-  variables,
-  issues,
-  offersQueryResult,
-  isMicrobatchEnabled,
-  onShowCode,
-}: {
-  judge: JudgeDraft;
-  onChange: (judge: JudgeDraft) => void;
-  variables: readonly string[];
-  issues: readonly JudgeIssue[];
-  offersQueryResult: boolean;
-  isMicrobatchEnabled: boolean;
-  onShowCode: (() => void) | undefined;
-}) {
-  const { engine } = judge;
-  if (engine !== "query" && !isExactCheck(engine)) return null;
-  return (
-    <>
-      <ExactCheckPicker
-        value={engine}
-        onChange={(picked) => onChange(withEngine({ judge, engine: picked, variables }))}
-        offersQueryResult={offersQueryResult}
-        isMicrobatchEnabled={isMicrobatchEnabled}
-      />
-      {engine === "query" ? (
-        <QueryJudgeBody
-          judge={judge.query}
-          onChange={(query) => onChange({ ...judge, query })}
-          variables={variables}
-          error={issueOf(issues, "column")}
-        />
-      ) : (
-        <ExactChecksBody
-          check={engine}
-          checks={judge.exact}
-          onChange={(exact) => onChange({ ...judge, exact })}
-          error={issueOf(issues, "exact")}
-          missing={exactCheckMissingOf({ check: engine, checks: judge.exact, variables })[0]}
-          onShowCode={onShowCode}
-        />
-      )}
-    </>
+    <HStack gap={2} flexWrap="wrap" role="alert" data-testid="topics-error">
+      <Text textStyle="sm" color="fg.error">
+        {TOPICS_NEED_BATCH}
+      </Text>
+      <QueryFixButton fix={query && { label: "Switch to batch", onFix: query.switchToBatch }} />
+    </HStack>
   );
 }
 
@@ -441,15 +422,17 @@ export function HowToJudgeSection({
   defaultModel,
   ownInputs,
   isBatch = false,
+  query,
   standalone,
 }: {
+  /** What the section can put right in the query; absent on an evaluator's own page. */
+  query?: QueryFixes | undefined;
   /** Set where the judge is edited with no query before it, on an evaluator's own page. */
   standalone?:
     | Readonly<{
         engines: readonly EngineKind[];
         /** Names the prompt completes beside the ones it already reads. */
         offered: readonly string[];
-        onOpenSpecialised: () => void;
       }>
     | undefined;
   projectId: string;
@@ -459,7 +442,7 @@ export function HowToJudgeSection({
   defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
-  /** The picked evaluator as it was read again, where Specialised model is an engine here. */
+  /** The picked evaluator as it was read again, where the evaluation runs one. */
   onEvaluatorRead?: ((saved: SavedEvaluator) => void) | undefined;
   variables: readonly string[];
   /** What the judge reads while the query of a saved evaluation selects no variable. */
@@ -470,7 +453,7 @@ export function HowToJudgeSection({
   issues: readonly JudgeIssue[];
   /** Why the evaluator the evaluation runs is not edited in this form, when it is not. */
   savedNote?: string | undefined;
-  /** The version Specialised model runs of the evaluator picked, where it is an engine here. */
+  /** The version that runs of the evaluator picked, where the evaluation runs one. */
   uses?: UsesVersion | undefined;
   /** What the picked model costs per 1,000 judged traces, once the strip has priced it. */
   modelPrice?: string | undefined;
@@ -479,19 +462,39 @@ export function HowToJudgeSection({
   const host = useMonitorHost();
   const isMicrobatchEnabled = host.isEditorEnabled() === true;
   const [isCodeShown, setCodeShown] = useState(false);
+  const [lastCheck, setLastCheck] = useState<JudgeEngineKind | undefined>(undefined);
+  const evaluators = useWorkflowEvaluators({
+    projectId,
+    enabled: standalone === undefined,
+    isPicking: judge.engine === "specialised",
+  });
+  const hasWorkflows = evaluators.isFailed || !!evaluators.workflows?.length;
+  const pickTile = (tile: EngineKind, from: JudgeDraft = judge) => {
+    const { engine } = from;
+    if (engine && engineTileOf(engine) === "exact_checks") setLastCheck(engine);
+    const opened = engineOfTile({ judge: from, tile, lastCheck, variables });
+    onChange(withEngine({ judge: from, engine: opened, variables }));
+  };
+  const missing = missingVariablesOf({ judge, variables, level: query?.level ?? "trace" });
+  const fix = query?.missing(missing);
+  // The bodies that say what they lack in their own error leave its button to the section.
+  const showsFix = !!(
+    issueOf(issues, "pii") ??
+    issueOf(issues, "saved") ??
+    issueOf(issues, "code")
+  );
   const showsCode = judge.engine === "code" || (isCodeShown && isExactCheck(judge.engine));
   return (
     <EditorSection number={standalone ? undefined : 2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
         {ownInputs && <OwnInputsNote reads={ownInputs.reads} />}
         <EnginePicker
-          value={judge.engine && engineTileOf(judge.engine)}
+          value={shownTileOf(judge)}
           isBatch={isBatch}
           engines={standalone?.engines}
-          onOpenSpecialised={standalone?.onOpenSpecialised}
-          onChange={(tile) =>
-            onChange(withEngine({ judge, engine: engineOfTile({ judge, tile }), variables }))
-          }
+          savedTile={savedTileShownOf({ judge, hasWorkflows })}
+          onSwitchToBatch={query?.switchToBatch}
+          onChange={(tile) => pickTile(tile)}
         />
         {!judge.engine && (
           <Text
@@ -519,14 +522,17 @@ export function HowToJudgeSection({
             issues={issues}
             modelPrice={modelPrice}
             defaultModel={defaultModel}
+            fixMissing={query?.missing}
           />
         )}
-        <ExactChecks
+        <ExactChecksJudge
+          projectId={projectId}
           judge={judge}
           onChange={onChange}
           variables={variables}
-          issues={issues}
-          offersQueryResult={!standalone}
+          columnError={issueOf(issues, "column")}
+          error={issueOf(issues, "exact")}
+          query={query}
           isMicrobatchEnabled={isMicrobatchEnabled}
           onShowCode={isCodeShown ? undefined : () => setCodeShown(true)}
         />
@@ -540,18 +546,20 @@ export function HowToJudgeSection({
         )}
         {judge.engine === "specialised" && uses && (
           <SavedEvaluatorJudge
-            projectId={projectId}
             projectSlug={host.scope().projectSlug ?? ""}
             judge={judge}
-            variables={variables}
+            evaluators={evaluators}
             onChange={onChange}
+            onStartOver={() =>
+              pickTile(shownTileOf(judge) ?? "llm_judge", { ...judge, saved: null })
+            }
             onRead={onEvaluatorRead}
             error={issueOf(issues, "saved")}
             note={savedNote}
             uses={uses}
           />
         )}
-        {judge.engine === "topics" && <TopicsBody error={engineError} />}
+        {judge.engine === "topics" && <TopicsBody isBatch={isBatch} query={query} />}
         {showsCode && (
           <CodeJudgeBody
             judge={judge}
@@ -563,10 +571,14 @@ export function HowToJudgeSection({
           />
         )}
         {!standalone && variables.length === 0 && readsVariables(judge) && (
-          <Text textStyle="xs" color="fg.muted" data-testid="nothing-read">
-            Nothing reaches the judge yet. Add a variable in What to evaluate.
-          </Text>
+          <HStack gap={2} flexWrap="wrap">
+            <Text textStyle="xs" color="fg.muted" data-testid="nothing-read">
+              Nothing reaches the judge yet.
+            </Text>
+            <QueryFixButton fix={fix} />
+          </HStack>
         )}
+        {variables.length > 0 && showsFix && <QueryFixButton fix={fix} />}
       </VStack>
     </EditorSection>
   );

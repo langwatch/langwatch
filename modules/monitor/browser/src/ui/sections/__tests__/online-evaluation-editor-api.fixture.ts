@@ -33,9 +33,22 @@ export const store = {
   releaseWrites: (() => {}) as () => void,
   /** The traces Test it lists. */
   listed: [LISTED] as readonly Readonly<Record<string, unknown>>[],
+  /** The traces a listing holds by its query and range, for a test that widens either. */
+  listedFor: undefined as
+    | ((input: Record<string, unknown>) => readonly Readonly<Record<string, unknown>>[])
+    | undefined,
+  /** The days the project keeps, when a listing's range starts before them. */
+  cutToDays: undefined as number | undefined,
+  /** The project's model providers, and whether LangWatch's hosted models are released to it. */
+  providers: [{ provider: "openai", enabled: true }] as readonly Readonly<
+    Record<string, unknown>
+  >[],
+  hostedReleased: true,
   /** What Edit with Langy answers, at once unless `held` is a list. */
   answer: undefined as unknown,
   held: undefined as (() => void)[] | undefined,
+  /** The page tours the member closed. */
+  closedTours: ["online_evaluation_editor"],
 };
 
 /** describeQuery as the server answers it. */
@@ -61,9 +74,14 @@ export function resetStore(): void {
   store.written = Promise.resolve();
   store.releaseWrites = () => {};
   store.listed = [LISTED];
+  store.listedFor = undefined;
+  store.cutToDays = undefined;
   store.estimate = undefined;
+  store.providers = [{ provider: "openai", enabled: true }];
+  store.hostedReleased = true;
   store.answer = undefined;
   store.held = undefined;
+  store.closedTours = ["online_evaluation_editor"];
 }
 
 export function wrote(procedure: string): Record<string, unknown>[] {
@@ -127,14 +145,6 @@ export function monitorApiModule() {
               },
             },
           },
-          evaluations: {
-            previewOnlineEvaluationTest: {
-              fetch: (input: Record<string, unknown>) => {
-                store.writes.push({ procedure: "backtestList", input });
-                return Promise.resolve({ traces: store.listed, hasMore: false, cutToDays: null });
-              },
-            },
-          },
         })) as never,
         monitors: createApiFixture(
           {
@@ -156,6 +166,15 @@ export function monitorApiModule() {
           } as never,
           "monitorApi.monitors",
         ),
+        user: {
+          getDismissedTours: { useQuery: () => answered({ tours: store.closedTours }) },
+          dismissTour: {
+            useMutation: () => ({
+              mutate: (input: Record<string, unknown>) =>
+                store.writes.push({ procedure: "user.dismissTour", input }),
+            }),
+          },
+        } as never,
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
@@ -196,6 +215,8 @@ export function monitorApiModule() {
                 return answered(options.enabled ? store.estimate : undefined);
               },
             },
+            testEvaluator: { useMutation: () => ({}) },
+            generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
             testOnlineEvaluation: mutation("test", () => ({
               window: WINDOW,
               traces: [verdict()],
@@ -204,18 +225,18 @@ export function monitorApiModule() {
               hasLateCosts: false,
             })),
             backtestOnlineEvaluation: mutation("backtest", () => BACKTESTED),
-            backtestOnlineEvaluationOnTraces: mutation("backtestOnTraces", () => ({
-              ...BACKTESTED,
-              window: WINDOW,
-              hasMore: false,
-            })),
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
                 if (String(input.query).includes("media_refs")) return answered(undefined);
                 if (options.enabled) store.writes.push({ procedure: "preview", input });
                 return answered(
                   options.enabled
-                    ? { window: WINDOW, traces: store.listed, hasMore: false }
+                    ? {
+                        window: WINDOW,
+                        traces: store.listedFor?.(input) ?? store.listed,
+                        hasMore: false,
+                        cutToDays: store.cutToDays,
+                      }
                     : undefined,
                 );
               },
@@ -238,11 +259,11 @@ export function monitorApiModule() {
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
           getResolvedDefault: { useQuery: () => answered(null) },
-          listAllForProjectForFrontend: {
-            useQuery: () => answered([{ provider: "openai", enabled: true }]),
-          },
+          listAllForProjectForFrontend: { useQuery: () => answered(store.providers) },
         } as never,
-        instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
+        instantEval: {
+          access: { useQuery: () => answered({ hostedReleased: store.hostedReleased }) },
+        } as never,
         traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
       },
       "monitorApi",

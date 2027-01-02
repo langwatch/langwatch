@@ -22,6 +22,11 @@ Feature: Prompt playground stays stable when a prompt references undefined varia
     When the editor is resized so the warning wraps onto more lines
     Then the warning still does not cover the last line of the prompt
 
+  Scenario: The prompt gives back the room of an undefined-variables warning that went
+    Given the message references a variable that is not declared as an input
+    When that variable is declared
+    Then the warning goes and leaves no empty space under the prompt
+
   Scenario: A prompt with a running conversation re-opens without crashing
     Given the prompt has a conversation whose assistant turn references a trace that no longer exists
     When the prompt tab is re-opened

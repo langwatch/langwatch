@@ -1,5 +1,5 @@
 /**
- * What Test it and Backtest read: the range the member picked, how many examples of it, the line
+ * What Test it reads: the range the member picked, how many examples of it, the line
  * that says what a run will do, and how its examples are split over requests. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
@@ -47,6 +47,9 @@ export type TestRange =
   | Readonly<{ kind: "custom"; start: string; end: string }>;
 
 export const LAST_SEVEN_DAYS: TestRange = { kind: "preset", key: "7" };
+export const LAST_NINETY_DAYS: TestRange = { kind: "preset", key: "90" };
+/** What the longest preset reads. */
+export const LONGEST_WINDOW = { days: 90 } as const;
 export const LATEST_BATCH_RANGE: TestRange = { kind: "preset", key: LATEST_BATCH.key };
 
 /** The ranges the menu lists, the latest batch first where there is one. */
@@ -69,6 +72,11 @@ export function testRangeInEffect({
   const isLatestBatch = picked?.kind === "preset" && picked.key === LATEST_BATCH.key;
   if (picked !== undefined && (isBatch || !isLatestBatch)) return picked;
   return isBatch ? LATEST_BATCH_RANGE : LAST_SEVEN_DAYS;
+}
+
+/** Whether no preset reads further back than the range. */
+export function isLongestRange(range: TestRange): boolean {
+  return range.kind === "preset" && range.key === "90";
 }
 
 function daysOf(range: TestRange): number | undefined {

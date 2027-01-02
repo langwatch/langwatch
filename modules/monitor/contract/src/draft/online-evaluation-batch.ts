@@ -390,6 +390,23 @@ function boundingOf({ statement, pieces }: { statement: string; pieces: readonly
   return { statement: sent, shownAt };
 }
 
+/** The statement without its closing semicolon, and where its WHERE and the clause after start. */
+export function outerClausesOf(statement: string): Readonly<{
+  body: string;
+  blanked: string;
+  where: number | undefined;
+  tail: number | undefined;
+}> {
+  const blanked = blankedOf(statement);
+  const where = outerMatchesOf({ blanked, pattern: /\bWHERE\b/gi })[0];
+  // A selected column may be named like a clause, so without a WHERE the search starts at FROM.
+  const searchFrom = where ?? outerMatchesOf({ blanked, pattern: /\bFROM\b/gi })[0] ?? 0;
+  const tail = outerMatchesOf({ blanked, pattern: CLAUSE_AFTER_WHERE }).find(
+    (at) => at > searchFrom && startsClause({ blanked, at }),
+  );
+  return { body: withoutClosingSemicolon({ statement, blanked }), blanked, where, tail };
+}
+
 /**
  * The statement a batch runs: as written when it reads both period parameters, else with the
  * window's bounds ANDed into its WHERE, so a batch never reads outside its window. ADR-261.
@@ -401,19 +418,12 @@ export function batchBoundingOf({
   statement: string;
   item: EditorLevel;
 }): BatchBounding {
-  const blanked = blankedOf(statement);
+  const { body, blanked, where, tail } = outerClausesOf(statement);
   const hasBounds = ["start", "end"].every((edge) =>
     blanked.includes(`dashboard_context_period_${edge}`),
   );
   if (hasBounds || statement.trim().length === 0) return { statement, shownAt: (at) => at };
-  const body = withoutClosingSemicolon({ statement, blanked });
   const bounds = monitorPeriodConditionsOf(detectViewItem(body) ?? item);
-  const where = outerMatchesOf({ blanked, pattern: /\bWHERE\b/gi })[0];
-  // A selected column may be named like a clause, so without a WHERE the search starts at FROM.
-  const searchFrom = where ?? outerMatchesOf({ blanked, pattern: /\bFROM\b/gi })[0] ?? 0;
-  const tail = outerMatchesOf({ blanked, pattern: CLAUSE_AFTER_WHERE }).find(
-    (at) => at > searchFrom && startsClause({ blanked, at }),
-  );
   const end = tail ?? body.length;
   const head: Piece = { text: body.slice(0, where ?? end).trimEnd(), from: 0 };
   const rest: Piece[] =

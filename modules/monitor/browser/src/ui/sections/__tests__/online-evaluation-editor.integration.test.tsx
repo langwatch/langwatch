@@ -565,6 +565,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.monitors",
         ),
+        user: {
+          getDismissedTours: {
+            useQuery: () => ({ data: { tours: ["online_evaluation_editor"] } }),
+          },
+          dismissTour: { useMutation: () => ({}) },
+        } as never,
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", () => {
@@ -627,6 +633,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 return answered(store.estimate);
               },
             },
+            testEvaluator: { useMutation: () => ({}) },
+            generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
             testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", answerTest),
             backtestOnlineEvaluation: mutation("evaluations.backtestOnlineEvaluation", () => ({
               rows: [],
@@ -635,17 +643,6 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               totalCostUsd: 0,
               hasLateCosts: false,
             })),
-            backtestOnlineEvaluationOnTraces: mutation(
-              "evaluations.backtestOnlineEvaluationOnTraces",
-              () => ({
-                window: { from: "2026-12-15T00:00:00Z", to: "2026-12-22T00:00:00Z" },
-                rows: [],
-                hasMore: false,
-                agreement: { matched: 0, compared: 0 },
-                totalCostUsd: 0,
-                hasLateCosts: false,
-              }),
-            ),
             previewOnlineEvaluationTest: {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
@@ -930,11 +927,26 @@ async function setPrompt(text: string) {
   fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: text } });
 }
 
+/** What the icon beside the estimated cost says on hover, once the estimate is in. */
+async function expectCostHelp(text: string | RegExp) {
+  const hover = userEvent.setup({ pointerEventsCheck: 0 });
+  const name = "How the cost is estimated";
+  // Another pointer may have left the icon without saying so, and then it would not open again.
+  for (const icon of screen.queryAllByRole("button", { name })) fireEvent.pointerLeave(icon);
+  await waitFor(
+    async () => {
+      await hover.hover(screen.getByRole("button", { name }));
+      expect(screen.getByRole("tooltip")).toHaveTextContent(text);
+    },
+    { timeout: 4000 },
+  );
+}
+
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
-  it("offers five engines, a way to the specialised models, no agent judge, and asks to pick one", () => {
+  it("offers five engines, no agent judge, and asks to pick one", () => {
     renderNew({ editorEnabled: true });
-    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii", "specialised"]) {
+    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
     expect(screen.queryByTestId("engine-agent")).not.toBeInTheDocument();
@@ -1145,14 +1157,15 @@ describe("given a new online evaluation", () => {
     expect(prompt).toHaveAccessibleName("Prompt");
   });
 
-  /** @scenario "An LLM judge's prompt has a small switch in its corner to write messages instead" */
+  /** @scenario "An LLM judge's prompt can be written as messages, from its own label" */
   it("switches the prompt to messages, with the prompt as the system message", async () => {
     renderNew();
     await pickEngine("llm_judge");
     await setPrompt("You check politeness.");
     const toggle = await screen.findByTestId("editing-mode-switch");
-    expect(toggle).toHaveTextContent("Prompt");
+    expect(toggle).toHaveTextContent("Use messages");
     await user().click(toggle);
+    expect(toggle).toHaveTextContent("Use one prompt");
 
     const messages = await screen.findByTestId("judge-messages");
     expect(messages).toHaveAttribute("data-variables", "input,output");
@@ -1209,8 +1222,8 @@ describe("given a new online evaluation", () => {
     expect(settings).not.toHaveProperty("messages");
   });
 
-  /** @scenario "A decision model judge takes a single question, so messages are off" */
-  it("turns the switch off and says why", async () => {
+  /** @scenario "A decision model judge takes a single question, so it offers no messages" */
+  it("offers no messages for a decision model's question", async () => {
     store.decision = {
       kind: "ready",
       own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
@@ -1218,9 +1231,30 @@ describe("given a new online evaluation", () => {
     };
     renderNew();
     await pickEngine("decision");
-    const toggle = await screen.findByTestId("editing-mode-switch");
-    expect(toggle).toBeDisabled();
-    expect(toggle).toHaveAttribute("title", expect.stringContaining("decision model reads one"));
+    expect(await screen.findByTestId("judge-prompt")).toBeInTheDocument();
+    expect(screen.queryByTestId("editing-mode-switch")).toBeNull();
+  });
+
+  /** @scenario "A decision model judge starts on LangWatch's own model" */
+  it("starts on LangWatch Instant, with nothing left to pick", async () => {
+    renderNew();
+    await pickEngine("decision");
+    expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent("LangWatch Instant");
+    expect(screen.queryByText("Choose a model")).toBeNull();
+  });
+
+  /** @scenario "A decision model judge starts on LangWatch's own model" */
+  it("starts on the project's own model where LangWatch's is not offered", async () => {
+    store.decision = {
+      kind: "ready",
+      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
+      hosted: false,
+    };
+    renderNew();
+    await pickEngine("decision");
+    expect(await screen.findByRole("combobox", { name: "Model" })).toHaveTextContent(
+      "GPT-6 Luna decisions",
+    );
   });
 
   /** @scenario "A message reading a variable the query does not select is refused" */
@@ -1298,7 +1332,10 @@ describe("given a new online evaluation", () => {
   it("hands the lent code editor the query's variables as its inputs", async () => {
     renderNew();
     await pickEngine("code");
-    expect(await screen.findByTestId("judge-code")).toHaveAttribute("data-inputs", "input,output");
+    const editor = await screen.findByTestId("judge-code");
+    expect(editor).toHaveAttribute("data-inputs", "input,output");
+    expect(editor).toHaveAttribute("data-outputs", "passed,score,label,details");
+    expect(editor).toHaveAttribute("data-required-outputs", "");
   });
 
   /** @scenario "Code takes the variables from What to evaluate by name" */
@@ -1404,19 +1441,14 @@ describe("given an estimate before an engine is picked", () => {
       isCached: false,
     };
     renderNew();
-    await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "Estimated on the last 7 days",
-      ),
-    );
-    expect(screen.getByTestId("cost-strip-note")).not.toHaveTextContent("priced as");
+    await expectCostHelp("Estimated on the last 7 days");
+    expect(screen.getByRole("tooltip")).not.toHaveTextContent("priced as");
+    expect(screen.queryByTestId("cost-strip-note")).toBeNull();
 
     await pickEngine("llm_judge");
-    await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "priced as the LLM judge's model",
-      ),
-    );
+    // Off the tile too: its own hint, opening late, would close the one read here.
+    fireEvent.pointerLeave(screen.getByTestId("engine-llm_judge"));
+    await expectCostHelp("priced as the LLM judge's model");
   });
 });
 
@@ -1501,59 +1533,34 @@ describe("given a priced model", () => {
     renderNew();
     await pickEngine("decision");
     await pickModel(/LangWatch Instant/);
-    await waitFor(
-      () => expect(stripNote()).toHaveTextContent("priced at the Instant (preview) rate"),
-      {
-        timeout: 3000,
-      },
-    );
-    expect(stripNote()).toHaveAttribute("title", stripNote().textContent ?? "");
+    await expectCostHelp("priced at the LangWatch Instant (preview) rate");
+    expect(screen.queryByTestId("cost-strip-note")).toBeNull();
   });
 
-  /** @scenario "The cost strip prices no Decision model nobody picked" */
-  it("shows no cost and no price while no Decision model is chosen", async () => {
-    store.preview = MATCHED_PREVIEW;
-    store.estimate = estimateOf({
-      pricing: {
-        basis: "decision_rate",
-        detail: "routed_judge_price",
-        tokensPerCall: 300,
-        sizedFrom: "sample",
-      },
-    });
+  /** @scenario "The matches stay on screen while only the judge changes" */
+  it("keeps the matched figures when the judge changes, and only works out the cost", async () => {
+    store.estimate = estimateOf({ matched: { perDay: 321, isAtLeast: false } });
     renderNew();
+    await pickEngine("llm_judge");
+    await waitFor(() => expect(strip()).toHaveTextContent("321 a day"), { timeout: 3000 });
     await pickEngine("decision");
-    await waitFor(
-      () => expect(stripNote()).toHaveTextContent("Pick a decision model to see a cost"),
-      {
-        timeout: 3000,
-      },
-    );
-    expect(stripNote()).not.toHaveTextContent("default");
-    expect(stripNote()).not.toHaveTextContent("priced");
-    expect(strip()).toHaveTextContent("None yet");
-    expect(screen.queryByText(/per 1,000/)).toBeNull();
-    expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
-      "Pick a decision model",
-    );
-    expect(screen.getByTestId("test-plan")).not.toHaveTextContent("to run");
-    await pickModel(/LangWatch Instant/);
-    await waitFor(() => expect(screen.getByTestId("test-plan")).toHaveTextContent("to run"), {
-      timeout: 3000,
-    });
+    expect(strip()).toHaveTextContent("321 a day");
+    expect(strip()).toHaveTextContent("100 a day");
+    expect(strip()).not.toHaveTextContent("$0.04");
   });
 
-  /** @scenario "The cost strip prices no Decision model nobody picked" */
+  /** @scenario "The cost strip prices no Decision model while there is none to start on" */
   it("shows no cost while no model is chosen and the list of them fails to load", async () => {
     store.preview = MATCHED_PREVIEW;
     store.decision = { kind: "fail" };
     store.estimate = estimateOf({});
     renderNew();
     await pickEngine("decision");
-    await waitFor(
-      () => expect(stripNote()).toHaveTextContent("Pick a decision model to see a cost"),
-      { timeout: 3000 },
-    );
+    await waitFor(() => expect(stripNote()).toHaveTextContent("Choose a model to see a cost"), {
+      timeout: 3000,
+    });
+    expect(screen.queryByRole("button", { name: "How the cost is estimated" })).toBeNull();
+    expect(screen.queryByText(/per 1,000/)).toBeNull();
     expect(strip()).toHaveTextContent("None yet");
     expect(screen.getByTestId("test-plan")).not.toHaveTextContent("to run");
   });
@@ -1565,9 +1572,7 @@ describe("given a priced model", () => {
       "langwatch/instant-evals",
       new Set(["evaluations:view", "evaluations:manage"]),
     );
-    await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the Decision model"), {
-      timeout: 3000,
-    });
+    await expectCostHelp("priced as the Decision model");
     expect(strip()).toHaveTextContent("$0.04 a day");
   });
 
@@ -1586,7 +1591,7 @@ describe("given a priced model", () => {
     await pickEngine("llm_judge");
     await waitFor(
       () =>
-        expect(stripNote()).toHaveTextContent("Pick a model your project can call to see a cost"),
+        expect(stripNote()).toHaveTextContent("Choose a model your project can call to see a cost"),
       { timeout: 3000 },
     );
     expect(stripNote()).not.toHaveTextContent("priced as");
@@ -1605,7 +1610,7 @@ describe("given a priced model", () => {
     openSavedJudgeOn("anthropic/claude-opus-5-6");
     await waitFor(
       () =>
-        expect(stripNote()).toHaveTextContent("Pick a model your project can call to see a cost"),
+        expect(stripNote()).toHaveTextContent("Choose a model your project can call to see a cost"),
       { timeout: 3000 },
     );
     expect(strip()).toHaveTextContent("None yet");
@@ -1617,9 +1622,7 @@ describe("given a priced model", () => {
     store.providers = "fail";
     store.estimate = estimateOf({ pricing: { basis: "model_rate", tokensPerCall: 300 } });
     openSavedJudgeOn("anthropic/claude-opus-5-6");
-    await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the LLM judge's model"), {
-      timeout: 3000,
-    });
+    await expectCostHelp("priced as the LLM judge's model");
     expect(strip()).toHaveTextContent("$0.04 a day");
   });
 
@@ -1628,9 +1631,7 @@ describe("given a priced model", () => {
     store.estimate = estimateOf({});
     renderNew();
     await pickEngine("llm_judge");
-    await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the LLM judge's model"), {
-      timeout: 3000,
-    });
+    await expectCostHelp("priced as the LLM judge's model");
     expect(strip()).toHaveTextContent("$0.04 a day");
   });
 
@@ -1650,7 +1651,7 @@ describe("given a priced model", () => {
     expect(
       await screen.findByText("$0.40 per 1,000 decisions", undefined, { timeout: 3000 }),
     ).toBeInTheDocument();
-    expect(stripNote()).toHaveTextContent("about 300 tokens a call");
+    await expectCostHelp("about 300 tokens a call");
   });
 
   /** @scenario "An own decision model is not priced at the hosted rate" */
@@ -1669,9 +1670,7 @@ describe("given a priced model", () => {
     renderNew();
     await pickEngine("decision");
     await pickModel(/GPT-6 Luna decisions/);
-    await waitFor(() => expect(stripNote()).toHaveTextContent("billed by its provider"), {
-      timeout: 3000,
-    });
+    await expectCostHelp("billed by its provider");
     expect(strip()).toHaveTextContent("Not priced");
     expect(screen.queryByText(/per 1,000/)).toBeNull();
     expect(screen.getByTestId("test-plan")).not.toHaveTextContent("billed");
@@ -1709,10 +1708,8 @@ describe("given a priced model", () => {
     renderNew();
     await pickEngine("decision");
     await pickModel(/LangWatch Instant/);
-    await waitFor(() => expect(stripNote()).toHaveTextContent("size of a call could not be read"), {
-      timeout: 3000,
-    });
-    expect(stripNote()).not.toHaveTextContent("provider");
+    await expectCostHelp("size of a call could not be read");
+    expect(screen.getByRole("tooltip")).not.toHaveTextContent("provider");
     expect(strip()).toHaveTextContent("Not priced");
     expect(await screen.findByTestId("test-plan")).toHaveTextContent(
       "Each call is billed as a test",
@@ -1786,10 +1783,8 @@ describe("given a priced model", () => {
     renderNew();
     await pickEngine("decision");
     await pickModel(/LangWatch Instant/);
-    await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the Decision model"), {
-      timeout: 3000,
-    });
-    expect(stripNote()).not.toHaveTextContent("default");
+    await expectCostHelp("priced as the Decision model");
+    expect(screen.getByRole("tooltip")).not.toHaveTextContent("default");
   });
 
   /** @scenario "A model with no known price says so" */
@@ -1801,9 +1796,7 @@ describe("given a priced model", () => {
     });
     renderNew();
     await pickEngine("llm_judge");
-    await waitFor(() => expect(stripNote()).toHaveTextContent("this model has no known price"), {
-      timeout: 3000,
-    });
+    await expectCostHelp("this model has no known price");
     expect(strip()).toHaveTextContent("Not priced");
   });
 
@@ -1871,8 +1864,26 @@ describe("given a priced model", () => {
     await pickEngine("llm_judge");
     await setPrompt("Is {{output}} polite?");
     await user().click(screen.getByText("Variables", { selector: "span" }));
-    expect(await screen.findByTestId("variable-note-input")).toHaveTextContent("Not in the prompt");
+    expect(await screen.findByTestId("variable-note-input")).toHaveTextContent(
+      "Not in the prompt yet",
+    );
     expect(screen.queryByTestId("variable-note-output")).toBeNull();
+    await user().hover(screen.getByText("Not in the prompt yet"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("The judge does not see input");
+  });
+
+  /** @scenario "A variable is added to the prompt from its row" */
+  it("adds the variable to the end of the prompt under its label", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await setPrompt("Is {{output}} polite?");
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    await user().click(await screen.findByRole("button", { name: "Add to the prompt" }));
+
+    expect(screen.queryByTestId("variable-note-input")).toBeNull();
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(
+      "Is {{output}} polite?\n\nInput:\n{{input}}",
+    );
   });
 });
 
@@ -1895,11 +1906,7 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     store.estimate = estimateOf({ basis: "unpriced", tokensPerCall: 900 });
     renderNew();
     await pickEngine("llm_judge");
-    await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "this model has no known price",
-      ),
-    );
+    await expectCostHelp("this model has no known price");
     const cap = screen.getByTestId("daily-cap");
     expect(cap).toHaveValue("1");
     expect(screen.getByTestId("daily-cap-unpriced")).toBeVisible();
@@ -1920,7 +1927,9 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     renderNew();
     await pickEngine("llm_judge");
     await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("Pick a model"),
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "Choose a model your project can call to see a cost",
+      ),
     );
     expect(screen.getByTestId("daily-cap")).toHaveValue("1");
     expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
@@ -1932,9 +1941,7 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     const priced = renderNew();
     await pickEngine("llm_judge");
     expect(screen.getByTestId("daily-cap")).toHaveValue("1");
-    await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
-    );
+    await expectCostHelp("LLM judge's model");
     expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
     priced.unmount();
 
@@ -1942,11 +1949,7 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     renderNew();
     await pickEngine("llm_judge");
     expect(screen.getByTestId("daily-cap")).toHaveValue("1");
-    await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "the size of a call could not be read",
-      ),
-    );
+    await expectCostHelp("the size of a call could not be read");
     expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
   });
 });
@@ -1988,8 +1991,55 @@ describe("given Test it", () => {
         .getAllByTestId("test-verdict")
         .map((chip) => chip.textContent),
     ).toEqual(["pass", "fail"]);
-    expect(screen.getByTestId("test-summary")).toHaveTextContent("1 failed");
+    expect(screen.getByTestId("test-summary")).toHaveTextContent("pass 1, fail 1 ·");
     expect(screen.getByTestId("test-has-more")).toBeInTheDocument();
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).not.toHaveProperty("monitorId");
+    expect(screen.queryByTestId("test-agreement")).toBeNull();
+  });
+
+  /** @scenario "Test it runs on the member's own traces or on a dataset" */
+  it("keeps the verdicts and the picked dataset when the tab changes", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(
+      expect.arrayContaining(["Your traces", "Dataset"]),
+    );
+    await user().click(screen.getByTestId("run-test"));
+    await screen.findByTestId("test-summary");
+    await user().click(screen.getByTestId("dataset-tab"));
+    await user().selectOptions(await screen.findByTestId("backtest-dataset"), "dataset_1");
+
+    await user().click(screen.getByRole("tab", { name: "Your traces" }));
+    expect(screen.getByTestId("test-summary")).toHaveTextContent("pass 1, fail 1");
+    await user().click(screen.getByTestId("dataset-tab"));
+    expect(screen.getByTestId("backtest-dataset")).toHaveValue("dataset_1");
+  });
+
+  /** @scenario "A test of a saved evaluation counts how many verdicts agree with the current version" */
+  it("sends the saved evaluation and shows what its current version answered", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    const [first, second] = TEST_RESULT.traces;
+    const stored = { status: "processed", passed: true, score: null, label: null };
+    store.test = {
+      kind: "answer",
+      result: {
+        ...TEST_RESULT,
+        traces: [
+          { ...first, previous: stored, agrees: true },
+          { ...second, previous: stored, agrees: false },
+        ],
+      },
+    };
+    renderEdit();
+    await user().click(await screen.findByTestId("run-test"));
+
+    expect(await screen.findByTestId("test-agreement")).toHaveTextContent(
+      "1 of 2 agree with the current version",
+    );
+    expect(screen.getByTestId("test-was")).toHaveTextContent("was pass");
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      monitorId: savedMonitor().id,
+    });
   });
 
   /** @scenario "Test it judges with the examples the saved judge learns from" */
@@ -2170,7 +2220,7 @@ describe("given Test it", () => {
         .getAllByTestId("test-verdict")
         .map((chip) => chip.textContent),
     ).toEqual(["pass", "fail", "error"]);
-    expect(screen.getByTestId("test-summary")).toHaveTextContent("1 failed · 1 error");
+    expect(screen.getByTestId("test-summary")).toHaveTextContent("pass 1, fail 1, error 1 ·");
   });
 
   /** @scenario "Opening a tested trace shows what the judge read and why" */
@@ -2180,9 +2230,11 @@ describe("given Test it", () => {
     await user().click(screen.getByTestId("run-test"));
     await user().click(await screen.findByTestId("test-row-trace_2"));
     const detail = screen.getByTestId("test-detail-trace_2");
-    expect(detail).toHaveTextContent("Cancel my plan");
     expect(detail).toHaveTextContent("It does not cancel anything.");
     expect(detail).toHaveTextContent("$0.0004");
+    expect(detail).not.toHaveTextContent("Cancel my plan");
+    await user().click(within(detail).getByRole("button", { name: /Data sent/ }));
+    expect(within(detail).getByTestId("data-sent-values")).toHaveTextContent("Cancel my plan");
   });
 
   /** @scenario "Test it hides cost from a member without cost:view" */
@@ -2198,9 +2250,32 @@ describe("given Test it", () => {
     renderNew({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
     await pickEngine("llm_judge");
     await user().click(screen.getByTestId("run-test"));
-    expect(await screen.findByTestId("test-summary")).toHaveTextContent("1 failed · cost hidden");
+    expect(await screen.findByTestId("test-summary")).toHaveTextContent(
+      "pass 1, fail 1 · cost hidden",
+    );
     await user().click(screen.getByTestId("test-row-trace_2"));
     expect(screen.getByTestId("test-detail-trace_2")).not.toHaveTextContent("$");
+  });
+
+  /** @scenario "Test it leaves the cost out where no run reported one" */
+  it("calls no cost hidden for a member who may see costs", async () => {
+    store.test = {
+      kind: "answer",
+      result: {
+        ...TEST_RESULT,
+        totalCostUsd: null,
+        traces: TEST_RESULT.traces.map((trace) => ({
+          ...trace,
+          status: "error",
+          passed: null,
+          costUsd: null,
+        })),
+      },
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("run-test"));
+    expect((await screen.findByTestId("test-summary")).textContent).toBe("error 2");
   });
 
   /** @scenario "Test it waits for a query that parses and a finished judge" */
@@ -2391,7 +2466,7 @@ describe("given Test it", () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluator }) };
     store.isDefaultModelPending = true;
     renderEdit();
-    await user().click(await screen.findByTestId("backtest-tab"));
+    await user().click(await screen.findByTestId("dataset-tab"));
     expect(screen.getByTestId("llm-model-loading")).toBeInTheDocument();
     expect(store.hasUnsavedChanges()).toBe(false);
 
@@ -2428,7 +2503,7 @@ describe("given Test it", () => {
     await waitFor(() => expect(document.body).toHaveStyle({ pointerEvents: "none" }));
     await user().keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByTestId("level-settings")).toBeNull());
-    await user().click(screen.getByTestId("backtest-tab"));
+    await user().click(screen.getByTestId("dataset-tab"));
     expect(store.hasUnsavedChanges()).toBe(false);
 
     await name("Tone");
@@ -2582,7 +2657,9 @@ describe("given Test it", () => {
     );
     await user().click(screen.getByTestId("run-test"));
     await waitFor(() =>
-      expect(screen.getByTestId("test-summary")).toHaveTextContent("1 failed · 1 did not run"),
+      expect(screen.getByTestId("test-summary")).toHaveTextContent(
+        "pass 1, fail 1 · 1 did not run",
+      ),
     );
   });
 
@@ -2631,7 +2708,7 @@ describe("given Test it", () => {
     await user().click(screen.getByTestId("run-test"));
 
     await screen.findByTestId("trace-list-row-trace_1");
-    const why = screen.getByTestId("test-skip-why-trace_1");
+    const why = screen.getByTestId("verdict-why");
     await user().hover(why);
     expect(
       await screen.findByText(
@@ -2658,7 +2735,55 @@ describe("given Test it", () => {
     const question = (langyAsks[0] as { question: string }).question;
     expect(question).toContain("Is {{output}} polite and short?");
     expect(question).toContain("- trace trace_2: the judge said fail");
-    expect(question).toContain("What I expected: It was polite.");
+    expect(question).toContain("Why I disagree: It was polite.");
+  });
+
+  /** @scenario "Pressing Disagree asks why, in view and ready to type" */
+  it("opens the question in view with the cursor in its box", async () => {
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = shown;
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("run-test"));
+    await user().click(await screen.findByTestId("test-disagree-trace_2"));
+
+    const why = await screen.findByRole("textbox", { name: "Why do you disagree?" });
+    expect(why).toHaveFocus();
+    expect(shown).toHaveBeenCalled();
+    expect(screen.getByTestId("test-feedback-ask")).toHaveTextContent("Ask Langy to improve it");
+  });
+
+  const pick = async () => {
+    await user().click(await screen.findByTestId("pick-traces"));
+    const picker = await screen.findByRole("dialog", { name: "Trace Explorer" });
+    expect(picker).toHaveTextContent("Select the traces you want to use for testing");
+    await user().click(within(picker).getByText("Use to test the evaluator"));
+  };
+
+  /** @scenario "Test it runs on traces picked in the Trace Explorer" */
+  it("lists and judges the picked traces until the member goes back", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await pick();
+    expect(screen.queryByRole("dialog", { name: "Trace Explorer" })).toBeNull();
+    expect(screen.getByTestId("picked-traces")).toHaveTextContent("Your 3 traces");
+    expect(screen.queryByTestId("test-count")).toBeNull();
+    await waitFor(() =>
+      expect(store.previewed.at(-1)).toMatchObject({
+        query: expect.stringContaining("WHERE TraceId IN ('picked_1', 'picked_2', 'picked_3')"),
+        limit: 3,
+        window: { from: "2026-11-28T00:00:00Z", to: "2026-12-03T01:00:00Z" },
+      }),
+    );
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      draft: { query: expect.stringContaining("TraceId IN ('picked_1'") },
+    });
+
+    await user().click(screen.getByTestId("picked-traces-clear"));
+    expect(screen.queryByTestId("picked-traces")).toBeNull();
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ query: START, limit: 5 }));
   });
 
   /** @scenario "Langy is asked about what the judge runs on" */
@@ -2671,7 +2796,7 @@ describe("given Test it", () => {
     await user().click(await screen.findByTestId("test-disagree-trace_2"));
 
     const feedback = await screen.findByTestId("test-feedback");
-    expect(feedback).toHaveTextContent("You disagree with 1 verdict.");
+    expect(feedback).toHaveTextContent("Why do you disagree?");
     await user().click(within(feedback).getByTestId("test-feedback-ask"));
     await waitFor(() => expect(langyAsks).toHaveLength(1));
     const question = (langyAsks[0] as { question: string }).question;
@@ -2679,12 +2804,11 @@ describe("given Test it", () => {
     expect(question).not.toContain("{{output}}");
   });
 
-  /** @scenario "Backtest says what it still needs before it can run" */
-  it("opens Backtest and names what it needs before Run backtest turns on", async () => {
+  /** @scenario "The Dataset tab says what it still needs before it can run" */
+  it("opens Dataset and names what it needs before its Test it turns on", async () => {
     renderNew();
     await pickEngine("llm_judge");
-    await user().click(screen.getByTestId("backtest-tab"));
-    await user().click(await screen.findByText("Dataset"));
+    await user().click(screen.getByTestId("dataset-tab"));
 
     expect(await screen.findByTestId("backtest-waiting")).toHaveTextContent(
       "Pick a dataset to run the judge on.",
@@ -2883,19 +3007,6 @@ describe("given Save on a new evaluation", () => {
     expect(off).toHaveAttribute("tabindex", "0");
     await user().hover(off);
     expect(await screen.findByText(why)).toBeInTheDocument();
-  });
-
-  /** @scenario "Specialised model lists the project's evaluators" */
-  it("lists the project's evaluators from Specialised model and opens no drawer", async () => {
-    const view = renderNew({ editorEnabled: true });
-    await user().hover(screen.getByTestId("engine-hint-specialised"));
-    expect(
-      await screen.findByText("Ready-made evaluators, such as RAG checks and content safety."),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId("engine-picker")).not.toHaveTextContent(/cannot be set up/);
-    await user().click(screen.getByTestId("engine-specialised"));
-    expect(screen.getByTestId("saved-evaluators")).toHaveTextContent("Unsafe content");
-    expect(view.host.overlays).toEqual([]);
   });
 
   /** @scenario "The editor has no Cancel button" */
@@ -3212,7 +3323,6 @@ ORDER BY StartTime DESC`;
     expect(cap).toHaveValue("10");
     const { DOCUMENT_POSITION_FOLLOWING: AFTER } = Node;
     expect(strip.getByText("Estimated cost").compareDocumentPosition(cap) & AFTER).toBeTruthy();
-    expect(cap.compareDocumentPosition(strip.getByTestId("cost-strip-note")) & AFTER).toBeTruthy();
     expect(within(screen.getByTestId("when-it-runs")).queryByLabelText("Daily cap")).toBeNull();
   });
 
@@ -4661,11 +4771,10 @@ describe("given PII detection", () => {
   const MANAGER_GRANTS = new Set([...EDITOR_GRANTS, "project:manage"]);
 
   /** @scenario "Picking PII detection shows what it looks for" */
-  it("names the PII model and ticks names, locations, emails and phone numbers at 0.5", async () => {
+  it("ticks names, locations, emails and phone numbers at 0.5", async () => {
     renderNew();
     await pickEngine("pii");
 
-    expect(screen.getByTestId("pii-model")).toHaveTextContent("LangWatch PII model");
     for (const kind of ["person", "location", "email_address", "phone_number"]) {
       expect(within(screen.getByTestId(`pii-kind-${kind}`)).getByRole("checkbox")).toBeChecked();
     }
@@ -5076,7 +5185,7 @@ describe("given a saved LLM judge written as messages", () => {
     renderEdit();
 
     expect(await screen.findByTestId("judge-messages")).toBeInTheDocument();
-    expect(screen.getByTestId("editing-mode-switch")).toHaveTextContent("Messages");
+    expect(screen.getByTestId("editing-mode-switch")).toHaveTextContent("Use one prompt");
     expect(screen.getByLabelText("user message")).toHaveValue("Is {{output}} polite?");
   });
 });
@@ -5190,6 +5299,17 @@ describe("given no module lends the LangWatchQL editor", () => {
   });
 });
 
+describe("given a saved evaluation whose query is still being read", () => {
+  /** @scenario "A saved question is not called incomplete while its query is read" */
+  it("counts the variables its question reads as known", async () => {
+    store.describePendingFor = UNFILTERED;
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    expect(await screen.findByTestId("judge-prompt")).toHaveAttribute("data-variables", "output");
+    expect(screen.queryByTestId("fix-missing-variables")).toBeNull();
+  });
+});
+
 describe("given conditions kept from an earlier setup", () => {
   const REFUND = { field: "input", rule: "contains", value: "refund" };
   const CHANNEL = { field: "metadata.value", rule: "is", value: "web", key: "channel" };
@@ -5206,6 +5326,25 @@ describe("given conditions kept from an earlier setup", () => {
     expect(block.getByLabelText("Condition 1 field")).toHaveDisplayValue("Input");
     expect(block.getByLabelText("Condition 1 rule")).toHaveDisplayValue("contains");
     expect(block.getByLabelText("Condition 1 value")).toHaveValue("refund");
+  });
+
+  /** @scenario "Picked traces are judged though they do not match the evaluation" */
+  it("judges the traces picked by hand without the kept conditions", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [REFUND] }) };
+    renderEdit();
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ preconditions: [REFUND] }));
+    await user().click(await screen.findByTestId("pick-traces"));
+    const picker = await screen.findByRole("dialog", { name: "Trace Explorer" });
+    await user().click(within(picker).getByText("Use to test the evaluator"));
+    await waitFor(() =>
+      expect(store.previewed.at(-1)).toMatchObject({
+        query: expect.stringContaining("TraceId IN ('picked_1'"),
+      }),
+    );
+    expect(store.previewed.at(-1)).not.toHaveProperty("preconditions");
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    expect(JSON.stringify(wrote("evaluations.testOnlineEvaluation")[0])).not.toContain("refund");
   });
 
   /** @scenario "Kept conditions the query does not answer to yet say so" */

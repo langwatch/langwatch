@@ -26,16 +26,22 @@ import {
   useFollowUpActions,
   useFollowUpDestinations,
   useFollowUpParticipants,
+  useFollowUpPrivacy,
   useSaveFollowUpActions,
 } from "../../behavior/use-follow-up-actions.ts";
+import {
+  matchedResultFieldsOf,
+  startingResultMapping,
+  restrictedColumnsOf,
+} from "../../features/authoring/model/dataset-mapping.ts";
 import { AddParticipants } from "../../features/authoring/ui/sections/add-participants.tsx";
+import { DatasetMappingEditor } from "../../features/authoring/ui/sections/dataset-mapping-editor.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
 import {
   actionWords,
   buildTestFireInput,
   deliverySummary,
   type DeliveryDraft,
-  type NamedRef,
   type SlackDestination,
 } from "../../model/delivery-draft.ts";
 import {
@@ -46,6 +52,7 @@ import {
   deriveFollowUpIssues,
   seenFollowUpIds,
   hasFollowUpIssues,
+  keptMappingOf,
   parseFollowUpBlock,
   tickedAlertDelivery,
   withLiveFollowUps,
@@ -53,6 +60,7 @@ import {
   withShownEdit,
   withStartingScoreLine,
   type FollowUpBlockState,
+  type FollowUpDatasetRef,
   type FollowUpIssues,
   type FollowUpUndrawn,
   type StoredFollowUp,
@@ -191,39 +199,83 @@ function AlertSettings({
   );
 }
 
+/** Names the columns a privacy rule leaves empty or takes a part out of, when there are any. */
+function restrictedColumnsLineOf({
+  stays_empty: empty,
+  loses_parts: partial,
+}: ReturnType<typeof restrictedColumnsOf>): string | undefined {
+  if (empty.length + partial.length === 0) return undefined;
+  return [
+    "Some data is restricted in this project.",
+    ...(empty.length > 0 ? [`These columns stay empty: ${empty.join(", ")}.`] : []),
+    ...(partial.length > 0 ? [`These can miss a part: ${partial.join(", ")}.`] : []),
+  ].join(" ");
+}
+
 function DatasetSettings({
+  projectId,
   state,
   onChange,
   datasets,
+  variables,
   onDone,
 }: {
+  projectId: string;
   state: FollowUpBlockState;
   onChange: (state: FollowUpBlockState) => void;
-  datasets: readonly NamedRef[];
+  datasets: readonly FollowUpDatasetRef[];
+  /** The evaluation's variables, which a column can take beside the result's own values. */
+  variables: readonly string[];
   onDone: () => void;
 }) {
+  const { datasetId, kept } = state.dataset;
+  const fields = matchedResultFieldsOf(variables);
+  const mapping = keptMappingOf(kept);
+  const privacy = useFollowUpPrivacy({ projectId });
+  const columnsOfDataset = (id: string) => datasets.find((d) => d.id === id)?.columns ?? [];
+  const columns = columnsOfDataset(datasetId);
+  const shownMapping = mapping ?? startingResultMapping({ columns, fields, readsTrace: false });
+  const restrictedLine = restrictedColumnsLineOf(
+    restrictedColumnsOf({ mapping: shownMapping, privacy }),
+  );
+  const setDataset = (dataset: Partial<FollowUpBlockState["dataset"]>) =>
+    onChange({ ...state, dataset: { ...state.dataset, ...dataset } });
+  const pickDataset = (picked: Extract<DeliveryDraft, { action: "ADD_TO_DATASET" }>) => {
+    const pickedColumns = columnsOfDataset(picked.datasetId);
+    const datasetMapping = startingResultMapping({
+      columns: pickedColumns,
+      fields,
+      readsTrace: true,
+    });
+    setDataset({
+      datasetId: picked.datasetId,
+      kept: pickedColumns.length > 0 ? { ...picked.kept, datasetMapping } : picked.kept,
+    });
+  };
   return (
     <FollowUpSettings label="Add to dataset" onDone={onDone}>
       <DeliveryFields
-        draft={{
-          action: "ADD_TO_DATASET",
-          datasetId: state.dataset.datasetId,
-          kept: state.dataset.kept,
-        }}
+        draft={{ action: "ADD_TO_DATASET", datasetId, kept }}
         slackConnections={[]}
         datasets={datasets}
-        onChange={(draft) =>
-          draft.action === "ADD_TO_DATASET" &&
-          onChange({
-            ...state,
-            dataset: { ...state.dataset, datasetId: draft.datasetId, kept: draft.kept },
-          })
-        }
+        onChange={(draft) => draft.action === "ADD_TO_DATASET" && pickDataset(draft)}
       />
-      <Text textStyle="xs" color="fg.muted">
-        Each failing result fills the dataset's trace_id, passed, score, label and reason columns,
-        and a column per variable of the evaluation, where the dataset has them.
-      </Text>
+      {columns.length > 0 && (
+        <Box flexBasis="100%">
+          <DatasetMappingEditor
+            key={datasetId}
+            columns={[...columns]}
+            mapping={shownMapping}
+            matchedResultFields={fields}
+            onMappingChange={(datasetMapping) => setDataset({ kept: { ...kept, datasetMapping } })}
+          />
+          {restrictedLine && (
+            <Text textStyle="xs" color="fg.muted" data-testid="follow-up-restricted-columns">
+              {restrictedLine}
+            </Text>
+          )}
+        </Box>
+      )}
     </FollowUpSettings>
   );
 }
@@ -290,6 +342,9 @@ function AnnotationSettings({
   );
 }
 
+const OFF_AT_BATCH =
+  "This works on one result at a time, so not while the evaluation runs in batches.";
+
 /** Whether an action needs one result, so is off here; one already stored can be taken off. */
 function isOffAtBatchLevel({
   kind,
@@ -337,7 +392,9 @@ function FollowUpChips({
   canEmail,
   canEdit,
   isBatch,
+  leaveBatch,
   scoreLine,
+  variables,
 }: {
   projectId: string;
   state: FollowUpBlockState;
@@ -345,7 +402,7 @@ function FollowUpChips({
   stateAsSet: FollowUpBlockState;
   setState: (state: FollowUpBlockState) => void;
   slackConnections: readonly SlackDestination[];
-  datasets: readonly NamedRef[];
+  datasets: readonly FollowUpDatasetRef[];
   datasetsLoaded: boolean;
   issues: FollowUpIssues;
   showIssues: boolean;
@@ -354,8 +411,10 @@ function FollowUpChips({
   /** Without triggers:update and triggers:delete the row only shows what is stored. */
   canEdit: boolean;
   isBatch: boolean;
+  leaveBatch: OnlineEvaluationFollowUpActionsProps["leaveBatch"];
   /** Where an average score alert starts. */
   scoreLine: number;
+  variables: readonly string[];
 }) {
   const [open, setOpen] = useState<Kind | undefined>(undefined);
   const isOffAtBatch = (kind: Kind) => isOffAtBatchLevel({ kind, state, isBatch });
@@ -388,7 +447,9 @@ function FollowUpChips({
           checked={state[kind].on}
           summary={state[kind].on && open !== kind ? summaries[kind] : undefined}
           issueId={shownIssue(kind) ? issueIdOf(kind) : undefined}
-          disabled={!canEdit || isOffAtBatch(kind)}
+          disabled={!canEdit}
+          offReason={isOffAtBatch(kind) ? OFF_AT_BATCH : undefined}
+          offFix={leaveBatch}
           onCheckedChange={(on) => tick(kind, on)}
           onOpen={canEdit ? () => setOpen(kind) : undefined}
         />
@@ -398,12 +459,6 @@ function FollowUpChips({
           line={state.failLine.line}
           onChange={canEdit ? (line) => setState({ ...state, failLine: { line } }) : undefined}
         />
-      )}
-      {isBatch && KINDS.some(isOffAtBatch) && (
-        <Text flexBasis="100%" textStyle="xs" color="fg.muted" data-testid="follow-up-batch-reason">
-          The other actions act on one result at a time, so they work at trace and conversation
-          level.
-        </Text>
       )}
       {open === "alert" && state.alert.on && (
         <AlertSettings
@@ -427,9 +482,11 @@ function FollowUpChips({
       )}
       {open === "dataset" && state.dataset.on && (
         <DatasetSettings
+          projectId={projectId}
           state={state}
           onChange={setState}
           datasets={datasets}
+          variables={variables}
           onDone={() => setOpen(undefined)}
         />
       )}
@@ -578,8 +635,10 @@ export function FollowUpActionsBlock({
   onBlockedChange,
   onChangedChange,
   isBatch = false,
+  leaveBatch,
   scoreRange,
   answers,
+  variables = [],
 }: OnlineEvaluationFollowUpActionsProps) {
   const host = useAutomationHost();
   const stored = useFollowUpActions({ projectId, monitorId });
@@ -702,7 +761,9 @@ export function FollowUpActionsBlock({
       canEmail={canEmail}
       canEdit={canEdit}
       isBatch={isBatch}
+      leaveBatch={leaveBatch}
       scoreLine={scoreLine}
+      variables={variables}
       automationsHref={(triggerId) =>
         `/${slug}/automations/automations?drawer.open=automationStatement&drawer.automationId=${triggerId}`
       }

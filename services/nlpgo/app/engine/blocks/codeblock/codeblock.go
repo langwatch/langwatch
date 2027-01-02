@@ -261,10 +261,10 @@ func errnoText(errno syscall.Errno) string {
 	return errno.Error()
 }
 
-// disabledMessage is what every code block answers when the mode is disabled.
-func disabledMessage(exposure string) string {
-	return "code blocks are disabled: " + exposure
-}
+// DisabledMessage is what every code block answers when the mode is disabled.
+// The author of the code reads it, so it holds nothing about the server. The
+// evaluator module knows the refusal by the text up to the colon.
+const DisabledMessage = "code blocks are disabled: this LangWatch server cannot run code, ask your administrator"
 
 // New builds an Executor, reading the runner sources it holds in memory for
 // every execution: the embedded copies, or the files named by
@@ -527,6 +527,10 @@ type Error struct {
 	// package sets it, never the result file, so an exception class of the
 	// customer's own cannot pass for it.
 	NotStarted NotStarted `json:"-"`
+	// Exposure says what user code could read here, for a run refused because
+	// code blocks are disabled. It names processes and variables of the server,
+	// so it is for the operator's log and never part of Message.
+	Exposure string `json:"-"`
 }
 
 // NotStarted is why a run ended before its interpreter started.
@@ -662,7 +666,7 @@ func runnerEnv(credential map[string]string, runDir, token string) map[string]st
 // Execute runs the request. Wall-clock timeout kills the subprocess.
 func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 	if e.mode == hideDisabled {
-		return &Result{Error: &Error{Type: RunnerErrorType, Message: disabledMessage(e.exposure), Exit: "disabled"}}, nil
+		return &Result{Error: &Error{Type: RunnerErrorType, Message: DisabledMessage, Exit: "disabled", Exposure: e.exposure}}, nil
 	}
 	// The operator's ceiling wins. A per-request value only ever shortens the
 	// budget: a workflow author must not be able to escape

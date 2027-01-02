@@ -38,9 +38,12 @@ import {
   type JudgeDraft,
   withLlmModel,
   withMessages,
+  withVariableRead,
   withPrompt,
   withPromptMode,
 } from "../online-evaluation-judge.ts";
+
+const EVALS = "langwatch/evals-preview";
 
 const LLM: JudgeDraft = {
   ...DEFAULT_JUDGE,
@@ -732,6 +735,85 @@ describe("given a Decision model draft the cost strip prices", () => {
   });
 });
 
+describe("given an LLM judge on LangWatch Evals", () => {
+  const judge: JudgeDraft = { ...LLM, llmModel: EVALS };
+  const saved = (extra: Record<string, unknown> = {}) => {
+    const { type, config, engine } = judgeWriteOf({ judge, variables: VARIABLES });
+    return judgeOfEvaluator({ id: "evaluator_1", type, config, engine: { ...engine, ...extra } });
+  };
+
+  /** @scenario "An LLM judge can run on LangWatch Evals" */
+  it("is stored and priced as the decision model that answers it, and opens as an LLM judge", () => {
+    const write = judgeWriteOf({ judge, variables: VARIABLES });
+    expect(write.settings.model).toBe(EVALS);
+    expect(write.engine.kind).toBe("decision");
+    expect(write.decisionAsks).toBeNull();
+    expect(deriveEstimateEngine(judge)).toMatchObject({ kind: "decision", model: EVALS });
+    expect(judgeIssuesOf({ judge, variables: VARIABLES })).toEqual([]);
+    expect(saved()).toMatchObject({
+      kind: "editable",
+      judge: { engine: "llm_judge", llmModel: EVALS, decisionModel: "" },
+    });
+  });
+
+  /** @scenario "An LLM judge can run on LangWatch Judge" */
+  it("is stored, priced and opened the same way on LangWatch Judge", () => {
+    const onJudge: JudgeDraft = { ...LLM, llmModel: "langwatch/judge-preview" };
+    const { type, config, engine, settings } = judgeWriteOf({
+      judge: onJudge,
+      variables: VARIABLES,
+    });
+    expect(settings.model).toBe("langwatch/judge-preview");
+    expect(deriveEstimateEngine(onJudge)).toMatchObject({ model: "langwatch/judge-preview" });
+    expect(judgeIssuesOf({ judge: onJudge, variables: VARIABLES })).toEqual([]);
+    expect(judgeOfEvaluator({ id: "evaluator_1", type, config, engine })).toMatchObject({
+      kind: "editable",
+      judge: { engine: "llm_judge", llmModel: "langwatch/judge-preview", decisionModel: "" },
+    });
+  });
+
+  it("opens as a Decision model where it asks questions of its own, so a save keeps them", () => {
+    const questions = [{ id: "question_1", kind: "boolean", instructions: "Did it ask?" }];
+    expect(saved({ questions })).toMatchObject({
+      kind: "editable",
+      judge: { engine: "decision", decisionModel: EVALS, questions },
+    });
+  });
+
+  /** @scenario "LangWatch Evals reads one prompt, so it offers no messages" */
+  it("saves the prompt alone, and gives the messages back to another model", () => {
+    const messages = [
+      { role: "system" as const, content: "Is {{output}} polite?" },
+      { role: "user" as const, content: "Reply: {{output}}" },
+    ];
+    const written = withPromptMode({ judge: withMessages({ judge, messages }), mode: "messages" });
+    const { settings } = judgeWriteOf({ judge: written, variables: VARIABLES });
+    expect(settings).toMatchObject({ prompt: "Is {{output}} polite?\n\nReply: {{output}}" });
+    expect(settings).not.toHaveProperty("messages");
+
+    const other = judgeWriteOf({ judge: { ...written, llmModel: LLM.llmModel }, variables: [] });
+    expect(other.settings.messages).toEqual(messages);
+
+    const edited = withPrompt({ judge: written, prompt: "Is {{output}} kind?" });
+    const back = judgeWriteOf({ judge: { ...edited, llmModel: LLM.llmModel }, variables: [] });
+    expect(back.settings.messages).toEqual([{ role: "system", content: "Is {{output}} kind?" }]);
+  });
+
+  /** @scenario "LangWatch Evals reads one prompt, so it offers no messages" */
+  it("moves only the default system message when the result type changes", () => {
+    const messages = [
+      { role: "system" as const, content: DEFAULT_PROMPTS.pass_fail },
+      { role: "user" as const, content: "Reply: {{output}}" },
+    ];
+    const written = withPromptMode({ judge: withMessages({ judge, messages }), mode: "messages" });
+
+    expect(withResultType(written, "score").messages).toEqual([
+      { role: "system", content: DEFAULT_PROMPTS.score },
+      messages[1],
+    ]);
+  });
+});
+
 describe("given a judge written as messages", () => {
   const USER_ONLY = [
     { role: "user" as const, content: "Is {{output}} polite?" },
@@ -752,6 +834,19 @@ describe("given a judge written as messages", () => {
     const edited = withPrompt({ judge, prompt: "Is {{output}} kind?" });
     expect(withPromptMode({ judge: edited, mode: "messages" }).messages).toEqual([
       { role: "user", content: "Is {{output}} kind?" },
+    ]);
+  });
+
+  /** @scenario "A variable added to a judge written as messages goes in the last user message" */
+  it("adds a variable at the end of the last user message", () => {
+    const messages = [
+      { role: "system" as const, content: "You are strict." },
+      { role: "user" as const, content: "Is {{output}} polite?" },
+    ];
+    const judge = withMessages({ judge: { ...LLM, promptMode: "messages" }, messages });
+    expect(withVariableRead({ judge, name: "input" }).messages).toEqual([
+      messages[0],
+      { role: "user", content: "Is {{output}} polite?\n\nInput:\n{{input}}" },
     ]);
   });
 

@@ -2,6 +2,7 @@ import {
   type AllTraceMappingSources,
   type DatasetRecordEntry,
   mapTraceToDatasetEntry,
+  MATCHED_RESULT_SOURCE,
   type MappingState,
   SERVER_ONLY_TRACE_SOURCES,
   TRACE_EXPANSIONS,
@@ -33,6 +34,33 @@ const MAPPABLE_SOURCES: readonly string[] = [
   ...SERVER_ONLY_TRACE_SOURCES,
   ...Object.keys(TRACE_MAPPINGS),
 ];
+
+const MATCHED_RESULT_PREFIX = `${MATCHED_RESULT_SOURCE}:`;
+
+/** A source as the picker's options name it: a matched result's value is picked in one go. */
+export function pickedSourceOf({ source, key }: { source: string; key?: string | undefined }) {
+  return source === MATCHED_RESULT_SOURCE ? `${MATCHED_RESULT_PREFIX}${key ?? ""}` : source;
+}
+
+/** The matched result's value an option names, or undefined for any other source. */
+export function matchedResultKeyOf(picked: string): string | undefined {
+  return picked.startsWith(MATCHED_RESULT_PREFIX)
+    ? picked.slice(MATCHED_RESULT_PREFIX.length)
+    : undefined;
+}
+
+/** The matched result's values on offer, with the one mapped now even where it is gone. */
+export function matchedResultOptionsOf({
+  fields = [],
+  picked,
+}: {
+  fields?: readonly KeyOption[] | undefined;
+  picked: string;
+}): readonly KeyOption[] {
+  const key = matchedResultKeyOf(picked);
+  if (!key || fields.some((field) => field.key === key)) return fields;
+  return [...fields, { key, label: key }];
+}
 
 /** Whether a picked value names a source a column can map, or none. */
 export function isTraceMappingSource(value: string): value is AllTraceMappingSources | "" {

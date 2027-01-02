@@ -155,6 +155,7 @@ function spendCases(backend: Backend): void {
     const registered = eventing.register(live.pipeline);
     const limiter = MemoryInstantEvalRateLimiter.create();
     const judge = InstantEvalJudgeService.create({
+      isScenarioJudgeConfigured: () => true,
       flags: MemoryInstantEvalHostedSwitchesChannel.create(),
       decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
       repositories: { ...repositories, holds: MemoryInstantEvalJudgeHoldRepository.create() },

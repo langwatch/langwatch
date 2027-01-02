@@ -3,8 +3,11 @@
  * a template into the evaluator fields the editor writes.
  * @see modules/evaluator/specs/evaluator-templates.feature
  */
+import { createHash } from "node:crypto";
+
 import {
   applicationTrafficConditionOf,
+  EVALUATOR_TEMPLATE_RESULTS,
   EVALUATOR_TEMPLATE_SPAN_SLOT,
   evaluatorTemplateSchema,
   fillTemplateQuery,
@@ -13,10 +16,11 @@ import {
   templateVariablesOf,
   type EvaluatorTemplate,
 } from "@langwatch/evaluator-contract";
+import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { evaluatorProposalDraftSchema, proposalOfDraft } from "../evaluator-proposal.rules.ts";
-import { EVALUATOR_TEMPLATES, UNLISTED_EVALUATOR_TEMPLATES } from "../evaluator-templates.rules.ts";
+import { EVALUATOR_TEMPLATES } from "../evaluator-templates.rules.ts";
 
 const RUNS_IN_LANGWATCH = [
   "langevals/llm_boolean",
@@ -69,9 +73,9 @@ function isScopedToApplicationTraffic(query: string): boolean {
 describe("the default scope", () => {
   /** @scenario "Every template judges application traffic only" */
   it("is in every template, unless the template is named as judging all traffic", () => {
-    const unscoped = [...EVALUATOR_TEMPLATES, ...UNLISTED_EVALUATOR_TEMPLATES]
-      .filter(({ query }) => !isScopedToApplicationTraffic(query))
-      .map(({ id }) => id);
+    const unscoped = EVALUATOR_TEMPLATES.filter(
+      ({ query }) => !isScopedToApplicationTraffic(query),
+    ).map(({ id }) => id);
 
     expect(unscoped).toEqual(Object.keys(JUDGES_ALL_TRAFFIC));
   });
@@ -93,6 +97,17 @@ describe("the default scope", () => {
 });
 
 describe("the shipped evaluator templates", () => {
+  /** @scenario "A test result belongs to the template that ships" */
+  it("holds no test result of another template, version, query or judge", () => {
+    for (const [id, result] of Object.entries(EVALUATOR_TEMPLATE_RESULTS)) {
+      const { version, query, judge } = templateOf(id);
+      const tested = JSON.stringify({ query, judge, model: result.model });
+      expect(result.templateVersion).toBe(version);
+      expect(result.configHash).toBe(`sha256:${createHash("sha256").update(tested).digest("hex")}`);
+      expect(result.right).toBeLessThanOrEqual(result.total);
+    }
+  });
+
   /** @scenario "Every shipped template is complete and judges on an engine LangWatch runs itself" */
   it("parses, has unique ids and judges on an engine LangWatch runs", () => {
     const ids = EVALUATOR_TEMPLATES.map((template) => template.id);
@@ -107,7 +122,7 @@ describe("the shipped evaluator templates", () => {
   });
 
   /** @scenario "A tool call check leads the Deterministic templates" */
-  it("lists Required tool called before every other template the query judges", () => {
+  it("lists Tool was called before every other template the query judges", () => {
     const deterministic = EVALUATOR_TEMPLATES.filter(({ judge }) => judge.engine === "query");
     expect(deterministic.length).toBeGreaterThan(1);
     expect(deterministic[0]?.id).toBe("required-tool-called");
@@ -144,8 +159,8 @@ describe("the shipped evaluator templates", () => {
   });
 
   /** @scenario "The conversation-level templates ship" */
-  it("ships Task resolved and User frustration at conversation level", () => {
-    for (const name of ["Task resolved", "User frustration"]) {
+  it("ships Problem solved and User frustration at conversation level", () => {
+    for (const name of ["Problem solved", "User frustration"]) {
       const template = EVALUATOR_TEMPLATES.find((candidate) => candidate.name === name);
       expect(template?.level).toBe("conversation");
       expect(template?.query).toContain("conversation(ConversationId) AS conversation");
@@ -157,10 +172,10 @@ describe("the shipped evaluator templates", () => {
   it("lists the common checks first and the niche voice check last", () => {
     expect(EVALUATOR_TEMPLATES.slice(0, 5).map((template) => template.name)).toEqual([
       "Prompt injection",
-      "Claims not in the sources",
+      "Missing sources",
       "User frustration",
-      "Task resolved",
-      "Required tool called",
+      "Problem solved",
+      "Tool was called",
     ]);
     expect(EVALUATOR_TEMPLATES.at(-1)?.name).toBe("Confirmation code matches");
   });
@@ -307,6 +322,42 @@ describe("the no-code tool templates", () => {
       failOn: null,
       config: { settings: { resultType: "matched", column: "matched", failOnMatch: false } },
     });
+  });
+
+  /** @scenario "The refund template matches every trace that gave a refund" */
+  it("reads only traces with the named tool and passes each as Matched", () => {
+    const query = filledQuery({ id: "refund-issued", span: "issue_refund" });
+    expect(query).toContain("AND TraceId IN (SELECT TraceId FROM spans WHERE");
+    expect(query).toContain("SpanName = 'issue_refund'");
+    expect(templateOf("refund-issued").judge).toEqual({
+      engine: "query",
+      resultType: "matched",
+      column: "matched",
+      failOnMatch: false,
+    });
+  });
+
+  /** @scenario "A template never passes a picked trace without the tool it is about" */
+  it("asks for the tool outside the conditions a picked trace is read without", () => {
+    const query = filledQuery({ id: "refund-issued", span: "issue_refund" });
+    const [selected = ""] = query.split("FROM traces\nWHERE");
+    expect(selected).toMatch(/TraceId IN \(\s*SELECT TraceId FROM spans[^)]*\) AS matched/);
+    expect(selected).toContain("SpanName = 'issue_refund'");
+
+    const { judge } = templateOf("confirmation-code-matches");
+    if (judge.engine !== "code") throw new Error("the template runs code");
+    expect(judge.code).toMatch(/if not tool_result:\s+return \{"label": "no tool result"/);
+  });
+
+  /** @scenario "The token template fails a trace far above the project's average" */
+  it("compares a trace's tokens with 3 times the average of the days a live check reads", () => {
+    const { query, question, judge } = templateOf("token-spike");
+    expect(query).toMatch(/> 3 \* \(\s*SELECT avg\(/);
+    const days = Number(/OccurredAt >= now\(\) - INTERVAL (\d+) DAY/.exec(query)?.[1]);
+    expect(question).toContain(`the last ${days} days`);
+    // A live check's window opens this long before the earliest trace it judges, on every view.
+    expect(days * 24 * 60 * 60 * 1000).toBeLessThanOrEqual(LATE_TRACE_LIMIT_MS);
+    expect(judge).toMatchObject({ engine: "query", failOnMatch: true });
   });
 
   /** @scenario "The tool argument limit template fails a call above the limit" */

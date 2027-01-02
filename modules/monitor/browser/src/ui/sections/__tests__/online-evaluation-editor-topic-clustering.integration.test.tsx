@@ -81,12 +81,19 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.monitors",
         ),
+        user: {
+          getDismissedTours: {
+            useQuery: () => ({ data: { tours: ["online_evaluation_editor"] } }),
+          },
+          dismissTour: { useMutation: () => ({}) },
+        } as never,
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
             checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
             update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
+            getAll: { useQuery: () => ({ ...answered([]), refetch: () => undefined }) },
             getCreationAllowance: { useQuery: () => answered(undefined) },
             listVersions: {
               useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),
@@ -103,11 +110,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             availableEvaluators: { useQuery: () => answered(undefined) },
             listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
             estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
+            testEvaluator: { useMutation: () => ({}) },
+            generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
             testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => ({})),
             previewOnlineEvaluationTest: { useQuery: () => answered(undefined) },
           } as never,
           "monitorApi.evaluations",
         ),
+        plan: { getActivePlan: { useQuery: () => answered({ type: "FREE" }) } } as never,
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
           getResolvedDefault: { useQuery: () => answered(null) },
@@ -244,6 +254,8 @@ describe("given a new online evaluation", () => {
       expect(
         await screen.findByText("Topic clustering runs only at batch level."),
       ).toBeInTheDocument();
+      await user().click(screen.getByRole("button", { name: "Switch to batch" }));
+      expect(screen.getByTestId("engine-topics")).toBeEnabled();
     });
   });
 
@@ -262,8 +274,10 @@ describe("given a new online evaluation", () => {
       expect(wrote("evaluators.create")).toEqual([]);
       expect(wrote("monitors.create")).toEqual([]);
       expect(screen.getByTestId("topics-error")).toHaveTextContent(
-        "Topic clustering runs only at batch level. Pick Batch in What to evaluate.",
+        "Topic clustering runs only at batch level.",
       );
+      await user().click(screen.getByRole("button", { name: "Switch to batch" }));
+      expect(screen.queryByTestId("topics-error")).toBeNull();
     });
   });
 });

@@ -136,3 +136,9 @@ export type InstantEvalJudgeSpendTarget = Readonly<{
   /** The online evaluation the call is made for (ADR-275): its priced fact names it. */
   onlineEvaluation?: InstantEvalJudgeCall["onlineEvaluation"];
 }>;
+
+/** Who a call is charged to and under which id, beside its organization. */
+export type InstantEvalJudgeCallNames = Pick<
+  InstantEvalJudgeSpendTarget,
+  "requestKey" | "spendModel" | "virtualKeyId" | "onlineEvaluation"
+>;

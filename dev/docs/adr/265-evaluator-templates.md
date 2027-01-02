@@ -19,7 +19,7 @@
 ## Context
 
 Plan rows 6.1 and 6.4 ask for a gallery of tested evaluators a team turns on in one click: the
-conversation-level checks voice and support teams ask for ("Task resolved", "Caller frustration"),
+conversation-level checks voice and support teams ask for ("Problem solved", "Caller frustration"),
 trace-level checks for agents and copilots, and safety checks for prompt injection and harmful
 content on the decision model. Every template must be an LLM judge, a decision model question,
 code, or a deterministic query; none runs on a langevals evaluator. Customer copy never says
@@ -56,10 +56,14 @@ code, or a deterministic query; none runs on a langevals evaluator. Customer cop
    request names the span (filled as an escaped quoted literal), or is refused with
    `monitor_template_needs_span`. `GET /api/monitors/template-span-names` lists the tool span names
    the project sent in the last 7 days, read as the project; the editor offers them to pick one.
-6. **The gallery opens, it does not turn on.** A gallery card opens its template in the editor,
+6. **One start page, which opens and does not turn on.** The page asks what to build, then lists
+   the project's own evaluators and the templates; a category or a search shows only its list. A
+   template LangWatch tested on labelled cases says so with its accuracy, read from
+   `EVALUATOR_TEMPLATE_RESULTS` in the contract, which a unit test holds to the version, query and
+   judge that ship. A card opens its template in the editor,
    unsaved, so a member sees what it judges and tests it before saving; nothing is ticked and
    turned on blind. `applyTemplates` stays the bulk path for the API and agents.
-7. **Describe it.** `evaluators.proposeTemplate` sends a plain description to the FAST feature
+7. **Langy proposes from a description.** `evaluators.proposeTemplate` sends a plain description to the FAST feature
    key `evaluator.propose`, with the shipped decision templates as examples. The answer is
    template-shaped (name, question, level, query, judge) with no id. The browser tab holds it in
    session storage and `?proposal=<id>` only names it, so its words stay out of browser history

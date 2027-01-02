@@ -232,6 +232,8 @@ const onlineEvaluationTestInputSchemaDefinition = z
       .min(1)
       .max(ONLINE_EVALUATION_TEST_MAX_TRACES)
       .optional(),
+    /** The saved evaluation being edited, whose stored verdicts each one is compared with. */
+    monitorId: z.string().min(1).optional(),
   })
   .strict();
 export interface OnlineEvaluationTestInputSchema extends Named<
@@ -302,18 +304,34 @@ export const onlineEvaluationTestPreviewSchema: OnlineEvaluationTestPreviewSchem
   onlineEvaluationTestPreviewSchemaDefinition;
 export type OnlineEvaluationTestPreview = z.infer<typeof onlineEvaluationTestPreviewSchema>;
 
+const judgedVerdictShape = {
+  status: z.enum(["processed", "skipped", "error"]),
+  passed: z.boolean().nullable(),
+  score: z.number().nullable(),
+  label: z.string().nullable(),
+};
+
+/** The verdict the saved evaluation's current version stored for a trace, at its latest run. */
+const onlineEvaluationStoredVerdictSchema = z.object(judgedVerdictShape);
+export type OnlineEvaluationStoredVerdict = z.infer<typeof onlineEvaluationStoredVerdictSchema>;
+
 /** One trace the draft ran on: its variables and the verdict, never reported. */
 const onlineEvaluationTestTraceSchema = z.object({
   traceId: z.string(),
   /** At conversation level, the conversation the judged trace ends. */
   conversationId: z.string().optional(),
   variables: z.record(z.string(), z.unknown()),
-  status: z.enum(["processed", "skipped", "error"]),
-  passed: z.boolean().nullable(),
-  score: z.number().nullable(),
-  label: z.string().nullable(),
+  ...judgedVerdictShape,
+  /** What the saved evaluation being edited stored for this trace; null when it judged none. */
+  previous: onlineEvaluationStoredVerdictSchema.nullable().optional(),
+  /** Whether the draft's verdict matches the stored one; null when either has no verdict. */
+  agrees: z.boolean().nullable().optional(),
   details: z.string().nullable(),
+  /** Why an error failed, as its cause's code; absent where neither cause nor text names one. */
+  failureCause: z.string().optional(),
   costUsd: z.number().nullable(),
+  /** How long the judge took on this trace; absent where no call was made for it alone. */
+  durationMs: z.number().nonnegative().optional(),
 });
 export type OnlineEvaluationTestTrace = z.infer<typeof onlineEvaluationTestTraceSchema>;
 
@@ -327,6 +345,14 @@ const onlineEvaluationTestResultSchemaDefinition = z.object({
   totalCostUsd: z.number().nullable(),
   /** Whether a call still running at the deadline may write its cost row after this answer. */
   hasLateCosts: z.boolean(),
+  /** The spent budget that skips the draft's online runs; a test runs past it. */
+  budgetStop: z
+    .object({
+      name: z.string(),
+      /** ISO 8601; null for a budget that never resets by itself. */
+      resumesAt: z.string().nullable(),
+    })
+    .optional(),
 });
 export interface OnlineEvaluationTestResultSchema extends Named<
   typeof onlineEvaluationTestResultSchemaDefinition
@@ -371,7 +397,9 @@ const onlineEvaluationBacktestRowSchema = z.object({
   score: verdictShape.score,
   label: verdictShape.label,
   details: verdictShape.details,
+  failureCause: verdictShape.failureCause,
   costUsd: verdictShape.costUsd,
+  durationMs: verdictShape.durationMs,
   /** The expected column's text for this row; null when no column was picked or it is empty. */
   expected: z.string().nullable(),
   /** Whether the verdict matches the expected answer; null when nothing could be compared. */
@@ -473,15 +501,6 @@ export const onlineEvaluationTraceBacktestInputSchema: OnlineEvaluationTraceBack
 export type OnlineEvaluationTraceBacktestInput = z.input<
   typeof onlineEvaluationTraceBacktestInputSchema
 >;
-
-/** The verdict the saved evaluation's current version stored for a trace, at its latest run. */
-const onlineEvaluationStoredVerdictSchema = z.object({
-  status: verdictShape.status,
-  passed: verdictShape.passed,
-  score: verdictShape.score,
-  label: verdictShape.label,
-});
-export type OnlineEvaluationStoredVerdict = z.infer<typeof onlineEvaluationStoredVerdictSchema>;
 
 /** One past trace the draft ran on, and the saved evaluation's verdict on it, if any. */
 const onlineEvaluationTraceBacktestRowSchema = z.object({

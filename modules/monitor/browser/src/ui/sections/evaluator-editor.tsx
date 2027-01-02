@@ -11,11 +11,13 @@ import {
   defaultPartsFor,
   printStatement,
   VARIABLE_SOURCES,
+  withVariableRead,
 } from "@langwatch/monitor-contract/draft";
 import { History, Play } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { scrollToFirstIssue } from "../../behavior/scroll-to-first-issue.ts";
+import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import {
   type EvaluatorForm,
   type SavedEvaluator,
@@ -45,6 +47,7 @@ import {
   savedEvaluatorEditorHrefOf,
   type TemplateStart,
 } from "../../model/online-evaluation-templates.ts";
+import { SpendingPlanProvider } from "../../model/spending-limit-context.ts";
 import { EvaluatorTemplatePicker } from "../blocks/evaluator-template-picker.tsx";
 import { EvaluatorUsedBy } from "../blocks/evaluator-used-by.tsx";
 import { SaveEvaluatorDialog } from "../blocks/save-evaluator-dialog.tsx";
@@ -317,6 +320,7 @@ export function EvaluatorEditor({
         latest: versions.latest,
       })
     : [];
+  const plan = useAutoPausedPlan({ enabled: true });
   const issues = form.hasAttempted ? form.issues.judge : [];
   const canSaveVersion = saved !== undefined && form.isJudgeChanged && form.canSave;
 
@@ -392,7 +396,7 @@ export function EvaluatorEditor({
             paddingBottom={24}
           >
             <SaveIssues message={saveMessageOf(form)} />
-            <VStack align="stretch" gap={1.5} maxWidth="760px">
+            <VStack align="stretch" gap={1.5}>
               <HowToJudgeSection
                 projectId={projectId}
                 evaluatorId={saved?.id}
@@ -403,12 +407,8 @@ export function EvaluatorEditor({
                 issues={issues}
                 modelPrice={price.modelPrice}
                 standalone={{
-                  engines: saved
-                    ? EVALUATOR_PAGE_ENGINES.filter((kind) => kind !== "specialised")
-                    : EVALUATOR_PAGE_ENGINES,
+                  engines: EVALUATOR_PAGE_ENGINES,
                   offered: OFFERED_NAMES,
-                  onOpenSpecialised: () =>
-                    host.openOverlay({ drawer: "evaluatorCategorySelector" }),
                 }}
               />
               {uses.length > 0 && (
@@ -420,23 +420,28 @@ export function EvaluatorEditor({
             </VStack>
           </Box>
           <Box overflowY="auto" minHeight={0} bg="bg.subtle" paddingX={5} paddingY={3}>
-            <JudgeTestPanel
-              projectId={projectId}
-              evaluatorId={saved?.id}
-              judge={form.judge}
-              write={form.write}
-              variables={form.variables}
-              blockedReason={form.issues.judge[0]?.message}
-              evaluations={sharedQueriesOf({ monitors, evaluatorId: saved?.id })}
-              start={start}
-              held={test}
-              changedIds={form.changedQueries.map(({ origin }) => origin.monitor.id)}
-              savedQueries={form.savedQueries}
-              onQuery={shared.report}
-              costPerCallUsd={host.hasPermission("cost:view") ? price.costPerCallUsd : undefined}
-              isWide={isTestWide}
-              onWideChange={setIsTestWide}
-            />
+            <SpendingPlanProvider value={plan}>
+              <JudgeTestPanel
+                projectId={projectId}
+                evaluatorId={saved?.id}
+                judge={form.judge}
+                write={form.write}
+                variables={form.variables}
+                blockedReason={form.issues.judge[0]?.message}
+                evaluations={sharedQueriesOf({ monitors, evaluatorId: saved?.id })}
+                start={start}
+                held={test}
+                changedIds={form.changedQueries.map(({ origin }) => origin.monitor.id)}
+                savedQueries={form.savedQueries}
+                onQuery={shared.report}
+                onReadVariable={(name) =>
+                  form.setJudge(withVariableRead({ judge: form.judge, name }))
+                }
+                costPerCallUsd={host.hasPermission("cost:view") ? price.costPerCallUsd : undefined}
+                isWide={isTestWide}
+                onWideChange={setIsTestWide}
+              />
+            </SpendingPlanProvider>
           </Box>
         </Grid>
 

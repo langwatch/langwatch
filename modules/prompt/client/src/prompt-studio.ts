@@ -179,21 +179,22 @@ export type PromptTextareaProps = {
   "aria-label"?: string;
   "aria-describedby"?: string;
   "data-testid"?: string;
-  /** Given, a small corner switch turns the field into the Prompts page's messages editor. */
+  /** What puts the variables the text reads and `variables` lacks there; undefined for nothing. */
+  fixMissing?: (names: readonly string[]) => MissingVariablesFix | undefined;
+  /** Given, the field is the Prompts page's messages editor over these, not over `value`. */
   messages?: PromptTextareaMessages;
 };
+
+/** The button beside the names a prompt reads and is not given. */
+export type MissingVariablesFix = { label: string; onFix: () => void };
 
 /** One message of the messages editor. */
 export type PromptTextareaMessage = { role: "system" | "user" | "assistant"; content: string };
 
-/** Messages mode of the prompt editor: which mode shows, and the messages it edits. */
+/** The messages the prompt editor edits in place of one prompt. */
 export type PromptTextareaMessages = {
-  mode: "prompt" | "messages";
-  onModeChange: (mode: "prompt" | "messages") => void;
   value: readonly PromptTextareaMessage[];
   onChange: (messages: PromptTextareaMessage[]) => void;
-  /** Why messages are off here; the switch is then disabled and says so. */
-  unavailable?: string;
 };
 
 const prompt = uiTokens("prompt");

@@ -8,13 +8,15 @@ import {
   EVALUATION_DAILY_CAP_SKIP_REASON,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
-import { RULE_BASED_EVALUATOR_TYPES } from "@langwatch/evaluator-contract";
+import { type EvaluatorEngine, RULE_BASED_EVALUATOR_TYPES } from "@langwatch/evaluator-contract";
 import type {
   OnlineEvaluationBudgetStop,
   OnlineEvaluationSpendReference,
 } from "@langwatch/gateway-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
+
+import { isQueryEngine } from "./evaluation-deterministic.rules.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -54,12 +56,28 @@ export function checkCallsNoModel(evaluatorType: string): boolean {
   return RULE_BASED_EVALUATOR_TYPES.has(evaluatorType);
 }
 
+/** Whether a run is answered by its query or by a fixed rule, which no limit can stop. */
+export function runCallsNoModel({
+  engine,
+  evaluatorType,
+}: {
+  engine?: EvaluatorEngine | null | undefined;
+  evaluatorType: string;
+}): boolean {
+  return isQueryEngine(engine) || checkCallsNoModel(evaluatorType);
+}
+
 /** The provider-prefixed model the evaluator's settings name; none when they leave it out. */
 export function judgeModelOf(settings: Record<string, unknown> | null | undefined): {
   model?: string;
 } {
   const model = settings?.model ?? settings?.embeddings_model;
   return typeof model === "string" && model.includes("/") ? { model } : {};
+}
+
+/** When a stop ends by itself, for comparing stops: one that never does lasts longest. */
+export function stopEndOf({ resumesAt }: Pick<OnlineEvaluationBudgetStop, "resumesAt">): number {
+  return resumesAt ?? Number.MAX_SAFE_INTEGER;
 }
 
 /** Why a stopped run was not judged, as the skipped run records it. */

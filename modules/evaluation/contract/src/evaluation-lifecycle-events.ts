@@ -108,8 +108,8 @@ export const EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE =
 
 /**
  * An online evaluation stopped because its daily cap or a budget over it is spent (ADR-275).
- * Recorded once per monitor, UTC day, limit and monitor revision; it is asked again at `resumesAt`,
- * the next 00:00 UTC at the latest.
+ * Recorded once per monitor, UTC day, limit, monitor revision and minute; it is asked again at
+ * `resumesAt`.
  */
 const evaluationOnlineEvaluationCappedEventDataSchemaDefinition = z.object({
   tenantId: z.string().min(1),
@@ -126,6 +126,8 @@ const evaluationOnlineEvaluationCappedEventDataSchemaDefinition = z.object({
   monitorRevision: z.number().int().nonnegative(),
   spentUsd: z.number().nonnegative(),
   resumesAt: z.number().int().nonnegative(),
+  /** The later end of an earlier stop that this one takes over; absent, a later end stays. */
+  replacesUntil: z.number().int().nonnegative().optional(),
 });
 export interface EvaluationOnlineEvaluationCappedEventDataSchema extends Named<
   typeof evaluationOnlineEvaluationCappedEventDataSchemaDefinition

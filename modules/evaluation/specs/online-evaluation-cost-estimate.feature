@@ -182,6 +182,13 @@ Feature: Cost strip for a draft online evaluation
       And the daily cost is the cost of a call times the calls a day
 
     @unit
+    Scenario: The same text is counted in the tokens each judge model bills
+      Given one draft priced on an OpenAI model, on Claude Opus 5.6 and on LangWatch Judge
+      When the viewer asks for the estimate of each
+      Then the OpenAI model and LangWatch Judge count the text at four bytes a token
+      And Claude from 4.7 on counts the same check, and its answer, as 1.54 times the tokens
+
+    @unit
     Scenario: The images and audio an LLM judge reads are priced
       Given the matched traces hold stored images and audio clips
       When the viewer asks for an LLM judge estimate
@@ -301,10 +308,18 @@ Feature: Cost strip for a draft online evaluation
       Then each question it does not name is priced with the prompt as its text
 
     @unit
+    Scenario: A draft on LangWatch Judge is priced at its listed price
+      Given an organization that has LangWatch Judge, and a draft whose LLM judge runs on it
+      When the estimate of the draft is asked for
+      Then the call is priced at what LangWatch Judge lists for a call of that size
+
+    @unit
     Scenario: A draft no hosted model may answer has no price
-      Given LangWatch's hosted model is switched off for the organization
+      Given LangWatch's hosted model, or the LangWatch Judge the draft names, is off for the organization
+      Or the draft names LangWatch Judge, and the organization is kept on the hosted classifier
+      Or this installation is not set up to answer it
       When the estimate of a draft on it is asked for, from the editor, over REST or for a backfill
-      Then the cost reads as unpriced and says hosted models are off, because a run is skipped
+      Then the cost reads as unpriced and names hosted_off, because a run is refused
       And the matches and calls are still counted
 
     @unit

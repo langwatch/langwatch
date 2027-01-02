@@ -36,9 +36,11 @@ describe("the user tRPC surface", () => {
     it("declares every procedure the account and /me screens call", () => {
       expect(Object.keys(userTrpc.members).toSorted()).toEqual([
         "dismissSecureAccountNudge",
+        "dismissTour",
         "dismissTraceExplorerTour",
         "getAccountInfo",
         "getAvatarUrl",
+        "getDismissedTours",
         "getHeldBackSignInMethods",
         "getLinkedAccounts",
         "getNotificationPreference",
@@ -71,6 +73,8 @@ describe("the user tRPC surface", () => {
         getLinkedAccounts: "query",
         getSsoStatus: "query",
         getTraceExplorerTourPreference: "query",
+        getDismissedTours: "query",
+        dismissTour: "mutation",
         getNotificationPreference: "query",
         setNotificationPreference: "mutation",
         hasPassword: "query",

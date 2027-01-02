@@ -16,6 +16,7 @@ import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract
 import { instantEvalJudgeModelOf } from "@langwatch/instant-eval-contract";
 import {
   INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
+  INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL,
   instantEvalOwnDecisionModelOf,
   instantEvalUnavailableDecisionModelSkipOf,
   type InstantEvalJudgeApi,
@@ -42,6 +43,7 @@ import { instantEvalGuardrailSkipOf } from "../../../rules/instant-eval-guardrai
 import { instantEvalJudgeInputsOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import {
   buildInstantEvalJudgeRequest,
+  isWithoutAnswers,
   type InstantEvalJudge,
 } from "../../../rules/instant-eval-judge-question.rules.ts";
 import {
@@ -49,6 +51,11 @@ import {
   instantEvalRecalledResultOf,
   instantEvalRefusalResultOf,
   instantEvalSkipResultOf,
+  judgeWithoutAnswersResultOf,
+  langWatchJudgeOffResultOf,
+  langWatchModelNameOf,
+  withStoppedJudgeNamed,
+  withUnreadNote,
 } from "../../../rules/instant-eval-judge-result.rules.ts";
 import { settledJudgePromptOf } from "../../../rules/judge-prompt-conditions.rules.ts";
 import {
@@ -100,18 +107,6 @@ type JudgedAnswer = {
   judgedOn?: JudgeMediaView["judgedOn"];
 };
 
-/** A verdict with the files its judge did not read named after its details. */
-function withUnreadNote({
-  result,
-  note,
-}: {
-  result: SingleEvaluationResult;
-  note: string;
-}): SingleEvaluationResult {
-  if (!note || result.status !== "processed") return result;
-  return { ...result, details: [result.details, note].filter(Boolean).join("\n\n") };
-}
-
 /** What a call carries only when it is so: the files read, the project's own model, the route. */
 function judgeOptionsOf({
   resolved,
@@ -160,6 +155,8 @@ export class EvaluationJudgingService {
     decisionModel?: string | undefined;
     /** The judge picked LangWatch Evals (preview), so the router flag decides if it is routed. */
     isRoutable?: boolean | undefined;
+    /** The judge picked LangWatch Judge (preview), which no other model ever stands in for. */
+    isLangWatchJudge?: boolean | undefined;
     /** Only a queued monitor command carries one; it becomes the retry key (decision 9). */
     idempotencyKey?: string | undefined;
     guardrailDirection?: GuardrailCheckDirection | undefined;
@@ -192,7 +189,7 @@ export class EvaluationJudgingService {
       ? data.data
       : settledContentOf({ saved: saved.settings.prompt, settled: prompt, data: data.data });
     const {
-      result,
+      result: answer,
       judgement,
       judgedOn = "text",
     } = await this.judged({
@@ -203,6 +200,8 @@ export class EvaluationJudgingService {
       organizationOf,
       mappedData,
     });
+    const { isRoutable = false, isLangWatchJudge = false } = call;
+    const result = withStoppedJudgeNamed({ result: answer, isRoutable, isLangWatchJudge });
     const augmented = this.deps.evaluators.augmentResult({
       evaluatorType: judge.evaluatorType,
       mappedData: data.data,
@@ -261,13 +260,39 @@ export class EvaluationJudgingService {
     return (await this.deps.llmJudge.isOn({ projectId, organizationOf })) ? engine : undefined;
   }
 
+  /**
+   * Resolves the judge's model once, on first use. LangWatch Judge (preview) is picked by name, so
+   * the project's own column never answers it.
+   */
+  private resolverOf({
+    projectId,
+    decisionModel,
+    isLangWatchJudge,
+  }: {
+    projectId: string;
+    decisionModel: string | undefined;
+    isLangWatchJudge: boolean;
+  }): () => Promise<DecisionResolution> {
+    let resolution: Promise<DecisionResolution> | undefined;
+    const ask = (): Promise<DecisionResolution> =>
+      isLangWatchJudge
+        ? Promise.resolve({ kind: "langwatch" })
+        : this.deps.decisionModels.resolveDecisionModel({
+            projectId,
+            ...(decisionModel === undefined ? {} : { model: decisionModel }),
+          });
+    return () => (resolution ??= ask());
+  }
+
   /** Whether the resolved model may judge, or the skip that says why it may not. */
   private async offerOf({
     resolved,
+    isLangWatchJudge,
     projectId,
     organizationOf,
   }: {
     resolved: DecisionResolution;
+    isLangWatchJudge: boolean;
     projectId: string;
     organizationOf: () => Promise<string | undefined>;
   }): Promise<{ kind: "offered" } | { kind: "none"; result: SingleEvaluationResult }> {
@@ -279,13 +304,21 @@ export class EvaluationJudgingService {
     if (resolved.kind !== "langwatch") return { kind: "offered" };
     // An organization LangWatch keeps on its own models never reaches the hosted judge.
     const organizationId = await organizationOf();
-    const isOff = await this.deps.judgeRouting.isHostedOff({ projectId, organizationId });
-    if (!isOff) return { kind: "offered" };
-    const result = instantEvalRefusalResultOf({
-      code: "instant_eval_hosted_disabled",
-      message: INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
-    });
-    return { kind: "none", result };
+    const { judgeRouting } = this.deps;
+    if (await judgeRouting.isHostedOff({ projectId, organizationId })) {
+      const result = instantEvalRefusalResultOf({
+        code: "instant_eval_hosted_disabled",
+        message: INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
+      });
+      return { kind: "none", result };
+    }
+    if (
+      isLangWatchJudge &&
+      !(await judgeRouting.isLangWatchJudgeOn({ projectId, organizationId }))
+    ) {
+      return { kind: "none", result: langWatchJudgeOffResultOf() };
+    }
+    return { kind: "offered" };
   }
 
   private async judged({
@@ -301,6 +334,7 @@ export class EvaluationJudgingService {
     signal,
     decisionModel,
     isRoutable = false,
+    isLangWatchJudge = false,
     monitor,
     trace,
     onlineEvaluation,
@@ -318,6 +352,7 @@ export class EvaluationJudgingService {
     signal?: AbortSignal | undefined;
     decisionModel?: string | undefined;
     isRoutable?: boolean | undefined;
+    isLangWatchJudge?: boolean | undefined;
     monitor?: EvaluationMonitorRun | undefined;
     trace?: Pick<Trace, "trace_id" | "timestamps"> | undefined;
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
@@ -327,18 +362,13 @@ export class EvaluationJudgingService {
     if (guardrailSkip.kind === "skipped") return { result: guardrailSkip.result };
 
     const { prompt } = judge.settings;
-    let resolution: Promise<DecisionResolution> | undefined;
-    const resolve = () =>
-      (resolution ??= this.deps.decisionModels.resolveDecisionModel({
-        projectId,
-        ...(decisionModel === undefined ? {} : { model: decisionModel }),
-      }));
+    const resolve = this.resolverOf({ projectId, decisionModel, isLangWatchJudge });
     const media = await this.decisionMedia.read({
       projectId,
       data: mappedData,
       prompt,
       traceMedia,
-      hostedName: isRoutable ? "LangWatch Evals (preview)" : "LangWatch Instant (preview)",
+      hostedName: langWatchModelNameOf({ isRoutable, isLangWatchJudge }),
       isOn: async () => (await this.deps.llmJudge?.isOn({ projectId, organizationOf })) ?? false,
       resolve,
       signal,
@@ -356,8 +386,11 @@ export class EvaluationJudgingService {
     }
 
     const resolved = await resolve();
-    const offered = await this.offerOf({ resolved, projectId, organizationOf });
+    const offered = await this.offerOf({ resolved, isLangWatchJudge, projectId, organizationOf });
     if (offered.kind === "none") return { result: offered.result };
+    if (isLangWatchJudge && isWithoutAnswers(judge)) {
+      return { result: judgeWithoutAnswersResultOf() };
+    }
     const { route, recall } = await this.recalled({
       projectId,
       organizationOf,
@@ -369,6 +402,7 @@ export class EvaluationJudgingService {
       inputs,
       resolved,
       isRoutable,
+      isLangWatchJudge,
       isGuardrail: guardrailDirection !== undefined || isGuardrailRun,
       text: request.text,
       questions: request.questions,
@@ -385,6 +419,7 @@ export class EvaluationJudgingService {
       questions: request.questions,
       ...(idempotencyKey === undefined ? {} : { requestKey: idempotencyKey }),
       onlineEvaluation,
+      ...(isLangWatchJudge ? { spendModel: INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL } : {}),
       ...(signal === undefined ? {} : { signal }),
       ...judgeOptionsOf({ resolved, route, parts: view.parts }),
     });
@@ -424,6 +459,7 @@ export class EvaluationJudgingService {
   private async recalled({
     resolved,
     isRoutable,
+    isLangWatchJudge,
     isGuardrail,
     text,
     questions,
@@ -431,6 +467,7 @@ export class EvaluationJudgingService {
   }: Omit<RecallCall, "judgeModel"> & {
     resolved: DecisionResolution;
     isRoutable: boolean;
+    isLangWatchJudge: boolean;
     isGuardrail: boolean;
     text: string;
     questions: readonly InstantEvalQuestion[];
@@ -438,6 +475,7 @@ export class EvaluationJudgingService {
     const { route } = await this.routes.routingOf({
       isHostedModel: resolved.kind === "langwatch",
       isRoutable,
+      isLangWatchJudge,
       isGuardrail,
       text,
       questions,

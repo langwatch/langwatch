@@ -234,9 +234,9 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
       expect(saved.config).toEqual({ INSTANT_EVALS: MERCURY, FAST: "openai/gpt-5.4-mini" });
     });
 
-    /** @scenario "Saving a config stores LangWatch's model under the id the previous release reads" */
+    /** @scenario "Saving a config stores the LangWatch model under the id it was sent with" */
     it.each(["langwatch/instant-preview", "langwatch/instant-evals"])(
-      "stores %s as langwatch/instant-evals",
+      "stores %s as it was sent",
       async (sent) => {
         const writer = await writerOver({ isOwnModelOn: false });
 
@@ -246,12 +246,26 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
           authorId: null,
         });
 
-        expect(saved.config).toEqual({ INSTANT_EVALS: "langwatch/instant-evals" });
+        expect(saved.config).toEqual({ INSTANT_EVALS: sent });
       },
     );
 
-    /** @scenario "Saving a config stores LangWatch's model under the id the previous release reads" */
-    it("stores LangWatch Instant (preview) set as one default under the earlier id", async () => {
+    /** @scenario "Saving a config stores the LangWatch model under the id it was sent with" */
+    it("keeps the earlier id of a stored config when another column changes", async () => {
+      const stored = { INSTANT_EVALS: "langwatch/instant-evals" };
+      const writer = await writerOver({ isOwnModelOn: false, stored });
+
+      const saved = await writer.save({
+        id: CONFIG_ID,
+        config: { ...stored, FAST: "openai/gpt-5.4-mini" },
+        authorId: null,
+      });
+
+      expect(saved.config).toEqual({ ...stored, FAST: "openai/gpt-5.4-mini" });
+    });
+
+    /** @scenario "Saving a config stores the LangWatch model under the id it was sent with" */
+    it("stores LangWatch Instant (preview) set as one default under its own id", async () => {
       const { defaults } = MemoryModelProviderRepositories.create();
       const writer = await writerOver({ isOwnModelOn: false, defaults });
 
@@ -263,7 +277,7 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
       });
 
       const [stored] = await defaults.findForOrganization(ORGANIZATION);
-      expect(stored?.config).toEqual({ INSTANT_EVALS: "langwatch/instant-evals" });
+      expect(stored?.config).toEqual({ INSTANT_EVALS: "langwatch/instant-preview" });
     });
 
     /** @scenario "The Instant Evals column refuses LangWatch Evals (preview)" */

@@ -408,12 +408,16 @@ class SettlementMapper extends AutomationDatasetMapper {
 class SettlementQueryRows {
   readonly rows = new Map<string, Record<string, string | number>[]>();
   readonly reads: { traceId: string; occurredAtMs: number }[] = [];
+  /** Whether each read left the evaluation's variables empty where content is restricted. */
+  readonly hidesVariables: boolean[] = [];
   failure: unknown;
 
   async findSelectedRows(input: {
     traceId: string;
     occurredAtMs: number;
+    hidesRestrictedVariables?: boolean;
   }): Promise<Record<string, string | number>[]> {
+    this.hidesVariables.push(input.hidesRestrictedVariables ?? false);
     this.reads.push({ traceId: input.traceId, occurredAtMs: input.occurredAtMs });
     if (this.failure) throw this.failure;
     return this.rows.get(input.traceId) ?? [{ TraceId: input.traceId }];
@@ -475,6 +479,7 @@ class SettlementObservability extends AutomationSettlementObservability {
 export function createSettlementFixture(
   trigger: TriggerSummary,
   holds: Pick<AutomationHolds, "isHeld"> = NOTHING_HELD,
+  mapper: AutomationDatasetMapper = new SettlementMapper(),
 ): {
   service: AutomationSettlementDispatchService;
   automation: SettlementAutomationService;
@@ -513,7 +518,7 @@ export function createSettlementFixture(
     automation,
     projects,
     traces,
-    mapper: new SettlementMapper(),
+    mapper,
     writer,
     queryRows,
     evaluations,

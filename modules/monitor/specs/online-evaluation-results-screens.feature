@@ -72,7 +72,9 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A LangWatch model reads by its product name with the LangWatch logo
       Given a decision model evaluation whose evaluator calls "langwatch/instant-evals"
       When the viewer opens the online evaluations list
-      Then its row reads "LangWatch Instant (preview)" in full, with the LangWatch logo, in a pill under the engine
+      Then its row names the model that answers, as the editor's picker does, in a pill under the engine with the LangWatch logo
+      And that is "LangWatch Evals (preview)" where the judge router is on and "LangWatch Instant (preview)" where it is off
+      And no name shows until it is known which
 
     @integration
     Scenario: A model we no longer offer reads as no longer offered
@@ -249,6 +251,20 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then its row reads "Stopped until tomorrow"
 
     @integration
+    Scenario: A list opened again asks whether a stop still stands
+      Given the list showed an evaluation as stopped a minute ago
+      When the viewer raises its budget and opens the list again
+      Then the summaries are read again
+      But a list with no stopped evaluation is read again only once it is five minutes old
+
+    @unit
+    Scenario: An evaluation stopped by a budget says when the budget resets
+      Given an evaluation a monthly budget stopped in December
+      When the viewer opens the online evaluations list
+      Then its row reads "Stopped until 1 Jan"
+      And one stopped by a budget that never resets by itself reads "Stopped until the budget is raised"
+
+    @integration
     Scenario: A guardrail never reads as capped
       Given a guardrail whose row carries a cap that has not passed
       When the viewer opens the online evaluations list
@@ -376,7 +392,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     @integration
     Scenario: The details page has one header row with the name, engine, level, status and Edit
       When a member who may manage evaluations opens an active evaluation's details page
-      Then one header row reads the "Online evaluations" back link, an icon and the evaluation's name, once on the page
+      Then one header row reads the "Online evaluations" back link and the evaluation's name, once on the page, with no icon beside it
       And its engine chip and level chip sit beside the name
       And "Active" as a green badge with the status switch, then Edit, sit at the right
       And there are no tabs and no second title above the results

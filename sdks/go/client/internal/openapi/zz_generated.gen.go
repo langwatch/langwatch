@@ -218340,7 +218340,7 @@ type GetApiMonitorsResponse struct {
 		// AutoPausedReason Why the monitor paused itself, in words.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
-		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
+		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time: the next UTC midnight for the daily cap, or when the budget resets, which can be weeks ahead. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 		CappedUntil *string `json:"cappedUntil,omitempty"`
 		CheckType   string  `json:"checkType"`
 		CreatedAt   string  `json:"createdAt"`
@@ -218424,7 +218424,7 @@ type PostApiMonitorsResponse struct {
 		// AutoPausedReason Why the monitor paused itself, in words.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
-		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
+		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time: the next UTC midnight for the daily cap, or when the budget resets, which can be weeks ahead. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 		CappedUntil *string `json:"cappedUntil,omitempty"`
 		CheckType   string  `json:"checkType"`
 		CreatedAt   string  `json:"createdAt"`
@@ -218633,15 +218633,16 @@ type GetApiMonitorsResultsSummaryResponse struct {
 				Skipped    int      `json:"skipped"`
 				Start      int64    `json:"start"`
 			} `json:"days"`
-			LastRunAt        *int64                                                            `json:"lastRunAt,omitempty"`
-			LateTraces       *int                                                              `json:"lateTraces,omitempty"`
-			Metric           *GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric `json:"metric"`
-			MonitorId        string                                                            `json:"monitorId"`
-			PromptCacheShare *float32                                                          `json:"promptCacheShare"`
-			RunsPerDay       float32                                                           `json:"runsPerDay"`
-			TopSkipCode      *string                                                           `json:"topSkipCode,omitempty"`
-			TopSkipReason    *string                                                           `json:"topSkipReason,omitempty"`
-			Totals           struct {
+			LastRunAt         *int64                                                            `json:"lastRunAt,omitempty"`
+			LateTraces        *int                                                              `json:"lateTraces,omitempty"`
+			Metric            *GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric `json:"metric"`
+			MonitorId         string                                                            `json:"monitorId"`
+			PromptCacheShare  *float32                                                          `json:"promptCacheShare"`
+			RunsPerDay        float32                                                           `json:"runsPerDay"`
+			StopWaitsForRaise *bool                                                             `json:"stopWaitsForRaise,omitempty"`
+			TopSkipCode       *string                                                           `json:"topSkipCode,omitempty"`
+			TopSkipReason     *string                                                           `json:"topSkipReason,omitempty"`
+			Totals            struct {
 				CostUsd *float32 `json:"costUsd"`
 				Errors  int      `json:"errors"`
 				Labels  []struct {
@@ -218814,7 +218815,7 @@ type GetApiMonitorsByIdResponse struct {
 		// AutoPausedReason Why the monitor paused itself, in words.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
-		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
+		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time: the next UTC midnight for the daily cap, or when the budget resets, which can be weeks ahead. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 		CappedUntil *string `json:"cappedUntil,omitempty"`
 		CheckType   string  `json:"checkType"`
 		CreatedAt   string  `json:"createdAt"`
@@ -218902,7 +218903,7 @@ type PatchApiMonitorsByIdResponse struct {
 		// AutoPausedReason Why the monitor paused itself, in words.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
-		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
+		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time: the next UTC midnight for the daily cap, or when the budget resets, which can be weeks ahead. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 		CappedUntil *string `json:"cappedUntil,omitempty"`
 		CheckType   string  `json:"checkType"`
 		CreatedAt   string  `json:"createdAt"`
@@ -219217,6 +219218,7 @@ type GetApiMonitorsByMonitorIdResultsLatestResponse struct {
 			Details        *string                                                                `json:"details"`
 			DurationMs     *float32                                                               `json:"durationMs"`
 			EvaluationId   string                                                                 `json:"evaluationId"`
+			FailureCause   *string                                                                `json:"failureCause,omitempty"`
 			Label          *string                                                                `json:"label"`
 			OccurredAt     int64                                                                  `json:"occurredAt"`
 			Passed         *bool                                                                  `json:"passed"`
@@ -261060,7 +261062,7 @@ func ParseGetApiMonitorsResponse(rsp *http.Response) (*GetApiMonitorsResponse, e
 			// AutoPausedReason Why the monitor paused itself, in words.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
-			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
+			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time: the next UTC midnight for the daily cap, or when the budget resets, which can be weeks ahead. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 			CappedUntil *string `json:"cappedUntil,omitempty"`
 			CheckType   string  `json:"checkType"`
 			CreatedAt   string  `json:"createdAt"`
@@ -261140,7 +261142,7 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 			// AutoPausedReason Why the monitor paused itself, in words.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
-			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
+			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time: the next UTC midnight for the daily cap, or when the budget resets, which can be weeks ahead. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 			CappedUntil *string `json:"cappedUntil,omitempty"`
 			CheckType   string  `json:"checkType"`
 			CreatedAt   string  `json:"createdAt"`
@@ -261339,15 +261341,16 @@ func ParseGetApiMonitorsResultsSummaryResponse(rsp *http.Response) (*GetApiMonit
 					Skipped    int      `json:"skipped"`
 					Start      int64    `json:"start"`
 				} `json:"days"`
-				LastRunAt        *int64                                                            `json:"lastRunAt,omitempty"`
-				LateTraces       *int                                                              `json:"lateTraces,omitempty"`
-				Metric           *GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric `json:"metric"`
-				MonitorId        string                                                            `json:"monitorId"`
-				PromptCacheShare *float32                                                          `json:"promptCacheShare"`
-				RunsPerDay       float32                                                           `json:"runsPerDay"`
-				TopSkipCode      *string                                                           `json:"topSkipCode,omitempty"`
-				TopSkipReason    *string                                                           `json:"topSkipReason,omitempty"`
-				Totals           struct {
+				LastRunAt         *int64                                                            `json:"lastRunAt,omitempty"`
+				LateTraces        *int                                                              `json:"lateTraces,omitempty"`
+				Metric            *GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric `json:"metric"`
+				MonitorId         string                                                            `json:"monitorId"`
+				PromptCacheShare  *float32                                                          `json:"promptCacheShare"`
+				RunsPerDay        float32                                                           `json:"runsPerDay"`
+				StopWaitsForRaise *bool                                                             `json:"stopWaitsForRaise,omitempty"`
+				TopSkipCode       *string                                                           `json:"topSkipCode,omitempty"`
+				TopSkipReason     *string                                                           `json:"topSkipReason,omitempty"`
+				Totals            struct {
 					CostUsd *float32 `json:"costUsd"`
 					Errors  int      `json:"errors"`
 					Labels  []struct {
@@ -261510,7 +261513,7 @@ func ParseGetApiMonitorsByIdResponse(rsp *http.Response) (*GetApiMonitorsByIdRes
 			// AutoPausedReason Why the monitor paused itself, in words.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
-			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
+			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time: the next UTC midnight for the daily cap, or when the budget resets, which can be weeks ahead. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 			CappedUntil *string `json:"cappedUntil,omitempty"`
 			CheckType   string  `json:"checkType"`
 			CreatedAt   string  `json:"createdAt"`
@@ -261600,7 +261603,7 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 			// AutoPausedReason Why the monitor paused itself, in words.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
-			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
+			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time: the next UTC midnight for the daily cap, or when the budget resets, which can be weeks ahead. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
 			CappedUntil *string `json:"cappedUntil,omitempty"`
 			CheckType   string  `json:"checkType"`
 			CreatedAt   string  `json:"createdAt"`
@@ -261923,6 +261926,7 @@ func ParseGetApiMonitorsByMonitorIdResultsLatestResponse(rsp *http.Response) (*G
 				Details        *string                                                                `json:"details"`
 				DurationMs     *float32                                                               `json:"durationMs"`
 				EvaluationId   string                                                                 `json:"evaluationId"`
+				FailureCause   *string                                                                `json:"failureCause,omitempty"`
 				Label          *string                                                                `json:"label"`
 				OccurredAt     int64                                                                  `json:"occurredAt"`
 				Passed         *bool                                                                  `json:"passed"`

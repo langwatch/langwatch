@@ -8,7 +8,7 @@ import { createLogger, type Logger } from "@langwatch/observability";
 import { nowEpochMs } from "@langwatch/time";
 
 import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
-import { spendDayOf } from "../../../rules/online-evaluation-budget.rules.ts";
+import { spendDayOf, stopEndOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 
@@ -17,7 +17,7 @@ const STOPS_REMEMBERED = 5_000;
 
 type BudgetedMonitor = Pick<
   MonitorWithEvaluator,
-  "id" | "dailyCapUsd" | "updatedAt" | "cappedUntil"
+  "id" | "dailyCapUsd" | "updatedAt" | "cappedUntil" | "executionMode"
 >;
 
 export type OnlineEvaluationBudgetAnswer =
@@ -53,13 +53,18 @@ export class OnlineEvaluationBudgetService {
     private readonly logger: Logger,
   ) {}
 
-  /** A guardrail is charged for its calls and never stopped. */
+  /**
+   * A guardrail is charged for its calls and never stopped. An evaluation that no limit can stop,
+   * with the editor off, no model to call or the guardrail mode, ends the mark it still carries.
+   */
   async check({
     data,
     monitor,
     model,
     otherModels = [],
     asksEveryBudget = true,
+    callsModel = true,
+    isHistorical = false,
   }: {
     data: Pick<ExecuteEvaluationCommandData, "tenantId" | "isGuardrail">;
     monitor: BudgetedMonitor;
@@ -69,24 +74,35 @@ export class OnlineEvaluationBudgetService {
     otherModels?: readonly string[];
     /** False when the judge's model is left out: such a check never ends a stop. */
     asksEveryBudget?: boolean;
+    /** False for a check that costs nothing, which no limit stops. */
+    callsModel?: boolean;
+    /** A run of an earlier evaluator version: it can be stopped, and leaves the mark as it is. */
+    isHistorical?: boolean;
   }): Promise<OnlineEvaluationBudgetAnswer> {
-    if (data.isGuardrail) return MAY_RUN;
-    if (!(await this.deps.editorFlag.isOn(data.tenantId))) return MAY_RUN;
     const projectId = data.tenantId;
+    // A guardrail call to an evaluation that also judges arriving traces says nothing of its stop.
+    if (data.isGuardrail && monitor.executionMode !== "AS_GUARDRAIL") return MAY_RUN;
+    if (data.isGuardrail || !callsModel || !(await this.deps.editorFlag.isOn(projectId))) {
+      if (isMarked(monitor) && !isHistorical) await this.endStop({ projectId, monitor });
+      return MAY_RUN;
+    }
     const models = [...new Set([...otherModels, model])];
     let answer = await this.askForEach({ projectId, monitor, models });
-    const isMarked = (monitor.cappedUntil?.getTime() ?? 0) > nowEpochMs();
-    if (answer.decision === "allow" && isMarked && asksEveryBudget) {
-      // The reading may be older than the mark, so only one taken now ends it.
+    let isSooner = false;
+    if (asksEveryBudget && !isHistorical && endsBeforeMark({ answer, monitor })) {
+      // The reading may be older than the mark, so only one taken now ends or shortens it.
       answer = await this.askForEach({ projectId, monitor, models, isFresh: true });
-      if (answer.decision === "allow") await this.endStop({ projectId, monitor });
+      isSooner = endsBeforeMark({ answer, monitor });
     }
-    if (answer.decision !== "stop") return MAY_RUN;
-    await this.recordStop({ projectId, monitor, stop: answer.stop });
+    if (answer.decision !== "stop") {
+      if (isSooner) await this.endStop({ projectId, monitor });
+      return MAY_RUN;
+    }
+    if (!isHistorical) await this.recordStop({ projectId, monitor, stop: answer.stop, isSooner });
     return { kind: "stopped", stop: answer.stop };
   }
 
-  /** The first stop; an allow only when every model's budgets could be read and have room. */
+  /** The stop that lasts longest; an allow only when every model's budgets were read. */
   private async askForEach({
     models,
     ...asked
@@ -96,13 +112,17 @@ export class OnlineEvaluationBudgetService {
     models: readonly (string | undefined)[];
     isFresh?: boolean;
   }): Promise<OnlineEvaluationBudgetCheck> {
-    let answer: OnlineEvaluationBudgetCheck = { decision: "allow" };
+    let stop: OnlineEvaluationBudgetStop | undefined;
+    let isPartial = false;
     for (const model of models) {
       const next = await this.ask({ ...asked, model });
-      if (next.decision === "stop") return next;
-      if (next.decision !== "allow") answer = next;
+      if (next.decision === "unreadable") isPartial = true;
+      if (next.decision !== "stop") continue;
+      if (next.isPartial) isPartial = true;
+      if (!stop || stopEndOf(next.stop) > stopEndOf(stop)) stop = next.stop;
     }
-    return answer;
+    if (stop) return { decision: "stop", stop, ...(isPartial ? { isPartial: true } : {}) };
+    return { decision: isPartial ? "unreadable" : "allow" };
   }
 
   private async ask({
@@ -135,28 +155,33 @@ export class OnlineEvaluationBudgetService {
 
   /**
    * One fact per evaluation, UTC day, limit, revision and minute while the evaluation is not
-   * marked: a budget can stop it twice a day, and a late resume can clear a newer mark. The
-   * event's own key absorbs another process's. Never throws: the run stays skipped either way.
+   * marked, and one that takes over a mark that ends later. The event's own key absorbs another
+   * process's. Never throws: the run stays skipped either way.
    */
   private async recordStop({
     projectId,
     monitor,
     stop,
+    isSooner,
   }: {
     projectId: string;
     monitor: BudgetedMonitor;
     stop: OnlineEvaluationBudgetStop;
+    /** Whether a reading taken now ends before the mark, which it then replaces. */
+    isSooner: boolean;
   }): Promise<void> {
     const now = nowEpochMs();
-    const { day, endsAt } = spendDayOf(now);
+    const { day } = spendDayOf(now);
     const { budget, limitUsd } = stop;
     const monitorRevision = monitor.updatedAt.getTime();
     const budgetId = budget.kind === "budget" ? budget.id : "";
-    // Each trace asks again, so a mark past today would outlast a budget raised sooner.
-    const resumesAt = Math.min(stop.resumesAt ?? endsAt, endsAt);
-    if ((monitor.cappedUntil?.getTime() ?? 0) >= resumesAt) return;
+    const resumesAt = markEndOf(stop);
+    const markedUntil = monitor.cappedUntil?.getTime() ?? 0;
+    if (markedUntil >= resumesAt && !isSooner) return;
+    const replaced = isSooner ? { replacesUntil: markedUntil } : {};
     const minute = Math.floor(now / 60_000);
-    const key = [projectId, monitor.id, day, budgetId, limitUsd, monitorRevision, minute].join(":");
+    const stopped = [projectId, monitor.id, day, budgetId, limitUsd, monitorRevision, minute];
+    const key = [...stopped, replaced.replacesUntil ?? ""].join(":");
     if (this.#recorded.has(key)) return;
     this.remember(key);
     this.logger.info(
@@ -173,6 +198,7 @@ export class OnlineEvaluationBudgetService {
         monitorRevision,
         spentUsd: stop.spentUsd,
         resumesAt,
+        ...replaced,
         ...(budget.kind === "budget" ? { budget: { id: budget.id, name: budget.name } } : {}),
       });
     } catch (error) {
@@ -184,7 +210,7 @@ export class OnlineEvaluationBudgetService {
     }
   }
 
-  /** Raising a budget changes no monitor, so the mark it left is ended here. Never throws. */
+  /** Raising a budget changes no monitor, so its mark is ended here. */
   private async endStop({
     projectId,
     monitor,
@@ -217,4 +243,27 @@ export class OnlineEvaluationBudgetService {
       this.#recorded.delete(oldest);
     }
   }
+}
+
+function isMarked({ cappedUntil }: BudgetedMonitor): boolean {
+  return (cappedUntil?.getTime() ?? 0) > nowEpochMs();
+}
+
+/** When a stop's mark ends: a budget that never resets by itself is marked a day at a time. */
+function markEndOf({ resumesAt }: OnlineEvaluationBudgetStop): number {
+  return resumesAt ?? spendDayOf(nowEpochMs()).endsAt;
+}
+
+/** Whether the budgets let the evaluation run again before its mark says. */
+function endsBeforeMark({
+  answer,
+  monitor,
+}: {
+  answer: OnlineEvaluationBudgetCheck;
+  monitor: BudgetedMonitor;
+}): boolean {
+  if (!isMarked(monitor) || answer.decision === "unreadable") return false;
+  if (answer.decision === "allow") return true;
+  if (answer.isPartial) return false;
+  return markEndOf(answer.stop) < (monitor.cappedUntil?.getTime() ?? 0);
 }

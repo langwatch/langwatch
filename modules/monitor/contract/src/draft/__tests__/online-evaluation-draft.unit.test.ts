@@ -11,6 +11,7 @@ import {
   editParts,
   fillModel,
   replaceExamples,
+  setBatchItem,
   setConditions,
   setDailyCap,
   setEndRule,
@@ -24,6 +25,12 @@ import {
 import { openedDraftOf, shownJudgeOf } from "../online-evaluation-draft-fields.ts";
 import type { EditorDraft } from "../online-evaluation-draft.ts";
 import { DEFAULT_JUDGE, withPrompt, type JudgeDraft } from "../online-evaluation-judge.ts";
+import {
+  variableLabel,
+  type EditorLevel,
+  type LevelChoice,
+} from "../online-evaluation-query-words.ts";
+import type { NamedExpression } from "../online-evaluation-variable-rename.ts";
 
 const NAMES = ["input", "output"];
 const GIVEN = NAMES.map((name) => ({ name, expression: name }));
@@ -171,6 +178,15 @@ describe("what the page corrects by itself", () => {
     expect(draft).toMatchObject({ revision: 0, changedAt: {} });
     expect(fillModel({ draft, ...fill })).toBe(draft);
   });
+
+  /** @scenario "A model filled in by itself is no change of the member's" */
+  it("fills in a Decision model the same way", () => {
+    const fill = { model: "langwatch/instant", selection: SELECTION };
+    const draft = fillModel({ draft: opened({ engine: "decision", decisionModel: "" }), ...fill });
+
+    expect(shownOf(draft).decisionModel).toBe("langwatch/instant");
+    expect(draft).toMatchObject({ revision: 0, changedAt: {} });
+  });
 });
 
 describe("a field the page adds to the query", () => {
@@ -220,6 +236,98 @@ describe("a level change", () => {
     });
     expect(back.what.query).toBe(written.what.query);
     expect(back.changedAt).toEqual({ query: 3, level: 3 });
+  });
+
+  /** @scenario "Conversation ended keeps the conditions the member sees, not those the level had before" */
+  it("reads the parts it is asked to keep, not the query the level had", () => {
+    const channel = (name: string) => ({
+      ...OUTPUT_ONLY,
+      conditions: [
+        { text: `Attributes['metadata.channel'] = '${name}'`, kind: "attribute" as const },
+      ],
+    });
+    const start = editParts({ draft: opened(), parts: channel("phone") });
+    const there = setLevel({ draft: start, choice: "conversation", shown: inWords(start) });
+    expect(there.what.query).toContain("phone");
+    const back = setLevel({ draft: there, choice: "trace", shown: inWords(there) });
+
+    const kept = setLevel({
+      draft: back,
+      choice: "conversation",
+      shown: inWords(back),
+      keep: channel("web"),
+    });
+
+    expect(kept.what.query).toContain("FROM conversations");
+    expect(kept.what.query).toContain("web");
+    expect(kept.what.query).not.toContain("phone");
+  });
+
+  describe("given an evaluation that reads the whole trace", () => {
+    const WHOLE_TRACE = { name: "trace", expression: "llm_readable_trace(TraceId, 8000)" };
+    const WHOLE_CONVERSATION = {
+      name: "conversation",
+      expression: "llm_readable_thread(ConversationId, 8000)",
+    };
+    const PROMPT = "Read {{trace}}.\nDid the agent promise a refund?";
+
+    const readingOf = (variables: readonly NamedExpression[]) => {
+      const draft = editParts({
+        draft: opened({ prompt: PROMPT }),
+        parts: { conditions: [], variables },
+      });
+      return accepted({ draft, level: "trace", given: variables });
+    };
+    const accepted = ({
+      draft,
+      level,
+      given,
+    }: {
+      draft: EditorDraft;
+      level: EditorLevel;
+      given: readonly NamedExpression[];
+    }) =>
+      acceptQuery({ draft, given, selection: { level, variables: given.map((one) => one.name) } });
+    const movedTo = (draft: EditorDraft, choice: LevelChoice) =>
+      setLevel({ draft, choice, shown: inWords(draft) });
+    const promptOver = (draft: EditorDraft, names: readonly string[]) =>
+      shownJudgeOf({ draft, variables: names }).prompt;
+
+    /** @scenario "The whole trace becomes the whole conversation when the level changes" */
+    it("reads the whole conversation instead, and the same trace and question going back", () => {
+      const start = readingOf([WHOLE_TRACE]);
+      const moved = movedTo(start, "conversation");
+      const variables = moved.what.words?.parts.variables ?? [];
+      expect(variables).toEqual([WHOLE_CONVERSATION]);
+
+      expect(variableLabel(WHOLE_CONVERSATION, "conversation")).toBe("the conversation with tools");
+
+      const read = accepted({ draft: moved, level: "conversation", given: variables });
+      expect(promptOver(read, ["conversation"])).toBe(
+        "Read {{conversation}}.\nDid the agent promise a refund?",
+      );
+
+      const back = movedTo(read, "trace");
+      expect(back.what.query).toBe(start.what.query);
+      const again = accepted({ draft: back, level: "trace", given: [WHOLE_TRACE] });
+      expect(promptOver(again, ["trace"])).toBe(PROMPT);
+    });
+
+    /** @scenario "The whole trace becomes the whole conversation when the level changes" */
+    it("does so for a batch that judges conversations", () => {
+      const batch = movedTo(readingOf([WHOLE_TRACE]), "batch");
+      const moved = setBatchItem({ draft: batch, item: "conversation", shown: inWords(batch) });
+      expect(moved.what.words?.parts.variables).toEqual([WHOLE_CONVERSATION]);
+    });
+
+    /** @scenario "The whole trace becomes the whole conversation when the level changes" */
+    it.each([
+      ["beside another variable", [{ name: "input", expression: "CapturedInput" }, WHOLE_TRACE]],
+      ["under another name", [{ ...WHOLE_TRACE, name: "digest" }]],
+    ])("stays the last trace %s", (_, variables) => {
+      const moved = movedTo(readingOf(variables), "conversation");
+      expect(moved.what.words?.parts.variables).toEqual([variables.at(-1)]);
+    });
   });
 
   /** @scenario "A query beyond words stays as written when the level changes" */

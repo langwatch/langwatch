@@ -933,9 +933,16 @@ export type TraceMapping = Record<
 export const SERVER_ONLY_TRACE_SOURCES = ["formatted_trace"] as const;
 export const SERVER_ONLY_THREAD_SOURCES = ["formatted_traces"] as const;
 
+/**
+ * A column filled from the evaluation result an automation matched, by `key`: one of the result's
+ * own values or one of the evaluation's variables. Only a follow-up of an evaluation offers it.
+ */
+export const MATCHED_RESULT_SOURCE = "matched_result";
+
 export type AllTraceMappingSources =
   | keyof typeof TRACE_MAPPINGS
-  | (typeof SERVER_ONLY_TRACE_SOURCES)[number];
+  | (typeof SERVER_ONLY_TRACE_SOURCES)[number]
+  | typeof MATCHED_RESULT_SOURCE;
 
 export type AllThreadMappingSources =
   | keyof typeof THREAD_MAPPINGS
@@ -950,6 +957,7 @@ const mappingStateSchemaDefinition = z.object({
           z.enum([
             ...(Object.keys(TRACE_MAPPINGS) as [keyof typeof TRACE_MAPPINGS]),
             ...SERVER_ONLY_TRACE_SOURCES,
+            MATCHED_RESULT_SOURCE,
           ]),
           z.literal(""),
         ]),

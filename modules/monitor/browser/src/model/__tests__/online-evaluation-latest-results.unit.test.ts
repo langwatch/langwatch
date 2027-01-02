@@ -44,6 +44,7 @@ describe("latestResultRowsOf()", () => {
   it("titles a row by name and duration, the name alone, or when it ran", () => {
     const rows = latestResultRowsOf({
       timeZone: "UTC",
+      plan: "paid",
       results: [
         result({ evaluationId: "a", traceName: "Reschedule", durationMs: 192_000 }),
         result({ evaluationId: "b", traceName: "Lookup" }),

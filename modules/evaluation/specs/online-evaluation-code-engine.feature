@@ -126,6 +126,13 @@ Feature: An online evaluation runs inline code as its code engine, with named va
     And a server that cannot run code at all is named instead: see exact-checks-on-code-engine.feature
 
   @unit
+  Scenario: A server that runs no code says so in plain words
+    Given a code evaluator run from Test it, an online evaluation, a guardrail or the evaluate API
+    When the sandbox answers that code blocks are disabled on this server
+    Then the evaluator's result is an error that says running code is switched off on this server
+    And it holds nothing of the sandbox's own message
+
+  @unit
   Scenario: Code that got no turn in the sandbox answers that it was busy
     Given a code evaluator run, with or without the code engine's checks
     When the sandbox answers that too many code runs are in progress

@@ -5,6 +5,7 @@
  */
 import {
   BATCH_ALERT_METRICS,
+  FOLLOW_UP_DATASET_COLUMNS,
   VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES,
   VALUE_ALERT_DEFAULT_MIN_RESULTS,
   type BatchAlertMetric,
@@ -103,7 +104,7 @@ export function printFailStatement({ monitorId, failLine }: FailOf): string {
 export function printDatasetStatement(of: FailOf): string {
   return printFailStatement(of).replace(
     "SELECT TraceId FROM",
-    "SELECT TraceId, Passed, Score, Label, Reason FROM",
+    `SELECT ${FOLLOW_UP_DATASET_COLUMNS.join(", ")} FROM`,
   );
 }
 

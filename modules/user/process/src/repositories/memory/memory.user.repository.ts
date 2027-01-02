@@ -577,6 +577,18 @@ export class MemoryUserRepository implements UserRepository {
     });
   }
 
+  async findDismissedTours(id: string): Promise<string[]> {
+    return [...(this.#database.usersById([id])[0]?.dismissedTours ?? [])];
+  }
+
+  async addDismissedTour(input: { id: string; tour: string }): Promise<void> {
+    const row = this.#require(input.id);
+    this.#database.writeUser({
+      ...row,
+      dismissedTours: [...(row.dismissedTours ?? []), input.tour],
+    });
+  }
+
   async updateProfile(input: StoredProfileChange): Promise<UserProfile> {
     const row = this.#require(input.id);
     const updated: MemoryUserRow = {

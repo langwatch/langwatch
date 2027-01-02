@@ -3,10 +3,12 @@
  * selects none, then those of the evaluation it follows. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { promptVariablesOf } from "@langwatch/evaluator-contract";
 import {
   codeInputsOf,
   type EditorLevel,
   type JudgeDraft,
+  judgePromptText,
   type NamedExpression,
   type QueryParts,
   type QuerySelection,
@@ -82,4 +84,21 @@ export function givenToJudgeOf({
     variables: reading.isRead ? variables : undefined,
   };
   return { ownInputs, given, variables, selection };
+}
+
+/**
+ * The variables a question is checked against. Until a saved query is read it is not known which
+ * it gives, so none the question reads is called missing.
+ */
+export function checkedVariablesOf({
+  judge,
+  variables,
+  isRead,
+}: {
+  judge: JudgeDraft;
+  variables: readonly string[];
+  isRead: boolean;
+}): readonly string[] {
+  if (isRead) return variables;
+  return [...new Set([...variables, ...promptVariablesOf(judgePromptText(judge))])];
 }

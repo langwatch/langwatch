@@ -146,7 +146,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: The cost strip estimates the statement after a pause
     When a statement parses
-    Then the strip shows matched traces, model calls and cost a day, and the window they were counted on
+    Then the strip shows matched traces, model calls and cost a day, and an icon beside Estimated cost says on hover the window they were counted on
 
   @integration
   Scenario: The cost strip counts only a statement describe has accepted
@@ -157,7 +157,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: The cost strip says when a figure is a floor, under a cent or not priced
     When the estimate was counted on the last 24 hours, with counts that are floors
-    Then the strip shows "at least" before the counts and the cost, and the last 24 hours
+    Then the strip shows "at least" before the counts and the cost, and the icon beside Estimated cost says the last 24 hours
     And calls that cost nothing show "$0.00 a day" without "at least"
     And an exact cost under a cent shows "under $0.01 a day"
     And an estimate with no price shows "Not priced"
@@ -165,22 +165,29 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: The cost strip says how a routed Decision model is priced
     When the estimate was priced at the expected charge of a routed check
-    Then the strip says it is priced at the Instant (preview) rate
+    Then the strip says it is priced at the rate of the model picked, named as its picker names it
     And an estimate priced at the decision rate says it is priced as the Decision model
 
   @integration
   Scenario: The cost strip names the hosted model once, as the picker does
     When a Decision model is picked and the estimate was priced at a routed price
-    Then the strip names LangWatch's model as the picker does, Instant (preview)
-    And the note can be read whole, on its own line when the strip is narrow, and on hover
+    Then the strip names LangWatch's model as the picker does, LangWatch Instant (preview)
+    And it says so on hover of the icon beside Estimated cost, not in a sentence of its own
 
   @integration
-  Scenario: The cost strip prices no Decision model nobody picked
-    When the Decision model engine is picked and no model is chosen yet
-    Then the cost reads "None yet" and the strip says to pick a decision model
-    And no price per 1,000 shows beside the model, which still reads "Pick a decision model"
-    And Test it shows what a run costs only once a model is picked
-    And the same holds while the list of decision models loads or cannot be loaded
+  Scenario: The cost strip prices no Decision model while there is none to start on
+    When the Decision model engine is picked and the list of decision models cannot be loaded
+    Then the cost reads "None yet" and the strip says to choose a model
+    And the icon beside Estimated cost is not shown, as there is no cost to explain
+    And no price per 1,000 shows, and Test it says nothing of what a run costs
+
+  @integration
+  Scenario: The matches stay on screen while only the judge changes
+    Given the cost strip has counted what the statement matches
+    When the member picks another way to judge
+    Then the matched traces and the model calls keep their figures, and only the cost is worked out again
+    And a change of the sample keeps the matched traces
+    But a change of what is matched counts them again
 
   @integration
   Scenario: A picked hosted model keeps its price for a member who cannot read its release
@@ -191,7 +198,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: The cost strip prices no LLM judge model the project cannot call
     When the LLM judge's model belongs to a provider the project has not enabled
-    Then the cost reads "None yet" and the strip says to pick a model the project can call
+    Then the cost reads "None yet" and the strip says to choose a model the project can call
     And no price shows beside the model
     And the matches and calls are still shown
     And the price stays when the project's providers cannot be read
@@ -289,9 +296,36 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: A member keeps only traces whose conversation ended
     When the member picks "Conversation ended" in the condition form
-    Then the form asks for no value
+    Then the form asks for no value and shows that the agent marks it ended, on, and that it goes quiet, off
     And Done puts "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')" in the WHERE
     And Simple shows it as "Conversation ended"
+
+  @integration
+  Scenario: A conversation that ends when it goes quiet is judged as a conversation
+    Given an evaluation that judges each trace
+    When the member picks "Conversation ended" in the condition form and turns on that it goes quiet for 10 minutes
+    Then the form says it judges each conversation once it ends
+    And Done moves the evaluation to the conversation level, ended by the agent's mark or 10 quiet minutes
+    And with neither way on, Done says to pick at least one
+
+  @integration
+  Scenario: A condition changed into a conversation that goes quiet leaves the statement
+    Given an evaluation that judges each trace where the tool issue_refund was called
+    When the member changes that condition to "Conversation ended", going quiet after 10 minutes
+    Then the evaluation judges each ended conversation
+    And the statement no longer holds the tool condition
+
+  @integration
+  Scenario: Conversation ended keeps the conditions the member sees, not those the level had before
+    Given an evaluation that judged each conversation, and judges each trace again
+    When the member keeps the channel web and then picks "Conversation ended", going quiet
+    Then the evaluation judges each ended conversation of the channel web
+
+  @integration
+  Scenario: A condition left half written is there when the form opens again
+    When the member picks a field and types a value, then closes the condition form without Done
+    Then opening it again shows the same field and value
+    And after Done the form opens empty for the next condition
 
   @integration
   Scenario: The form offers Tool called and Conversation ended wherever the editor is on

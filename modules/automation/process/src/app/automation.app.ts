@@ -28,6 +28,7 @@ import {
   type AutomationApiCopyFollowUpActionsInput,
   type AutomationApiDescribeQueryInput,
   type AutomationApiPreviewQueryMatchesInput,
+  type AutomationFollowUpPrivacy,
   type TriggerMatchPreview,
   type AutomationApiSaveFollowUpActionsInput,
   type TriggerQueryDescription,
@@ -111,6 +112,7 @@ import type { AutomationScheduledIntent } from "../eventing/graph-alert-sweep.in
 import type { ReportDispatcher } from "../eventing/report-schedule.intent.ts";
 import type { AutomationSettlementExecutor } from "../eventing/trigger-settlement.intent.ts";
 import { BatchAlertService } from "../features/batch-alert/services/batch-alert.service.ts";
+import { FollowUpVariablePrivacyService } from "../features/dataset-rows/services/follow-up-variable-privacy.service.ts";
 import { TriggerQueryRowsService } from "../features/dataset-rows/services/trigger-query-rows.service.ts";
 import type { AutomationDispatchError } from "../features/graph-alert/services/automation-graph-activity.service.ts";
 import { AutomationGraphAlertNotifierService } from "../features/graph-alert/services/automation-graph-alert-notifier.service.ts";
@@ -460,6 +462,7 @@ interface AutomationAppCollaborators {
   followUps: TriggerFollowUpLifecycleService;
   /** Follow-up actions read, saved as a set and copied by the evaluation editor. */
   followUpActions: AutomationFollowUpActionsService;
+  followUpPrivacy: FollowUpVariablePrivacyService;
   /** Plans and describes a trigger's query (trigger-query.feature). */
   triggerQueries: TriggerQueryService;
   /** What a run reports a refused query to; settlement's composition binds it. */
@@ -795,6 +798,7 @@ export class AutomationModule implements AutomationApi {
           queryRows: TriggerQueryRowsService.create({
             analytics: dependencies.analytics,
             evaluations: dependencies.evaluations,
+            traces: dependencies.traces,
             refusals,
           }),
           evaluations: dependencies.evaluations,
@@ -1094,6 +1098,7 @@ export class AutomationModule implements AutomationApi {
         evaluationFilters: AutomationEvaluationTriggerFilterService.create(dependencies.traces),
         now: () => infrastructure.clock.now(),
       }),
+      followUpPrivacy: FollowUpVariablePrivacyService.create(dependencies),
       followUps: TriggerFollowUpLifecycleService.create({
         triggers: repositories.triggers,
         automation,
@@ -1132,6 +1137,7 @@ export class AutomationModule implements AutomationApi {
   readonly #triggerQueries: TriggerQueryService;
   readonly #triggerMatchPreviews: TriggerMatchPreviewService;
   readonly #followUps: TriggerFollowUpLifecycleService;
+  readonly #followUpPrivacy: FollowUpVariablePrivacyService;
 
   private constructor(collaborators: AutomationAppCollaborators) {
     this.#automation = collaborators.automation;
@@ -1156,6 +1162,7 @@ export class AutomationModule implements AutomationApi {
     this.#triggerQueries = collaborators.triggerQueries;
     this.#triggerMatchPreviews = collaborators.triggerMatchPreviews;
     this.#followUps = collaborators.followUps;
+    this.#followUpPrivacy = collaborators.followUpPrivacy;
   }
 
   /** automation_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
@@ -1450,6 +1457,11 @@ export class AutomationModule implements AutomationApi {
     member: AutomationAuthor,
   ): Promise<TriggerMatchPreview> {
     return this.#triggerMatchPreviews.preview({ ...input, userId: member.id });
+  }
+
+  /** Whether a privacy rule leaves the evaluation's variables out of a follow-up's rows. */
+  getFollowUpPrivacy(input: { projectId: string }): Promise<AutomationFollowUpPrivacy> {
+    return this.#followUpPrivacy.get(input);
   }
 
   /** An online evaluation's live follow-up actions, redacted, oldest first. */

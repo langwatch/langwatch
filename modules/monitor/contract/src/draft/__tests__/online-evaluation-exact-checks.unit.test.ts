@@ -122,7 +122,7 @@ describe("given a check being written", () => {
       judgeWith("text_rules", { ...DEFAULT_EXACT_CHECKS, rules: [rule] });
     expect(messagesOf(only(RULES[0]!), ["output"])).toEqual([]);
     expect(messagesOf(only(RULES[1]!), ["output"])).toEqual([
-      "exact: Text rules read input, which the query does not select. Add it in What to evaluate.",
+      "exact: Text rules read input, which the query does not select.",
     ]);
   });
 });
@@ -172,7 +172,7 @@ describe("given the code of a check", () => {
     const variables = ["output"];
     const changed = editedOver(judgeWith("exact_match"), variables);
     expect(messagesOf(changed, variables)).toEqual([
-      "code: The code takes expected_output, which the query does not select. Add it in What to evaluate, or take it out of the code.",
+      "code: The code takes expected_output, which the query does not select. Add it, or take it out of the code.",
     ]);
     expect(messagesOf(changed, ["output", "expected_output"])).toEqual([]);
 

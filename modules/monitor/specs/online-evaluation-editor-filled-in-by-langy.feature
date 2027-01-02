@@ -164,6 +164,12 @@ Feature: Langy fills in the online evaluation editor
     And typing in the name takes its Keep and Undo away
 
   @integration
+  Scenario: The kinds of judge stay in view while Langy's change is marked
+    When Langy changes how to judge
+    Then the row of kinds of judge is still drawn
+    And it is still drawn after Keep and after Undo
+
+  @integration
   Scenario: Every box shows what Langy wrote, and after Undo what was there before
     Given the judge gives a score from 1 to 5
     When Langy writes a range from 0 to 10
@@ -184,6 +190,14 @@ Feature: Langy fills in the online evaluation editor
     When Langy picks that label
     Then How to judge lists the example
     And after Undo it lists none
+
+  @integration
+  Scenario: A query the words cannot say opens the Query tab, and Undo goes back to Simple
+    Given What to evaluate shows Simple
+    When Langy in the panel writes a condition the sentence cannot say
+    Then the Query tab opens with its line lit
+    And the member can still go back to Simple
+    And Undo brings back the query from before and Simple
 
   @integration
   Scenario: Edit with Langy and Langy in the panel share one Undo
@@ -236,6 +250,12 @@ Feature: Langy fills in the online evaluation editor
     Given a test finished on the listed traces
     When Langy reads the editor
     Then the answer has each trace's verdict
+
+  @integration
+  Scenario: Langy reads the test it just started
+    Given Langy is told that the test it quoted started
+    When it reads the editor at once
+    Then the answer is about that test, never that none was run
 
   # ─── Where it is offered ────────────────────────────────────────────────
 

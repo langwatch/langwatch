@@ -3742,15 +3742,14 @@ const presentations = {
   },
   online_evaluation_backtest_column_missing: {
     title: "A column is missing",
-    describe: () =>
-      "The dataset has no column with that name. Pick the columns again and run the backtest.",
+    describe: () => "The dataset has no column with that name. Pick the columns again and run it.",
   },
   online_evaluation_backtest_dataset_not_found: {
     title: "Dataset not found",
     describe: () => "The dataset was not found. It may have been archived. Pick another one.",
   },
   online_evaluation_backtest_topics_unsupported: {
-    title: "Topics cannot be backtested on past traces",
+    title: "Topics have no verdict per row",
     describe: () =>
       "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
   },

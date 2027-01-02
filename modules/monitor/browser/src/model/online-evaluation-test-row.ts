@@ -160,7 +160,7 @@ function matchedTurnOf({
   texts: readonly string[];
 }): TestRowReading["match"] {
   for (const turn of turns.toReversed()) {
-    if (turn.role === "system") continue;
+    if (turn.role === "system" || turn.role === "steps") continue;
     const text = oneLine(turn.text);
     const found = texts.map((one) => text.toLowerCase().indexOf(one.toLowerCase()));
     const index = found.find((position) => position >= 0);
@@ -230,15 +230,20 @@ export function langyFeedbackQuestionOf({
     "",
     "The verdicts I disagree with:",
     ...lines,
-    ...(note.trim() ? ["", `What I expected: ${note.trim()}`] : []),
+    ...(note.trim() ? ["", `Why I disagree: ${note.trim()}`] : []),
     "",
-    `Read those traces and suggest how to change ${judgedOn.change} so it judges them the way I expect.`,
+    [
+      `Read those traces, then change ${judgedOn.change} in this editor so it judges them the way I expect.`,
+      "Make the smallest change that does it: keep the rest of the check word for word,",
+      "so everything else it fails today still fails.",
+      "Word the new part as a rule that names its result, like the rules already there.",
+    ].join(" "),
   ].join("\n");
 }
 
 /** One message of a conversation transcript, as an opened Test it row shows it. */
 export type ReadableTurn = Readonly<{
-  role: "user" | "assistant" | "system" | "error";
+  role: "user" | "assistant" | "system" | "error" | "steps";
   text: string;
 }>;
 
@@ -247,6 +252,7 @@ export const TURN_ROLE_WORDS: Readonly<Record<ReadableTurn["role"], string>> = {
   assistant: "Assistant",
   system: "System",
   error: "Error",
+  steps: "Steps",
 };
 
 /** A variable the judge read, in the shape an opened row shows it to a person. */
@@ -255,7 +261,9 @@ export type ReadableVariable =
   | Readonly<{ kind: "json"; data: unknown }>
   | Readonly<{ kind: "text"; text: string }>;
 
-const ROLE_MARK = /^(?:\*\*(User|Assistant|Error):\*\*|##\s+(System))\s*(.*)$/;
+const ROLE_MARK = /^(?:\*\*(User|Assistant|Error|Steps):\*\*|##\s+(System))\s*(.*)$/;
+/** The line a transcript without its steps writes for the tools a turn used. */
+const TOOLS_USED = /^_Used \d+ tools?: (.+)_$/;
 
 function parsedJsonOf(text: string): unknown {
   const trimmed = text.trim();
@@ -275,6 +283,11 @@ function turnsOfTranscript(text: string): ReadableTurn[] {
     if (mark) {
       const role = (mark[1] ?? mark[2] ?? "").toLowerCase() as ReadableTurn["role"];
       turns.push({ role, lines: mark[3] ? [mark[3]] : [] });
+      continue;
+    }
+    const tools = TOOLS_USED.exec(line.trim())?.[1];
+    if (tools !== undefined) {
+      turns.push({ role: "steps", lines: [tools] });
       continue;
     }
     const current = turns.at(-1);

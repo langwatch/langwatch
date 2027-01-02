@@ -854,7 +854,7 @@ type Output =
     };
 
 // auth.deactivate
-// Input: userApiUserInputSchema, ../../user/contract/src/user.schemas.ts:100
+// Input: userApiUserInputSchema, ../../user/contract/src/user.schemas.ts:109
 interface Input {
   userId: string;
 }
@@ -893,14 +893,14 @@ interface Input {
 type Output = unknown;
 
 // auth.setPassword
-// Input: userApiSetPasswordInputSchema, ../../user/contract/src/user.schemas.ts:81
+// Input: userApiSetPasswordInputSchema, ../../user/contract/src/user.schemas.ts:90
 interface Input {
   password: string;
 }
 type Output = z.infer<typeof userApiSuccessSchema>; // ../../user/contract/src/user.responses.ts:12
 
 // auth.changePassword
-// Input: userApiChangePasswordInputSchema, ../../user/contract/src/user.schemas.ts:95
+// Input: userApiChangePasswordInputSchema, ../../user/contract/src/user.schemas.ts:104
 interface Input {
   currentPassword: string;
   newPassword: string;
@@ -908,14 +908,14 @@ interface Input {
 type Output = z.infer<typeof userApiSuccessSchema>; // ../../user/contract/src/user.responses.ts:12
 
 // auth.unlinkAccount
-// Input: userApiUnlinkAccountInputSchema, ../../user/contract/src/user.schemas.ts:74
+// Input: userApiUnlinkAccountInputSchema, ../../user/contract/src/user.schemas.ts:83
 interface Input {
   accountId: string;
 }
 type Output = z.infer<typeof userApiSuccessSchema>; // ../../user/contract/src/user.responses.ts:12
 
 // auth.register
-// Input: userApiRegisterInputSchema, ../../user/contract/src/user.schemas.ts:67
+// Input: userApiRegisterInputSchema, ../../user/contract/src/user.schemas.ts:76
 interface Input {
   name?: string;
   email: string;

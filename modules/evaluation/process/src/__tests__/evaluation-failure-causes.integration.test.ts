@@ -154,6 +154,7 @@ function executionService(): EvaluationExecutionService {
       isRouted: async () => false,
       isInstantRouted: async () => false,
       isHostedOff: async () => false,
+      isLangWatchJudgeOn: async () => false,
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
@@ -294,7 +295,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("why a run failed, stored where it 
     expect(await stored("monitor-instant")).toEqual([
       expect.objectContaining({
         Status: "skipped",
-        Details: "Instant Evals skipped this evaluation: classifier_input_too_large",
+        Details: "LangWatch Evals skipped this evaluation: classifier_input_too_large",
         Reason: "classifier_input_too_large",
       }),
     ]);

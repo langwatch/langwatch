@@ -130,4 +130,12 @@ describe("RecordOnlineEvaluationCappedCommand", () => {
 
     expect(new Set(keys).size).toBe(3);
   });
+
+  /** @scenario "Stops of one minute are one event, and a later stop is another" */
+  it("keeps a stop that takes over a later one apart from a plain one", () => {
+    const replacesUntil = Date.UTC(2027, 0, 1);
+
+    expect(keyOf({ replacesUntil })).toBe(keyOf({ replacesUntil }));
+    expect(keyOf({ replacesUntil })).not.toBe(keyOf({}));
+  });
 });

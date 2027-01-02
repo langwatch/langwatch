@@ -790,7 +790,7 @@ describe("platform_create_monitor with enabled false", () => {
 describe("the template tools", () => {
   /** @scenario Agent turns a template on */
   it("list the templates with the tool spans, and turn one on", async () => {
-    const template = { id: "required-tool-called", name: "Required tool called" };
+    const template = { id: "required-tool-called", name: "Tool was called" };
     answers["GET /api/v1/evaluators/templates"] = () => [
       { ...template, question: "Was it called?", level: "trace", span: { kind: "tool" } },
     ];
@@ -805,7 +805,7 @@ describe("the template tools", () => {
     const listed = await call("platform_list_monitor_templates", {});
     const applied = await call("platform_apply_monitor_template", picked);
 
-    expect(listed.text).toContain("required-tool-called: Required tool called (trace, needs span)");
+    expect(listed.text).toContain("required-tool-called: Tool was called (trace, needs span)");
     expect(listed.text).toContain("search_orders");
     expect(bodyOf("POST /api/v1/monitors/templates/apply")).toEqual({ templates: [picked] });
     expect(applied.text).toContain("monitor: monitor_9, evaluator: evaluator_9");
@@ -815,7 +815,7 @@ describe("the template tools", () => {
   /** @scenario Agent turns a template on */
   it("lists the templates without the tool spans, and says where to find a missing one", async () => {
     answers["GET /api/v1/evaluators/templates"] = () => [
-      { id: "task-resolved", name: "Task resolved", question: "Was it?", level: "conversation" },
+      { id: "task-resolved", name: "Problem solved", question: "Was it?", level: "conversation" },
     ];
     answers["POST /api/v1/monitors/templates/apply"] = () => {
       throw new LangWatchApiError("Name the span.", 422, "", {
@@ -826,7 +826,7 @@ describe("the template tools", () => {
     const listed = await call("platform_list_monitor_templates", {});
     const applied = await call("platform_apply_monitor_template", { templateId: "tool" });
 
-    expect(listed.text).toContain("task-resolved: Task resolved (conversation)");
+    expect(listed.text).toContain("task-resolved: Problem solved (conversation)");
     expect(listed.text).toContain("could not be read");
     expect(applied.isError).toBe(true);
     expect(applied.text).toContain("Send span with a tool span name");

@@ -98,6 +98,10 @@ import type {
   OnlineEvaluationBackfillStopInput,
 } from "./online-evaluation-backfill.ts";
 import type {
+  OnlineEvaluationSampleRows,
+  OnlineEvaluationSampleRowsInput,
+} from "./online-evaluation-sample-rows.schemas.ts";
+import type {
   StoredErrorLeftoversPage,
   StoredErrorLeftoversQuery,
 } from "./stored-error-leftovers.ts";
@@ -111,6 +115,8 @@ export type OnlineEvaluationReader =
 export interface EvaluationApi {
   /** Every evaluator, with what this install and this project are missing for it. */
   listEvaluators(input: EvaluationProjectScope): Promise<EvaluatorCatalogue>;
+  /** The checks no run answers here, by type: the service they called was never set up. */
+  findChecksNotSetUp(input: EvaluationProjectScope): Promise<string[]>;
   /** The project's own workflow-backed evaluators. */
   listCustomEvaluators(input: EvaluationProjectScope): Promise<CustomEvaluator[]>;
   /** Scores one stored trace now, and reports the verdict onto the pipeline. */
@@ -144,6 +150,13 @@ export interface EvaluationApi {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTraceBacktestResult>;
+  /**
+   * Makes a few sample rows for an unsaved online evaluation on the project's fast model: only the
+   * variables it reads. Nothing is stored.
+   */
+  generateOnlineEvaluationSampleRows(
+    input: OnlineEvaluationSampleRowsInput,
+  ): Promise<OnlineEvaluationSampleRows>;
   /** The traces a test of the draft's query would run on, as the member; no judge runs. */
   previewOnlineEvaluationTest(options: {
     input: OnlineEvaluationTestPreviewInput;

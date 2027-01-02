@@ -15,11 +15,16 @@ import {
   type OnlineEvaluationTopics,
   type OnlineEvaluationTopicsInput,
 } from "@langwatch/evaluation-contract";
-import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
+import {
+  type MonitorApi,
+  MonitorNotFoundError,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
 import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
 
+import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import type {
   FailureReason,
@@ -58,7 +63,13 @@ import {
 } from "../../../rules/online-evaluation-topics.rules.ts";
 import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import type { EvaluationRetiredEvaluatorService } from "../../execution/services/evaluation-retired-evaluator.service.ts";
+import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 import { OnlineEvaluationLateTracesService } from "./online-evaluation-late-traces.service.ts";
+import {
+  type OpenStop,
+  OnlineEvaluationOpenStopsService,
+} from "./online-evaluation-open-stops.service.ts";
 import {
   type BatchItemsField,
   OnlineEvaluationSkipReasonsService,
@@ -73,9 +84,14 @@ type OnlineEvaluationResultsDeps = Readonly<{
   readers: Pick<OnlineEvaluationReaderService, "protectionsOf">;
   traces: Pick<TraceApi, "findTraceHeadlines" | "countLateTraces">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
+  /** Whether a stopped evaluation's budgets have room again. */
+  budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
+  settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
+  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "askedModelOf" | "judgesOf">;
   now?: () => Instant;
   skipReasonsTimeoutMs?: number;
   lateTracesTimeoutMs?: number;
+  stopsTimeoutMs?: number;
 }>;
 
 const logger = createLogger("langwatch:evaluation:online-evaluation-results");
@@ -87,11 +103,18 @@ export class OnlineEvaluationResultsService {
 
   private readonly lateTraces: OnlineEvaluationLateTracesService;
   private readonly skipReasons: OnlineEvaluationSkipReasonsService;
+  private readonly openStops: OnlineEvaluationOpenStopsService;
 
   private constructor(private readonly deps: OnlineEvaluationResultsDeps) {
     this.lateTraces = OnlineEvaluationLateTracesService.create({
       traces: deps.traces,
       timeoutMs: deps.lateTracesTimeoutMs,
+    });
+    this.openStops = OnlineEvaluationOpenStopsService.create({
+      budgets: deps.budgets,
+      settingsRecovery: deps.settingsRecovery,
+      retiredJudges: deps.retiredJudges,
+      timeoutMs: deps.stopsTimeoutMs,
     });
     this.skipReasons = OnlineEvaluationSkipReasonsService.create({
       repository: deps.repository,
@@ -128,6 +151,7 @@ export class OnlineEvaluationResultsService {
     const monitors = await this.deps.monitors.list({ projectId });
     const range = { startMs: window.start, endMs: window.end };
     const monitorIds = monitors.map(({ id }) => id);
+    const askStops = this.openStops.findByMonitor({ projectId, monitors, nowMs });
     const batchItems = await this.batchItemsOf({ projectId, monitorIds, ...range });
     const buckets = await this.dailyBucketsOf({
       projectId,
@@ -136,6 +160,7 @@ export class OnlineEvaluationResultsService {
       ...range,
       batchItems,
     });
+    const stops = await askStops;
     const days = bucketStartsIn({
       startMs: window.start,
       endMs: window.end,
@@ -166,7 +191,7 @@ export class OnlineEvaluationResultsService {
         runsPerDay: totals.runs / over,
         costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
         ...promptCacheShareFieldOf(counts),
-        ...cappedUntilFieldOf({ at: monitor.cappedUntil?.getTime() ?? 0, nowMs }),
+        ...stopFieldsOf({ monitor, stops, nowMs }),
         lastRunAt: Number.isFinite(counts.lastJudgedAt) ? counts.lastJudgedAt : null,
       };
     });
@@ -352,13 +377,14 @@ export class OnlineEvaluationResultsService {
     const headlines = new Map(found.map((headline) => [headline.traceId, headline]));
     const showsText = canReadEvaluationContent(protections);
     return {
-      results: stored.map(({ scheduledAt, text, skipCode, ...result }) => ({
+      results: stored.map(({ scheduledAt, text, skipCode, failureCause, ...result }) => ({
         ...result,
         traceName: headlines.get(result.traceId)?.name ?? null,
         durationMs: headlines.get(result.traceId)?.durationMs ?? null,
         occurredAt: scheduledAt,
         details: showsText && text !== null ? failureReasonTextOf(text) || null : null,
         ...(showsText && skipCode ? { skipCode } : {}),
+        ...(showsText && failureCause ? { failureCause } : {}),
       })),
       ...(showsText ? {} : { contentHidden: true as const }),
     };
@@ -432,9 +458,22 @@ export class OnlineEvaluationResultsService {
   }
 }
 
-/** The daily limit's end, while it is still ahead. */
-function cappedUntilFieldOf({ at, nowMs }: { at: number; nowMs: number }) {
-  return { cappedUntil: at > nowMs ? at : null };
+/** The stop's end while it is still ahead, and what ends it where its budget said. */
+function stopFieldsOf({
+  monitor,
+  stops,
+  nowMs,
+}: {
+  monitor: MonitorWithEvaluator;
+  stops: ReadonlyMap<string, OpenStop>;
+  nowMs: number;
+}) {
+  const at = monitor.cappedUntil?.getTime() ?? 0;
+  const stop = stops.get(monitor.id);
+  if (at <= nowMs || stop?.kind === "ended") return { cappedUntil: null };
+  if (stop === undefined) return { cappedUntil: at };
+  if (stop.kind === "waits_for_raise") return { cappedUntil: at, stopWaitsForRaise: true };
+  return { cappedUntil: stop.resumesAt, stopWaitsForRaise: false };
 }
 
 function lateTracesFieldOf(lateTraces: number | undefined): { lateTraces?: number } {

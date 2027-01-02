@@ -196,11 +196,8 @@ export function exactCheckMissingOf({
 }): string[] {
   const missing = exactCheckReadsOf({ check, checks }).filter((name) => !variables.includes(name));
   if (missing.length === 0) return [];
-  const verb = check === "exact_match" ? "compares" : "read";
-  const them = missing.length > 1 ? "them" : "it";
-  return [
-    `${EXACT_CHECK_LABELS[check]} ${verb} ${missing.join(" and ")}, which the query does not select. Add ${them} in What to evaluate.`,
-  ];
+  if (check === "exact_match") return ["Pick the two fields to compare."];
+  return [`Text rules read ${missing.join(" and ")}, which the query does not select.`];
 }
 
 /** What stops a check from saving; an empty list saves. */

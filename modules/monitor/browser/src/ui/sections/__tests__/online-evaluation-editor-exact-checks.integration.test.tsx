@@ -48,6 +48,7 @@ async function openNew({ statement }: { statement?: string } = {}) {
   if (statement) {
     await user().click(screen.getByText("Query", { selector: "span" }));
     fireEvent.change(screen.getByTestId("query-statement"), { target: { value: statement } });
+    await pause();
   }
   await user().click(screen.getByTestId("engine-exact_checks"));
   await pause();
@@ -99,12 +100,28 @@ async function changeCode() {
 beforeEach(resetStore);
 
 describe("given Exact checks on a new evaluation", () => {
-  /** @scenario "Exact checks opens on Exact match and offers Text rules and Query result" */
-  it("opens on Exact match, overlooking case, outer spaces and punctuation", async () => {
+  /** @scenario "Exact checks opens on the check the query can run" */
+  it("opens on Text rules, missing nothing, over a query with no expected output", async () => {
     await openNew();
-    expect(picker().getByRole("radio", { name: "Exact match" })).toBeChecked();
-    expect(picker().getByRole("radio", { name: "Text rules" })).toBeEnabled();
+    expect(picker().getByRole("radio", { name: "Text rules" })).toBeChecked();
+    expect(picker().getByRole("radio", { name: "Exact match" })).toBeEnabled();
     expect(picker().getByRole("radio", { name: "Query result" })).toBeEnabled();
+    expect(screen.queryByTestId("exact-check-missing")).toBeNull();
+  });
+
+  /** @scenario "Exact checks opens on the check picked last" */
+  it("opens on Exact match again after another engine was picked", async () => {
+    await openNew();
+    await pickCheck("Exact match");
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    await user().click(screen.getByTestId("engine-exact_checks"));
+    expect(picker().getByRole("radio", { name: "Exact match" })).toBeChecked();
+  });
+
+  /** @scenario "Exact checks opens on Exact match where the query selects what it compares" */
+  it("opens on Exact match over one, overlooking case, spaces and punctuation", async () => {
+    await openNew({ statement: BOTH_OUTPUTS });
+    expect(picker().getByRole("radio", { name: "Exact match" })).toBeChecked();
     expect(choice("Ignore upper and lower case")).toBeChecked();
     expect(choice("Ignore spaces at the start and end")).toBeChecked();
     expect(choice("Ignore punctuation")).toBeChecked();
@@ -113,6 +130,7 @@ describe("given Exact checks on a new evaluation", () => {
   /** @scenario "Switching the check keeps what each one holds" */
   it("keeps the switches and the rules while the check changes", async () => {
     await openNew();
+    await pickCheck("Exact match");
     await user().click(choice("Ignore punctuation"));
     await pickCheck("Text rules");
     fireEvent.change(screen.getByLabelText("Rule 1 text"), { target: { value: "refund" } });
@@ -148,19 +166,64 @@ describe("given Exact checks on a new evaluation", () => {
   /** @scenario "Exact match asks for the expected output" */
   it("asks for the expected output and writes nothing without it", async () => {
     await openNew();
+    await pickCheck("Exact match");
     await save();
     expect(screen.getByTestId("exact-checks-body")).toHaveTextContent(
-      "Exact match compares expected_output, which the query does not select. Add it in What to evaluate.",
+      "Pick the two fields to compare.",
     );
     expect(wrote("evaluators.create")).toEqual([]);
   });
 
-  /** @scenario "A check says what the query does not select before anyone saves" */
-  it("says at once that the query does not select the expected output", async () => {
+  /** @scenario "Exact match shows the two fields it compares and takes another" */
+  it("shows the output beside an empty field, which one pick fills", async () => {
     await openNew();
-    expect(screen.getByTestId("exact-check-missing")).toHaveTextContent("expected_output");
-    await pickCheck("Text rules");
+    await pickCheck("Exact match");
+    expect(screen.getByTestId("compared-output")).toHaveTextContent("output");
+    expect(screen.getByTestId("exact-check-missing")).toHaveTextContent("Pick the two fields");
+
+    await user().click(screen.getByTestId("compared-expected_output-input"));
+    await user().click(await screen.findByText("Tools called"));
+    await pause();
     expect(screen.queryByTestId("exact-check-missing")).toBeNull();
+    expect(screen.getByTestId("compared-expected_output")).toHaveTextContent("tools");
+
+    const cleared = within(screen.getByTestId("compared-expected_output"));
+    await user().click(cleared.getByTestId("clear-mapping-button"));
+    await pause();
+    expect(screen.getByTestId("exact-check-missing")).toBeInTheDocument();
+  });
+
+  /** @scenario "Exact match says why its two fields are off" */
+  it.each([
+    {
+      name: "says more than the fields can show",
+      statement: `${BOTH_OUTPUTS} ORDER BY OccurredAt DESC LIMIT 5`,
+      why: "The query says more than these fields can show",
+    },
+    { name: "is empty", statement: " ", why: "The query is empty." },
+  ])("gives the reason and opens the query when it $name", async ({ statement, why }) => {
+    await openNew({ statement });
+    await pickCheck("Exact match");
+    expect(screen.getByTestId("compared-closed")).toHaveTextContent(why);
+
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    expect(screen.queryByTestId("query-statement")).toBeNull();
+    const closed = within(screen.getByTestId("compared-closed"));
+    await user().click(closed.getByRole("button", { name: "Open Query" }));
+    expect(screen.getByTestId("query-statement")).toBeInTheDocument();
+  });
+
+  /** @scenario "A field Text rules reads is added with one press" */
+  it("adds the input a rule reads to the query", async () => {
+    await openNew({ statement: "SELECT TraceId, CapturedOutput AS output FROM traces" });
+    fireEvent.change(screen.getByLabelText("Rule 1 reads"), { target: { value: "input" } });
+    expect(screen.getByTestId("exact-check-missing")).toHaveTextContent("Text rules read input");
+    await user().click(screen.getByRole("button", { name: "Add input" }));
+    await pause();
+    expect(screen.queryByTestId("exact-check-missing")).toBeNull();
+    expect(screen.getByTestId<HTMLTextAreaElement>("query-statement").value).toContain(
+      "CapturedInput AS input",
+    );
   });
 
   /** @scenario "Text rules saves its rules" */
@@ -383,7 +446,7 @@ describe("given an estimate of 100 calls a day", () => {
 describe("given the code of an exact match", () => {
   /** @scenario "Show code opens the whole program" */
   it("shows the whole program, follows the switches and closes again", async () => {
-    await openNew();
+    await openNew({ statement: BOTH_OUTPUTS });
     expect(screen.queryByTestId("judge-code")).toBeNull();
     await user().click(screen.getByTestId("show-code"));
     const { value } = await codeBox();

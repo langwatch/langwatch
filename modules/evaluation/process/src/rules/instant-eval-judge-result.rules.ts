@@ -4,7 +4,12 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
-import { INSTANT_EVAL_LIMIT_REACHED_CODE } from "@langwatch/evaluation-contract";
+import {
+  INSTANT_EVAL_LIMIT_REACHED_CODE,
+  JUDGE_WITHOUT_ANSWERS_CODE,
+  LANGWATCH_JUDGE_NOT_SET_UP_CODE,
+  LANGWATCH_JUDGE_OFF_CODE,
+} from "@langwatch/evaluation-contract";
 import type {
   EvaluationResult,
   EvaluationResultError,
@@ -84,12 +89,11 @@ function withNoticesOf({
   routing?: InstantEvalJudgeRouting | undefined;
   textFitting?: InstantEvalTextFitting | undefined;
 }): EvaluationResult {
-  const routed = routing ? `. ${routedLine(routing)}` : "";
-  if (!textFitting)
-    return routing ? { ...result, details: `${result.details ?? ""}${routed}` } : result;
+  const details = routing ? `${answerOf(result)}. ${routedLine(routing)}` : (result.details ?? "");
+  if (!textFitting) return routing ? { ...result, details } : result;
   return {
     ...result,
-    details: `${result.details ?? ""}${routed}. ${fittedLine(textFitting)}`,
+    details: `${details}. ${fittedLine(textFitting)}`,
     raw_response: {
       input_fitted: {
         original_tokens: textFitting.originalTokens,
@@ -219,7 +223,7 @@ function verdictResultOf({
       return {
         status: "processed",
         score,
-        details: `Instant Evals: ${roundForDetails(score)}`,
+        details: `${INSTANT_EVALS_PREFIX}${roundForDetails(score)}`,
         ...cost,
       };
     }
@@ -257,6 +261,16 @@ export function instantEvalSkipResultOf(
   }
   const message = NEXT_STEPS[reason];
   return errorResultOf({ code: reason, ...(message ? { message } : {}) });
+}
+
+/** What a result without its model's name starts with; stored results keep it. */
+export const INSTANT_EVALS_PREFIX = "Instant Evals: ";
+
+/** The answer where the model is named after it: a category stays as the member wrote it. */
+function answerOf({ details, passed }: EvaluationResult): string {
+  const answer = (details ?? "").replace(INSTANT_EVALS_PREFIX, "");
+  const isTrueOrFalse = typeof passed === "boolean";
+  return isTrueOrFalse ? `${answer.charAt(0).toUpperCase()}${answer.slice(1)}` : answer;
 }
 
 /** What to do about a decision model that did not answer; never the provider's words (ADR-182). */
@@ -297,13 +311,36 @@ export function instantEvalRefusalResultOf({
   return errorResultOf({ code, message });
 }
 
+/** A judge on LangWatch Judge (preview) where the organization no longer has it. */
+export function langWatchJudgeOffResultOf(): SingleEvaluationResult {
+  return langWatchJudgeStopOf({
+    code: LANGWATCH_JUDGE_OFF_CODE,
+    why: "is not turned on for this organization",
+  });
+}
+
+/** A category judge with no named answer: there is nothing the model could pick. */
+export function judgeWithoutAnswersResultOf(): SingleEvaluationResult {
+  return errorResultOf({
+    code: JUDGE_WITHOUT_ANSWERS_CODE,
+    message: "This judge has no answers to choose from. Give it at least one answer with a name.",
+  });
+}
+
+function langWatchJudgeStopOf({ code, why }: { code: string; why: string }): EvaluationResultError {
+  return errorResultOf({
+    code,
+    message: `LangWatch Judge (preview) ${why}. Pick another model for this judge or contact LangWatch.`,
+  });
+}
+
 function errorResultOf({
   code,
   message,
 }: {
   code: string;
   message?: string;
-}): SingleEvaluationResult {
+}): EvaluationResultError {
   const reason = `Instant Evals could not judge this trace: ${code}`;
   return {
     status: "error",
@@ -314,9 +351,63 @@ function errorResultOf({
 }
 
 function confidenceLine({ answer, confidence }: { answer: string; confidence: number }): string {
-  return `Instant Evals: ${answer}, ${Math.round(confidence * 100)}% confident`;
+  return `${INSTANT_EVALS_PREFIX}${answer}, ${Math.round(confidence * 100)}% confident`;
 }
 
 function roundForDetails(score: number): number {
   return Math.round(score * 100) / 100;
+}
+
+/** A verdict with the files its judge did not read named after its details. */
+export function withUnreadNote({
+  result,
+  note,
+}: {
+  result: SingleEvaluationResult;
+  note: string;
+}): SingleEvaluationResult {
+  if (!note || result.status !== "processed") return result;
+  return { ...result, details: [result.details, note].filter(Boolean).join("\n\n") };
+}
+
+/** What a judge that did not answer says first; a provider's own model is named in front of it. */
+const STOPPED_JUDGE = /^Instant Evals(?= (?:could not judge|skipped) this (?:trace|evaluation): )/;
+
+/** A stop of LangWatch Judge or LangWatch Evals, worded with that model's name. */
+export function withStoppedJudgeNamed({
+  result,
+  isRoutable,
+  isLangWatchJudge,
+}: {
+  result: SingleEvaluationResult;
+  isRoutable: boolean;
+  isLangWatchJudge: boolean;
+}): SingleEvaluationResult {
+  if (
+    isLangWatchJudge &&
+    result.status === "error" &&
+    result.error_type === "classifier_not_configured"
+  ) {
+    const { error_type, details } = langWatchJudgeStopOf({
+      code: LANGWATCH_JUDGE_NOT_SET_UP_CODE,
+      why: "is not set up to answer this yet",
+    });
+    return { ...result, error_type, details: details?.replace(STOPPED_JUDGE, "LangWatch Judge") };
+  }
+  const isNamed = isRoutable || isLangWatchJudge;
+  if (!isNamed || result.status === "processed" || !result.details) return result;
+  const name = langWatchModelNameOf({ isRoutable, isLangWatchJudge }).replace(" (preview)", "");
+  return { ...result, details: result.details.replace(STOPPED_JUDGE, name) };
+}
+
+/** The LangWatch model the judge picked, as the customer reads its name. */
+export function langWatchModelNameOf({
+  isRoutable,
+  isLangWatchJudge,
+}: {
+  isRoutable: boolean;
+  isLangWatchJudge: boolean;
+}): string {
+  if (isLangWatchJudge) return "LangWatch Judge (preview)";
+  return isRoutable ? "LangWatch Evals (preview)" : "LangWatch Instant (preview)";
 }

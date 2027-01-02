@@ -101,6 +101,47 @@ describe("testRowReadingOf", () => {
   });
 });
 
+describe("a transcript with the agent's work", () => {
+  const transcriptWith = (work: string) =>
+    [
+      "# Conversation `c-1`",
+      "## Turn 1",
+      "**User:**",
+      "",
+      "A refund?",
+      "",
+      work,
+      "",
+      "**Assistant:**",
+      "",
+      "Done.",
+    ].join("\n");
+  const LISTED = "**Steps:**\n\n- 10:00:00 tool issue_refund({}) → {}";
+
+  /** @scenario "A conversation row shows what was said, not the steps between" */
+  it.each([
+    ["listed", LISTED, "- 10:00:00 tool issue_refund({}) → {}"],
+    ["named in a line", "_Used 1 tool: issue_refund_", "issue_refund"],
+  ])("keeps steps %s apart from the message before them", (_, work, steps) => {
+    const conversation = transcriptWith(work);
+    expect(
+      testRowReadingOf({
+        conversationId: "c-1",
+        variables: { conversation },
+        filterTexts: ["issue_refund"],
+      }),
+    ).toEqual({ input: "A refund?" });
+    expect(readableVariableOf(conversation)).toEqual({
+      kind: "turns",
+      turns: [
+        { role: "user", text: "A refund?" },
+        { role: "steps", text: steps },
+        { role: "assistant", text: "Done." },
+      ],
+    });
+  });
+});
+
 describe("readableVariableOf", () => {
   /** @scenario "An opened Test it row reads its variables for a person" */
   it("reads a transcript as its messages with their roles", () => {
@@ -160,7 +201,10 @@ describe("langyFeedbackQuestionOf", () => {
     });
     expect(question).toContain("Is {{output}} polite?");
     expect(question).toContain("- trace trace_2: the judge said fail");
-    expect(question).toContain("What I expected: It was polite.");
+    expect(question).toContain("Why I disagree: It was polite.");
+    expect(question).toContain("change the prompt in this editor ");
+    expect(question).toContain("everything else it fails today still fails");
+    expect(question).toContain("as a rule that names its result");
   });
 
   /** @scenario "Langy is asked about what the judge runs on" */
@@ -177,7 +221,7 @@ describe("langyFeedbackQuestionOf", () => {
       note: "",
     });
     expect(question).toContain(text);
-    expect(question).toContain(`suggest how to change ${change} `);
+    expect(question).toContain(`change ${change} in this editor `);
     expect(question).not.toContain(DEFAULT_JUDGE.prompt);
   });
 });

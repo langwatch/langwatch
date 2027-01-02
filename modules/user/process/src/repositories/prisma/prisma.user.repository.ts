@@ -826,6 +826,22 @@ export class PrismaUserRepository
     });
   }
 
+  async findDismissedTours(id: string): Promise<string[]> {
+    const row = await this.prisma.user.findUnique({
+      where: { id },
+      select: { dismissedTours: true },
+    });
+
+    return row?.dismissedTours ?? [];
+  }
+
+  async addDismissedTour(input: { id: string; tour: string }): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: input.id },
+      data: { dismissedTours: { push: input.tour } },
+    });
+  }
+
   async updateProfile(input: StoredProfileChange): Promise<UserProfile> {
     const data: { name?: string; email?: string; emailVerified?: boolean } = {};
     if (input.name !== undefined) data.name = input.name;

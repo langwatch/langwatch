@@ -368,6 +368,7 @@ export const prismaModelFieldCatalogue = {
     "langyCodeAccessPreference",
     "passkeyNudgeDismissedAt",
     "joinOfferDismissedDomains",
+    "dismissedTours",
     "notificationPreferences",
     "passwordResetRequiredAt",
     "Annotation",

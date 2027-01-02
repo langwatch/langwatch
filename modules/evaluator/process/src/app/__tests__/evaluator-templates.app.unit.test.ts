@@ -5,7 +5,6 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { proposalSystemPrompt } from "../../features/evaluator-templates/rules/evaluator-proposal.rules.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
 import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
 
@@ -63,7 +62,7 @@ describe("EvaluatorModule templates", () => {
         app.create({
           id: "evaluator-1",
           projectId: "project-1",
-          name: "Task resolved",
+          name: "Problem solved",
           type: "evaluator",
           config: JUDGE,
           template: { id: "task-resolved", version: 99 },
@@ -80,7 +79,7 @@ describe("EvaluatorModule templates", () => {
       const created = await app.create({
         id: "evaluator-1",
         projectId: "project-1",
-        name: "Task resolved",
+        name: "Problem solved",
         type: "evaluator",
         config: JUDGE,
         template: { id: "task-resolved", version: 1 },
@@ -95,21 +94,6 @@ describe("EvaluatorModule templates", () => {
     const { app } = createEvaluatorTestApp({ repository: MemoryEvaluatorRepository.create() });
 
     expect(await app.listTemplates({ projectId: "project-1" })).toEqual([]);
-  });
-
-  /** @scenario "A template taken out of the gallery is still turned on by its id" */
-  it("gets a template by id that no list or proposal shows", async () => {
-    const { app } = createEvaluatorTestApp({
-      repository: MemoryEvaluatorRepository.create(),
-      editorFlag: true,
-    });
-
-    const listed = await app.listTemplates({ projectId: "project-1" });
-    const template = await app.getTemplate({ templateId: "false-success-claim" });
-
-    expect(template.name).toBe("False success claim");
-    expect(listed.map(({ id }) => id)).not.toContain(template.id);
-    expect(proposalSystemPrompt()).not.toContain(template.name);
   });
 
   it("lists every shipped template and gets one by id", async () => {

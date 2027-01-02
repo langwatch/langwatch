@@ -323,6 +323,10 @@
       "types": "./dist/components/overlays/action-row.d.ts",
       "default": "./src/components/overlays/action-row.tsx"
     },
+    "./disabled-reason": {
+      "types": "./dist/components/overlays/disabled-reason.d.ts",
+      "default": "./src/components/overlays/disabled-reason.tsx"
+    },
     "./display-formatters": {
       "types": "./dist/display-formatters.d.ts",
       "default": "./src/display-formatters.ts"
@@ -382,6 +386,10 @@
     "./load-more": {
       "types": "./dist/components/layout/load-more.d.ts",
       "default": "./src/components/layout/load-more.tsx"
+    },
+    "./spotlight-tour": {
+      "types": "./dist/components/overlays/spotlight-tour.d.ts",
+      "default": "./src/components/overlays/spotlight-tour.tsx"
     },
     "./popover": {
       "types": "./dist/components/overlays/popover.d.ts",

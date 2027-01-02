@@ -11,7 +11,6 @@ import {
   Badge,
   Box,
   HStack,
-  Icon,
   Skeleton,
   Spacer,
   Text,
@@ -22,7 +21,7 @@ import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { nowEpochMs, toEpochMs } from "@langwatch/time";
-import { Activity, CheckSquare, SearchX } from "lucide-react";
+import { Activity, SearchX } from "lucide-react";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { LuPencil } from "react-icons/lu";
 
@@ -68,6 +67,7 @@ import {
 } from "../../model/online-evaluation-topics.ts";
 import { PII_GUARDRAIL_OFF, piiCannotRunTextOf, piiStatusOf } from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
+import { SpendingPlanProvider } from "../../model/spending-limit-context.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationLatestResults } from "../blocks/online-evaluation-latest-results.tsx";
@@ -318,22 +318,19 @@ function LatestResultsSection({
     return failure ?? <Skeleton height="160px" data-testid="results-latest-loading" />;
   }
   return (
-    <>
+    <SpendingPlanProvider value={plan}>
       {failure}
       <OnlineEvaluationLatestResults
         rows={latestResultRowsOf({
-          results: latest.data.results.map((result) =>
-            result.status === "error" && result.details
-              ? { ...result, details: limitWordsOf({ text: result.details, plan }) }
-              : result,
-          ),
+          results: latest.data.results,
           timeZone,
+          plan,
         })}
         onOpenTrace={(traceId) =>
           host.openOverlay({ drawer: "traceV2Details", params: { traceId } })
         }
       />
-    </>
+    </SpendingPlanProvider>
   );
 }
 
@@ -741,7 +738,6 @@ export default function OnlineEvaluationDetailsScreen() {
           <>
             <HStack gap={3} minWidth={0} flex="1 1 16rem">
               {backLink}
-              <Icon as={CheckSquare} boxSize="16px" color="fg.muted" flexShrink={0} aria-hidden />
               <PageLayout.Heading>{data.name}</PageLayout.Heading>
               <MonitorFacts monitor={data} engine={engine} />
             </HStack>

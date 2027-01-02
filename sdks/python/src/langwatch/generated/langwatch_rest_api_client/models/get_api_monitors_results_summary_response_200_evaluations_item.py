@@ -34,6 +34,7 @@ class GetApiMonitorsResultsSummaryResponse200EvaluationsItem:
         cost_per_day_usd (float | None):
         prompt_cache_share (float | None):
         capped_until (int | None):
+        stop_waits_for_raise (bool | Unset):
         last_run_at (int | None | Unset):
         late_traces (int | Unset):
         top_skip_reason (None | str | Unset):
@@ -48,6 +49,7 @@ class GetApiMonitorsResultsSummaryResponse200EvaluationsItem:
     cost_per_day_usd: float | None
     prompt_cache_share: float | None
     capped_until: int | None
+    stop_waits_for_raise: bool | Unset = UNSET
     last_run_at: int | None | Unset = UNSET
     late_traces: int | Unset = UNSET
     top_skip_reason: None | str | Unset = UNSET
@@ -79,6 +81,8 @@ class GetApiMonitorsResultsSummaryResponse200EvaluationsItem:
 
         capped_until: int | None
         capped_until = self.capped_until
+
+        stop_waits_for_raise = self.stop_waits_for_raise
 
         last_run_at: int | None | Unset
         if isinstance(self.last_run_at, Unset):
@@ -114,6 +118,8 @@ class GetApiMonitorsResultsSummaryResponse200EvaluationsItem:
                 "cappedUntil": capped_until,
             }
         )
+        if stop_waits_for_raise is not UNSET:
+            field_dict["stopWaitsForRaise"] = stop_waits_for_raise
         if last_run_at is not UNSET:
             field_dict["lastRunAt"] = last_run_at
         if late_traces is not UNSET:
@@ -184,6 +190,8 @@ class GetApiMonitorsResultsSummaryResponse200EvaluationsItem:
 
         capped_until = _parse_capped_until(d.pop("cappedUntil"))
 
+        stop_waits_for_raise = d.pop("stopWaitsForRaise", UNSET)
+
         def _parse_last_run_at(data: object) -> int | None | Unset:
             if data is None:
                 return data
@@ -222,6 +230,7 @@ class GetApiMonitorsResultsSummaryResponse200EvaluationsItem:
             cost_per_day_usd=cost_per_day_usd,
             prompt_cache_share=prompt_cache_share,
             capped_until=capped_until,
+            stop_waits_for_raise=stop_waits_for_raise,
             last_run_at=last_run_at,
             late_traces=late_traces,
             top_skip_reason=top_skip_reason,

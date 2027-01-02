@@ -218,6 +218,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       ownModelUsageHandOff: this.#ownModelSpendHandOff,
       limiter,
       isCloud: this.#isCloud,
+      isScenarioJudgeConfigured: () => this.#scenarioJudge.isConfigured(),
       defaultRoute,
       // The call already carries its route, so the ceiling is asked for whatever it asks.
       routedSearchCeilingNanoUsd: ({ text, questions, route }) => {

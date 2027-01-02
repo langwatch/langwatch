@@ -12,7 +12,8 @@ import {
   type OnlineEvaluationBacktestResult,
   type OnlineEvaluationBacktestRow,
 } from "@langwatch/evaluation-contract";
-import { isLlmJudgeEvaluator, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import { nowEpochMs } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
@@ -38,6 +39,7 @@ import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
 import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
 import { failedRun } from "./evaluation-draft-test-failure.service.ts";
+import { timedResultOf, type TimedResult } from "./evaluation-draft-test-judge.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationExecutionService } from "./evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
@@ -219,8 +221,8 @@ export class EvaluationDraftBacktestService {
       const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
       const judged = await Promise.all(
         batch.map(async ({ rowId, variables, expected, traceId, captured }) => {
-          const result = run.signal.aborted
-            ? OUT_OF_TIME
+          const timed = run.signal.aborted
+            ? { result: OUT_OF_TIME }
             : await this.judgeOne({ ...run, rowId, variables, traceId, captured });
           const {
             traceId: _rowId,
@@ -229,7 +231,7 @@ export class EvaluationDraftBacktestService {
           } = draftTestTraceOf({
             traceId: rowId,
             variables,
-            result,
+            ...timed,
           });
           const agreement = backtestAgreementOf({ trace: verdict, expected, isCategory });
           return {
@@ -257,9 +259,10 @@ export class EvaluationDraftBacktestService {
     variables,
     traceId,
     captured,
-  }: RowRun & Omit<BacktestRowInput, "expected">): Promise<SingleEvaluationResult> {
+  }: RowRun & Omit<BacktestRowInput, "expected">): Promise<TimedResult> {
     const callFree = callFreeDraftResultOf({ engine: draft.engine, variables });
-    if (callFree.kind === "answered") return callFree.result;
+    if (callFree.kind === "answered") return { result: callFree.result };
+    const startedAt = nowEpochMs();
     const run = this.traceMediaOf({ projectId, draft, traceId, captured, protections })
       .then((traceMedia) =>
         this.deps.runner.runDraft({
@@ -293,7 +296,8 @@ export class EvaluationDraftBacktestService {
         return result;
       })
       .catch((error: unknown) => failedRun({ projectId, traceId: rowId, error }));
-    return Promise.race([run, outOfTimeWhen(signal)]);
+    const result = await Promise.race([run, outOfTimeWhen(signal)]);
+    return timedResultOf({ result, evaluatorType: draft.evaluatorType, startedAt });
   }
 
   /** The files of the row's trace, which its text leaves out; only an LLM judge gets any. */

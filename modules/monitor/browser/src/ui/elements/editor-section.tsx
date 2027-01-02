@@ -23,6 +23,7 @@ export function EditorSection({
       paddingTop={2}
       paddingBottom={3}
       data-testid={testId}
+      data-tour={testId}
     >
       <HStack gap={2} minHeight="28px" marginBottom={2}>
         {number !== undefined && (

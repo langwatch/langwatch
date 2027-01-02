@@ -5,7 +5,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import { judgeEngineOnSettings, type EvaluatorEngine } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 import {
   withoutQueryOnlyPrecondition,
   type MonitorWithEvaluator,
@@ -371,7 +371,7 @@ export class EvaluationExecutionPreparationService {
       ? judgeEngineOnSettings({
           engine: resolvedVersion.engine,
           settings: resolved.settings,
-          isDecisionModel: isDecisionModelId,
+          isDecisionModel: isInstantEvalJudgedModelId,
         })
       : null;
 

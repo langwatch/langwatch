@@ -27,6 +27,8 @@ const PROJECT_UNKNOWN_MESSAGE =
   "Instant Evals has not learned this project yet, so it judged nothing.";
 const NOT_CONFIGURED_MESSAGE =
   "Instant Evals judges only on LangWatch cloud, so this installation judged nothing.";
+const LANGWATCH_JUDGE_NOT_CONFIGURED_MESSAGE =
+  "LangWatch Judge (preview) is not set up on this installation yet, so it cannot judge.";
 const SWITCHES_UNREADABLE_MESSAGE =
   "LangWatch could not read this organization's hosted model settings, so it judged nothing. Retry soon.";
 
@@ -35,6 +37,8 @@ type InstantEvalJudgeAdmissionDeps = Readonly<{
   classifier: InstantEvalClassifierChannel | undefined;
   hostedSwitch: InstantEvalJudgeHostedSwitchService;
   isCloud: boolean;
+  /** Whether the route table can answer LangWatch Judge, asked as a scenario asks it. */
+  isScenarioJudgeConfigured: () => boolean;
   logger: Pick<Logger, "warn">;
 }>;
 
@@ -47,21 +51,33 @@ export class InstantEvalJudgeAdmissionService {
 
   /**
    * A refusal names its code and calls nothing. `needsLlm`: the hosted classifier cannot answer
-   * this call, so an organization kept on it is refused.
+   * this call, so an organization kept on it is refused. It is never the fallback of LangWatch
+   * Judge, whoever asks it, and a route table without that judge refuses the call.
    */
   async admit({
     projectId,
     isRouted,
     needsLlm = false,
+    isLangWatchJudge = false,
     checksFreeBudget = true,
   }: {
     projectId: string;
     isRouted: boolean;
     needsLlm?: boolean;
+    isLangWatchJudge?: boolean;
     checksFreeBudget?: boolean;
   }): Promise<InstantEvalJudgeAdmission> {
-    const placed = await this.placed({ projectId, isRouted, needsLlm });
-    if (placed.outcome === "refused" || !checksFreeBudget) return placed;
+    const placed = await this.placed({
+      projectId,
+      isRouted,
+      needsLlm: needsLlm || isLangWatchJudge,
+    });
+    if (placed.outcome === "refused") return placed;
+    if (isLangWatchJudge && !this.deps.isScenarioJudgeConfigured()) {
+      const message = LANGWATCH_JUDGE_NOT_CONFIGURED_MESSAGE;
+      return refused({ code: "classifier_not_configured", message });
+    }
+    if (!checksFreeBudget) return placed;
     const { organizationId } = placed;
     const { budget, spentNanoUsd, posted } = await InstantEvalJudgeCallHoldService.budgetOf({
       repositories: this.deps.repositories,

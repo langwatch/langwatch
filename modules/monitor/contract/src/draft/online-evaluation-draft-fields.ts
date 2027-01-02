@@ -10,7 +10,7 @@ import {
   isJudgeEngine,
   judgeFailOnSchema,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -216,7 +216,7 @@ export function monitorDraftOf({
 }
 
 function engineOf({ type, config, failOn, decisionAsks }: MonitorDraftJudge) {
-  const read = deriveEvaluatorEngine({ type, config, isDecisionModel: isDecisionModelId });
+  const read = deriveEvaluatorEngine({ type, config, isDecisionModel: isInstantEvalJudgedModelId });
   if (read.kind !== "derived") return undefined;
   const { engine } = read;
   if (!isJudgeEngine(engine)) return engine;

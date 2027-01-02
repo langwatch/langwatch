@@ -13,7 +13,7 @@ import {
   promptVariablesOf,
   readEvaluatorEngine,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 import type { MonitorEvaluatorReads } from "@langwatch/monitor-contract";
 
 /** An LLM judge is also given the trace's own system instructions, whatever the query selects. */
@@ -63,7 +63,10 @@ export function monitorEvaluatorReadsOf(
 ): Omit<MonitorEvaluatorReads, "missingVariables"> {
   const alias = evaluatorTypeAliasOfVersion({ ...evaluator, evaluatorId: evaluator.id });
   const checkType = alias.kind === "alias" ? alias.evaluatorType : evaluator.type;
-  const reading = readEvaluatorEngine({ ...evaluator, isDecisionModel: isDecisionModelId });
+  const reading = readEvaluatorEngine({
+    ...evaluator,
+    isDecisionModel: isInstantEvalJudgedModelId,
+  });
   const declared = { checkType, ...declaredReadsOf(evaluator.fields) };
   if (reading.kind !== "engine") return { ...declared, engine: { kind: "specialised" } };
 

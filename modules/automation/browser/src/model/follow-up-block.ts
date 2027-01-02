@@ -5,11 +5,15 @@
  */
 import {
   annotationQueueActionParamsSchema,
+  datasetMappingSchema,
   labelActionParamsSchema,
   type FollowUpActionDraft,
   type TriggerMatchPlan,
 } from "@langwatch/automation-contract";
+import { z } from "zod";
 
+import { hasMapping } from "../features/authoring/model/dataset-mapping.ts";
+import type { DatasetMapping } from "../features/authoring/model/dataset-slice.ts";
 import {
   actionParamsOf,
   defaultAlertDelivery,
@@ -34,6 +38,18 @@ import {
   printFollowUpStatement,
   type FollowUpWhen,
 } from "./follow-up-statement.ts";
+
+/** A project's dataset with the columns a follow-up can fill. */
+export type FollowUpDatasetRef = NamedRef & Readonly<{ columns: readonly string[] }>;
+
+const keptMappingSchema = z.object({ datasetMapping: datasetMappingSchema });
+
+/** The column mapping a dataset action was saved with; none for one that fills by name. */
+export function keptMappingOf(kept: FollowUpDataset["kept"]): DatasetMapping | undefined {
+  const parsed = keptMappingSchema.safeParse(kept);
+  const mapping = parsed.success ? parsed.data.datasetMapping : undefined;
+  return mapping && hasMapping(mapping) ? mapping : undefined;
+}
 
 type NotifyDraft = Exclude<DeliveryDraft, { action: "ADD_TO_DATASET" }>;
 
@@ -557,14 +573,20 @@ function labelIssueOf(label: FollowUpLabel): string | undefined {
 
 function datasetIssueOf({
   datasetId,
+  kept,
   datasets,
 }: {
   datasetId: string;
+  kept?: FollowUpDataset["kept"];
   datasets: readonly NamedRef[] | undefined;
 }): string | undefined {
   if (!datasetId) return "Pick a dataset.";
   if (datasets && !datasets.some((dataset) => dataset.id === datasetId)) {
     return "The dataset this action added to was deleted. Pick another dataset.";
+  }
+  const entries = Object.values(keptMappingOf(kept)?.mapping ?? {});
+  if (entries.length > 0 && entries.every(({ source }) => source === "")) {
+    return "Pick a value for at least one column.";
   }
   return undefined;
 }
@@ -613,9 +635,7 @@ export function deriveFollowUpIssues({
           allowsInsecureLocalUrls,
         })
       : undefined,
-    dataset: state.dataset.on
-      ? datasetIssueOf({ datasetId: state.dataset.datasetId, datasets })
-      : undefined,
+    dataset: state.dataset.on ? datasetIssueOf({ ...state.dataset, datasets }) : undefined,
     label: state.label.on ? labelIssueOf(state.label) : undefined,
     annotation: state.annotation.on
       ? annotationIssueOf({ annotators: state.annotation.annotators, participants })

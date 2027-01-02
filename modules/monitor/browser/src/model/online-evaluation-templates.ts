@@ -4,16 +4,21 @@
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import {
+  EVALUATOR_TEMPLATE_RESULTS,
   EVALUATOR_TEMPLATE_USE_CASES,
   type EvaluatorProposal,
   fillTemplateQuery,
+  findEvaluatorDefinitions,
   templateNeedsSpan,
   type EvaluatorTemplate,
   type EvaluatorTemplateJudge,
   type EvaluatorTemplateRef,
+  type EvaluatorTemplateResult,
   type EvaluatorTemplateUseCase,
 } from "@langwatch/evaluator-contract";
 import {
+  configuredTypeOf,
+  DEFAULT_JUDGE,
   ENGINE_CHOICES,
   engineTileOf,
   isExactCheck,
@@ -24,19 +29,37 @@ import {
 } from "@langwatch/monitor-contract/draft";
 
 import { type DecisionModelOption, HOSTED_DECISION_MODEL } from "./decision-models.ts";
-import { engineBadgeOfKind, type EngineBadge } from "./online-evaluation-results-words.ts";
+import {
+  canRunOnTraces,
+  type SavedEvaluatorRow,
+  savedEvaluatorOf,
+  savedTileOf,
+  savedTileShownOf,
+} from "./online-evaluation-evaluator-picker.ts";
+import {
+  engineBadgeOf,
+  engineBadgeOfKind,
+  type EngineBadge,
+} from "./online-evaluation-results-words.ts";
 
-/** The use cases as the gallery names them. */
+/** The use cases as the rail names them and a card says whom it is for. */
 export const USE_CASE_LABELS: Readonly<Record<EvaluatorTemplateUseCase, string>> = {
-  support: "Customer support agent",
-  voice: "Inbound voice agent",
-  knowledge: "Knowledge assistant",
-  copilot: "Analytics copilot",
-  financial: "Regulated financial assistant",
-  workflow: "Workflow automation agent",
+  support: "Customer support agents",
+  voice: "Inbound voice agents",
+  knowledge: "Knowledge assistants",
+  copilot: "Analytics copilots",
+  financial: "Regulated financial assistants",
+  workflow: "Workflow automation agents",
   coding: "Internal coding agents",
-  sales: "Sales and lead qualification",
+  sales: "Sales and lead qualification agents",
 };
+
+/** The question over the start page's box. */
+export const START_QUESTION = "What do you want to evaluate?";
+
+/** What the box reads while it is empty. */
+export const START_PLACEHOLDER =
+  "Something to measure, something your agent should never do, or something that matters to your business";
 
 /** A group of templates in the left rail: every one, one use case or Security. */
 export type TemplateSection = "all" | "security" | EvaluatorTemplateUseCase;
@@ -78,7 +101,10 @@ export function isInSection({
   return template.useCases.includes(section);
 }
 
-/** The rail's entries: All templates, each use case but an empty one, Security, Your evaluators. */
+/**
+ * The rail's entries: Your evaluators when the project has any, All templates, each use case but
+ * an empty one, Security. Evaluators that cannot be read stay listed, so Retry can be reached.
+ */
 export function gallerySectionsOf({
   templates,
   evaluators,
@@ -93,11 +119,14 @@ export function gallerySectionsOf({
     label: USE_CASE_LABELS[useCase],
     count: count(useCase),
   })).filter((entry) => entry.count !== 0);
+  const own = countOf(evaluators);
   return [
+    ...(own === "loading" || own === 0
+      ? []
+      : [{ section: "evaluators", label: "Your evaluators", count: own } as const]),
     { section: "all", label: "All templates", count: count("all") },
     ...useCases,
     { section: "security", label: "Security", count: count("security") },
-    { section: "evaluators", label: "Your evaluators", count: countOf(evaluators) },
   ];
 }
 
@@ -155,10 +184,42 @@ export function hiddenMatchOf({
   );
 }
 
+/** What our test of the template came to; undefined when none ran on the version that ships. */
+export function templateResultOf(template: EvaluatorTemplate): EvaluatorTemplateResult | undefined {
+  const result = EVALUATOR_TEMPLATE_RESULTS[template.id];
+  if (result?.templateVersion !== template.version) return undefined;
+  // A judge the project gives its own model needs the tested one named, or the number misleads.
+  return template.judge.engine === "llm_judge" && result.model === null ? undefined : result;
+}
+
+/**
+ * The model a test holds for, where the project chooses the judge's model: "gpt-6-luna" of
+ * "openai/gpt-6-luna". Undefined where the template always runs on the judge it was tested on.
+ */
+export function testedModelOf({
+  template,
+  result,
+}: {
+  template: EvaluatorTemplate;
+  result: EvaluatorTemplateResult;
+}): string | undefined {
+  if (template.judge.engine !== "llm_judge") return undefined;
+  return result.model?.split("/").at(-1);
+}
+
+/** The share of cases a test answered right, in whole percent, rounded down. */
+export function accuracyPercentOf({ right, total }: EvaluatorTemplateResult): number {
+  return Math.floor((right * 100) / total);
+}
+
+/** Whom a template is for: the use cases it is listed under. */
+export function audienceOf(template: EvaluatorTemplate): readonly string[] {
+  return template.useCases.map((useCase) => USE_CASE_LABELS[useCase]);
+}
+
 /** Where a template is listed: its use cases, then Security. */
-export function sectionNamesOf(template: EvaluatorTemplate): readonly string[] {
-  const names = template.useCases.map((useCase) => USE_CASE_LABELS[useCase]);
-  return [...names, ...(template.security ? ["Security"] : [])];
+function sectionNamesOf(template: EvaluatorTemplate): readonly string[] {
+  return [...audienceOf(template), ...(template.security ? ["Security"] : [])];
 }
 
 /** A piece of a card's text, marked when it is what the search typed. */
@@ -186,16 +247,26 @@ export function engineChipOf(judge: EvaluatorTemplateJudge): EngineBadge {
   return { ...badge, name: label ?? badge.name };
 }
 
-/** How a new online evaluation starts, as the page's tabs name it. */
-export type GalleryTab = "templates" | "describe";
-
-/** The tab the address names; templates when it names none. */
-export function galleryTabOf(value: string | undefined): GalleryTab {
-  return value === "describe" ? value : "templates";
+/** The chip of an evaluator the editor runs as it is, named as How to judge names it. */
+function keptEngineChipOf({
+  judge,
+  saved,
+}: {
+  judge: JudgeDraft;
+  saved: NonNullable<JudgeDraft["saved"]>;
+}): EngineBadge {
+  const tile = savedTileOf(saved);
+  const badge = engineBadgeOf({ checkType: configuredTypeOf(saved.config), evaluator: saved });
+  const name =
+    savedTileShownOf({ judge, hasWorkflows: false })?.label ??
+    ENGINE_CHOICES.find((choice) => choice.kind === tile)?.label ??
+    "Evaluator";
+  return { ...(badge ?? engineBadgeOfKind("specialised")), name };
 }
 
 /** A saved evaluator's engine chip; some specialised ones read as their own kind. */
 export function savedEngineChipOf(judge: JudgeDraft): EngineBadge {
+  if (judge.saved) return keptEngineChipOf({ judge, saved: judge.saved });
   const kind = judge.engine ?? "llm_judge";
   const tile = engineTileOf(kind);
   const label = ENGINE_CHOICES.find((choice) => choice.kind === tile)?.label ?? "Evaluator";
@@ -210,21 +281,6 @@ export function usedByLineOf(entry: SavedEvaluatorEntry): string {
   if (entry.usedBy.length === 0) return "Not in an online evaluation yet";
   const [first, ...rest] = entry.usedBy;
   return rest.length === 0 ? `Runs in ${first}` : `Runs in ${first} and ${rest.length} more`;
-}
-
-export function levelLabelOf(template: EvaluatorTemplate): string {
-  return template.level === "conversation" ? "Conversation" : "Trace";
-}
-
-/** What one run answers. */
-export function resultLabelOf(judge: EvaluatorTemplateJudge): string {
-  if (judge.engine === "code") return "Pass or fail";
-  if (judge.engine === "query") {
-    return judge.resultType === "score" ? "Score" : "Matched or no match";
-  }
-  if (judge.resultType === "score") return "Score";
-  if (judge.resultType === "category") return "Category";
-  return "Pass or fail";
 }
 
 /** The editor address a template opens at, unsaved. */
@@ -247,8 +303,6 @@ export function templateEditorHrefOf({
  */
 export type TemplateStart = Readonly<{
   ref: EvaluatorTemplateRef | undefined;
-  /** Where it came from, as the editor's badge says it. */
-  origin: string;
   name: string;
   statement: string | undefined;
   level: EvaluatorTemplate["level"] | undefined;
@@ -270,7 +324,6 @@ export function templateStartOf({
   const filled = fillTemplateQuery({ template, span });
   return {
     ref: { id: template.id, version: template.version },
-    origin: `From template: ${template.name}`,
     name: template.name,
     statement: filled.kind === "filled" ? filled.query : template.query,
     level: template.level,
@@ -289,7 +342,6 @@ export function proposalStartOf({
 }): TemplateStart {
   return {
     ref: void 0,
-    origin: "Proposed by Langy",
     name: proposal.name,
     statement: proposal.query,
     level: proposal.level,
@@ -303,7 +355,8 @@ export type SavedEvaluatorEntry = Readonly<{
   id: string;
   name: string;
   judge: JudgeDraft;
-  base: JudgeBase;
+  /** What it was saved as; absent for one the editor runs as it is and cannot write. */
+  base: JudgeBase | undefined;
   /** The online evaluations that run it, by name. */
   usedBy: readonly string[];
   /** The first of those with a query, whose statement and level a new one starts from. */
@@ -311,14 +364,6 @@ export type SavedEvaluatorEntry = Readonly<{
   level: EvaluatorTemplate["level"] | undefined;
 }>;
 
-type EvaluatorRow = Readonly<{
-  id: string;
-  name: string;
-  type: string;
-  config: unknown;
-  engine?: unknown;
-  workflowId?: string | null;
-}>;
 type MonitorRow = Readonly<{
   name: string;
   evaluatorId?: string | null | undefined;
@@ -330,25 +375,51 @@ function templateLevelOf(level: string | null | undefined): EvaluatorTemplate["l
   return level === "trace" || level === "conversation" ? level : void 0;
 }
 
-/** The project's evaluators the editor can write, most used first, then by name. */
+/** How a new evaluation runs an evaluator: a judge to write, one kept as it is, or none. */
+function startJudgesOf({
+  evaluator,
+  notSetUp,
+}: {
+  evaluator: SavedEvaluatorRow;
+  notSetUp: readonly string[];
+}): readonly Pick<SavedEvaluatorEntry, "judge" | "base">[] {
+  const reading = judgeOfEvaluator(evaluator);
+  if (reading.kind === "editable") return [{ judge: reading.judge, base: reading.base }];
+  const type = configuredTypeOf(evaluator.config);
+  const canRun =
+    evaluator.type === "evaluator" &&
+    findEvaluatorDefinitions(type).length > 0 &&
+    canRunOnTraces(evaluator) &&
+    !notSetUp.includes(type);
+  if (!canRun) return [];
+  const saved = savedEvaluatorOf(evaluator);
+  return [{ judge: { ...DEFAULT_JUDGE, engine: "specialised", saved }, base: undefined }];
+}
+
+/**
+ * The project's evaluators a new evaluation can run, most used first, then by name: the ones the
+ * editor writes, and saved ready-made checks as they are. Workflows are picked in How to judge.
+ */
 export function savedEvaluatorEntriesOf({
   evaluators,
   monitors,
+  notSetUp,
 }: {
-  evaluators: readonly EvaluatorRow[];
+  evaluators: readonly SavedEvaluatorRow[];
   monitors: readonly MonitorRow[];
+  /** The checks that judge nothing here, by type. */
+  notSetUp: readonly string[];
 }): SavedEvaluatorEntry[] {
   const entries: SavedEvaluatorEntry[] = [];
   for (const evaluator of evaluators) {
-    const reading = judgeOfEvaluator(evaluator);
-    if (reading.kind !== "editable") continue;
+    const [start] = startJudgesOf({ evaluator, notSetUp });
+    if (!start) continue;
     const runs = monitors.filter((monitor) => monitor.evaluatorId === evaluator.id);
     const withQuery = runs.find((monitor) => monitor.query && templateLevelOf(monitor.level));
     entries.push({
       id: evaluator.id,
       name: evaluator.name,
-      judge: reading.judge,
-      base: reading.base,
+      ...start,
       usedBy: runs.map((monitor) => monitor.name),
       statement: withQuery?.query ?? void 0,
       level: templateLevelOf(withQuery?.level),
@@ -378,29 +449,31 @@ export function savedEvaluatorsShownOf({
   });
 }
 
-/** The editor's start for a saved evaluator: its judge, reused on save while it is unchanged. */
+/**
+ * The editor's start for a saved evaluator: its judge, reused on save while it is unchanged. One
+ * the editor cannot write is the judge itself, so Save runs it as it is.
+ */
 export function savedEvaluatorStartOf(entry: SavedEvaluatorEntry): TemplateStart {
   return {
     ref: void 0,
-    origin: `Reuses evaluator: ${entry.name}`,
     name: entry.name,
     statement: entry.statement,
     level: entry.level,
     judge: entry.judge,
     readsSpan: false,
-    reuse: { evaluatorId: entry.id, base: entry.base },
+    ...(entry.base ? { reuse: { evaluatorId: entry.id, base: entry.base } } : {}),
   };
 }
 
-/** The address of Describe it, naming the draft this tab holds the description under. */
-export function describeHrefOf({
+/** The gallery's address naming the draft this tab holds the description under, for Back. */
+export function describedHrefOf({
   listHref,
   draftId,
 }: {
   listHref: string;
   draftId: string;
 }): string {
-  return `${listHref}/templates?${new URLSearchParams({ tab: "describe", draft: draftId }).toString()}`;
+  return `${listHref}/templates?${new URLSearchParams({ draft: draftId }).toString()}`;
 }
 
 /** The editor address for a saved evaluator. */

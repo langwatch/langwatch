@@ -78,6 +78,75 @@ Feature: A dataset trigger on a query appends the columns its query selects
       When a matched trace is dispatched to the dataset
       Then the row is built from the mapping and the statement is not read
 
+    @unit
+    Scenario: A mapped column takes a value of the evaluation result that matched
+      Given a dataset trigger on evaluations whose mapping fills notes from the result's reason, question from its variable input and trace from the trace id
+      When a trace with two failing results is dispatched to the dataset
+      Then a row is added per result, with that result's reason and input and the trace's id
+
+    @unit
+    Scenario: Columns read only off the matched result need no trace
+      Given a dataset trigger on evaluations whose mapping fills notes from the result's reason and trace from the trace id
+      When the matched trace can no longer be read
+      Then the row still holds the result's reason and the trace's id
+
+    @unit
+    Scenario: A mapped value the matched result does not hold leaves its column empty
+      Given a dataset trigger on evaluations whose mapping fills notes from a variable the evaluation no longer has
+      When a matched trace is dispatched to the dataset
+      Then the row is added with notes empty
+
+  Rule: A follow-up's columns leave out what a privacy rule hides
+
+    @unit
+    Scenario: A mapped trace field hidden by a privacy rule leaves its column empty
+      Given an online evaluation's follow-up maps the trace's output, a restricted attribute and the trace id
+      And the project hides trace output and that attribute
+      When a matched trace is dispatched to the dataset
+      Then the row holds the trace id, with the output and the attribute's column empty
+      And a column with all of the trace's metadata keeps the rest, with the attribute's value empty
+
+    @unit
+    Scenario: An Add to dataset follow-up is saved and switched on while trace output is hidden
+      Given a project that hides trace output
+      And the editor writes "SELECT TraceId, Passed, Score, Label, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0"
+      When the follow-up is saved, described and switched on
+      Then nothing is refused and the stored statement keeps its columns
+
+    @unit
+    Scenario: A query of the member's own that reads hidden output is still refused
+      Given a project that hides trace output
+      When an automation, or a follow-up that filters on the reason or picks its own columns, is saved
+      Then it is refused with code trigger_query_invalid
+
+    @unit
+    Scenario: A follow-up's row is added without the reason while trace output is hidden
+      Given an online evaluation's follow-up on the statement the editor writes
+      When a matched trace is dispatched to the dataset of a project that hides trace output
+      Then the row holds the result's other values and no reason
+      And the follow-up is not paused
+
+    @unit
+    Scenario: A follow-up saved with no mapping leaves restricted variables empty too
+      Given a dataset action with no mapping
+      When a matched trace is dispatched to the dataset
+      Then a follow-up's row is read with the restricted variables empty
+      And an automation's row is read as before
+
+    @unit
+    Scenario: The evaluation's variables stay empty in a mapping when trace content is restricted
+      Given a mapping fills columns from the matched result and from the evaluation's variables
+      When the project hides trace output, or restricts an attribute
+      Then the row holds the matched result, with the variables' columns empty
+
+    @unit
+    Scenario: The editor learns what a privacy rule leaves out of a follow-up's columns
+      Given a project that hides trace input or output, or restricts an attribute
+      When the follow-up's editor asks what the privacy rules keep out
+      Then the answer says the evaluation's variables stay empty
+      And it says whether the trace's input and its output do
+      And in a project with no such rule it says all are filled
+
   Rule: A sample rate keeps a stable share of matches
 
     @unit

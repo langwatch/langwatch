@@ -97,6 +97,16 @@ Feature: Code Block Editor component
     And the preview reflects the new value
 
   # ============================================================================
+  # Warnings
+  # ============================================================================
+
+  Scenario: An output the code may leave out is not warned on
+    Given code that returns "passed" and "details" of four declared outputs
+    When the two it leaves out are optional
+    Then the editor shows no warning
+    But an output that is not optional and is never set is warned on
+
+  # ============================================================================
   # Usage in BasePropertiesPanel
   # ============================================================================
 

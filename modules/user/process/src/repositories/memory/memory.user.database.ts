@@ -35,6 +35,8 @@ export type MemoryUserRow = {
   /** Two-step verification confirmed on the account, as the plugin records it. */
   twoFactorEnabled: boolean;
   joinOfferDismissedDomains: readonly string[];
+  /** The page tours the person closed; absent on rows seeded without it. */
+  dismissedTours?: readonly string[];
   /** Topic to choice; a topic that is absent was never answered. */
   notificationPreferences: Readonly<Record<string, UserNotificationChoice>>;
   passwordResetRequiredAt?: Instant | null;

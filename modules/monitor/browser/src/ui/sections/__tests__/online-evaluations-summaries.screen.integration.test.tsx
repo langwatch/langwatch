@@ -27,6 +27,7 @@ const { state, calls } = vi.hoisted(() => ({
     summariesError: false,
     summariesLoading: false,
     summariesHeld: false,
+    refetchOnMount: undefined as ((query: { state: { data: unknown } }) => unknown) | undefined,
     toggleError: null as unknown,
   },
   calls: {
@@ -138,8 +139,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
         },
         listOnlineEvaluationSummaries: {
-          useQuery: (input: unknown, options: { enabled: boolean }) => {
+          useQuery: (
+            input: unknown,
+            options: { enabled: boolean; refetchOnMount?: typeof state.refetchOnMount },
+          ) => {
             if (options.enabled) calls.summariesQuery(input);
+            state.refetchOnMount = options.refetchOnMount;
             return {
               data:
                 options.enabled &&
@@ -365,6 +370,33 @@ describe("given the online evaluations editor is on", () => {
       const model = within(rowOf("mon_decision")).getByTestId("monitor-model-mon_decision");
       expect(model).toHaveTextContent("LangWatch Instant (preview)");
       expect(model.querySelector("svg")).not.toBeNull();
+    });
+
+    /** @scenario A LangWatch model reads by its product name with the LangWatch logo */
+    it.each([
+      [true, "LangWatch Evals (preview)"],
+      [undefined, ""],
+    ])("names the model that answers, judge router %s", (judgeRouted, name) => {
+      state.monitors = [
+        monitor({
+          id: "mon_routed",
+          name: "Caller frustration",
+          evaluator: {
+            id: "evaluator_routed",
+            type: "evaluator",
+            config: {
+              evaluatorType: "langevals/llm_boolean",
+              settings: { model: "langwatch/instant-evals", prompt: "Is the caller frustrated?" },
+            },
+          },
+        }),
+      ];
+      const host = editorOn();
+      host.isJudgeRouted = () => judgeRouted;
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, host);
+
+      const model = within(rowOf("mon_routed")).queryByTestId("monitor-model-mon_routed");
+      expect(model?.textContent ?? "").toBe(name);
     });
 
     /** @scenario A model we no longer offer reads as no longer offered */
@@ -690,6 +722,18 @@ describe("given the online evaluations editor is on", () => {
       expect(within(rowOf("mon_judge")).getByText("Stopped until tomorrow")).toBeInTheDocument();
     });
 
+    /** @scenario A list opened again asks whether a stop still stands */
+    it.each([
+      { cappedUntil: Date.now() + 60_000, asks: "always" },
+      { cappedUntil: null, asks: true },
+    ])("opened again with a stop until $cappedUntil, asks $asks", ({ cappedUntil, asks }) => {
+      state.summaries = [summary({ cappedUntil })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const data = { evaluations: state.summaries };
+      expect(state.refetchOnMount?.({ state: { data } })).toBe(asks);
+    });
+
     /** @scenario A guardrail never reads as capped */
     it("shows no cap on a guardrail", () => {
       const tomorrow = new Date();
@@ -711,7 +755,7 @@ describe("given the online evaluations editor is on", () => {
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       expect(within(rowOf("mon_judge")).getByText("Code")).toBeInTheDocument();
-      expect(within(rowOf("mon_judge")).queryByText("Specialised model")).toBeNull();
+      expect(within(rowOf("mon_judge")).queryByText("Ready-made check")).toBeNull();
     });
 
     /** @scenario A deterministic evaluation reads as matches, at no cost */

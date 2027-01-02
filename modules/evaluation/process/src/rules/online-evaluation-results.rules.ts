@@ -70,6 +70,17 @@ export function skipCodeFieldOf({
   return status === "skipped" && reason ? { skipCode: reason } : {};
 }
 
+/** An error's stored cause as a field: none for another status, or a row stored without one. */
+export function failureCauseFieldOf({
+  status,
+  reason,
+}: {
+  status: string;
+  reason: string | null | undefined;
+}): { failureCause?: string } {
+  return status === "error" && reason ? { failureCause: reason } : {};
+}
+
 /**
  * Stored texts counted as the Results tab shows them: texts that read the same once redacted
  * and cut become one reason with their counts summed, the most frequent `limit` of each kind first.

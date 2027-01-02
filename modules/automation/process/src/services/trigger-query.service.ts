@@ -1,4 +1,8 @@
-import type { AnalyticsApi, LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
+import type {
+  AnalyticsApi,
+  LangWatchQLStatementDescription,
+  LangWatchQLStatementSaver,
+} from "@langwatch/analytics-contract";
 import {
   deriveTriggerMatchPlan,
   triggerKindForShape,
@@ -25,6 +29,7 @@ import {
   selectsTraceId,
   TRIGGER_MICROBATCH_LIMIT,
 } from "../rules/automation-microbatch.rules.ts";
+import { withoutReason } from "../rules/trigger-follow-up.rules.ts";
 import { runsOnTriggerMicrobatch } from "../rules/trigger-match-path.rules.ts";
 import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
 
@@ -75,6 +80,8 @@ type TriggerQueryPlanInput = {
 
 const NO_BATCH: TriggerQueryBatch = { asideTriggerIds: [], plannedValue: 0, plannedMicrobatch: 0 };
 
+type StatementToDescribe = Parameters<AnalyticsApi["describeLangWatchQLStatement"]>[0];
+
 type TriggerQueryDeps = Readonly<{
   analytics: Pick<AnalyticsApi, "describeLangWatchQLStatement">;
   monitors: Pick<MonitorApi, "findById">;
@@ -104,10 +111,11 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     if (!(await this.deps.flag.isOn(projectId))) {
       return refusedAs({ code: "unavailable", error: new TriggerQueryUnavailableError() });
     }
-    const description = await this.deps.analytics.describeLangWatchQLStatement({
+    const description = await this.describeStatement({
       projectId,
       sql: input.query.trim(),
       saver: input.saver,
+      monitorId: input.monitorId ?? null,
     });
     if (!description.valid) return { valid: false, issues: description.issues };
     const derived = deriveTriggerMatchPlan(description);
@@ -131,9 +139,10 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     const { projectId, monitorId } = input;
     if (!(await this.deps.flag.isOn(projectId))) throw new TriggerQueryUnavailableError();
     const query = input.query.trim();
-    const description = await this.deps.analytics.describeLangWatchQLStatement({
+    const description = await this.describeStatement({
       projectId,
       sql: query,
+      monitorId,
       ...(input.saver ? { saver: input.saver } : {}),
     });
     if (!description.valid) throw invalidFor(description.issues);
@@ -174,14 +183,29 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     if (!stored || stored.active) return {};
     const checked = { query: stored.query ?? null };
     if (!stored.query || stored.queryMigration) return { checked };
-    const description = await this.deps.analytics.describeLangWatchQLStatement({
+    const description = await this.describeStatement({
       projectId,
       sql: stored.query,
       saver,
       isBackgroundRun: true,
+      monitorId: stored.monitorId ?? null,
     });
     if (!description.valid) throw invalidFor(description.issues);
     return { checked };
+  }
+
+  /** A follow-up's dataset statement is also read without its reason, as its rows are. */
+  private async describeStatement({
+    monitorId,
+    ...statement
+  }: StatementToDescribe & { monitorId: string | null }): Promise<LangWatchQLStatementDescription> {
+    const { analytics } = this.deps;
+    const description = await analytics.describeLangWatchQLStatement(statement);
+    if (description.valid || monitorId === null) return description;
+    const sql = withoutReason(statement.sql);
+    if (sql === statement.sql) return description;
+    const less = await analytics.describeLangWatchQLStatement({ ...statement, sql });
+    return less.valid ? less : description;
   }
 
   /** At most TRIGGER_MICROBATCH_LIMIT micro-batch triggers per project, the one saved aside. */

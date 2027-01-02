@@ -1,5 +1,5 @@
 Feature: Edit with Langy in the online evaluation editor
-  Under What to evaluate, and under the query on an evaluator's page, "Edit with Langy" takes a
+  Under the Query tab of What to evaluate, and under the query on an evaluator's page, "Edit with Langy" takes a
   change in plain words, such as "only the ones that failed", and writes it into the evaluation's
   LangWatchQL statement. The new statement is checked as a typed one is before it is shown: one
   that fails the check is never applied. What Langy changed is lit, and stays only while the
@@ -95,12 +95,19 @@ Feature: Edit with Langy in the online evaluation editor
   # ─── The editor ─────────────────────────────────────────────────────────
 
   @integration
+  Scenario: Edit with Langy shows only on the Query tab
+    Given a new online evaluation
+    Then Simple and Variables have no Edit with Langy
+    And the Query tab has it under the query
+
+  @integration
   Scenario: Asking Langy lights the condition it added
-    Given a new online evaluation in Simple
+    Given a new online evaluation on the Query tab
     When the member presses Edit with Langy, writes a request and presses Ask
-    Then the sentence says the new condition, lit
+    Then Keep and Undo show in place of the request
+    And in Simple the sentence says the new condition, lit
     And the conditions that were there are not lit
-    And Keep and Undo show in place of the request
+    And Keep and Undo show there too
 
   @integration
   Scenario: The query tab lights the lines Langy changed
@@ -120,24 +127,18 @@ Feature: Edit with Langy in the online evaluation editor
     And saving writes Langy's statement
 
   @integration
-  Scenario: Undo brings back the statement and the tab
-    Given Langy's statement opened the Query tab from Simple
+  Scenario: Undo brings back the statement
+    Given Langy changed the statement
     When the member presses Undo
     Then the statement is the one the member had
-    And Simple shows again, also when Langy's statement said more than the words can show
-
-  @integration
-  Scenario: A change the words cannot say opens the Query tab
-    When Langy's statement holds a condition the sentence cannot say
-    Then the Query tab opens with its line lit
-    And the member can still go back to Simple
+    And Simple can be opened again when Langy's statement said more than the words can show
 
   @integration
   Scenario: Typing over Langy's statement keeps it
     Given Langy changed the statement
     When the member edits the statement
     Then Keep and Undo go away and nothing is lit
-    And the tab Langy's statement opened stays open
+    And the Query tab stays open
     And typing Langy's statement back does not bring Keep and Undo back
 
   @unit @integration

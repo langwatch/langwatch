@@ -73,6 +73,8 @@ export function summariesStateOf(query: { isError: boolean; data: unknown }): Su
 
 export type OnlineEvaluationSummariesTableProps = {
   projectSlug: string;
+  /** Whether LangWatch's judge router answers for the organization, which names its models. */
+  isJudgeRouted: boolean | undefined;
   rows: readonly OnlineEvaluationSummaryRow[];
   summariesState: SummariesState;
   canManage: boolean;
@@ -165,6 +167,8 @@ function WeekCell({
     ? cappedWordsOf({
         cappedUntil: summary.cappedUntil,
         executionMode: row.executionMode,
+        waitsForRaise: summary.stopWaitsForRaise,
+        topSkipReason: summary.topSkipReason,
         now,
         timeZone,
       })
@@ -375,6 +379,7 @@ function RowMenu({
 function SummaryRow({
   row,
   projectSlug,
+  isJudgeRouted,
   summariesState,
   canManage,
   canViewCost,
@@ -415,6 +420,7 @@ function SummaryRow({
           />
           <ModelWords
             models={evaluationModelsOf(row.evaluator)}
+            isJudgeRouted={isJudgeRouted}
             testId={`monitor-model-${row.id}`}
           />
           <ModelNotice notice={row.modelNotice} />

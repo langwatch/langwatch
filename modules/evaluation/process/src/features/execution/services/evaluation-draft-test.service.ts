@@ -6,9 +6,10 @@ import type {
   OnlineEvaluationTestTrace,
   OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { Temporal } from "@langwatch/time";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
+import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
 import {
   DRAFT_TEST_CONCURRENCY,
   DRAFT_TEST_DEADLINE_MS,
@@ -20,19 +21,35 @@ import {
   TOO_LARGE,
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
-import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
+import {
+  isTopicClusteringEngine,
+  TOPIC_MODEL_FEATURES,
+} from "../../../rules/evaluation-topic-clustering.rules.ts";
+import {
+  checkCallsNoModel,
+  judgeModelOf,
+  stopEndOf,
+} from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import type { EvaluationDraftExamplesService } from "./evaluation-draft-examples.service.ts";
 import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
-import { judgeDraftTrace } from "./evaluation-draft-test-judge.service.ts";
+import { judgeDraftTrace, type TimedResult } from "./evaluation-draft-test-judge.service.ts";
 import { groupDraftTopics } from "./evaluation-draft-test-topics.service.ts";
 import {
   EvaluationDraftTraceReadService,
   type EvaluationDraftTraceReadDeps,
 } from "./evaluation-draft-trace-read.service.ts";
+import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
+import type { EvaluationStoredVerdictService } from "./evaluation-stored-verdict.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 
 type Draft = OnlineEvaluationTestInput["draft"];
+
+/** The budgets are read beside the judging; past this the verdicts are answered without them. */
+const BUDGETS_TIMEOUT_MS = 3_000;
+
+/** Paid verdicts are answered without the stored ones when those take longer than this. */
+const STORED_TIMEOUT_MS = 5_000;
 
 type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
   Readonly<{
@@ -40,8 +57,16 @@ type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
     costs: Pick<EvaluationCostService, "recordEntry">;
     /** The corrected examples the judge under test reads. */
     examples: Pick<EvaluationDraftExamplesService, "taught">;
+    /** The verdicts the saved evaluation being edited already stored. */
+    stored: Pick<EvaluationStoredVerdictService, "savedEvaluation" | "compared">;
     /** Groups a topic clustering draft's window, keeping no topics (ADR-262). */
     topics: EvaluationTopics;
+    /** Where the project's budgets stand, which a test runs past and an online run does not. */
+    budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
+    budgetsTimeoutMs?: number;
+    storedTimeoutMs?: number;
+    /** The project's models a topic clustering draft calls. */
+    models: Pick<EvaluationModelCascadeService, "findModelToCall">;
   }>;
 
 /**
@@ -68,10 +93,11 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
-    const { projectId, limit, window, traceIds, conversationIds } = input;
+    const { projectId, limit, window, traceIds, conversationIds, monitorId } = input;
     const { signal, bounded } = this.startDeadline();
     const draft = await bounded(this.deps.examples.taught({ projectId, draft: input.draft }));
-    const result = await this.run({
+    const asksBudgets = this.budgetStopOf({ projectId, draft });
+    const judged = await this.run({
       projectId,
       draft,
       limit,
@@ -81,11 +107,104 @@ export class EvaluationDraftTestService {
       userId: by.id,
       signal,
     });
+    const [budgetStop, traces] = await Promise.all([
+      asksBudgets,
+      this.comparedTraces({ projectId, monitorId, draft, traces: judged.traces }),
+    ]);
+    const result = { ...judged, traces, ...(budgetStop ? { budgetStop } : {}) };
     const protections = await this.deps.traces.resolveViewerProtections({
       projectId,
       userId: by.id,
     });
     return protections.canSeeCosts === true ? result : withoutCost(result);
+  }
+
+  /**
+   * The judged traces beside the verdicts the saved evaluation's current version stored; as they
+   * were judged for a new evaluation, for topics, or when the stored ones cannot be read.
+   */
+  private async comparedTraces({
+    projectId,
+    monitorId,
+    draft,
+    traces,
+  }: {
+    projectId: string;
+    monitorId: string | undefined;
+    draft: Draft;
+    traces: OnlineEvaluationTestTrace[];
+  }): Promise<OnlineEvaluationTestTrace[]> {
+    if (monitorId === undefined || isTopicClusteringEngine(draft.engine)) return traces;
+    const deadlineMs = this.deps.storedTimeoutMs ?? STORED_TIMEOUT_MS;
+    const signal = AbortSignal.timeout(deadlineMs);
+    const read = this.deps.stored
+      .savedEvaluation({ projectId, monitorId })
+      .then((saved) => this.deps.stored.compared({ saved, draft, traces }));
+    return beforeDeadline({ read, signal, deadlineMs }).catch(() => traces);
+  }
+
+  /** The spent budget that skips the draft's online runs; nothing when it cannot be read. */
+  private async budgetStopOf({
+    projectId,
+    draft,
+  }: {
+    projectId: string;
+    draft: Draft;
+  }): Promise<OnlineEvaluationTestResult["budgetStop"]> {
+    if (draft.engine?.kind === "query" || checkCallsNoModel(draft.evaluatorType)) return undefined;
+    const deadlineMs = this.deps.budgetsTimeoutMs ?? BUDGETS_TIMEOUT_MS;
+    const signal = AbortSignal.timeout(deadlineMs);
+    try {
+      const read = this.spentBudgetOf({ projectId, draft });
+      const stop = await beforeDeadline({ read, signal, deadlineMs });
+      if (!stop) return undefined;
+      const { name, resumesAt } = stop;
+      return {
+        name,
+        resumesAt:
+          resumesAt === null ? null : Temporal.Instant.fromEpochMilliseconds(resumesAt).toString(),
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Of the budgets an online run of the draft falls under, the spent one that lasts longest. */
+  private async spentBudgetOf({ projectId, draft }: { projectId: string; draft: Draft }) {
+    const checks = await Promise.all(
+      (await this.modelsOf({ projectId, draft })).map((model) =>
+        this.deps.budgets.checkOnlineEvaluationBudget({
+          projectId,
+          onlineEvaluationId: "",
+          dailyCapUsd: null,
+          ...(model === undefined ? {} : { model }),
+        }),
+      ),
+    );
+    const [longest] = checks
+      .flatMap((check) => {
+        if (check.decision !== "stop" || check.stop.budget.kind !== "budget") return [];
+        return [{ name: check.stop.budget.name, resumesAt: check.stop.resumesAt }];
+      })
+      .toSorted((left, right) => stopEndOf(right) - stopEndOf(left));
+    return longest;
+  }
+
+  /** The draft's judge model, or both models of a grouping; undefined for one not known. */
+  private async modelsOf({
+    projectId,
+    draft,
+  }: {
+    projectId: string;
+    draft: Draft;
+  }): Promise<(string | undefined)[]> {
+    if (!isTopicClusteringEngine(draft.engine)) return [judgeModelOf(draft.settings).model];
+    const models = await Promise.all(
+      Object.values(TOPIC_MODEL_FEATURES).map((featureKey) =>
+        this.deps.models.findModelToCall({ projectId, featureKey }),
+      ),
+    );
+    return [...new Set(models.map((model) => model ?? undefined))];
   }
 
   /**
@@ -255,8 +374,8 @@ export class EvaluationDraftTestService {
       const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
       const judged = await Promise.all(
         batch.map(async (input) => {
-          const result = await this.resultOf({ projectId, draft, userId, signal, input, tooLarge });
-          return draftTestTraceOf({ ...input, result });
+          const timed = await this.resultOf({ projectId, draft, userId, signal, input, tooLarge });
+          return draftTestTraceOf({ ...input, ...timed });
         }),
       );
       traces.push(...judged);
@@ -279,9 +398,9 @@ export class EvaluationDraftTestService {
     signal: AbortSignal;
     input: DraftTestTraceInput;
     tooLarge: ReadonlySet<string>;
-  }): Promise<SingleEvaluationResult> {
-    if (tooLarge.has(input.traceId)) return TOO_LARGE;
-    if (signal.aborted) return OUT_OF_TIME;
+  }): Promise<TimedResult> {
+    if (tooLarge.has(input.traceId)) return { result: TOO_LARGE };
+    if (signal.aborted) return { result: OUT_OF_TIME };
     return judgeDraftTrace({ deps: this.deps, projectId, draft, userId, signal, input });
   }
 

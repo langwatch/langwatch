@@ -61,6 +61,16 @@ export const userTrpcTransport: TrpcRouterDeclaration<UserApi, typeof userTrpc> 
   .noPermission({ reason: OWN_ACCOUNT })
   .handle(({ app, actor }) => app.dismissTraceExplorerTour({ id: callerOf(actor).operatorId }))
 
+  .procedure("getDismissedTours")
+  .noPermission({ reason: OWN_ACCOUNT })
+  .handle(({ app, actor }) => app.getDismissedTours({ id: callerOf(actor).operatorId }))
+
+  .procedure("dismissTour")
+  .noPermission({ reason: OWN_ACCOUNT })
+  .handle(({ app, actor, input }) =>
+    app.dismissTour({ id: callerOf(actor).operatorId, tour: input.tour }),
+  )
+
   .procedure("getNotificationPreference")
   .noPermission({ reason: OWN_ACCOUNT })
   .handle(({ app, actor, input }) =>

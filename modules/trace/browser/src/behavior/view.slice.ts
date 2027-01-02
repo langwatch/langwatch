@@ -256,7 +256,8 @@ function loadDrafts(): Map<string, DraftLensState> {
   }
 }
 
-function persistDrafts(drafts: Map<string, DraftLensState>): void {
+/** Remembers the unsaved shape of each view, without its search. */
+export function persistDrafts(drafts: Map<string, DraftLensState>): void {
   if (typeof window === "undefined") return;
   try {
     // The search stays in the session: a device-wide key would carry it into

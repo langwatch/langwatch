@@ -40,7 +40,14 @@ export function reasonTextOf(message: string, stored: StoredCode = {}): string {
 const CODED_SKIP = /skipped this evaluation: [a-z_]+\s*$/;
 /** A run its daily cap or a budget stopped: the cause without when it evaluates again. */
 const SPEND_SKIP = /^Skipped: (.+)\. It evaluates again .*$/;
+/** A run stopped by a budget that never resets by itself, as evaluation stores it. */
+const RAISE_SKIP = /It evaluates again once the budget is raised or reset\.?$/;
 const MISSING_FIELD_SKIP = /^This trace has no (.+), so the evaluator skipped it$/;
+
+/** Whether a skip lasts until someone raises the budget that caused it. */
+export function skipWaitsForRaise(message: string | null | undefined): boolean {
+  return RAISE_SKIP.test(message?.trim() ?? "");
+}
 
 /** Why every run was skipped: the code's words, "no input" for a missing field, else its text. */
 export function skipDetailOf(

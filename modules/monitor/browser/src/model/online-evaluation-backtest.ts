@@ -1,21 +1,17 @@
 /**
- * Backtest in the editor's Test it column, pure: which column each dataset variable reads, what
- * keeps the run from starting, how a verdict reads, a run's answers so far, and the agreement and
- * tally lines.
+ * The Dataset tab of Test it, pure: which column each variable reads, what keeps the run from
+ * starting, how a verdict reads and the agreement line.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import type {
   OnlineEvaluationBacktestResult,
   OnlineEvaluationStoredVerdict,
-  OnlineEvaluationTraceBacktestResult,
-  OnlineEvaluationTraceBacktestRow,
 } from "@langwatch/evaluation-contract";
 
-/** How many dataset rows one backtest runs on, and past traces until another count is picked. */
-export const BACKTEST_ROW_LIMIT = 20;
+import { type LimitedRun, limitLabelOf } from "./evaluation-spending-limit.ts";
 
-/** What a backtest reads: past traces the query matched, or a dataset's rows. */
-export type BacktestSource = "traces" | "dataset";
+/** How many dataset rows one run judges. */
+export const BACKTEST_ROW_LIMIT = 20;
 
 /** Each variable's column by variable name; an unpicked variable has no entry. */
 export type BacktestColumns = Readonly<Record<string, string>>;
@@ -73,7 +69,7 @@ export function columnsForDataset({
 }
 
 /**
- * Why the backtest cannot run yet, in the words the pane shows; "" when it can. A variable the
+ * Why the run cannot start yet, in the words the pane shows; "" when it can. A variable the
  * judge runs without needs no column, as long as one variable has one.
  */
 export function backtestWaitingWordsOf({
@@ -100,7 +96,11 @@ export function backtestWaitingWordsOf({
  * A verdict as the pane shows it: the answer, pass or fail, the score, or why none. A pass or
  * fail judge labels its verdict true or false; with neither verdict nor score it is the answer.
  */
-export function backtestVerdictWordsOf(row: OnlineEvaluationStoredVerdict): string {
+export function backtestVerdictWordsOf(
+  row: OnlineEvaluationStoredVerdict & Pick<LimitedRun, "details" | "failureCause">,
+): string {
+  const limit = limitLabelOf(row);
+  if (limit !== undefined) return limit.toLowerCase();
   if (row.status === "error") return "error";
   if (row.status === "skipped") return "skipped";
   const isOwnAnswer = row.passed === null && row.score === null;
@@ -117,8 +117,11 @@ export function backtestVerdictWordsOf(row: OnlineEvaluationStoredVerdict): stri
  * agrees. An answer that is neither takes its agreement's colour, and grey with none.
  */
 export function backtestVerdictToneOf(
-  row: Pick<OnlineEvaluationStoredVerdict, "status" | "passed"> & { agrees: boolean | null },
-): "green" | "red" | "gray" {
+  row: Pick<OnlineEvaluationStoredVerdict, "status" | "passed"> & {
+    agrees: boolean | null;
+  } & Pick<LimitedRun, "details" | "failureCause">,
+): "green" | "red" | "gray" | "yellow" {
+  if (limitLabelOf(row) !== undefined) return "yellow";
   if (row.status === "error") return "red";
   const isGood = row.status === "processed" ? (row.passed ?? row.agrees) : null;
   if (isGood === null) return "gray";
@@ -147,92 +150,11 @@ export function backtestRowTitleOf(
   return text.replace(/\s+/g, " ").trim() || `Row ${row.rowId}`;
 }
 
-/** A trace a backtest lists, with the variables the judge reads and, if any, its conversation. */
-export type TraceBacktestListed = Pick<
-  OnlineEvaluationTraceBacktestRow,
-  "traceId" | "conversationId" | "variables"
->;
-
-/** The traces a backtest lists before it judges them. */
-export type TraceBacktestListing = Readonly<{
-  traces: readonly TraceBacktestListed[];
-  hasMore: boolean;
-  /** The project's retention in days when it cut the range short. */
-  cutToDays: number | null;
-  /** The matches the conditions were checked on, when others went unchecked. */
-  checkedMatches?: number | undefined;
-}>;
-
-/** A backtest on past traces as far as it got: its requests answer a few traces each. */
-export type TraceBacktestProgress = TraceBacktestListing &
-  Pick<OnlineEvaluationTraceBacktestResult, "rows" | "agreement" | "totalCostUsd" | "hasLateCosts">;
-
-/** The answers so far as one, its rows in the order they were listed. */
-export function traceBacktestProgressOf({
-  listing,
-  answers,
-}: {
-  listing: TraceBacktestListing;
-  answers: readonly OnlineEvaluationTraceBacktestResult[];
-}): TraceBacktestProgress {
-  const byTrace = new Map(answers.flatMap(({ rows }) => rows.map((row) => [row.traceId, row])));
-  const costs = answers.flatMap(({ totalCostUsd }) => totalCostUsd ?? []);
-  return {
-    ...listing,
-    rows: listing.traces.flatMap(({ traceId }) => byTrace.get(traceId) ?? []),
-    agreement: {
-      matched: answers.reduce((sum, { agreement }) => sum + agreement.matched, 0),
-      compared: answers.reduce((sum, { agreement }) => sum + agreement.compared, 0),
-    },
-    // One hidden cost hides them all: the member may not see costs.
-    totalCostUsd: costs.length < answers.length ? null : costs.reduce((sum, cost) => sum + cost, 0),
-    hasLateCosts: answers.some((answer) => answer.hasLateCosts),
-  };
-}
-
-/** "12 of 15 agree with the current version", or "" when no verdict could be compared. */
-export function traceAgreementLineOf(
-  result: Pick<OnlineEvaluationTraceBacktestResult, "agreement">,
-): string {
-  const { matched, compared } = result.agreement;
-  if (compared === 0) return "";
-  return `${matched} of ${compared} agree with the current version`;
-}
-
-/** The stored verdict a changed row shows as "was fail"; undefined when it did not change. */
-export function changedFromWordsOf(row: OnlineEvaluationTraceBacktestRow): string | undefined {
-  if (row.agrees !== false || row.previous === null) return undefined;
-  return `was ${backtestVerdictWordsOf(row.previous)}`;
-}
-
-/**
- * How the verdicts fell, most frequent first: "pass 12, fail 3, skipped 1". Scores are counted as
- * their spread instead: "scores 0.2 to 0.9, skipped 4".
- */
-export function verdictTallyLineOf(rows: readonly OnlineEvaluationStoredVerdict[]): string {
-  const scored = rows.filter(
-    (row) => row.status === "processed" && row.passed === null && row.label === null,
-  );
-  const scores = scored.flatMap((row) => (row.score === null ? [] : [row.score]));
-  const counts = new Map<string, number>();
-  for (const row of rows) {
-    if (scores.length > 0 && scored.includes(row)) continue;
-    const words = backtestVerdictWordsOf(row);
-    counts.set(words, (counts.get(words) ?? 0) + 1);
-  }
-  const parts = [...counts]
-    .toSorted(([, a], [, b]) => b - a)
-    .map(([words, count]) => `${words} ${count}`);
-  if (scores.length === 0) return parts.join(", ");
-  const spread = `scores ${Math.min(...scores)} to ${Math.max(...scores)}`;
-  return [spread, ...parts].join(", ");
-}
-
-/** A refused backtest's words: the wire message is the code slug, which the pane explains. */
+/** A refused run's words: the wire message is the code slug, which the pane explains. */
 export function backtestFailureWordsOf(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   if (message === "online_evaluation_test_unavailable") {
-    return "Backtest is not on for this project.";
+    return "Test it is not on for this project.";
   }
   if (message === "online_evaluation_backtest_dataset_not_found") {
     return "The dataset was not found. It may have been archived; pick another one.";
@@ -246,5 +168,5 @@ export function backtestFailureWordsOf(error: unknown): string {
   if (message === "validation_error") {
     return "The query cannot be run as it is. Fix it in What to evaluate.";
   }
-  return "Couldn't run the backtest.";
+  return "Couldn't run the test.";
 }

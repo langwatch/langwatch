@@ -2,7 +2,7 @@ import { Search } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
 
-import { Box, createListCollection, Field, HStack, Input, Text } from "../../primitives.ts";
+import { Box, createListCollection, Field, Flex, HStack, Input, Text } from "../../primitives.ts";
 import { InputGroup } from "../forms/input-group.tsx";
 import { scrollToListItem, Select } from "../forms/select.tsx";
 import { inferProvider, ProviderIconGlyph } from "./provider-icons.tsx";
@@ -14,7 +14,7 @@ const MODEL_ICON_SIZE_SM = "14px";
 export type ModelPickerOption = {
   label: string;
   value: string;
-  /** One line under the title, cut with an ellipsis. */
+  /** What the model is, under the title; it wraps rather than being cut. */
   subtitle?: string;
   /** Listed and described, but not pickable. */
   disabled?: boolean;
@@ -132,27 +132,40 @@ function SelectedValueText({
   return (
     <HStack overflow="hidden" gap={2} align="center">
       {selectedIcon && <Box minWidth={iconSlotFor(size)}>{selectedIcon}</Box>}
-      <Box
-        fontSize={labelFontSize(size)}
-        fontFamily={isModelId ? "mono" : undefined}
-        lineClamp={1}
-        wordBreak="break-all"
-        color={isUnknown ? "gray.500" : undefined}
+      {/* A detail the name leaves no room for drops to a second line, which is not shown. */}
+      <Flex
+        height="1lh"
+        minWidth={0}
+        wrap="wrap"
+        align="center"
+        alignContent="flex-start"
+        columnGap={2}
+        rowGap={4}
+        overflow="hidden"
       >
-        {selectedLabel ?? labelFor(model)}
-      </Box>
-      {detail && (
         <Box
-          as="span"
-          textStyle="xs"
-          color="fg.subtle"
-          flexShrink={0}
-          whiteSpace="nowrap"
-          data-testid="provider-model-selector-detail"
+          fontSize={labelFontSize(size)}
+          fontFamily={isModelId ? "mono" : undefined}
+          lineHeight="inherit"
+          lineClamp={1}
+          wordBreak="break-all"
+          color={isUnknown ? "gray.500" : undefined}
         >
-          {detail}
+          {selectedLabel ?? labelFor(model)}
         </Box>
-      )}
+        {detail && (
+          <Box
+            as="span"
+            textStyle="xs"
+            color="fg.subtle"
+            lineHeight="inherit"
+            whiteSpace="nowrap"
+            data-testid="provider-model-selector-detail"
+          >
+            {detail}
+          </Box>
+        )}
+      </Flex>
     </HStack>
   );
 }
@@ -204,9 +217,9 @@ function InheritItem({
 }
 
 /**
- * One row: the provider icon, then a title and, when given, a one-line description cut with an
- * ellipsis. A described row is a named entry (a decision model, an alias) and reads in the body
- * font; a bare model id reads in mono.
+ * One row: the provider icon, then a title and, when given, a description that wraps under it. A
+ * described row is a named entry (a decision model, an alias) and reads in the body font; a bare
+ * model id reads in mono.
  */
 function ModelItem({ item, size }: { item: ModelOption; size: SelectorSize }) {
   const isDescribed = !!item.subtitle;
@@ -257,7 +270,6 @@ function ModelItem({ item, size }: { item: ModelOption; size: SelectorSize }) {
                 fontSize="xs"
                 lineHeight="short"
                 color="fg.muted"
-                truncate
                 data-testid="model-option-subtitle"
               >
                 {item.subtitle}

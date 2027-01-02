@@ -29,6 +29,7 @@ class GetApiMonitorsByMonitorIdResultsLatestResponse200ResultsItem:
         label (None | str):
         details (None | str):
         skip_code (str | Unset):
+        failure_cause (str | Unset):
     """
 
     evaluation_id: str
@@ -43,6 +44,7 @@ class GetApiMonitorsByMonitorIdResultsLatestResponse200ResultsItem:
     label: None | str
     details: None | str
     skip_code: str | Unset = UNSET
+    failure_cause: str | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         evaluation_id = self.evaluation_id
@@ -76,6 +78,8 @@ class GetApiMonitorsByMonitorIdResultsLatestResponse200ResultsItem:
 
         skip_code = self.skip_code
 
+        failure_cause = self.failure_cause
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -95,6 +99,8 @@ class GetApiMonitorsByMonitorIdResultsLatestResponse200ResultsItem:
         )
         if skip_code is not UNSET:
             field_dict["skipCode"] = skip_code
+        if failure_cause is not UNSET:
+            field_dict["failureCause"] = failure_cause
 
         return field_dict
 
@@ -160,6 +166,8 @@ class GetApiMonitorsByMonitorIdResultsLatestResponse200ResultsItem:
 
         skip_code = d.pop("skipCode", UNSET)
 
+        failure_cause = d.pop("failureCause", UNSET)
+
         get_api_monitors_by_monitor_id_results_latest_response_200_results_item = cls(
             evaluation_id=evaluation_id,
             trace_id=trace_id,
@@ -173,6 +181,7 @@ class GetApiMonitorsByMonitorIdResultsLatestResponse200ResultsItem:
             label=label,
             details=details,
             skip_code=skip_code,
+            failure_cause=failure_cause,
         )
 
         return get_api_monitors_by_monitor_id_results_latest_response_200_results_item

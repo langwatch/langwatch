@@ -711,7 +711,7 @@ describe("given a project with the online evaluation editor on", () => {
       ["a conversation-level one set up before queries", { level: "thread", query: null }],
       ["one with a workflow evaluator", { evaluator: { ...codeEvaluator, type: "workflow" } }],
       [
-        "one with a specialised model",
+        "one with a ready-made check",
         {
           evaluator: {
             ...codeEvaluator,

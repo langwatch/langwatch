@@ -112,18 +112,18 @@ describe("given an online evaluation open on the editor", () => {
     const evaluator = {
       id: "evaluator_safety",
       name: "Unsafe content",
-      type: "evaluator",
-      config: { evaluatorType: "azure/content_safety", settings: { severity_threshold: 2 } },
+      type: "workflow",
+      config: {},
       engine: null,
-      workflowId: null,
+      workflowId: "workflow_7",
       version: 3,
       fields: [{ identifier: "input", type: "str", optional: true }],
     };
     store.saved = saved(
-      { ...JUDGE, checkType: "azure/content_safety", evaluator, mappings: null },
+      { ...JUDGE, checkType: "workflow", evaluator, mappings: null },
       { query: SAVED_QUERY, evaluatorId: evaluator.id, evaluator },
     );
-    store.evaluators = [evaluator];
+    store.evaluators = [evaluator, { ...evaluator, id: "evaluator_other", name: "Refunds" }];
     await openPage();
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     await user.click(screen.getByTestId("change-saved-evaluator"));

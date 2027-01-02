@@ -47,6 +47,7 @@ import type {
   AutomationApiCopyFollowUpActionsInput,
   AutomationApiDescribeQueryInput,
   AutomationApiSaveFollowUpActionsInput,
+  AutomationFollowUpPrivacy,
   TriggerQueryDescription,
 } from "./follow-up-actions.ts";
 import type { AutomationPersistCapCount } from "./persist-cap.ts";
@@ -157,6 +158,8 @@ export interface AutomationApi {
   ): Promise<TriggerMatchPreview>;
   /** An online evaluation's live follow-up actions, redacted, oldest first. */
   findFollowUpActions(input: { projectId: string; monitorId: string }): Promise<Trigger[]>;
+  /** Whether a privacy rule leaves the evaluation's variables out of a follow-up's dataset rows. */
+  getFollowUpPrivacy(input: { projectId: string }): Promise<AutomationFollowUpPrivacy>;
   /** Replaces an evaluation's follow-up actions; one refused action writes nothing. */
   saveFollowUpActions(
     input: AutomationApiSaveFollowUpActionsInput,

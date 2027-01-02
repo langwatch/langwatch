@@ -1,7 +1,8 @@
 /**
- * The engine row of How to judge: seven compact tiles, each with its engine's colour. Every tile
- * says on hover or focus what its engine is good for, or why it cannot be picked here.
+ * The engine row of How to judge: one compact tile per engine, each with its engine's colour.
+ * Every tile says on hover or focus what its engine is good for, or why it is off here.
  */
+import { DisabledReason } from "@langwatch/design-system/disabled-reason";
 import {
   JudgeEngineMark,
   type JudgeEngineMarkKind,
@@ -14,18 +15,21 @@ import {
   type EngineTile,
   isEngineOffered,
 } from "@langwatch/monitor-contract/draft";
-import type { FocusEvent } from "react";
+import type { FocusEvent, ReactNode } from "react";
+
+import type { SavedTile } from "../../model/online-evaluation-evaluator-picker.ts";
 
 export type EngineKind = EngineTile;
 
 /** The mark a tile draws; Exact checks has the one its evaluators' badges have. */
-function markOf(tile: EngineTile): JudgeEngineMarkKind {
+function markOf(tile: EngineTile, savedTile: SavedTile | undefined): JudgeEngineMarkKind {
+  if (tile === "specialised" && savedTile) return savedTile.kind;
   return tile === "exact_checks" ? "query" : tile;
 }
 
 /**
  * One row of tiles where the form gives each 62px, else rows of four. Equal tiles, except where a
- * label's longest word needs more ("Specialised").
+ * label's longest word needs more.
  */
 function tileColumnsOf(count: number) {
   const columnsOf = (tiles: number) => `repeat(${tiles}, minmax(min-content, 1fr))`;
@@ -45,25 +49,74 @@ function keepHintOnTileChange(event: FocusEvent<HTMLElement>): void {
   }
 }
 
+/** A tile with what it says on hover or focus: what its engine is for, or why it is off. */
+function HintedTile({
+  choice,
+  hint,
+  isOff,
+  onSwitchToBatch,
+  children,
+}: {
+  choice: Readonly<{ kind: EngineTile; label: string }>;
+  hint: string;
+  isOff: boolean;
+  onSwitchToBatch: (() => void) | undefined;
+  children: ReactNode;
+}) {
+  const testId = `engine-hint-${choice.kind}`;
+  if (isOff) {
+    return (
+      <DisabledReason
+        label={choice.label}
+        reason={hint}
+        fix={onSwitchToBatch && { label: "Switch to batch", onFix: onSwitchToBatch }}
+        height="full"
+        onBlur={keepHintOnTileChange}
+        data-testid={testId}
+      >
+        {children}
+      </DisabledReason>
+    );
+  }
+  return (
+    <Tooltip content={hint} showArrow positioning={{ placement: "top" }}>
+      <Box height="full" data-testid={testId}>
+        <Box height="full" onBlur={keepHintOnTileChange}>
+          {children}
+        </Box>
+      </Box>
+    </Tooltip>
+  );
+}
+
 export function EnginePicker({
   value,
   onChange,
   disabled,
   isBatch = false,
-  onOpenSpecialised,
+  savedTile,
+  onSwitchToBatch,
   engines,
 }: {
+  /** Moves the evaluation to batch level, offered on a tile that is off without it. */
+  onSwitchToBatch?: (() => void) | undefined;
   /** The engines shown; absent, all of them. */
   engines?: readonly EngineKind[] | undefined;
   /** Whether the evaluation runs at batch level, which Topic clustering needs. */
   isBatch?: boolean;
   value: EngineTile | null;
   onChange: (tile: EngineTile) => void;
-  /** Opens the ready-made evaluators where Specialised model is no engine of this form. */
-  onOpenSpecialised?: (() => void) | undefined;
+  /** The last tile, for an evaluator run as it is; absent where the project has none. */
+  savedTile?: SavedTile | undefined;
   disabled?: boolean;
 }) {
-  const choices = ENGINE_CHOICES.filter(({ kind }) => !engines || engines.includes(kind));
+  const choices = ENGINE_CHOICES.filter(({ kind }) =>
+    kind === "specialised" ? savedTile : !engines || engines.includes(kind),
+  ).map(({ kind, label, needs }) =>
+    kind === "specialised" && savedTile
+      ? { kind, needs, label: savedTile.label, hint: savedTile.hint }
+      : { kind, needs, label, hint: engineHintOf({ kind, isBatch }) },
+  );
   return (
     <Box containerType="inline-size" width="full">
       <Grid
@@ -83,7 +136,6 @@ export function EnginePicker({
             needs: choice.needs,
             isBatch,
           });
-          const hint = engineHintOf({ kind: choice.kind, isBatch });
           const tile = (
             <Button
               variant="outline"
@@ -117,34 +169,24 @@ export function EnginePicker({
               aria-pressed={isPicked}
               disabled={disabled || !isOffered}
               onClick={() => {
-                if (!isOffered) return;
-                if (choice.kind === "specialised" && onOpenSpecialised) onOpenSpecialised();
-                else onChange(choice.kind);
+                if (isOffered) onChange(choice.kind);
               }}
               data-testid={`engine-${choice.kind}`}
             >
-              <JudgeEngineMark kind={markOf(choice.kind)} dimmed={!isOffered} />
+              <JudgeEngineMark kind={markOf(choice.kind, savedTile)} dimmed={!isOffered} />
               {choice.label}
             </Button>
           );
-          const isOff = disabled || !isOffered;
           return (
-            <Tooltip key={choice.kind} content={hint} showArrow positioning={{ placement: "top" }}>
-              <Box height="full" data-testid={`engine-hint-${choice.kind}`}>
-                <Box
-                  height="full"
-                  borderRadius="md"
-                  cursor={isOff ? "not-allowed" : undefined}
-                  onBlur={keepHintOnTileChange}
-                  // A disabled button takes no focus or hover, so its wrapper does.
-                  {...(isOff
-                    ? { tabIndex: 0, role: "group", "aria-label": `${choice.label}. ${hint}` }
-                    : {})}
-                >
-                  {tile}
-                </Box>
-              </Box>
-            </Tooltip>
+            <HintedTile
+              key={choice.kind}
+              choice={choice}
+              hint={choice.hint}
+              isOff={disabled === true || !isOffered}
+              onSwitchToBatch={disabled || isOffered ? undefined : onSwitchToBatch}
+            >
+              {tile}
+            </HintedTile>
           );
         })}
       </Grid>

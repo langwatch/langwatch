@@ -12,6 +12,10 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.listEvaluators(input))
 
+    .procedure("checksNotSetUp")
+    .withPermission("evaluations:view")
+    .handle(({ app, input }) => app.findChecksNotSetUp(input))
+
     .procedure("availableCustomEvaluators")
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.listCustomEvaluators(input))
@@ -66,6 +70,12 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .handle(({ app, input, actor }) =>
       app.previewOnlineEvaluationTest({ input, by: { id: actor.id } }),
     )
+
+    // No trace is read: the rows are made up, so managing evaluations is all it asks.
+    .procedure("generateOnlineEvaluationSampleRows")
+    .spends()
+    .withPermission("evaluations:manage")
+    .handle(({ app, input }) => app.generateOnlineEvaluationSampleRows(input))
 
     .procedure("warmupLambda")
     .runsCode()

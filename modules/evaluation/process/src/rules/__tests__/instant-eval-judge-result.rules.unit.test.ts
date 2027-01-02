@@ -10,6 +10,8 @@ import type { InstantEvalJudge } from "../instant-eval-judge-question.rules.ts";
 import {
   instantEvalJudgeResult,
   instantEvalRecalledResultOf,
+  instantEvalSkipResultOf,
+  withStoppedJudgeNamed,
 } from "../instant-eval-judge-result.rules.ts";
 
 const booleanJudge: InstantEvalJudge = {
@@ -17,7 +19,9 @@ const booleanJudge: InstantEvalJudge = {
   settings: { prompt: "return false if it mentions a competitor" },
 };
 
-function answered(verdict: Omit<InstantEvalVerdict, "questionId">): InstantEvalJudgement {
+type Verdict = Omit<InstantEvalVerdict, "questionId">;
+
+function answered(verdict: Verdict): InstantEvalJudgement {
   return {
     verdicts: [{ questionId: "judge", ...verdict }],
     inputTokens: 500,
@@ -329,7 +333,7 @@ describe("instantEvalJudgeResult on a routed judgement", () => {
 
     expect(result).toMatchObject({
       status: "processed",
-      details: "Instant Evals: true, 92% confident. LangWatch Judge, 1 escalated",
+      details: "True, 92% confident. LangWatch Judge, 1 escalated",
     });
   });
 
@@ -353,7 +357,7 @@ describe("instantEvalJudgeResult on a routed judgement", () => {
       priceUsd: 0.0001,
     });
 
-    expect(result.details).toBe("Instant Evals: true, 92% confident. LangWatch Judge");
+    expect(result.details).toBe("True, 92% confident. LangWatch Judge");
     expect(result.details).not.toMatch(/\b(jev|dm)\b/);
   });
 
@@ -366,5 +370,123 @@ describe("instantEvalJudgeResult on a routed judgement", () => {
     });
 
     expect(result).toMatchObject({ details: "Instant Evals: true, 92% confident" });
+  });
+
+  const NAMED: {
+    kind: string;
+    judge: InstantEvalJudge;
+    verdict: Verdict;
+    escalated: number;
+    details: string;
+  }[] = [
+    {
+      kind: "true or false",
+      judge: booleanJudge,
+      verdict: { probability: 0.08 },
+      escalated: 0,
+      details: "False, 92% confident. LangWatch Judge",
+    },
+    {
+      kind: "true or false with one answer escalated",
+      judge: booleanJudge,
+      verdict: { probability: 0.92 },
+      escalated: 1,
+      details: "True, 92% confident. LangWatch Judge, 1 escalated",
+    },
+    {
+      kind: "score",
+      judge: {
+        evaluatorType: "langevals/llm_score",
+        settings: { prompt: "rate", min: 0, max: 10 },
+      },
+      verdict: { score: 8 },
+      escalated: 0,
+      details: "8. LangWatch Judge",
+    },
+    {
+      kind: "category, as the member wrote it",
+      judge: {
+        evaluatorType: "langevals/llm_category",
+        settings: {
+          prompt: "sort",
+          categories: [
+            { name: "refund", description: "money back" },
+            { name: "true", description: "a category named like an answer" },
+          ],
+        },
+      },
+      verdict: { label: "true", probabilities: { refund: 0.36, true: 0.64 } },
+      escalated: 0,
+      details: "true, 64% confident. LangWatch Judge",
+    },
+  ];
+
+  /** @scenario "A result that names its model does not also say Instant Evals" */
+  it.each(NAMED)(
+    "reads the answer, then the model: $kind",
+    ({ judge, verdict, escalated, details }) => {
+      const result = instantEvalJudgeResult({
+        judge,
+        judgement: {
+          ...answered(verdict),
+          costNanoUsd: 1_200,
+          routing: {
+            answeredBy: { anthropic: 1 },
+            escalated,
+            mode: "instant",
+            slot: "short",
+            inputView: "full",
+            flags: [],
+            isLlmAnswered: true,
+          },
+        },
+        priceUsd: 0.0001,
+      });
+
+      expect(result.details).toBe(details);
+    },
+  );
+});
+
+describe("withStoppedJudgeNamed", () => {
+  const JUDGE_PICK = { isRoutable: false, isLangWatchJudge: true };
+  const EVALS_PICK = { isRoutable: true, isLangWatchJudge: false };
+  const INSTANT_PICK = { isRoutable: false, isLangWatchJudge: false };
+
+  /** @scenario "A judge that could not answer is named by its model" */
+  it.each([
+    ["LangWatch Judge", JUDGE_PICK, "LangWatch Judge"],
+    ["LangWatch Evals", EVALS_PICK, "LangWatch Evals"],
+    ["LangWatch Instant", INSTANT_PICK, "Instant Evals"],
+  ])("names %s in an error and in a skip", (_model, pick, name) => {
+    const error = instantEvalSkipResultOf("classifier_timed_out");
+    const skip = instantEvalSkipResultOf("classifier_input_too_large");
+
+    expect(withStoppedJudgeNamed({ result: error, ...pick })).toEqual({
+      ...error,
+      details: expect.stringMatching(
+        new RegExp(`^${name} could not judge this trace: classifier_timed_out\\.`),
+      ),
+    });
+    expect(withStoppedJudgeNamed({ result: skip, ...pick })).toEqual({
+      ...skip,
+      details: `${name} skipped this evaluation: classifier_input_too_large`,
+    });
+  });
+
+  /** @scenario "A judge that could not answer is named by its model" */
+  it("leaves a provider's own model and a verdict as they are", () => {
+    const own = {
+      ...instantEvalSkipResultOf("classifier_failed"),
+      details: "OpenAI: Instant Evals could not judge this trace: classifier_failed",
+    };
+    const verdict = {
+      status: "processed" as const,
+      passed: true,
+      details: "Instant Evals: true, 92% confident",
+    };
+
+    expect(withStoppedJudgeNamed({ result: own, ...EVALS_PICK })).toEqual(own);
+    expect(withStoppedJudgeNamed({ result: verdict, ...EVALS_PICK })).toEqual(verdict);
   });
 });

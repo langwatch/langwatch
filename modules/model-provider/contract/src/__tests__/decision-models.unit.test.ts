@@ -9,7 +9,7 @@ import {
   DECISION_MODELS,
   decisionModelPickerTitle,
   isOwnDecisionModelId,
-  LANGWATCH_DECISION_MODEL_ID,
+  LANGWATCH_DECISION_PREVIEWS,
 } from "../catalog/decision-models.ts";
 import { findModelProviderDefinition } from "../model-provider-registry.ts";
 
@@ -51,12 +51,15 @@ describe("DECISION_MODELS", () => {
     },
   );
 
-  it("names LangWatch's hosted model for what it is optimized for", () => {
-    const hosted = DECISION_MODELS.find((entry) => entry.id === LANGWATCH_DECISION_MODEL_ID);
-    expect(hosted).toMatchObject({
-      label: "LangWatch Instant (preview)",
-      description: "Optimized for search and quick classification",
-    });
+  /** @scenario "LangWatch's own judge models are each listed with one line" */
+  it("lists LangWatch's own models with one line each", () => {
+    expect(
+      LANGWATCH_DECISION_PREVIEWS.map(({ label, description }) => [label, description]),
+    ).toEqual([
+      ["LangWatch Instant (preview)", "Optimized for search and quick classification"],
+      ["LangWatch Evals (preview)", "Optimized for evals"],
+      ["LangWatch Judge (preview)", "Optimized for scenario judge"],
+    ]);
   });
 
   it("never gives two models the same full name, while the picker title (pickerLabel) may repeat", () => {

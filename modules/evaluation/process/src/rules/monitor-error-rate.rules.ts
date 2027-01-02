@@ -20,11 +20,15 @@ const SETUP_ERROR_CAUSES: ReadonlySet<EvaluatorFailureCause> = new Set([
   "evaluator_credential_invalid",
   "evaluator_model_disabled",
   "evaluator_hosted_models_off",
+  "evaluator_langwatch_judge_off",
+  "evaluator_langwatch_judge_not_set_up",
   "evaluator_model_retired",
   "evaluator_address_not_found",
   "evaluator_out_of_credit",
   "evaluator_free_evals_used_up",
   "evaluator_instant_evals_limit_reached",
+  "evaluator_credits_used_up",
+  "evaluator_gateway_budget_reached",
 ]);
 /** The share of settled runs that must be errors. */
 const MONITOR_ERROR_RATE_THRESHOLD = 0.9;

@@ -82,6 +82,7 @@ export function instantEvalJudgeOverMemory({
   });
   const limiter = MemoryInstantEvalRateLimiter.create();
   const judge = InstantEvalJudgeService.create({
+    isScenarioJudgeConfigured: () => true,
     flags: MemoryInstantEvalHostedSwitchesChannel.create(),
     decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
     repositories,

@@ -22,7 +22,7 @@ import {
   PII_DETECTION_EVALUATOR,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 import {
   type MonitorApi,
   type MonitorWithEvaluator,
@@ -370,7 +370,7 @@ export class EvaluationBackfillService {
       ? judgeEngineOnSettings({
           engine: resolved.engine,
           settings,
-          isDecisionModel: isDecisionModelId,
+          isDecisionModel: isInstantEvalJudgedModelId,
         })
       : null;
     return { resolved, settings, engine };

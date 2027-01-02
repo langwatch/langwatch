@@ -1,4 +1,4 @@
-import { Box, Flex, HStack, useBreakpointValue, VStack } from "@langwatch/design-system/primitives";
+import { Box, Flex, HStack, VStack } from "@langwatch/design-system/primitives";
 import { AnimatePresence, motion } from "motion/react";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -6,11 +6,8 @@ import { useExplorerStore, useSelectionStore } from "../../../../behavior/explor
 import { useOnboardingStore } from "../../../../behavior/explorer/onboarding/store/onboarding-store.ts";
 import { usePreviewTracesActive } from "../../../../behavior/explorer/onboarding/use-preview-traces-active.ts";
 import { useProjectHasTraces } from "../../../../behavior/explorer/use-project-has-traces.ts";
-import { useExplorerLangyActions } from "../../../../behavior/langy/use-explorer-langy-actions.ts";
 import { SELECT_ALL_MATCHING_CAP } from "../../../../behavior/selection.slice.ts";
 import { useDismissTraceDrawer } from "../../../../behavior/trace-drawer.ts";
-import { useOptionalTraceHost } from "../../../../behavior/trace-host.ts";
-import { useUIStore } from "../../../../behavior/ui.store.ts";
 import { useOrganizationTeamProject } from "../../../../behavior/use-organization-team-project.ts";
 import { useExplorerCounts } from "../../../../features/explorer/behavior/use-explorer-counts.ts";
 import { useTraceListExport } from "../../../../features/explorer/behavior/use-trace-list-export.ts";
@@ -19,14 +16,12 @@ import { useLensFilterDirtySync } from "../../../../features/facet/behavior/use-
 import { useLensSync } from "../../../../features/facet/behavior/use-lens-sync.ts";
 import { useInstantEvalRunWatch } from "../../../../features/instant-eval/behavior/use-instant-eval-run-watch.ts";
 import { ExportProgress } from "../../../elements/explorer/export-progress.tsx";
-import { SidebarResizeHandle } from "../../../elements/explorer/filter-sidebar/sidebar-resize-handle.tsx";
 import { SampleDataBanner } from "../../../elements/explorer/onboarding/sample-data-banner.tsx";
 import { AuroraSvg } from "../../../elements/explorer/traces-page/aurora-svg.tsx";
 import { useTracesPresence } from "../../presence/hooks/use-traces-v2-presence.ts";
 import { FindBar } from "../../trace-find-bar.tsx";
 import { DensityProvider } from "../density-provider.tsx";
 import { ExportConfigDialog } from "../export-config-dialog.tsx";
-import { FilterSidebar } from "../filter-sidebar/filter-sidebar.tsx";
 import { useResetSelectionOnViewChange } from "../hooks/use-reset-selection-on-view-change.ts";
 import { useRollingTimeRange } from "../hooks/use-rolling-time-range.ts";
 import { useTraceFreshness } from "../hooks/use-trace-freshness.ts";
@@ -40,6 +35,8 @@ import { BulkActionBar } from "../toolbar/bulk-action-bar.tsx";
 import { Toolbar } from "../toolbar/toolbar.tsx";
 import { TraceTable } from "../trace-table/trace-table.tsx";
 import { EmptyResultsPane } from "./empty-results-pane.tsx";
+import { ExplorerLangyActions } from "./explorer-langy-actions.tsx";
+import { DIMMED_PROPS, FilterAside } from "./filter-aside.tsx";
 import { IntegratePane } from "./integrate-pane.tsx";
 import { PageKeyboardShortcuts } from "./page-keyboard-shortcuts.tsx";
 import { useDebouncedFilterCommit } from "./use-debounced-filter-commit.ts";
@@ -51,39 +48,6 @@ import {
   useSidebarShortcut,
 } from "./use-keyboard-shortcuts.ts";
 import { useTracesPageTitle } from "./use-page-title.ts";
-
-/**
- * Publishes the Explorer's actions for as long as the page is open, through
- * the host the application mounted — the page never reaches the agent itself.
- * @see specs/langy/langy-trace-explorer-actions.feature
- */
-export const ExplorerLangyActions: React.FC = () => {
-  const host = useOptionalTraceHost();
-  const handlers = useExplorerLangyActions();
-
-  useEffect(() => host?.registerLangyActions(handlers), [host, handlers]);
-
-  return null;
-};
-
-const SIDEBAR_WIDTH_EXPANDED = 220;
-const SIDEBAR_WIDTH_MAX = 640;
-// Minimum width the operator can drag the sidebar to before we accept
-// it as "intended to keep visible." Below this, an inward drag commits
-// a full collapse instead of an awkward sliver. Kept low (40px) so a
-// short accidental drag doesn't snap the sidebar shut — operators who
-// actually want it gone have to drag clearly into the trace table.
-const SIDEBAR_COLLAPSE_THRESHOLD = 40;
-
-const DIMMED_PROPS = {
-  opacity: 0.45,
-  pointerEvents: "none" as const,
-  "aria-disabled": true,
-  // `inert` keeps focus, hover, and pointer interactions out of the chrome while the
-  // empty-state body is what the user should be touching. React types lag the DOM
-  // property, so we widen via a record cast at the call sites that compose this object.
-  inert: "",
-};
 
 export const TracesPage: React.FC = () => {
   const { project } = useOrganizationTeamProject();
@@ -264,73 +228,6 @@ const PaneFader: React.FC<{
     {children}
   </motion.div>
 );
-
-const FilterAside: React.FC<{
-  dimmed?: boolean;
-}> = React.memo(({ dimmed = false }) => {
-  const persistedCollapsed = useUIStore((s) => s.sidebarCollapsed);
-  const persistedWidth = useUIStore((s) => s.sidebarWidth);
-  const mobileExpandedOverride = useUIStore((s) => s.mobileExpandedOverride);
-  const setSidebarWidth = useUIStore((s) => s.setSidebarWidth);
-  const persistSidebarLayout = useUIStore((s) => s.persistSidebarLayout);
-  const setSidebarCollapsed = useUIStore((s) => s.setSidebarCollapsed);
-  const { hasAnyTraces } = useProjectHasTraces();
-  const isSamplePreview = usePreviewTracesActive();
-  // Below `md` the expanded sidebar steals 240px+ from a 390px-wide viewport, leaving
-  // the actual trace table unreadable.
-  const forceCollapsedSmallScreen = useBreakpointValue(
-    { base: true, md: false },
-    { fallback: "md" },
-  );
-  const collapsed = forceCollapsedSmallScreen ? !mobileExpandedOverride : persistedCollapsed;
-  // When the operator collapses the sidebar we drop the aside from the
-  // DOM entirely — no narrow rail, no icon strip. The "expand" affordance
-  // lives in the table footer (see `Pagination`) so the page is one
-  // continuous slab while collapsed, with one button to bring it back.
-  if (collapsed) return null;
-
-  // No real traces yet — the discover endpoint won't return any field descriptors, so
-  // the filter facets have nothing to show.
-  if (hasAnyTraces === false && !isSamplePreview) return null;
-
-  // User-set width wins when present, else the fixed default.
-  const expandedWidth = persistedWidth
-    ? Math.max(persistedWidth, SIDEBAR_WIDTH_EXPANDED)
-    : SIDEBAR_WIDTH_EXPANDED;
-
-  // Don't show the resize handle on mobile (forced-collapsed) or while
-  // the empty-state dim is active — neither surface supports a drag-out.
-  const showResizeHandle = !forceCollapsedSmallScreen && !dimmed;
-
-  return (
-    <Box
-      as="aside"
-      aria-label="Trace filters"
-      position="relative"
-      flexShrink={0}
-      // `height="full"` chains the height constraint from the outer tour-target wrapper
-      // through the aside into FilterSidebar's inner `overflowY="auto"` VStack.
-      height="full"
-      width={`${expandedWidth}px`}
-      transition="width 0.15s ease"
-      overflow="hidden"
-      {...(dimmed ? (DIMMED_PROPS as Record<string, unknown>) : {})}
-    >
-      <FilterSidebar />
-      {showResizeHandle && (
-        <SidebarResizeHandle
-          currentWidth={expandedWidth}
-          collapseBelow={SIDEBAR_COLLAPSE_THRESHOLD}
-          max={SIDEBAR_WIDTH_MAX}
-          onResize={setSidebarWidth}
-          onResizeEnd={persistSidebarLayout}
-          onCollapse={() => setSidebarCollapsed(true)}
-        />
-      )}
-    </Box>
-  );
-});
-FilterAside.displayName = "FilterAside";
 
 /**
  * Which pane the explorer shows and how much of the chrome around it is dimmed:

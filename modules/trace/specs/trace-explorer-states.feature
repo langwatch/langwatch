@@ -23,7 +23,7 @@ Feature: The trace explorer says what its table and drawer are doing
   @integration
   Scenario: A lent trace row reads as the trace table does
     Given a screen that lists a trace with a JSON input and an image
-    Then the row shows the trace's name, age and cost, then its Input and Output under their labels
+    Then the row shows the trace's age, name, duration and cost, then its Input and Output under their labels
     And the JSON reads as the table's preview reads it, and the image shows as a thumbnail
     And pressing the name opens the trace, or its conversation where the screen asks for that
 

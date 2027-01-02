@@ -2,9 +2,10 @@
 
 import { MeterBar } from "@langwatch/design-system/meter-bar";
 import { ModelPill } from "@langwatch/design-system/model-pill";
-import { Badge, Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Badge, Box, HStack, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { ProviderIcon } from "@langwatch/design-system/provider-icons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
+import { isJudgeRoutedModelId } from "@langwatch/model-provider-contract";
 import {
   Brain,
   Bot,
@@ -15,13 +16,14 @@ import {
   ScanFace,
   Shapes,
   Shield,
+  Workflow,
   Sigma,
   Zap,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { isRetiredModel, modelNameOf } from "../../model/online-evaluation-list-row.ts";
+import { isRetiredModel, modelNameOf } from "../../model/decision-models.ts";
 import {
   costHintOf,
   costWordsOf,
@@ -94,6 +96,7 @@ const ENGINE_ICONS: Record<EngineBadgeKind, LucideIcon> = {
   specialised: Shield,
   topics: Shapes,
   pii: ScanFace,
+  workflow: Workflow,
 };
 
 export function EngineChip({ engine }: { engine: EngineBadge | null }) {
@@ -196,10 +199,24 @@ export function WeekTrend({
 }
 
 /** The models an evaluation calls, each with its provider's mark and the name a person reads. */
-export function ModelWords({ models, testId }: { models: readonly string[]; testId?: string }) {
+export function ModelWords({
+  models,
+  isJudgeRouted,
+  testId,
+}: {
+  models: readonly string[];
+  /** Whether LangWatch's judge router answers for the organization; undefined until it is read. */
+  isJudgeRouted: boolean | undefined;
+  testId?: string;
+}) {
   if (models.length === 0) return null;
-  const names = models.map(modelNameOf).join(", ");
-  const ids = models.map((model) => (isRetiredModel(model) ? modelNameOf(model) : model));
+  if (isJudgeRouted === undefined && models.some(isJudgeRoutedModelId)) {
+    return <Skeleton height="20px" width="150px" />;
+  }
+  const nameOf = (modelId: string) =>
+    modelNameOf({ modelId, isJudgeRouted: isJudgeRouted === true });
+  const names = models.map(nameOf).join(", ");
+  const ids = models.map((model) => (isRetiredModel(model) ? nameOf(model) : model));
   const first = models[0];
   return (
     <ModelPill

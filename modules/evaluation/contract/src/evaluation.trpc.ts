@@ -1,9 +1,10 @@
+import { defineTrpcContract } from "@langwatch/module";
 /**
  * Every `evaluations.*` procedure, declared once. The names are the browser's
  * cache keys, so they are the wire names the surface has always called.
  * @see specs/evaluators/azure-safety-byok-gating.feature
  */
-import { defineTrpcContract } from "@langwatch/module";
+import { z } from "zod";
 
 import {
   customEvaluatorSchema,
@@ -53,6 +54,10 @@ import {
   onlineEvaluationBackfillStateSchema,
   onlineEvaluationBackfillStopInputSchema,
 } from "./online-evaluation-backfill.ts";
+import {
+  onlineEvaluationSampleRowsInputSchema,
+  onlineEvaluationSampleRowsSchema,
+} from "./online-evaluation-sample-rows.schemas.ts";
 
 export const evaluationTrpc = defineTrpcContract("evaluations")
   /**
@@ -63,6 +68,11 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("availableEvaluators")
   .withInput(evaluationProjectScopeSchema)
   .withOutput(evaluatorCatalogueSchema)
+
+  /** The checks that judge nothing here, by type: the service they called was never set up. */
+  .query("checksNotSetUp")
+  .withInput(evaluationProjectScopeSchema)
+  .withOutput(z.string().array())
 
   /** The project's own workflow-backed evaluators. */
   .query("availableCustomEvaluators")
@@ -120,6 +130,14 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("previewOnlineEvaluationTest")
   .withInput(onlineEvaluationTestPreviewInputSchema)
   .withOutput(onlineEvaluationTestPreviewSchema)
+
+  /**
+   * Makes a few sample rows for an unsaved online evaluation, with only the variables it reads, on
+   * the project's fast model. Nothing is stored: the rows run through `testEvaluator`.
+   */
+  .mutation("generateOnlineEvaluationSampleRows")
+  .withInput(onlineEvaluationSampleRowsInputSchema)
+  .withOutput(onlineEvaluationSampleRowsSchema)
 
   /** Keeps the evaluator runtime warm ahead of a run. */
   .mutation("warmupLambda")

@@ -7,6 +7,7 @@ import {
   Button,
   createListCollection,
   Field,
+  Flex,
   HStack,
   Input,
   Skeleton,
@@ -18,6 +19,7 @@ import { scrollToListItem, Select } from "@langwatch/design-system/select";
 import { titleCase } from "@langwatch/design-system/string-casing";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import {
+  BUILT_IN_MODELS_GROUP_KEY,
   type BuiltInModel,
   canonicalModelId,
   type GroupedModelOptions,
@@ -229,31 +231,42 @@ function SelectedModelValue({
           size={isSmall ? MODEL_ICON_SIZE_SM : MODEL_ICON_SIZE}
         />
       )}
-      <Box
-        data-testid="model-selector-name"
-        data-name-font={nameFont}
-        textStyle={nameStyle}
-        flexShrink={1}
+      {/* A detail the name leaves no room for drops to a second line, which is not shown. */}
+      <Flex
+        height="1lh"
         minWidth="3ch"
-        lineClamp={1}
-        wordBreak="break-all"
-        color={selectedModelColor({ isUnavailable, isUnknown })}
-        textDecoration={isUnavailable ? "line-through" : undefined}
+        wrap="wrap"
+        align="center"
+        alignContent="flex-start"
+        columnGap={2}
+        rowGap={4}
+        overflow="hidden"
       >
-        {label}
-      </Box>
-      {detail && (
         <Box
-          as="span"
-          data-testid="model-selector-detail"
-          textStyle="xs"
-          color="fg.subtle"
-          flexShrink={0}
-          whiteSpace="nowrap"
+          data-testid="model-selector-name"
+          data-name-font={nameFont}
+          textStyle={nameStyle}
+          lineHeight="inherit"
+          lineClamp={1}
+          wordBreak="break-all"
+          color={selectedModelColor({ isUnavailable, isUnknown })}
+          textDecoration={isUnavailable ? "line-through" : undefined}
         >
-          {detail}
+          {label}
         </Box>
-      )}
+        {detail && (
+          <Box
+            as="span"
+            data-testid="model-selector-detail"
+            textStyle="xs"
+            color="fg.subtle"
+            lineHeight="inherit"
+            whiteSpace="nowrap"
+          >
+            {detail}
+          </Box>
+        )}
+      </Flex>
       {isUnavailable && (
         <Tooltip
           content={unavailableModelReason({ model })}
@@ -292,17 +305,12 @@ function ModelOptionItem({
             <ProviderIconGlyph provider={provider} size={MODEL_ICON_SIZE} />
           )}
           {item.subtitle ? (
-            // A named entry, such as a decision model: its title, then what it is.
+            // A named entry, such as a decision model: its title, then what it is, in full.
             <Box minWidth={0}>
               <Text textStyle={isSmall ? "caption" : "body"} fontWeight="medium" truncate>
                 {item.label}
               </Text>
-              <Text
-                textStyle="caption"
-                color="fg.muted"
-                truncate
-                data-testid="model-option-subtitle"
-              >
+              <Text textStyle="caption" color="fg.muted" data-testid="model-option-subtitle">
                 {item.subtitle}
               </Text>
             </Box>
@@ -399,6 +407,7 @@ export function ModelSelector({
   open,
   onOpenChange,
   builtInModels,
+  builtInModelsHeading,
   detail,
   nameFont,
 }: {
@@ -419,6 +428,8 @@ export function ModelSelector({
   onOpenChange?: (open: boolean) => void;
   /** Models LangWatch serves itself, listed first even with no provider configured. */
   builtInModels?: readonly BuiltInModel[];
+  /** The heading above the built-in models, where "Decision models" does not describe them. */
+  builtInModelsHeading?: string;
   /** Quiet text after the chosen model's name, such as what it costs on this surface. */
   detail?: string;
   /** The chosen model's name in the body font rather than the code font. */
@@ -439,7 +450,12 @@ export function ModelSelector({
   // of hooks when isEmpty flips between renders.
   const [modelSearch, setModelSearch] = useState("");
 
-  const filteredGroups = filterGroupsBySearch(groupedByProvider, modelSearch);
+  const groups = groupedByProvider.map((group) =>
+    builtInModelsHeading && group.provider === BUILT_IN_MODELS_GROUP_KEY
+      ? { ...group, label: builtInModelsHeading }
+      : group,
+  );
+  const filteredGroups = filterGroupsBySearch(groups, modelSearch);
 
   // Flatten for collection (needed by Chakra Select)
   const allFilteredModels = filteredGroups.flatMap((group) => group.models);
@@ -522,7 +538,10 @@ export function ModelSelector({
         }
       }}
       {...(open !== undefined ? { open } : {})}
-      {...(onOpenChange ? { onOpenChange: (e) => onOpenChange(e.open) } : {})}
+      onOpenChange={({ open: isOpen }) => {
+        if (isOpen) setModelSearch("");
+        onOpenChange?.(isOpen);
+      }}
       loopFocus={true}
       scrollToIndexFn={scrollToListItem}
       highlightedValue={highlightedValue}

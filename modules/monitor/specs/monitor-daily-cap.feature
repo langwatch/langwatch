@@ -15,8 +15,8 @@ Feature: A monitor that reached its daily cap reads as capped until the next UTC
   @unit
   Scenario: A stop by a budget marks a monitor whatever its own cap is
     Given an online evaluation, with or without a daily cap
-    When evaluation reports that an organization budget stopped it on 2026-12-13
-    Then the monitor reads as stopped until 2026-12-14T00:00:00Z
+    When evaluation reports that a monthly organization budget stopped it on 2026-12-13
+    Then the monitor reads as stopped until the budget resets, on 2027-01-01T00:00:00Z
 
   @integration
   Scenario: Marking a monitor capped keeps its revision
@@ -79,6 +79,20 @@ Feature: A monitor that reached its daily cap reads as capped until the next UTC
     Given a monitor marked capped until 2026-12-15T00:00:00Z
     When a fact from the day before marks it capped until 2026-12-14T00:00:00Z
     Then the monitor still reads as capped until 2026-12-15T00:00:00Z
+
+  @unit
+  Scenario: A stop that takes over a later one moves the mark to its earlier end
+    Given a monitor marked capped until 2027-01-01T00:00:00Z
+    When evaluation reports a stop until 2026-12-14T00:00:00Z that takes over that end
+    Then the monitor reads as capped until 2026-12-14T00:00:00Z
+    But a monitor marked until another later time keeps its mark
+
+  @integration
+  Scenario: Only the end a stop names as taken over moves to an earlier one
+    Given a monitor marked capped until 2027-01-01T00:00:00Z
+    When it is marked until 2026-12-14T00:00:00Z in place of 2027-02-01T00:00:00Z
+    Then it still reads as capped until 2027-01-01T00:00:00Z
+    But marked in place of 2027-01-01T00:00:00Z, it reads as capped until 2026-12-14T00:00:00Z
 
   @integration
   Scenario: The REST read answers when a capped monitor runs again, as the tRPC read does

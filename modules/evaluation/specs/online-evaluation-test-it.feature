@@ -190,6 +190,14 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then no keys pass runs and the page pass reads "trace-b" through the query
     And the draft evaluator runs on "trace-b" only
 
+  @integration
+  Scenario: A picked trace gets the verdict a live check would give it
+    Given a trace with 10 times the tokens of the two days before it
+    And a conversation of 12 turns over several days
+    When a test and a live run read them, each over its own window
+    Then both find the token spike, and both count more than 10 turns
+    # Both windows come from liveWindowLeadMsOf: 3 days before a trace, 7 before a conversation.
+
   @unit
   Scenario: A named trace the query no longer matches is not judged
     When the member tests the draft on a trace the query does not match in the window
@@ -215,6 +223,14 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When the member tests it on a trace the judge answers false for
     Then that trace's result fails
     And the run is handed the draft's engine, so the TypeScript judge, the decision questions and the code engine's checks apply as on an online run
+
+  @unit
+  Scenario: Each judged trace says how long its judge took
+    Given a draft judge that takes a while on each trace
+    When the draft is tested
+    Then each trace's answer carries the time its judge took, in milliseconds
+    And a trace that was not judged carries none
+    And neither does an answer no model gave: a query result, an exact check or a trace with nothing to read
 
   @unit
   Scenario: A provider error on one trace does not stop the others
@@ -254,6 +270,21 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When the member tests a draft
     Then no evaluation result is reported for any trace
     And no monitor's daily spend changes and no action fires
+
+  @unit
+  Scenario: A test says which spent budget skips the online runs
+    Given a budget that covers the project and blocks is spent
+    When the member tests a draft that calls a model
+    Then its traces are still judged
+    And the answer names the budget and when it resets, or that it never does by itself
+    And a topic clustering draft is checked with both models its grouping calls
+    And of two spent budgets it names the one that lasts longest
+
+  @unit
+  Scenario: A test answers without the budgets when they cannot be read or do not matter
+    Given the budgets cannot be read or do not answer within 3 seconds, or the draft is a check that calls no model
+    When the member tests the draft
+    Then its traces are judged and the answer names no budget
 
   # --- Refusals ---
 
@@ -425,6 +456,25 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Given a draft that holds an example no saved version has, and names no saved evaluator
     When the member tests it
     Then the judge reads that example
+
+  # --- Beside what the saved evaluation answered ---
+
+  @unit
+  Scenario: A test of a saved evaluation sets each verdict beside its stored one
+    Given a saved evaluation whose current version stored a verdict for two traces
+    When the member tests a changed draft of it and names the saved evaluation
+    Then each trace carries its stored verdict and whether the draft's agrees with it
+
+  @unit
+  Scenario: A test of a new evaluation compares nothing
+    When the member tests a draft without naming a saved evaluation
+    Then no stored verdict is read and no trace says whether it agrees
+
+  @unit
+  Scenario: Stored verdicts that cannot be read leave the test's own verdicts
+    Given reading the stored verdicts does not answer in time
+    When the member tests a draft of a saved evaluation
+    Then the draft's verdicts are answered without a comparison
 
   @unit
   Scenario: The flag off refuses the test

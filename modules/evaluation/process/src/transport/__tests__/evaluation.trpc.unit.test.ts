@@ -51,6 +51,10 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission",
           permission: "evaluations:view",
         },
+        "evaluations.checksNotSetUp": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
         "evaluations.availableCustomEvaluators": {
           kind: "permission",
           permission: "evaluations:view",
@@ -75,6 +79,10 @@ describe("given the evaluations tRPC transport", () => {
         "evaluations.previewOnlineEvaluationTest": {
           kind: "permission-all",
           permissions: ["evaluations:manage", "traces:view"],
+        },
+        "evaluations.generateOnlineEvaluationSampleRows": {
+          kind: "permission",
+          permission: "evaluations:manage",
         },
         "evaluations.warmupLambda": { kind: "permission", permission: "evaluations:view" },
         "evaluations.getMonitorPerformanceForProject": {

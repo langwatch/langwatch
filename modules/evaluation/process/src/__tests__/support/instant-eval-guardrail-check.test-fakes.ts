@@ -63,6 +63,7 @@ export function instantEvalGuardrailCheckOver({
       isRouted: async () => false,
       isInstantRouted: async () => false,
       isHostedOff: async () => isHostedOff,
+      isLangWatchJudgeOn: async () => false,
     },
     monitorJudgments: EvaluationMonitorJudgmentsService.create({
       results: MemoryEvaluationInstantEvalResultsChannel.create(),

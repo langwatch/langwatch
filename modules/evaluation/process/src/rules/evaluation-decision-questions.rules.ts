@@ -19,6 +19,7 @@ import type {
 } from "@langwatch/instant-eval-judge-contract";
 
 import { scoreOnJudgeRange } from "./instant-eval-judge-question.rules.ts";
+import { INSTANT_EVALS_PREFIX } from "./instant-eval-judge-result.rules.ts";
 
 /** The reason question's id; the verdict question is `judge`. */
 export const DECISION_REASON_QUESTION_ID = "reason";
@@ -122,15 +123,13 @@ function onOwnRange({
   return { ...verdict, score: scoreOnJudgeRange({ answer: verdict.score, range: named.range }) };
 }
 
-const INSTANT_EVALS_PREFIX = "Instant Evals: ";
-
-/** The verdict question's answer as the result words it, without the engine's name. */
+/** The verdict question's answer, worded like the extra answers listed under it. */
 function verdictAnswerOf(result: SingleEvaluationResult): string {
   const details = result.details?.trim();
   if (!details) return "no answer";
-  return details.startsWith(INSTANT_EVALS_PREFIX)
-    ? details.slice(INSTANT_EVALS_PREFIX.length)
-    : details;
+  if (details.startsWith(INSTANT_EVALS_PREFIX)) return details.slice(INSTANT_EVALS_PREFIX.length);
+  const isTrueOrFalse = result.status === "processed" && typeof result.passed === "boolean";
+  return isTrueOrFalse ? details.replace(/^(True|False)\b/, (word) => word.toLowerCase()) : details;
 }
 
 function answeredBlock({ question, answer }: { question: string; answer: string }): string {

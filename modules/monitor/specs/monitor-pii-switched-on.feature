@@ -323,7 +323,7 @@ Feature: PII detection is switched on only with its plan and its price known
     When the member gives it a label that points at PII detection and saves
     Then the price is asked before anything is written
 
-  @integration
+  @unit
   Scenario: Picking an evaluator that detects personal data asks for the price too
     Given an evaluator of the project that runs PII detection
     When the member picks it in the editor for a new evaluation, or for one that is on, and saves

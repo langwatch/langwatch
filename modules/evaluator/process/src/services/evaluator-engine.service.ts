@@ -19,7 +19,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
@@ -121,7 +121,7 @@ export class EvaluatorEngineService {
     const derived = deriveEvaluatorEngine({
       type: input.type,
       config: input.config,
-      isDecisionModel: isDecisionModelId,
+      isDecisionModel: isInstantEvalJudgedModelId,
     });
     const failOn = input.failOn && input.failOn.length > 0 ? input.failOn : undefined;
     if (failOn) this.#assertFailOn({ engine: derived, config: input.config, failOn });
@@ -162,7 +162,7 @@ export class EvaluatorEngineService {
     stored?: EvaluatorEngine | null | undefined;
   }): Promise<{ engine: EvaluatorEngine | null }> {
     const { type, config, engine: held } = input.source;
-    const isDecisionModel = isDecisionModelId;
+    const isDecisionModel = isInstantEvalJudgedModelId;
     const read = readEvaluatorEngine({ type, config, engine: held, isDecisionModel });
     if (read.kind !== "engine") return { engine: null };
     const engine = isJudgeEngine(read.engine)

@@ -56,6 +56,18 @@ describe("instantEvalJudgeOf", () => {
     );
   });
 
+  describe("given a boolean judge whose model is LangWatch Judge (preview)", () => {
+    /** @scenario "An LLM judge on LangWatch Judge (preview) is answered and billed as that model" */
+    it("asks for that model by name, and is not one the router may move", () => {
+      const judge = instantEvalJudgeOf({
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "langwatch/judge-preview", prompt: "is it polite?" },
+      });
+      expect(judge).toMatchObject({ kind: "instant_eval", isLangWatchJudge: true });
+      expect(judge).not.toHaveProperty("isRoutable");
+    });
+  });
+
   describe("given a score judge with a range", () => {
     it("keeps the range", () => {
       expect(

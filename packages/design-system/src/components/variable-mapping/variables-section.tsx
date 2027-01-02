@@ -1,7 +1,7 @@
 import { Info, Plus } from "lucide-react";
-import { useCallback, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 
-import { Button, chakra, HStack, Text, Textarea } from "../../primitives.ts";
+import { Box, Button, chakra, HStack, Text, Textarea, VStack } from "../../primitives.ts";
 import {
   FieldEditor,
   FieldEditorName,
@@ -72,8 +72,8 @@ export type VariablesSectionProps = {
   lockedVariables?: Set<string>;
   /** Custom info tooltips for specific variables (identifier -> tooltip text) */
   variableInfo?: Record<string, string>;
-  /** A short warning shown beside a variable's name (identifier -> words) */
-  variableNotes?: Record<string, string>;
+  /** What is said under a variable's row, such as a warning with its fix (identifier -> note) */
+  variableNotes?: Record<string, ReactNode>;
   /** Set of variable identifiers whose mapping input is disabled (shows info instead) */
   disabledMappings?: Set<string>;
   /** Disable mapping input */
@@ -395,8 +395,8 @@ type VariableRowProps = {
   onDefaultValueChange?: (value: string) => void;
   /** Custom tooltip text to show next to the variable */
   infoTooltip?: string;
-  /** Short warning shown beside the variable's name */
-  note?: string;
+  /** What is said under the row */
+  note?: ReactNode;
   /** Whether the mapping input is disabled (shows info instead) */
   isMappingDisabled?: boolean;
   /** Draws a source's icon; the consumer owns the icon set. */
@@ -483,7 +483,7 @@ const VariableRow = ({
     />
   );
 
-  return (
+  const row = (
     <FieldEditorRow
       typeControl={
         showTypes && (
@@ -514,35 +514,22 @@ const VariableRow = ({
         />
       }
       info={
-        <>
-          {infoTooltip && (
-            <Tooltip content={infoTooltip} positioning={{ placement: "top" }}>
-              <chakra.button
-                type="button"
-                tabIndex={0}
-                aria-label={infoTooltip}
-                color="fg.subtle"
-                cursor="help"
-                flexShrink={0}
-                display="inline-flex"
-                data-testid={`variable-info-${variable.identifier}`}
-              >
-                <Info size={14} />
-              </chakra.button>
-            </Tooltip>
-          )}
-          {note && (
-            <Text
-              textStyle="xs"
-              color="fg.warning"
-              whiteSpace="nowrap"
+        infoTooltip && (
+          <Tooltip content={infoTooltip} positioning={{ placement: "top" }}>
+            <chakra.button
+              type="button"
+              tabIndex={0}
+              aria-label={infoTooltip}
+              color="fg.subtle"
+              cursor="help"
               flexShrink={0}
-              data-testid={`variable-note-${variable.identifier}`}
+              display="inline-flex"
+              data-testid={`variable-info-${variable.identifier}`}
             >
-              {note}
-            </Text>
-          )}
-        </>
+              <Info size={14} />
+            </chakra.button>
+          </Tooltip>
+        )
       }
       separator={
         <Text color="fg.subtle" fontFamily="mono" textStyle="bodySm">
@@ -562,5 +549,15 @@ const VariableRow = ({
         ) : undefined
       }
     />
+  );
+  return (
+    <VStack align="stretch" gap={0.5}>
+      {row}
+      {note && (
+        <Box textStyle="xs" data-testid={`variable-note-${variable.identifier}`}>
+          {note}
+        </Box>
+      )}
+    </VStack>
   );
 };

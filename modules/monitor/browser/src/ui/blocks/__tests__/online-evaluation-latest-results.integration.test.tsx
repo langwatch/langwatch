@@ -42,6 +42,7 @@ describe("<OnlineEvaluationLatestResults />", () => {
     const onOpenTrace = vi.fn();
     const rows = latestResultRowsOf({
       timeZone: "UTC",
+      plan: "paid",
       results: [
         result({
           evaluationId: "a",

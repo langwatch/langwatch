@@ -442,6 +442,28 @@ export type SetUserNotificationPreferenceInput = z.infer<
   typeof setUserNotificationPreferenceInputSchema
 >;
 
+/** A short page tour that opens once for each person. */
+export const userTourSchema = z.enum(["online_evaluation_editor"]);
+export type UserTour = z.infer<typeof userTourSchema>;
+
+const userDismissTourInputSchemaDefinition = z
+  .object({ id: z.string().min(1), tour: userTourSchema })
+  .strict();
+export interface UserDismissTourInputSchema extends Named<
+  typeof userDismissTourInputSchemaDefinition
+> {}
+export const userDismissTourInputSchema: UserDismissTourInputSchema =
+  userDismissTourInputSchemaDefinition;
+export type UserDismissTourInput = z.infer<typeof userDismissTourInputSchema>;
+
+const userDismissedToursSchemaDefinition = z.object({ tours: z.array(userTourSchema) }).strict();
+export interface UserDismissedToursSchema extends Named<
+  typeof userDismissedToursSchemaDefinition
+> {}
+export const userDismissedToursSchema: UserDismissedToursSchema =
+  userDismissedToursSchemaDefinition;
+export type UserDismissedTours = z.infer<typeof userDismissedToursSchema>;
+
 const userTourPreferenceRowSchemaDefinition = z
   .object({ tracesExplorerTourDismissedAt: z.date().nullable() })
   .strict();

@@ -188,6 +188,8 @@ type JudgeTestPanelProps = Readonly<{
   /** When this page last saved each one's query, by id. */
   savedQueries: EvaluatorForm["savedQueries"];
   onQuery: (query: SharedQuery) => void;
+  /** Writes a variable of the query into the judge's prompt. */
+  onReadVariable: (name: string) => void;
   /** What one judged row is expected to cost, once known. */
   costPerCallUsd: number | undefined;
   isWide: boolean;
@@ -207,6 +209,7 @@ export function JudgeTestPanel({
   changedIds,
   savedQueries,
   onQuery,
+  onReadVariable,
   costPerCallUsd,
   isWide,
   onWideChange,
@@ -342,6 +345,7 @@ export function JudgeTestPanel({
           judge={judge}
           variables={variables}
           isShown={source === TRACES_SOURCE}
+          onReadVariable={onReadVariable}
         >
           {drawRows}
         </QuerySource>
@@ -360,6 +364,7 @@ export function JudgeTestPanel({
             isSharedChanged={changedIds.includes(origin.monitor.id)}
             saved={savedQueries[origin.monitor.id]}
             onQuery={onQuery}
+            onReadVariable={onReadVariable}
           >
             {drawRows}
           </QuerySource>

@@ -69,8 +69,10 @@ export class GatewayOnlineEvaluationBudgetService {
       standings: [...(day ?? []), ...(budgets ?? [])],
       now: this.now().epochMilliseconds,
     });
-    if (decided.decision === "stop" || (day && budgets)) return decided;
-    return { decision: "unreadable" };
+    if (day && budgets) return decided;
+    return decided.decision === "stop"
+      ? { ...decided, isPartial: true }
+      : { decision: "unreadable" };
   }
 
   /** A young reading, else the last one; undefined when there is none, or a fresh one was asked. */

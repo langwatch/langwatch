@@ -107,7 +107,7 @@ export type TraceListRowProps = {
   traceId: string;
   /** Approximate trace time (ms epoch), a partition-pruning hint for the row's read. */
   occurredAtMs?: number;
-  /** Quiet words before the row's age, such as how many turns the conversation has. */
+  /** Quiet words between the row's duration and cost, such as how many turns it has. */
   note?: string;
   /** Text shown as the input in place of the trace's own, such as the last user message. */
   input?: string;
@@ -117,6 +117,28 @@ export type TraceListRowProps = {
   opens?: "trace" | "conversation";
   /** What the screen puts at the row's end, such as a verdict or a Run button. */
   trailing?: ReactNode;
+};
+
+/** One trace picked in the Trace Explorer's window. */
+export type PickedTrace = {
+  traceId: string;
+  /** When the trace happened (ms epoch), which bounds a read of it. */
+  occurredAtMs: number;
+  conversationId?: string;
+};
+
+/** What a screen hands the Trace Explorer it opens over itself to pick traces from. */
+export type TracePickerProps = {
+  title: string;
+  /** One line under the title: what the picked traces are for. */
+  instruction: string;
+  actionLabel: string;
+  /** The most traces the screen can use. */
+  max: number;
+  /** The traces already picked, which open selected. */
+  picked: readonly PickedTrace[];
+  onPick: (traces: PickedTrace[]) => void;
+  onClose: () => void;
 };
 
 /** A trace field a mapping row reads, as dataset's mapping editor names it (restated, §10.1). */
@@ -144,6 +166,7 @@ type TraceMappingSource =
   | "threads"
   | "threads_until_current"
   | "formatted_trace"
+  | "matched_result"
   | "";
 
 /** A thread field a mapping row reads (restated, §10.1). */
@@ -177,6 +200,8 @@ export type EvaluatorTracesMappingProps = {
   traceMapping?: EvaluatorTracesMappingState;
   setTraceMapping?: (mapping: EvaluatorTracesMappingState) => void;
   disableExpansions?: boolean;
+  /** What a column can read off the evaluation result an automation matched, where it has one. */
+  matchedResultFields?: readonly { key: string; label: string }[];
 };
 
 /** One row another screen holds, as text by value name: `input`, `output`, `expected_output`. */
@@ -216,3 +241,4 @@ export const ConversationThreadToken =
 export const TracePreviewHoverCardToken =
   trace.component<TracePreviewHoverCardProps>("tracePreviewHoverCard");
 export const TraceListRowToken = trace.component<TraceListRowProps>("traceListRow");
+export const TracePickerToken = trace.component<TracePickerProps>("tracePicker");

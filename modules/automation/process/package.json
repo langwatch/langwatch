@@ -72,6 +72,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/analytics-process": "workspace:*",
     "@langwatch/authorization": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",

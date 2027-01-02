@@ -11,8 +11,15 @@ import { uiDeclarations } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { type LangyAsk, LangyAskToken } from "@langwatch/langy-client";
+import { type ModelSelectorProps, ModelSelectorToken } from "@langwatch/model-provider-client";
 import { type PromptTextareaProps, PromptTextareaToken } from "@langwatch/prompt-client";
-import { type TraceListRowProps, TraceListRowToken } from "@langwatch/trace-client";
+import { Temporal } from "@langwatch/time";
+import {
+  type TraceListRowProps,
+  TraceListRowToken,
+  type TracePickerProps,
+  TracePickerToken,
+} from "@langwatch/trace-client";
 import { type CodeBlockEditorProps, CodeBlockEditorToken } from "@langwatch/workflow-client";
 import type { ReactElement } from "react";
 
@@ -36,8 +43,6 @@ export class FakeMonitorHost extends MonitorHostApi {
   readonly overlays: MonitorOverlayRequest[] = [];
   readonly navigations: string[] = [];
   /** Finishes the last create-an-evaluator steps the screen opened, as saving one does. */
-  finishCreatingEvaluator: ((evaluatorId: string) => void) | undefined = undefined;
-  evaluatorInputs: readonly string[] = [];
   /** The rows last handed to "Add to Dataset". */
   datasetRows: readonly Readonly<Record<string, string>>[] = [];
   readonly successes: MonitorSuccessNotice[] = [];
@@ -52,6 +57,8 @@ export class FakeMonitorHost extends MonitorHostApi {
       params?: Readonly<Record<string, string | undefined>>;
       timeZone?: string;
       editorEnabled?: boolean;
+      judgeRouted?: boolean;
+      langWatchJudgeOn?: boolean;
     } = {},
   ) {
     super();
@@ -88,13 +95,16 @@ export class FakeMonitorHost extends MonitorHostApi {
     return this.options.editorEnabled ?? false;
   }
 
-  openOverlay(request: MonitorOverlayRequest): void {
-    this.overlays.push(request);
+  isJudgeRouted(): boolean | undefined {
+    return this.options.judgeRouted ?? false;
   }
 
-  createEvaluator(request: Parameters<MonitorHostApi["createEvaluator"]>[0]): void {
-    this.finishCreatingEvaluator = request.onCreated;
-    this.evaluatorInputs = request.inputs;
+  isLangWatchJudgeOn(): boolean | undefined {
+    return this.options.langWatchJudgeOn ?? false;
+  }
+
+  openOverlay(request: MonitorOverlayRequest): void {
+    this.overlays.push(request);
   }
 
   addToDataset(rows: readonly Readonly<Record<string, string>>[]): void {
@@ -118,69 +128,125 @@ function PromptTextareaDouble({
   hasError,
   minHeight: _minHeight,
   messages,
+  fixMissing,
   ...rest
 }: PromptTextareaProps) {
-  const prompt = (
-    <textarea
-      value={value}
-      data-variables={variables.join(",")}
-      aria-invalid={hasError || undefined}
-      onChange={(event) => onChange(event.target.value)}
-      {...rest}
-    />
+  const text = messages ? messages.value.map(({ content }) => content).join("\n") : value;
+  const read = [...text.matchAll(/{{\s*(\w+)\s*}}/g)].map(([, name = ""]) => name);
+  const missing = [...new Set(read)].filter((name) => !variables.includes(name));
+  const fix = missing.length > 0 ? fixMissing?.(missing) : undefined;
+  const banner = fix && (
+    <button type="button" data-testid="fix-missing-variables" onClick={fix.onFix}>
+      {fix.label}
+    </button>
   );
-  if (!messages) return prompt;
+  if (!messages) {
+    return (
+      <>
+        <textarea
+          value={value}
+          data-variables={variables.join(",")}
+          aria-invalid={hasError || undefined}
+          onChange={(event) => onChange(event.target.value)}
+          {...rest}
+        />
+        {banner}
+      </>
+    );
+  }
   const edit = (index: number, content: string) =>
     messages.onChange(
       messages.value.map((message, at) => (at === index ? { ...message, content } : message)),
     );
   return (
-    <div>
+    <div data-testid="judge-messages" data-variables={variables.join(",")}>
+      {messages.value.map((message, index) => (
+        <textarea
+          key={index}
+          aria-label={`${message.role} message`}
+          data-testid={`judge-message-${index}`}
+          value={message.content}
+          onChange={(event) => edit(index, event.target.value)}
+        />
+      ))}
       <button
         type="button"
-        data-testid="editing-mode-switch"
-        disabled={!!messages.unavailable}
-        title={messages.unavailable}
-        onClick={() => messages.onModeChange(messages.mode === "prompt" ? "messages" : "prompt")}
+        data-testid="add-user-message"
+        onClick={() => messages.onChange([...messages.value, { role: "user", content: "" }])}
       >
-        {messages.mode === "prompt" ? "Prompt" : "Messages"}
+        Add user message
       </button>
-      {messages.mode === "prompt" ? (
-        prompt
-      ) : (
-        <div data-testid="judge-messages" data-variables={variables.join(",")}>
-          {messages.value.map((message, index) => (
-            <textarea
-              key={index}
-              aria-label={`${message.role} message`}
-              data-testid={`judge-message-${index}`}
-              value={message.content}
-              onChange={(event) => edit(index, event.target.value)}
-            />
-          ))}
-          <button
-            type="button"
-            data-testid="add-user-message"
-            onClick={() => messages.onChange([...messages.value, { role: "user", content: "" }])}
-          >
-            Add user message
-          </button>
-        </div>
-      )}
+      {banner}
     </div>
   );
 }
 
+/** Model-provider's picker as the picked id and a button per model of LangWatch's own. */
+function ModelSelectorDouble({ model, onChange, builtInModels = [] }: ModelSelectorProps) {
+  return (
+    <>
+      <span data-testid="llm-model">{model}</span>
+      {builtInModels.map(({ value, label }) => (
+        <button key={value} type="button" onClick={() => onChange(value)}>
+          {label}
+        </button>
+      ))}
+    </>
+  );
+}
+
 /** Workflow's code editor as a plain textarea. */
-function CodeBlockEditorDouble({ code, onChange, inputs = [] }: CodeBlockEditorProps) {
+function CodeBlockEditorDouble({
+  code,
+  onChange,
+  inputs = [],
+  outputs = [],
+}: CodeBlockEditorProps) {
+  const required = outputs.filter(({ isOptional }) => !isOptional);
   return (
     <textarea
       aria-label="Code"
       data-testid="judge-code"
       data-inputs={inputs.map(({ identifier }) => identifier).join(",")}
+      data-outputs={outputs.map(({ identifier }) => identifier).join(",")}
+      data-required-outputs={required.map(({ identifier }) => identifier).join(",")}
       value={code}
       onChange={(event) => onChange(event.target.value)}
     />
+  );
+}
+
+/** The traces the picker double hands back: two of one conversation, and one of none. */
+export const PICKED_TRACES = [
+  {
+    traceId: "picked_1",
+    occurredAtMs: Temporal.Instant.from("2026-12-01T00:00:00Z").epochMilliseconds,
+    conversationId: "thread_1",
+  },
+  {
+    traceId: "picked_2",
+    occurredAtMs: Temporal.Instant.from("2026-12-02T00:00:00Z").epochMilliseconds,
+    conversationId: "thread_1",
+  },
+  {
+    traceId: "picked_3",
+    occurredAtMs: Temporal.Instant.from("2026-12-03T00:00:00Z").epochMilliseconds,
+  },
+];
+
+/** Trace's picker as its words and the press that picks, so a test reads what it was handed. */
+function TracePickerDouble({ instruction, actionLabel, max, picked, ...on }: TracePickerProps) {
+  return (
+    <dialog open aria-label="Trace Explorer" data-max={max}>
+      <p>{instruction}</p>
+      <p>{`${picked.length} picked before`}</p>
+      <button type="button" onClick={() => on.onPick(PICKED_TRACES)}>
+        {actionLabel}
+      </button>
+      <button type="button" onClick={on.onClose}>
+        Cancel
+      </button>
+    </dialog>
   );
 }
 
@@ -213,7 +279,10 @@ export const MONITOR_TEST_LENDERS = [
     name: "trace",
     installation: {
       capabilities: {},
-      lends: [{ token: TraceListRowToken, load: async () => ({ default: TraceListRowDouble }) }],
+      lends: [
+        { token: TraceListRowToken, load: async () => ({ default: TraceListRowDouble }) },
+        { token: TracePickerToken, load: async () => ({ default: TracePickerDouble }) },
+      ],
     },
   },
   {
@@ -230,6 +299,13 @@ export const MONITOR_TEST_LENDERS = [
       lends: [
         { token: PromptTextareaToken, load: async () => ({ default: PromptTextareaDouble }) },
       ],
+    },
+  },
+  {
+    name: "model-provider",
+    installation: {
+      capabilities: {},
+      lends: [{ token: ModelSelectorToken, load: async () => ({ default: ModelSelectorDouble }) }],
     },
   },
   {

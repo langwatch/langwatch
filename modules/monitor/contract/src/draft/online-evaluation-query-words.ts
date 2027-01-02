@@ -705,12 +705,23 @@ const SOURCE_WORDS: Readonly<Record<VariableSourceKey, string>> = {
   last_trace: "the last trace",
 };
 
+/** The whole trace's counterpart: every turn of the conversation, with the tools it called. */
+const WHOLE_CONVERSATION = {
+  name: "conversation",
+  expression: "llm_readable_thread(ConversationId, 8000)",
+};
+
+function isWholeConversation({ name, expression }: QueryVariable): boolean {
+  return name === WHOLE_CONVERSATION.name && expression === WHOLE_CONVERSATION.expression;
+}
+
 /** How the sentence reads a variable: "the input", "the trace as readable text as digest". */
 export function variableLabel(variable: QueryVariable, level: EditorLevel = "trace"): string {
   const words = describeVariableSource(variable, level);
   if (!words) return `${variable.expression} as ${variable.name}`;
   const source = detectVariableSource(variable, level);
-  return source && variable.name === source.key ? words : `${words} as ${variable.name}`;
+  const isOwnName = variable.name === source?.key || isWholeConversation(variable);
+  return isOwnName ? words : `${words} as ${variable.name}`;
 }
 
 /** What a variable reads in the customer's words, or undefined for an expression they wrote. */
@@ -926,9 +937,17 @@ export function unreadPartsFor({
   return isSaved ? { ...parts, conditions: [] } : parts;
 }
 
+/** Whether all a statement reads is the whole trace, under the name the menu gives it. */
+function readsWholeTraceOnly(variables: readonly QueryVariable[]): boolean {
+  const [only, ...others] = variables;
+  if (only === undefined || others.length > 0) return false;
+  return only.name === "trace" && detectVariableSource(only, "trace")?.key === "trace";
+}
+
 /**
  * The parts a statement keeps when its level changes: the conditions the new level offers and
- * the variables its menu reads; with no variable left, the level's default ones.
+ * the variables its menu reads; with no variable left, the level's default ones. One that reads
+ * only the whole trace reads the whole conversation with its tools, not the trace that ended it.
  */
 export function partsForLevel({
   parts,
@@ -946,6 +965,9 @@ export function partsForLevel({
     }
     return isFieldInScope({ key: words.field, scope: level }) ? [condition] : [];
   });
+  if (level === "conversation" && readsWholeTraceOnly(parts.variables)) {
+    return { conditions, variables: [WHOLE_CONVERSATION] };
+  }
   const variables = parts.variables.filter(
     (variable) => detectVariableSource(variable, level) !== undefined,
   );

@@ -70,6 +70,8 @@ export type LangyEdit = Readonly<{
   /** What Langy took out, when the sentence has nothing new to light. */
   removed: RemovedParts | undefined;
   open: () => void;
+  /** Opens the request on the Query tab with this already written in it. */
+  openWith: (request: string) => void;
   close: () => void;
   keep: () => void;
   undo: () => void;
@@ -203,6 +205,9 @@ function useFocusOnNext() {
     askFocus: () => {
       isDue.current = true;
     },
+    dropFocus: () => {
+      isDue.current = false;
+    },
     takeFocus: (element: HTMLElement | null) => {
       shown.current = element;
       if (!element || !isDue.current) return;
@@ -229,7 +234,7 @@ export function useLangyEdit({
   const [isAsking, setIsAsking] = useState(false);
   const [seen, setSeen] = useState<SeenChange>();
   const [undone, setUndone] = useState<StatementBefore>();
-  const { askFocus, askFocusFromShown, focusShown, takeFocus } = useFocusOnNext();
+  const { askFocus, askFocusFromShown, dropFocus, focusShown, takeFocus } = useFocusOnNext();
 
   const { at, queryAt, before, changed } = changeOf(held.draft);
   if (changed === undefined && seen) setSeen(undefined);
@@ -289,7 +294,11 @@ export function useLangyEdit({
   return {
     tab,
     isBeyondWords: isBeyondWordsOf({ what, undone }),
-    setTab,
+    setTab: (next) => {
+      // The button under the query takes no focus on a later visit to its tab.
+      dropFocus();
+      setTab(next);
+    },
     stage: changed ? "changed" : idleStage,
     changed,
     takeFocus,
@@ -303,6 +312,12 @@ export function useLangyEdit({
     },
     ...shownChangeOf({ what, before, litParts: changedParts }),
     open: () => setAsking(true),
+    openWith: (text) => {
+      keepWhat();
+      setTab("query");
+      setAsking(true);
+      request.write(text);
+    },
     close: () => setAsking(false),
     keep: () => {
       keepWhat();

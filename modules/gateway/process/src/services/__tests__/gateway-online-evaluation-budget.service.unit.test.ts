@@ -249,6 +249,22 @@ describe("the budget check of an online evaluation", () => {
       expect(await check({ cap: 1, isFresh: true })).toEqual({ decision: "unreadable" });
     });
 
+    /** @scenario A stop says when a limit could not be read */
+    it("says so of a spent day while the budgets cannot be read", async () => {
+      const { world, check } = gateway({ budgets: [blocking({ providerKey: "mp-openai" })] });
+      world.spentUsd[DAY] = 1;
+      const asked = { cap: 1, model: "openai/gpt-5-mini", isFresh: true };
+      const stop = { decision: "stop", stop: { budget: { kind: "daily_cap" } } };
+
+      world.providersReadable = false;
+      expect(await check(asked)).toMatchObject({ ...stop, isPartial: true });
+
+      world.providersReadable = true;
+      const read = await check(asked);
+      expect(read).toMatchObject(stop);
+      expect(read).not.toHaveProperty("isPartial");
+    });
+
     /** @scenario A check for a reading taken now does not take one already on its way */
     it("reads again once the read already running has answered", async () => {
       const { world, check } = gateway();

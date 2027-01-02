@@ -39,6 +39,7 @@ import {
 import { SentenceAddLink, SentenceToken } from "../elements/sentence-token.tsx";
 import { ConditionPopover } from "./condition-popover.tsx";
 import {
+  endsConversationOf,
   isConversationLevel,
   LevelSettings,
   TRACE_LEVEL,
@@ -179,14 +180,14 @@ function ConditionToken({
   index,
   disabled,
   onChange,
-  level,
+  levelSettings,
   lit,
 }: {
   parts: QueryParts;
   index: number;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
-  level: EditorLevel;
+  levelSettings: LevelSettingsValue;
   lit: LitParts;
 }) {
   const { nameOf } = useUpstreamEvaluations();
@@ -195,8 +196,12 @@ function ConditionToken({
   return (
     <ConditionPopover
       condition={condition}
-      scope={level}
+      scope={levelSettings.level}
       disabled={disabled}
+      onEnds={endsConversationOf({
+        settings: levelSettings,
+        keep: withoutCondition({ parts, index }),
+      })}
       onSave={(next) => onChange(withCondition({ parts, condition: next, index }))}
       onRemove={() => onChange(withoutCondition({ parts, index }))}
       trigger={
@@ -256,7 +261,7 @@ export function PlainWordsSentence({
         index={index}
         disabled={disabled}
         onChange={onChange}
-        level={level}
+        levelSettings={levelSettings}
         lit={lit}
       />
     ),
@@ -326,10 +331,11 @@ export function PlainWordsSentence({
           />
         </>
       )}
-      .
+      .{" "}
       <ConditionPopover
         disabled={disabled}
         scope={level}
+        onEnds={endsConversationOf({ settings: levelSettings, keep: parts })}
         onSave={(condition) => onChange(withCondition({ parts, condition }))}
         trigger={
           <SentenceAddLink
@@ -342,7 +348,7 @@ export function PlainWordsSentence({
             Condition
           </SentenceAddLink>
         }
-      />
+      />{" "}
       <VariableMenu
         disabled={disabled}
         level={level}

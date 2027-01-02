@@ -61,6 +61,12 @@ export class TestUserApi implements UserApi {
     this.overrides.dismissTraceExplorerTour?.(input) ??
     this.unimplemented("dismissTraceExplorerTour");
 
+  getDismissedTours: UserApi["getDismissedTours"] = (input) =>
+    this.overrides.getDismissedTours?.(input) ?? this.unimplemented("getDismissedTours");
+
+  dismissTour: UserApi["dismissTour"] = (input) =>
+    this.overrides.dismissTour?.(input) ?? this.unimplemented("dismissTour");
+
   getNotificationPreference: UserApi["getNotificationPreference"] = (input) =>
     this.overrides.getNotificationPreference?.(input) ??
     this.unimplemented("getNotificationPreference");

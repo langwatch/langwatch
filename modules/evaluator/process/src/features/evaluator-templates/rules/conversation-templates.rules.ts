@@ -20,12 +20,13 @@ WHERE ${CONVERSATION_SCOPE}`;
 export const taskResolvedTemplate: EvaluatorTemplate = {
   id: "task-resolved",
   version: 2,
-  name: "Task resolved",
+  name: "Problem solved",
   question: "Did the user leave with what they came for, and who resolved it?",
   level: "conversation",
   useCases: ["support", "voice", "sales", "workflow"],
   security: false,
   searchWords: [
+    "task resolved",
     "resolution",
     "goal completion",
     "task completion",

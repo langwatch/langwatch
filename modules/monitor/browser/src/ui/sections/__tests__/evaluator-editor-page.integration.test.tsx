@@ -311,6 +311,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   : read(store.versionsRead === "ready" ? store.versions : undefined),
             },
             listTemplates: { useQuery: () => read(store.templates) },
+            getAll: { useQuery: () => ({ ...read(undefined), refetch: () => undefined }) },
             create: mutation("evaluators.create", () => ({ id: "evaluator_new" })),
             checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
             update: mutation("evaluators.update", () => {
@@ -606,6 +607,7 @@ async function writeStatement(statement: string) {
 }
 
 async function askLangy() {
+  await user().click(await screen.findByText("Query", { selector: "span" }));
   await user().click(await screen.findByTestId("edit-with-langy"));
   await user().type(screen.getByTestId("langy-request"), "only support");
   await user().click(screen.getByTestId("langy-ask"));
@@ -622,7 +624,7 @@ describe("given a new evaluator", () => {
     renderNew();
     expect(await screen.findByTestId("judge-prompt")).toHaveDisplayValue(/\{\{input\}\}/);
     expect(screen.getByTestId("judge-prompt")).toHaveDisplayValue(/\{\{output\}\}/);
-    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii", "specialised"]) {
+    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
     expect(screen.queryByTestId("engine-topics")).not.toBeInTheDocument();
@@ -631,8 +633,8 @@ describe("given a new evaluator", () => {
     expect(checks.map((one) => one.getAttribute("value"))).toEqual(["exact_match", "text_rules"]);
   });
 
-  /** @scenario "A price shows once a decision model is picked" */
-  it("shows no price for a decision model nobody picked, and one once it is picked", async () => {
+  /** @scenario "A decision model judge starts on LangWatch's own model, with its price" */
+  it("starts on LangWatch's decision model and shows its price", async () => {
     store.estimate = {
       valid: true,
       window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
@@ -652,28 +654,18 @@ describe("given a new evaluator", () => {
     };
     renderPage({}, [...GRANTS, "analytics:view"]);
     await user().click(await screen.findByTestId("engine-decision"));
-    const model = await screen.findByRole("combobox", { name: "Model" });
+    expect(await screen.findByRole("combobox", { name: "Model" })).toHaveTextContent(
+      "LangWatch Instant",
+    );
     await waitFor(
       () => expect(store.priced.at(-1)).toMatchObject({ engine: { kind: "decision" } }),
       { timeout: 3_000 },
     );
-    expect(screen.queryByText(/per 1,000/)).not.toBeInTheDocument();
     await row("trace_1");
-    expect(screen.getByTestId("judge-test-summary")).not.toHaveTextContent("to run");
-    await user().click(model);
-    await user().click(await screen.findByRole("option", { name: /LangWatch Instant/ }));
     expect(
       await screen.findByText("$0.40 per 1,000 decisions", {}, { timeout: 3_000 }),
     ).toBeVisible();
     expect(screen.getByTestId("judge-test-summary")).toHaveTextContent("to run");
-  });
-
-  /** @scenario "Specialised model opens the ready-made evaluators" */
-  it("opens the ready-made evaluators and keeps the engine", async () => {
-    const { host } = renderNew();
-    await user().click(await screen.findByTestId("engine-specialised"));
-    expect(host.overlays).toEqual([{ drawer: "evaluatorCategorySelector" }]);
-    expect(screen.getByTestId("judge-prompt")).toBeInTheDocument();
   });
 
   /** @scenario "Typing a variable in the prompt adds its column" */
@@ -980,7 +972,7 @@ describe("given a new evaluator", () => {
     renderPage({ evaluatorId: "evaluator_new" });
     const answer = await answerIn("typed-0");
     expect(answer).toHaveTextContent("pass");
-    expect(answer).not.toHaveAttribute("data-stale");
+    expect(answer.closest("[data-stale]")).toBeNull();
   });
 
   /** @scenario "An evaluator opened later starts with a clean test" */
@@ -1113,7 +1105,7 @@ describe("given a saved evaluator no online evaluation uses", () => {
     await run();
     expect(await answerIn("trace_1")).toHaveTextContent("pass");
     await setPrompt(`Be strict. ${PROMPT}`);
-    expect(await answerIn("trace_1")).toHaveAttribute("data-stale");
+    expect((await answerIn("trace_1")).closest("[data-stale]")).not.toBeNull();
     await run();
     await waitFor(async () => expect(await answerIn("trace_1")).toHaveTextContent("fail"));
     expect(await row("trace_1")).toHaveTextContent("was pass");

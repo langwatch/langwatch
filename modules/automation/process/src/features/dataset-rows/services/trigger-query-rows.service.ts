@@ -13,6 +13,7 @@ import {
 import type { EvaluationApi, EvaluationRunData } from "@langwatch/evaluation-contract";
 import { DispatchError } from "@langwatch/eventing";
 import { nowInstant } from "@langwatch/time";
+import { REDACTED_MARKER, type TraceApi } from "@langwatch/trace-contract";
 
 import { TRIGGER_MICROBATCH_WINDOW_LEAD_MS } from "../../../rules/automation-microbatch.rules.ts";
 import {
@@ -24,6 +25,7 @@ import {
   withEvaluationVariables,
 } from "../../../rules/trigger-dataset-row.rules.ts";
 import { triggerEvaluationRowOfRun } from "../../../rules/trigger-evaluation-row.rules.ts";
+import { withoutReason } from "../../../rules/trigger-follow-up.rules.ts";
 import { withAddedConditions } from "../../../rules/trigger-statement.rules.ts";
 import type { AutomationQueryRefusals } from "../../query-refusal/services/automation-query-refusal-late.service.ts";
 
@@ -36,6 +38,7 @@ type QueryRowsAnalytics = Pick<
   | "hydrateLangWatchQLTextPage"
 >;
 type QueryRowsEvaluations = Pick<EvaluationApi, "resolveRunInputs" | "findRunsByTraceId">;
+type QueryRowsTraces = Pick<TraceApi, "hideRestrictedContent">;
 
 /**
  * The dataset rows a rows statement gives one matched trace: the statement read as the project for
@@ -46,6 +49,7 @@ export class TriggerQueryRowsService {
     private readonly deps: Readonly<{
       analytics: QueryRowsAnalytics;
       evaluations: QueryRowsEvaluations;
+      traces: QueryRowsTraces;
       refusals: AutomationQueryRefusals;
     }>,
   ) {}
@@ -53,6 +57,7 @@ export class TriggerQueryRowsService {
   static create(deps: {
     analytics: QueryRowsAnalytics;
     evaluations: QueryRowsEvaluations;
+    traces: QueryRowsTraces;
     /** Pauses a trigger whose query the privacy settings refuse. */
     refusals: AutomationQueryRefusals;
   }): TriggerQueryRowsService {
@@ -60,10 +65,12 @@ export class TriggerQueryRowsService {
   }
 
   async findSelectedRows(input: {
-    trigger: Pick<TriggerSummary, "id" | "query" | "matchPlan">;
+    trigger: Pick<TriggerSummary, "id" | "query" | "matchPlan" | "monitorId">;
     tenantId: string;
     traceId: string;
     occurredAtMs: number;
+    /** Leaves the evaluation's variables empty where a privacy rule restricts trace content. */
+    hidesRestrictedVariables?: boolean;
   }): Promise<Record<string, TriggerDatasetCell>[]> {
     const plan = input.trigger.matchPlan;
     const query = input.trigger.query ?? "";
@@ -88,8 +95,36 @@ export class TriggerQueryRowsService {
           evaluationId,
         });
 
-        return withEvaluationVariables({ cells, inputs });
+        return withEvaluationVariables({
+          cells,
+          inputs: input.hidesRestrictedVariables
+            ? await this.hideRestrictedVariables({ projectId: input.tenantId, inputs })
+            : inputs,
+        });
       }),
+    );
+  }
+
+  /** A variable does not say which part of the trace it holds, so any restriction empties it. */
+  private async hideRestrictedVariables(input: {
+    projectId: string;
+    inputs: Readonly<Record<string, unknown>>;
+  }): Promise<Record<string, unknown>> {
+    const contents = Object.entries(input.inputs).map(([name, value]) => ({
+      name,
+      value,
+      derivedText: name,
+    }));
+    const readable = await this.deps.traces.hideRestrictedContent({
+      projectId: input.projectId,
+      contents,
+      marker: REDACTED_MARKER,
+    });
+    return Object.fromEntries(
+      readable.map(({ name, value, derivedText }) => [
+        name,
+        derivedText === REDACTED_MARKER ? "" : value,
+      ]),
     );
   }
 
@@ -111,7 +146,7 @@ export class TriggerQueryRowsService {
   }
 
   private async readPage(input: {
-    trigger: Pick<TriggerSummary, "id" | "query">;
+    trigger: Pick<TriggerSummary, "id" | "query" | "monitorId">;
     sql: string;
     tenantId: string;
     traceId: string;
@@ -133,18 +168,24 @@ export class TriggerQueryRowsService {
       });
     }
     const trigger = { id: input.trigger.id, query: input.trigger.query ?? "" };
+    // A follow-up's row goes on without its reason where output is hidden; an unread policy waits.
+    const hidesReason =
+      Boolean(input.trigger.monitorId) &&
+      protections.canSeeCapturedOutput !== true &&
+      !protections.isContentPolicyUnreadable;
+    const sql = hidesReason ? withoutReason(input.sql) : input.sql;
     let page: LangWatchQLTextPage;
     try {
       const calls = analytics.validateLangWatchQL({
         projectId: project.id,
         protections,
-        sql: input.sql,
+        sql,
         isInstantEvalsEnabled: false,
       }).appFunctions;
       page = await analytics.hydrateLangWatchQLTextPage({
         project,
         protections,
-        sql: input.sql,
+        sql,
         calls,
         traceIds: [input.traceId],
         window: { fromMs: input.occurredAtMs - TRIGGER_MICROBATCH_WINDOW_LEAD_MS },

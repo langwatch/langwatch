@@ -370,6 +370,24 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
       expect(unchecked).toEqual(result);
     });
 
+    /** @scenario A server that runs no code says so in plain words */
+    it.each([
+      "code blocks are disabled: this LangWatch server cannot run code, ask your administrator",
+      "code blocks are disabled: process 12 holds SOME_VARIABLE",
+    ])("says running code is switched off for %j", async (message) => {
+      const { result } = await runEngine({
+        answer: { status: "error", error: { type: "code_runner_error", message, traceback: "t" } },
+      });
+
+      expect(result).toEqual({
+        status: "error",
+        error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
+        details:
+          "This check runs as code, and running code is switched off on this LangWatch server.",
+        traceback: [],
+      });
+    });
+
     /** @scenario A failure of the engine itself is not blamed on the code */
     it("records CodeEngineFailed with the sandbox's message", async () => {
       const message = "the code block returned no result";

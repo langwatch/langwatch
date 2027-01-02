@@ -1,80 +1,44 @@
 /**
- * The Backtest tab of Test it: the unsaved draft on the latest past traces its query matched,
- * each verdict beside the saved evaluation's, or on a dataset with an expected column.
+ * The Dataset tab of Test it: the unsaved draft on a dataset's first rows, each variable read from
+ * a column and each verdict compared with an expected one.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
-import { Lent } from "@langwatch/browser-host/lent";
 import {
   Alert,
-  Badge,
   Box,
   Button,
   Grid,
   HStack,
   NativeSelect,
   Skeleton,
-  Spinner,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { SegmentedControl } from "@langwatch/design-system/segmented-control";
-import type {
-  OnlineEvaluationBacktestRow,
-  OnlineEvaluationTraceBacktestRow,
-} from "@langwatch/evaluation-contract";
-import { TraceListRowToken } from "@langwatch/trace-client";
+import type { OnlineEvaluationBacktestRow } from "@langwatch/evaluation-contract";
 import { ArrowRight, Play } from "lucide-react";
 import { useState } from "react";
 
 import {
   type BacktestDataset,
   type BacktestRun,
-  type TraceBacktestRun,
   useBacktestDatasets,
   useOnlineEvaluationBacktest,
-  useOnlineEvaluationTraceBacktest,
 } from "../../behavior/use-online-evaluation-backtest.ts";
 import type { StartInput } from "../../behavior/use-online-evaluation-test.ts";
+import { limitLabelOf } from "../../model/evaluation-spending-limit.ts";
 import {
   agreementLineOf,
-  BACKTEST_ROW_LIMIT,
   type BacktestColumns,
   backtestFailureWordsOf,
   backtestRowTitleOf,
   backtestVerdictToneOf,
   backtestVerdictWordsOf,
   backtestWaitingWordsOf,
-  type BacktestSource,
-  changedFromWordsOf,
   columnOf,
   columnsForDataset,
-  traceAgreementLineOf,
-  type TraceBacktestProgress,
-  verdictTallyLineOf,
 } from "../../model/online-evaluation-backtest.ts";
-import {
-  LAST_SEVEN_DAYS,
-  testCostWordsOf,
-  type TestCount,
-  testCheckedWordsOf,
-  testCutNoteOf,
-  type TestEstimate,
-  type TestRange,
-  testRangeIssueOf,
-  testWindowOf,
-} from "../../model/online-evaluation-test-range.ts";
-import {
-  filterTextsOf,
-  testRowLinesOf,
-  testRowReadingOf,
-} from "../../model/online-evaluation-test-row.ts";
-import { TestRangeControls } from "../blocks/test-range-controls.tsx";
+import { RunVerdictBadge } from "../elements/run-verdict-badge.tsx";
 import { VariableLabel } from "../elements/variable-label.tsx";
-
-const SOURCES = [
-  { value: "traces", label: "Past traces" },
-  { value: "dataset", label: "Dataset" },
-];
 
 const USD = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -94,12 +58,6 @@ export type BacktestPaneProps = Readonly<{
   /** Why the draft cannot be run, shared with Your traces. */
   blockedReason: string | undefined;
   canViewCost: boolean;
-  /** The saved evaluation being edited, whose stored verdicts past traces are compared with. */
-  monitorId?: string | undefined;
-  /** What the cost strip counted, for the expected cost of a run. */
-  estimate?: TestEstimate | undefined;
-  /** What one example is called: "traces" or "conversations". */
-  noun?: string;
 }>;
 
 function ColumnSelect({
@@ -216,7 +174,7 @@ function BacktestRows({ rows }: { rows: readonly OnlineEvaluationBacktestRow[] }
             <Text textStyle="sm" fontWeight="medium" truncate>
               {backtestRowTitleOf(row)}
             </Text>
-            {row.status !== "processed" && row.details && (
+            {row.status !== "processed" && row.details && limitLabelOf(row) === undefined && (
               <Text textStyle="xs" color="fg.muted" truncate>
                 {row.details}
               </Text>
@@ -227,14 +185,13 @@ function BacktestRows({ rows }: { rows: readonly OnlineEvaluationBacktestRow[] }
               expected {row.expected}
             </Text>
           )}
-          <Badge
-            colorPalette={backtestVerdictToneOf(row)}
+          <RunVerdictBadge
+            text={backtestVerdictWordsOf(row)}
+            palette={backtestVerdictToneOf(row)}
             variant={row.agrees === false ? "outline" : "subtle"}
-            flexShrink={0}
-            data-testid="backtest-verdict"
-          >
-            {backtestVerdictWordsOf(row)}
-          </Badge>
+            run={row}
+            testId="backtest-verdict"
+          />
         </HStack>
       ))}
     </VStack>
@@ -304,7 +261,7 @@ function RunResult({
   );
 }
 
-/** The dataset source's run and picks, held by the pane so the other source does not lose them. */
+/** The tab's run and picks. */
 function useDatasetSource({ projectId }: { projectId: string }) {
   const backtest = useOnlineEvaluationBacktest({ projectId });
   const [datasetId, setDatasetId] = useState("");
@@ -330,15 +287,15 @@ function useDatasetSource({ projectId }: { projectId: string }) {
   };
 }
 
-function DatasetBacktest({
+export function BacktestPane({
   projectId,
   draft,
   variables,
   optionalVariables: optional = [],
   blockedReason,
   canViewCost,
-  source,
-}: BacktestPaneProps & { source: ReturnType<typeof useDatasetSource> }) {
+}: BacktestPaneProps) {
+  const source = useDatasetSource({ projectId });
   const listed = useBacktestDatasets({ projectId });
   const { backtest, datasetId, picked, expectedColumn } = source;
   const dataset = listed.datasets.find((one) => one.id === datasetId);
@@ -423,309 +380,10 @@ function DatasetBacktest({
           disabled={waiting !== ""}
           data-testid="run-backtest"
         >
-          <Play size={12} /> Run backtest
+          <Play size={12} /> Test it
         </Button>
       </HStack>
       <RunResult run={run} expectedColumn={expected} canViewCost={canViewCost} onRetry={start} />
-    </VStack>
-  );
-}
-
-function TraceVerdict({ row }: { row: OnlineEvaluationTraceBacktestRow }) {
-  const was = changedFromWordsOf(row);
-  return (
-    <HStack gap={1.5} flexShrink={0}>
-      {was !== undefined && (
-        <Text
-          textStyle="xs"
-          color="fg.muted"
-          textDecoration="line-through"
-          data-testid="backtest-was"
-        >
-          {was}
-        </Text>
-      )}
-      <Badge
-        colorPalette={backtestVerdictToneOf(row)}
-        variant={row.agrees === false ? "outline" : "subtle"}
-        data-testid="backtest-verdict"
-      >
-        {backtestVerdictWordsOf(row)}
-      </Badge>
-    </HStack>
-  );
-}
-
-/** What a listed trace shows at its end: its verdict, that it is being judged, or neither. */
-function TraceRowEnd({
-  traceId,
-  row,
-  isRunning,
-}: {
-  traceId: string;
-  row: OnlineEvaluationTraceBacktestRow | undefined;
-  isRunning: boolean;
-}) {
-  if (row) return <TraceVerdict row={row} />;
-  if (isRunning) {
-    return <Spinner size="xs" color="fg.muted" data-testid={`backtest-judging-${traceId}`} />;
-  }
-  return (
-    <Text
-      textStyle="2xs"
-      color="fg.muted"
-      flexShrink={0}
-      data-testid={`backtest-not-run-${traceId}`}
-    >
-      Did not run
-    </Text>
-  );
-}
-
-/**
- * Every listed trace as the trace's own row, from before it is judged, so its text is there when
- * its verdict comes. Without trace's row, the variables.
- */
-function TraceBacktestRows({
-  result,
-  isRunning,
-  filterTexts,
-}: {
-  result: TraceBacktestProgress;
-  isRunning: boolean;
-  filterTexts: readonly string[];
-}) {
-  const judged = new Map(result.rows.map((row) => [row.traceId, row]));
-  return (
-    <VStack
-      align="stretch"
-      gap={0}
-      borderWidth="1px"
-      borderRadius="lg"
-      bg="bg.panel"
-      overflow="hidden"
-      data-testid="backtest-rows"
-    >
-      {result.traces.map((trace) => {
-        const verdict = judged.get(trace.traceId);
-        const row = verdict ?? trace;
-        const lines = testRowLinesOf(row);
-        const end = <TraceRowEnd traceId={trace.traceId} row={verdict} isRunning={isRunning} />;
-        return (
-          <Box
-            key={row.traceId}
-            paddingX={3}
-            paddingY={1.5}
-            borderBottomWidth="1px"
-            borderColor="border.muted"
-            _last={{ borderBottomWidth: 0 }}
-            data-testid={`backtest-row-${row.traceId}`}
-          >
-            <Lent
-              of={TraceListRowToken}
-              props={{
-                traceId: row.traceId,
-                ...testRowReadingOf({ ...row, filterTexts }),
-                opens: row.conversationId === undefined ? "trace" : "conversation",
-                trailing: end,
-              }}
-              fallback={
-                <HStack gap={2}>
-                  <Box flex={1} minWidth={0}>
-                    <Text textStyle="sm" fontWeight="medium" truncate>
-                      {lines.title}
-                    </Text>
-                    {lines.subtitle !== undefined && (
-                      <Text textStyle="xs" color="fg.muted" truncate>
-                        {lines.subtitle}
-                      </Text>
-                    )}
-                  </Box>
-                  {end}
-                </HStack>
-              }
-            />
-          </Box>
-        );
-      })}
-    </VStack>
-  );
-}
-
-function TraceRunResult({
-  run,
-  noun,
-  canViewCost,
-  onRetry,
-  filterTexts,
-}: {
-  filterTexts: readonly string[];
-  run: TraceBacktestRun;
-  noun: string;
-  canViewCost: boolean;
-  onRetry: () => void;
-}) {
-  if (run.status === "failed") {
-    return (
-      <Alert.Root status="error" size="sm" data-testid="backtest-failed">
-        <Alert.Indicator />
-        <Alert.Content>
-          <Alert.Title>{backtestFailureWordsOf(run.error)}</Alert.Title>
-        </Alert.Content>
-        <Button size="xs" variant="outline" onClick={onRetry}>
-          Retry
-        </Button>
-      </Alert.Root>
-    );
-  }
-  if (run.status === "idle") return null;
-  const { result } = run;
-  const isRunning = run.status === "running";
-  if (result === undefined) {
-    return (
-      <VStack align="stretch" gap={1.5} data-testid="backtest-running">
-        {Array.from({ length: 3 }, (_unused, index) => (
-          <Skeleton key={index} height="40px" borderRadius="md" />
-        ))}
-      </VStack>
-    );
-  }
-  const cutNote = testCutNoteOf(result.cutToDays) ?? "";
-  const checkedWords = testCheckedWordsOf({
-    listed: result.traces.length,
-    checkedMatches: result.checkedMatches,
-  });
-  if (result.traces.length === 0) {
-    return (
-      <Text textStyle="xs" color="fg.muted" data-testid="backtest-empty">
-        {[`${checkedWords ?? "No trace in this range matches the query"}.`, cutNote]
-          .filter(Boolean)
-          .join(" ")}
-      </Text>
-    );
-  }
-  const listed = result.traces.length;
-  const notRun = listed - result.rows.length;
-  const notes = [
-    isRunning ? `${result.rows.length} of ${listed} ${noun} judged so far.` : "",
-    checkedWords ? `${checkedWords}.` : "",
-    !isRunning && result.hasMore && !checkedWords
-      ? `Ran on the latest ${listed} ${noun} the query matched.`
-      : "",
-    !isRunning && notRun > 0 ? `${notRun} of them did not run. Run the backtest again.` : "",
-    cutNote,
-    result.hasLateCosts ? "Some calls ran out of time." : "",
-    canViewCost && result.totalCostUsd !== null ? `Cost ${USD.format(result.totalCostUsd)}.` : "",
-  ].filter((note) => note !== "");
-  return (
-    <VStack align="stretch" gap={2}>
-      <TraceBacktestRows result={result} isRunning={isRunning} filterTexts={filterTexts} />
-      {notes.length > 0 && (
-        <Text textStyle="xs" color="fg.muted" data-testid="backtest-notes">
-          {notes.join(" ")}
-        </Text>
-      )}
-    </VStack>
-  );
-}
-
-/** The past traces source's run, range and count, held by the pane as the dataset's picks are. */
-function useTracesSource({ projectId }: { projectId: string }) {
-  const backtest = useOnlineEvaluationTraceBacktest({ projectId });
-  const [range, setRange] = useState<TestRange>(LAST_SEVEN_DAYS);
-  const [count, setCount] = useState<TestCount>(BACKTEST_ROW_LIMIT);
-  return { backtest, range, setRange, count, setCount };
-}
-
-function TracesBacktest({
-  draft,
-  blockedReason,
-  canViewCost,
-  monitorId,
-  estimate,
-  noun = "traces",
-  source,
-}: BacktestPaneProps & { source: ReturnType<typeof useTracesSource> }) {
-  const { backtest, range, setRange, count, setCount } = source;
-  // An unreadable custom range blocks the run, so the fallback window is never sent.
-  const window = testWindowOf(range) ?? { days: 7 };
-  const request = { draft, window, limit: count, monitorId };
-  const waiting = blockedReason ?? testRangeIssueOf(range);
-  const run = backtest.runFor(request);
-  const start = () => void backtest.start(request);
-  const done = run.status === "done" || run.status === "running" ? run.result : undefined;
-  const cost = testCostWordsOf({ count, costPerCallUsd: estimate?.costPerCallUsd });
-  const agreement = done === undefined ? "" : traceAgreementLineOf(done);
-  const tally = done === undefined ? "" : verdictTallyLineOf(done.rows);
-  const plan = cost === "" ? "" : `Costs ${cost} to run.`;
-  const status = waiting ?? (agreement || tally || plan);
-  return (
-    <VStack align="stretch" gap={2.5}>
-      <HStack justify="space-between" gap={2}>
-        <TestRangeControls
-          range={range}
-          onRangeChange={setRange}
-          count={count}
-          onCountChange={setCount}
-          noun={noun}
-        />
-        <Button
-          size="xs"
-          variant="outline"
-          bg="bg.panel"
-          flexShrink={0}
-          onClick={start}
-          loading={run.status === "running"}
-          disabled={waiting !== undefined}
-          data-testid="run-backtest"
-        >
-          <Play size={12} /> Run backtest
-        </Button>
-      </HStack>
-      <VStack align="stretch" gap={0.5}>
-        <Text
-          textStyle="xs"
-          color={agreement === "" ? "fg.muted" : "fg"}
-          fontWeight={agreement === "" ? "normal" : "semibold"}
-          data-testid={agreement === "" ? "backtest-waiting" : "backtest-agreement"}
-        >
-          {status}
-        </Text>
-        {agreement !== "" && tally !== "" && (
-          <Text textStyle="xs" color="fg.muted" data-testid="backtest-tally">
-            {tally}
-          </Text>
-        )}
-      </VStack>
-      <TraceRunResult
-        run={run}
-        noun={noun}
-        canViewCost={canViewCost}
-        onRetry={start}
-        filterTexts={filterTextsOf(draft.statement)}
-      />
-    </VStack>
-  );
-}
-
-export function BacktestPane(props: BacktestPaneProps) {
-  const [source, setSource] = useState<BacktestSource>("traces");
-  const traces = useTracesSource(props);
-  const dataset = useDatasetSource(props);
-  return (
-    <VStack align="stretch" gap={3} data-testid="backtest">
-      <SegmentedControl
-        size="xs"
-        aria-label="Backtest source"
-        items={SOURCES}
-        value={source}
-        onValueChange={({ value }) => setSource(value === "dataset" ? "dataset" : "traces")}
-      />
-      {source === "traces" ? (
-        <TracesBacktest {...props} source={traces} />
-      ) : (
-        <DatasetBacktest {...props} source={dataset} />
-      )}
     </VStack>
   );
 }

@@ -37,6 +37,7 @@ import {
 } from "../../__tests__/support/authorization-proofs.fixture.ts";
 import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
+import { MemoryProviderSpendChannel } from "../../channels/memory/memory.provider-spend.channel.ts";
 import { evaluationProcessModule } from "../../evaluation.module.ts";
 import { EvaluationProcessingStoresAdapter } from "../../eventing/evaluation-processing-stores.pipeline.ts";
 import type { StoredInputsResolution } from "../../features/batch/services/evaluation-batch-item-inputs.service.ts";
@@ -190,6 +191,7 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
       preview: unreachable("online evaluation test runtime"),
       backtest: unreachable("online evaluation test runtime"),
       backtestOnTraces: unreachable("online evaluation test runtime"),
+      sampleRows: unreachable("online evaluation test runtime"),
     },
   };
 }
@@ -244,6 +246,12 @@ export function createEvaluationTestApp(
   return EvaluationModule.fromInfrastructure({
     infrastructure: createEvaluationTestInfrastructure(input.members ?? {}),
     repositories,
+    budgets: MemoryProviderSpendChannel.create(),
+    retiredJudges: {
+      judgesOf: async () => [],
+      askedModelOf: async () => ({ model: "openai/gpt-5-mini" }),
+      findTypesNotSetUp: async () => [],
+    },
     dependencies: {
       workflows: input.dependencies?.workflows ?? createApiFixture<WorkflowApi>(),
       traces: input.dependencies?.traces ?? createApiFixture<TraceApi>(),

@@ -8,6 +8,8 @@ import { CodeEditorModal } from "../optimization_studio/code/workflow-code-edito
 export interface CodeBlockField {
   identifier: string;
   type: string;
+  /** An output the code may leave out: offered, never warned on. */
+  isOptional?: boolean;
 }
 
 export type CodeBlockEditorProps = {

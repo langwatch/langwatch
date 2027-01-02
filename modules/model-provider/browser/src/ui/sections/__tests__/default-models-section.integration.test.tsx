@@ -479,7 +479,7 @@ describe("given the Default Models table", () => {
       expect(cell.textContent).not.toMatch(/Not configured/);
     });
 
-    /** @scenario "Default models names the written id LangWatch Instant (preview)" */
+    /** @scenario "Default models names the earlier id LangWatch Instant (preview)" */
     it("reads LangWatch Instant (preview) where the row stores the written id", () => {
       mockGetDefaultModels.mockReturnValue({
         data: {
@@ -497,7 +497,7 @@ describe("given the Default Models table", () => {
       );
     });
 
-    /** @scenario "Default models names the written id LangWatch Instant (preview)" */
+    /** @scenario "Default models names the earlier id LangWatch Instant (preview)" */
     it("reads LangWatch Instant (preview) on an instant_eval.judge feature chip that stores the written id", () => {
       mockGetDefaultModels.mockReturnValue({
         data: {

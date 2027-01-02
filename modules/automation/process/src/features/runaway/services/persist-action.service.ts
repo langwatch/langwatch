@@ -19,6 +19,13 @@ import type {
   AutomationSettlementTraceRepository,
 } from "../../../repositories/automation-settlement-read.repository.ts";
 import { datasetRowIdOf } from "../../../rules/trace-fire-reuse.rules.ts";
+import {
+  splitMatchedResultColumns,
+  traceReadOf,
+  type TriggerDatasetCell,
+  withHiddenCellsEmpty,
+  withMatchedResultCells,
+} from "../../../rules/trigger-dataset-row.rules.ts";
 import { isLabelSupersededByPass } from "../../../rules/trigger-label.rules.ts";
 import type { AutomationProjectDirectory } from "../../../services/automation.service.ts";
 import type { TriggerQueryRowsService } from "../../dataset-rows/services/trigger-query-rows.service.ts";
@@ -295,6 +302,7 @@ export class AutomationPersistActionService {
       tenantId: input.tenantId,
       traceId: input.traceId,
       occurredAtMs: input.occurredAtMs ?? nowEpochMs(),
+      hidesRestrictedVariables: Boolean(input.trigger.monitorId),
     });
     await this.writer.addToDataset({
       datasetId: input.datasetId,
@@ -322,9 +330,77 @@ export class AutomationPersistActionService {
     tenantId: string;
     datasetId: string;
     datasetMapping: NonNullable<DatasetActionParams["datasetMapping"]>;
+    occurredAtMs?: number;
     lapsedFireAtMs?: number;
     redelivered?: boolean;
   }): Promise<boolean> {
+    const { fromTrace, fromResult } = splitMatchedResultColumns(input.datasetMapping.mapping);
+    const { needsTrace, idCells } = traceReadOf({ fromTrace, traceId: input.traceId });
+    const entries =
+      fromResult.size === 0 || needsTrace
+        ? await this.findTraceEntries({
+            ...input,
+            datasetMapping: { ...input.datasetMapping, mapping: fromTrace },
+          })
+        : [idCells];
+    if (entries.length === 0) return false;
+
+    const followsEvaluation = Boolean(input.trigger.monitorId) || fromResult.size > 0;
+    const traceCells = followsEvaluation ? entries.map(withHiddenCellsEmpty) : entries;
+    const rows =
+      fromResult.size === 0
+        ? traceCells
+        : withMatchedResultCells({
+            entries: traceCells,
+            results: await this.findMatchedResults(input),
+            fromResult,
+          });
+    // No `selected` flag, unlike main: batchCreateRecords refuses undefined columns.
+    const datasetRecords = rows.map((row, index) => ({
+      id: datasetRowIdOf({
+        triggerId: input.trigger.id,
+        traceId: input.traceId,
+        lapsedFireAtMs: input.lapsedFireAtMs,
+        index,
+      }),
+      ...sanitizeRecord(row),
+    }));
+    await this.writer.addToDataset({
+      datasetId: input.datasetId,
+      projectId: input.tenantId,
+      triggerId: input.trigger.id,
+      datasetRecords,
+      redelivered: input.redelivered ?? false,
+    });
+
+    return true;
+  }
+
+  /** The matched results' values and variables; one empty result for a query without rows. */
+  private async findMatchedResults(input: {
+    trigger: TriggerSummary;
+    traceId: string;
+    tenantId: string;
+    occurredAtMs?: number;
+  }): Promise<Record<string, TriggerDatasetCell>[]> {
+    if (!readsSelectedRows(input.trigger)) return [{}];
+
+    return this.queryRows.findSelectedRows({
+      trigger: input.trigger,
+      tenantId: input.tenantId,
+      traceId: input.traceId,
+      occurredAtMs: input.occurredAtMs ?? nowEpochMs(),
+      hidesRestrictedVariables: true,
+    });
+  }
+
+  /** The rows the mapping gives for the trace; none when it is gone or holds no spans. */
+  private async findTraceEntries(input: {
+    trigger: TriggerSummary;
+    traceId: string;
+    tenantId: string;
+    datasetMapping: NonNullable<DatasetActionParams["datasetMapping"]>;
+  }): Promise<Record<string, TriggerDatasetCell>[]> {
     let fullTrace: TraceRecord;
     try {
       fullTrace = await this.traces.getById({
@@ -341,7 +417,7 @@ export class AutomationPersistActionService {
         "Trace not found for ADD_TO_DATASET action",
       );
 
-      return false;
+      return [];
     }
 
     if (fullTrace.spans.length === 0) {
@@ -350,33 +426,14 @@ export class AutomationPersistActionService {
         "Trace has no spans for ADD_TO_DATASET action",
       );
 
-      return false;
+      return [];
     }
 
-    const mappedEntries = this.mapper.map({
+    return this.mapper.map({
       trace: fullTrace,
       mapping: input.datasetMapping.mapping,
       expansions: input.datasetMapping.expansions,
     });
-    // No `selected` flag, unlike main: batchCreateRecords refuses undefined columns.
-    const datasetRecords = mappedEntries.map((entry, index) => ({
-      id: datasetRowIdOf({
-        triggerId: input.trigger.id,
-        traceId: input.traceId,
-        lapsedFireAtMs: input.lapsedFireAtMs,
-        index,
-      }),
-      ...sanitizeRecord(entry),
-    }));
-    await this.writer.addToDataset({
-      datasetId: input.datasetId,
-      projectId: input.tenantId,
-      triggerId: input.trigger.id,
-      datasetRecords,
-      redelivered: input.redelivered ?? false,
-    });
-
-    return true;
   }
 }
 

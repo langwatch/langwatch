@@ -113,6 +113,28 @@ describe("<ModelSelector/>", () => {
     });
   });
 
+  describe("given a surface that names the built-in models itself", () => {
+    /** @scenario "LangWatch Evals is listed under LangWatch in the LLM judge" */
+    it("heads the built-in group with that name", () => {
+      storedProviders.current = [STORED_OPENAI];
+
+      renderWithDesignSystem(
+        <ModelSelector
+          model=""
+          options={["openai/gpt-5-mini"]}
+          onChange={() => undefined}
+          builtInModels={[BUILT_IN]}
+          builtInModelsHeading="LangWatch"
+        />,
+      );
+
+      const listbox = screen.getByRole("listbox", { hidden: true });
+      expect(within(listbox).getByText("LangWatch")).toBeInTheDocument();
+      expect(within(listbox).queryByText("Decision models")).not.toBeInTheDocument();
+      expect(within(listbox).getByText("OpenAI")).toBeInTheDocument();
+    });
+  });
+
   describe("given decision models the server titles from the catalogue", () => {
     /** @scenario "The picker names a decision model by its catalogue title, an LLM by its id" */
     it("titles each Decisions row Decisions API with its catalogue line, and leaves the LLM as its id", () => {

@@ -43,6 +43,7 @@ import {
 } from "../../../../__tests__/support/provider-rows.fixtures.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
+import { EvaluationRetiredEvaluatorService } from "../evaluation-retired-evaluator.service.ts";
 
 type Judge = InstantEvalJudgeApi["judge"];
 
@@ -214,6 +215,7 @@ function setup({
       isRouted: async () => false,
       isInstantRouted: async () => false,
       isHostedOff: async () => false,
+      isLangWatchJudgeOn: async () => false,
     },
     media: judgeFiles(),
     monitorJudgments: notKeptMonitorJudgments(),
@@ -981,5 +983,31 @@ describe("a run that names a retired evaluator", () => {
       });
       expect(calls).toEqual([]);
     });
+  });
+});
+
+describe("the retired checks of a project", () => {
+  const AZURE = { AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme", AZURE_CONTENT_SAFETY_KEY: "k" };
+  const OPENAI = { OPENAI_API_KEY: "sk-test" };
+  const AZURE_CHECKS = ["azure/content_safety", "azure/jailbreak", "azure/prompt_injection"];
+
+  /** @scenario "A check whose service was never set up is not offered for a new evaluation" */
+  it.each([
+    { given: "no keys", env: {}, isSaas: true, notSetUp: [...AZURE_CHECKS, "openai/moderation"] },
+    { given: "Azure keys", env: AZURE, isSaas: true, notSetUp: ["openai/moderation"] },
+    { given: "an OpenAI key, self-hosted", env: OPENAI, isSaas: false, notSetUp: AZURE_CHECKS },
+    { given: "every key", env: { ...AZURE, ...OPENAI }, isSaas: false, notSetUp: [] },
+  ])("names those not set up with $given", async ({ env, isSaas, notSetUp }) => {
+    const retired = EvaluationRetiredEvaluatorService.create({
+      evaluators: createApiFixture<EvaluatorApi>(),
+      decisionModels: createApiFixture<ModelProviderApi>(),
+      projectModels: { findModelToCall: async () => null },
+      modelEnvResolver: { resolveForEvaluator: async () => ({ env, headers: {} }) },
+      isSaas,
+    });
+
+    const types = await retired.findTypesNotSetUp({ projectId: "project-1" });
+
+    expect(types.toSorted()).toEqual(notSetUp);
   });
 });

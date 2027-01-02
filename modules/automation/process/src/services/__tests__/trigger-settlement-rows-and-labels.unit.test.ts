@@ -9,9 +9,16 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createSettlementFixture,
   settlementContext,
+  settlementTrace,
   settlementTrigger,
 } from "../../__tests__/fixtures/settlement.fixtures.ts";
-import { failingResultsPlan, tracesRowsPlan } from "../../__tests__/testing.ts";
+import {
+  failingResultsPlan,
+  followUpMonitor,
+  NOTHING_HELD,
+  tracesRowsPlan,
+} from "../../__tests__/testing.ts";
+import { DatasetTraceMapperService } from "../dataset-trace-mapper.service.ts";
 
 const rowsQuery = {
   query: "SELECT TraceId, CapturedInput, TotalCost FROM traces WHERE TotalCost > 1",
@@ -82,6 +89,26 @@ describe("a dataset trigger on a rows query", () => {
     expect(fixture.writer.datasetWrites.map((write) => write.matchesLooseNames)).toEqual([true]);
   });
 
+  /** @scenario "A follow-up saved with no mapping leaves restricted variables empty too" */
+  it.each([
+    { name: "a follow-up", monitorId: "monitor_1", hides: true },
+    { name: "an automation", monitorId: null, hides: false },
+  ])("asks for $name's row with the variables hidden: $hides", async ({ monitorId, hides }) => {
+    const fixture = createSettlementFixture(
+      settlementTrigger("ADD_TO_DATASET", {
+        query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        matchPlan: failingResultsPlan("monitor_1"),
+        monitorId,
+        actionParams: { datasetId: "dataset-1" },
+      }),
+    );
+    fixture.monitors.push(followUpMonitor({ id: "monitor_1" }));
+
+    await persist(fixture);
+
+    expect(fixture.queryRows.hidesVariables).toEqual([hides]);
+  });
+
   /** @scenario "A selected id column does not replace the row's identity" */
   it("keeps the generated record id over a selected id column", async () => {
     const fixture = createSettlementFixture(
@@ -133,6 +160,110 @@ describe("a dataset trigger on a rows query", () => {
     expect(appendedRecords(fixture)).toEqual([{ id: "trigger-1-trace-1-0", traceId: "trace-1" }]);
     expect(fixture.writer.datasetWrites.map((write) => write.matchesLooseNames)).toEqual([
       undefined,
+    ]);
+  });
+});
+
+describe("a dataset trigger on evaluations with a column mapping", () => {
+  const mappedFixture = (mapping: Record<string, { source: string; key?: string }>) =>
+    createSettlementFixture(
+      settlementTrigger("ADD_TO_DATASET", {
+        query: "SELECT TraceId, Passed, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1'",
+        matchPlan: failingResultsPlan("monitor_1"),
+        actionParams: { datasetId: "dataset-1", datasetMapping: { mapping, expansions: [] } },
+      }),
+    );
+
+  /** @scenario "A mapped column takes a value of the evaluation result that matched" */
+  it("adds a row per result, each with its own values beside the trace's", async () => {
+    const fixture = mappedFixture({
+      notes: { source: "matched_result", key: "Reason" },
+      question: { source: "matched_result", key: "input" },
+      trace: { source: "trace_id" },
+    });
+    fixture.queryRows.rows.set("trace-1", [
+      { TraceId: "trace-1", Passed: 0, Reason: "too rude", input: "hi" },
+      { TraceId: "trace-1", Passed: 0, Reason: "too long", input: "hello" },
+    ]);
+
+    await persist(fixture);
+
+    expect(appendedRecords(fixture)).toEqual([
+      { id: "trigger-1-trace-1-0", trace: "trace-1", notes: "too rude", question: "hi" },
+      { id: "trigger-1-trace-1-1", trace: "trace-1", notes: "too long", question: "hello" },
+    ]);
+  });
+
+  /** @scenario "Columns read only off the matched result need no trace" */
+  it("adds the result's values without reading the trace", async () => {
+    const fixture = mappedFixture({
+      notes: { source: "matched_result", key: "Reason" },
+      trace: { source: "trace_id" },
+      plan: { source: "" },
+    });
+    fixture.traces.records.clear();
+    fixture.queryRows.rows.set("trace-1", [{ TraceId: "trace-1", Reason: "too rude" }]);
+
+    await persist(fixture);
+
+    expect(appendedRecords(fixture)).toEqual([
+      { id: "trigger-1-trace-1-0", trace: "trace-1", notes: "too rude" },
+    ]);
+  });
+
+  /** @scenario "A mapped value the matched result does not hold leaves its column empty" */
+  it("leaves a column empty when its variable is gone", async () => {
+    const fixture = mappedFixture({ notes: { source: "matched_result", key: "gone" } });
+    fixture.queryRows.rows.set("trace-1", [{ TraceId: "trace-1", Reason: "too rude" }]);
+
+    await persist(fixture);
+
+    expect(appendedRecords(fixture)).toEqual([{ id: "trigger-1-trace-1-0", notes: "" }]);
+  });
+
+  /** @scenario "A mapped trace field hidden by a privacy rule leaves its column empty" */
+  it("writes an empty cell for a hidden output and a restricted attribute", async () => {
+    const mapping = {
+      trace: { source: "trace_id" },
+      answer: { source: "output" },
+      step: { source: "spans", key: "answer", subkey: "output" },
+      email: { source: "metadata", key: "email" },
+      plan: { source: "metadata", key: "plan" },
+      details: { source: "metadata" },
+    };
+    const fixture = createSettlementFixture(
+      settlementTrigger("ADD_TO_DATASET", {
+        monitorId: "monitor_1",
+        actionParams: { datasetId: "dataset-1", datasetMapping: { mapping, expansions: [] } },
+      }),
+      NOTHING_HELD,
+      DatasetTraceMapperService.create(),
+    );
+    fixture.monitors.push(followUpMonitor({ id: "monitor_1" }));
+    const trace = settlementTrace("trace-1");
+    // The trace as its own read answers it: no output, and a text in place of what is hidden.
+    fixture.traces.records.set("trace-1", {
+      ...trace,
+      metadata: { email: "[REDACTED] (visible to Admins)", plan: "pro" },
+      spans: trace.spans.map((span) => ({
+        ...span,
+        name: "answer",
+        output: { type: "text", value: "[REDACTED]" },
+      })),
+    });
+
+    await persist(fixture);
+
+    expect(appendedRecords(fixture)).toEqual([
+      {
+        id: "trigger-1-trace-1-0",
+        trace: "trace-1",
+        answer: "",
+        step: "",
+        email: "",
+        plan: "pro",
+        details: '{"email":"","plan":"pro"}',
+      },
     ]);
   });
 });

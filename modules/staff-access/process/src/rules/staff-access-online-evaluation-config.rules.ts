@@ -24,7 +24,7 @@ import {
 import {
   findModelById,
   findModelProviderDefinition,
-  isDecisionModelId,
+  isInstantEvalJudgedModelId,
 } from "@langwatch/model-provider-contract";
 import {
   MONITOR_MATCH_PLAN_VERSION,
@@ -101,7 +101,7 @@ function keysOf({
 
 /** A model as it may leave: a catalogue or decision model as written, else a digest. */
 export function maskedModel(model: string): { model: string; provider: string | null } {
-  const known = findModelById(model).length > 0 || isDecisionModelId(model);
+  const known = findModelById(model).length > 0 || isInstantEvalJudgedModelId(model);
   const prefix = model.includes("/") ? (model.split("/")[0] ?? "") : "";
   const provider = prefix !== "" && findModelProviderDefinition(prefix) ? prefix : null;
   return { model: known ? model : otherKeyOf(model), provider };
@@ -114,7 +114,7 @@ export function engineReadOf(monitor: MonitorWithEvaluator): { engine: Evaluator
       type: "evaluator",
       config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
     }),
-    isDecisionModel: isDecisionModelId,
+    isDecisionModel: isInstantEvalJudgedModelId,
   });
   return { engine: reading.kind === "engine" ? reading.engine : null };
 }

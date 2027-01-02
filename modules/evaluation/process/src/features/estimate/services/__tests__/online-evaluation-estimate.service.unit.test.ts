@@ -23,6 +23,7 @@ import {
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   estimateInstantEvalRequestTokens,
+  INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG,
   INSTANT_EVALS_HOSTED_DISABLED_FLAG,
   INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG,
   INSTANT_EVALS_ROUTED_FLAG,
@@ -37,6 +38,8 @@ import {
   estimateModelCost,
   isOwnDecisionModelId,
   LANGWATCH_EVALS_MODEL_ID,
+  LANGWATCH_JUDGE_MODEL_ID,
+  getLangWatchListedCallUsd,
   type ModelCost,
   type ModelCostEstimateInput,
   ModelProviderApi,
@@ -222,6 +225,7 @@ function serviceOf({
   flagsOn = [],
   decisionModel = { kind: "langwatch" },
   searchCall = async () => ({ outcome: "routed", ceilingNanoUsd: 1_000 }),
+  isScenarioJudgeConfigured = true,
   judgeEstimate = async ({ route }) =>
     route ? { outcome: "estimated", priceUsd: 0.0042, judgedTokens: 321 } : { outcome: "unrouted" },
   inputs = {},
@@ -248,6 +252,8 @@ function serviceOf({
   decisionModel?: DecisionModelResolution | Error;
   searchCall?: InstantEvalJudgeApi["routedSearchCall"];
   judgeEstimate?: InstantEvalJudgeApi["routedJudgeEstimate"];
+  /** Whether this installation's route table can answer LangWatch Judge. */
+  isScenarioJudgeConfigured?: boolean;
 } = {}) {
   const described: Parameters<MonitorApi["describeQuery"]>[0][] = [];
   const monitors = createApiFixture<MonitorApi>({
@@ -306,6 +312,7 @@ function serviceOf({
     }),
     judgeRouting,
     judges: createApiFixture<InstantEvalJudgeApi>({
+      isScenarioJudgeConfigured: async () => isScenarioJudgeConfigured,
       routedJudgeEstimate: async (input) => {
         estimatedCalls.push(input);
         return judgeEstimate(input);
@@ -653,6 +660,27 @@ describe("OnlineEvaluationEstimateService", () => {
 
       expect(await tokensWith("")).toBe(Math.ceil(409 / 4) + LLM_JUDGE_FRAMING_TOKENS);
       expect(await tokensWith("abcd")).toBe(Math.ceil(4_413 / 4) + LLM_JUDGE_FRAMING_TOKENS);
+    });
+
+    /** @scenario "The same text is counted in the tokens each judge model bills" */
+    it.each([
+      { model: "anthropic/claude-opus-5-6", times: 1.54 },
+      { model: "bedrock/eu.anthropic.claude-sonnet-5", times: 1.54 },
+      { model: "anthropic/claude-opus-4-7", times: 1.54 },
+      { model: "anthropic/claude-haiku-4-5-20251001", times: 1 },
+      { model: "anthropic/claude-opus-4-20250514", times: 1 },
+      { model: "anthropic/claude-3-5-sonnet-20241022", times: 1 },
+      { model: "openai/gpt-5", times: 1 },
+    ])("counts $times times the four-byte tokens on $model", ({ model, times }) => {
+      const answered: number[] = [];
+      const price = priceEstimateCall({
+        engine: { kind: "llm_judge", model },
+        textBytes: 8_000,
+        priceModelCall: ({ completionTokens }) => answered.push(completionTokens),
+      });
+
+      expect(price.tokensPerCall).toBe(Math.ceil((2_000 + LLM_JUDGE_FRAMING_TOKENS) * times));
+      expect(answered[0]).toBe(Math.ceil(LLM_JUDGE_ANSWER_TOKENS * times));
     });
 
     describe("when the sampled traces hold images and audio clips", () => {
@@ -1037,6 +1065,51 @@ describe("OnlineEvaluationEstimateService", () => {
         expect(await service.estimate(inputOf({ engine }), BY)).toEqual(off);
         expect(resolvedModels).toEqual([]);
         expect(routedCalls).toEqual([]);
+      });
+    });
+
+    describe("given the draft is on LangWatch Judge", () => {
+      const engine = {
+        kind: "decision",
+        model: LANGWATCH_JUDGE_MODEL_ID,
+        prompt: "Is it polite?",
+      } as const;
+
+      /** @scenario "A draft on LangWatch Judge is priced at its listed price" */
+      /** @scenario "The same text is counted in the tokens each judge model bills" */
+      it("prices the call at the listed price for its size, whatever the router says", async () => {
+        const { service, estimatedCalls, routedCalls } = serviceOf({
+          flagsOn: ["release_langwatch_judge_preview", "release_instant_evals_judge_router"],
+        });
+        const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
+        const inputTokens = estimate.pricing.tokensPerCall ?? 0;
+
+        // 4,000 bytes of text at four bytes a token, then the question and the request's envelope.
+        expect(inputTokens).toBeGreaterThan(1_000);
+        expect(inputTokens).toBeLessThan(1_300);
+        expect(estimate.pricing).toMatchObject({
+          basis: "decision_rate",
+          detail: "routed_judge_price",
+        });
+        expect(estimate.costPerCallUsd).toBe(
+          getLangWatchListedCallUsd({ id: LANGWATCH_JUDGE_MODEL_ID, inputTokens }),
+        );
+        expect(estimatedCalls).toEqual([]);
+        expect(routedCalls).toEqual([]);
+      });
+
+      /** @scenario "A draft no hosted model may answer has no price" */
+      it.each([
+        { flagsOn: [] as string[] },
+        { flagsOn: ["release_langwatch_judge_preview", INSTANT_EVALS_HOSTED_DISABLED_FLAG] },
+        { flagsOn: ["release_langwatch_judge_preview", INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG] },
+        { flagsOn: ["release_langwatch_judge_preview"], isScenarioJudgeConfigured: false },
+      ])("has no price where a run of it is refused, with $flagsOn", async (given) => {
+        const { service } = serviceOf(given);
+        const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
+
+        expect(estimate.pricing).toMatchObject({ basis: "unpriced", detail: "hosted_off" });
+        expect(estimate.costPerDayUsd).toBeNull();
       });
     });
 

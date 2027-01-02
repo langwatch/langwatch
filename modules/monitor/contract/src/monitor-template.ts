@@ -42,7 +42,7 @@ const monitorApplyTemplatesInputSchemaDefinition = z
           .string()
           .min(1)
           .refine(isDecisionModelId, {
-            message: "Name a decision model, such as langwatch/instant-evals.",
+            message: "Name a decision model, such as langwatch/instant-preview.",
           })
           .optional(),
       })

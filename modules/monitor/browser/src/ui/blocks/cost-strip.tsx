@@ -1,12 +1,15 @@
 /**
  * The strip under the editor: matched traces, model calls and cost a day for the statement, the
- * daily cap, and what they were counted on. A judge without a model shows no calls. ADR-243.
+ * daily cap, and what stops them from being priced. A judge without a model shows no calls.
+ * ADR-243.
  */
 import { HStack, Separator, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
-import { Clock } from "lucide-react";
+import type { ReactNode } from "react";
 
-import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
+import type { CostEstimate, KeptCounts } from "../../behavior/use-online-evaluation-estimate.ts";
+import { LANGWATCH_JUDGE_MODEL } from "../../model/decision-models.ts";
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
+import { CostHelp } from "../elements/cost-help.tsx";
 import { LangyLight } from "../elements/langy-light.tsx";
 import { DailyCap, type DailyCapField } from "./daily-cap.tsx";
 
@@ -40,17 +43,24 @@ function Cell({
   value,
   isLoading,
   testId,
+  help,
 }: {
   label: string;
   value: string;
   isLoading: boolean;
   testId?: string;
+  /** What explains the figure, beside its label. */
+  help?: ReactNode;
 }) {
   return (
-    <VStack align="start" gap={0} flexShrink={0} data-testid={testId}>
-      <Text textStyle="2xs" color="fg.muted" lineHeight="1.4">
-        {label}
-      </Text>
+    // The room of a usual figure, so one that is worked out again moves nothing beside it.
+    <VStack align="start" gap={0} flexShrink={0} minWidth="84px" data-testid={testId}>
+      <HStack gap={0.5}>
+        <Text textStyle="2xs" color="fg.muted" lineHeight="1.4">
+          {label}
+        </Text>
+        {help}
+      </HStack>
       {isLoading ? (
         <Skeleton height="18px" width="72px" marginTop={0.5} />
       ) : (
@@ -81,11 +91,12 @@ const SKIPPED_NOTE: Partial<Record<string, string>> = {
   own_unavailable: "This model can't run here",
 };
 
-/** One name for the hosted model, the one the model picker shows. */
-const HOSTED_NAME = "Instant (preview)";
-
 /** What the calls are priced as, once an engine that calls a model is picked. */
-function pricedAs({ estimate, engine: kind }: Estimated): string | undefined {
+function pricedAs({
+  estimate,
+  engine: kind,
+  modelName,
+}: Estimated & { modelName: string }): string | undefined {
   if (!kind || kind === "code" || kind === "query") return undefined;
   if (kind === "specialised") return PRICED_AS.specialised;
   if (estimate.pricing.detail === "own_model") {
@@ -99,7 +110,7 @@ function pricedAs({ estimate, engine: kind }: Estimated): string | undefined {
   }
   let priced: string = PRICED_AS[kind];
   if (estimate.pricing.detail === "routed_judge_price") {
-    priced = `priced at the ${HOSTED_NAME} rate`;
+    priced = `priced at the ${modelName} rate`;
   }
   // The price is per call; the size of a call lets it be set against a price per million tokens.
   const { tokensPerCall } = estimate.pricing;
@@ -110,50 +121,89 @@ function pricedAs({ estimate, engine: kind }: Estimated): string | undefined {
 
 const WITHHELD_NOTE = {
   no_decision_model: "Set up a decision model to see a cost",
-  no_model_picked: "Pick a decision model to see a cost",
-  model_not_callable: "Pick a model your project can call to see a cost",
+  no_model_picked: "Choose a model to see a cost",
+  model_not_callable: "Choose a model your project can call to see a cost",
 } as const;
 
-function noteOf(estimate: CostEstimate): string {
+/** Why there is no cost to show, said on the strip; nothing while there is one or it is coming. */
+function problemOf({
+  estimate,
+  modelName,
+}: {
+  estimate: CostEstimate;
+  modelName: string;
+}): string | undefined {
   switch (estimate.status) {
     case "estimated": {
       if (estimate.withheld) return WITHHELD_NOTE[estimate.withheld];
-      const skipped = estimate.engine && SKIPPED_NOTE[estimate.estimate.pricing.detail ?? ""];
-      if (skipped) return skipped;
-      const counted = `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`;
-      const priced = pricedAs(estimate);
-      return priced ? `${counted}, ${priced}` : counted;
+      const { detail } = estimate.estimate.pricing;
+      if (detail === "hosted_off" && modelName === LANGWATCH_JUDGE_MODEL.label) {
+        return `${modelName} can't run here`;
+      }
+      return estimate.engine && SKIPPED_NOTE[detail ?? ""];
     }
     case "refused":
       return estimate.message;
     case "failed":
       return "Couldn't estimate the cost. It is counted again on your next edit.";
+    default:
+      return undefined;
+  }
+}
+
+/** What the figures were counted on and priced as; nothing where the strip says what is wrong. */
+function helpOf({
+  estimate,
+  modelName,
+}: {
+  estimate: CostEstimate;
+  modelName: string;
+}): string | undefined {
+  if (problemOf({ estimate, modelName }) !== undefined) return undefined;
+  switch (estimate.status) {
+    case "estimated": {
+      const counted = `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`;
+      const priced = pricedAs({ ...estimate, modelName });
+      return priced ? `${counted}, ${priced}` : counted;
+    }
     case "waiting":
       return "Estimated once the query parses";
     case "counting":
-      return "Counting matching traces";
+      return estimate.kept ? "Working out the cost" : "Counting matching traces";
+    default:
+      return undefined;
   }
+}
+
+/** The counts to show: the estimate's own, or those a new estimate of the same matches keeps. */
+function countsOf(estimate: CostEstimate): KeptCounts | undefined {
+  if (estimate.status === "estimated") return estimate.estimate;
+  return estimate.status === "counting" ? estimate.kept : undefined;
 }
 
 export function CostStrip({
   estimate,
   hasModelCalls,
+  modelName,
   dailyCap,
   promptCacheShare,
 }: {
   estimate: CostEstimate;
   /** Whether the judge picked calls a model; its calls are not shown when it calls none. */
   hasModelCalls: boolean;
+  /** The picked model as its picker names it. */
+  modelName: string;
   /** The spend cap; absent for a judge that calls no model. */
   dailyCap?: DailyCapField | undefined;
   /** The share of the judge's input its saved runs read from the prompt cache (ADR-249). */
   promptCacheShare?: number | null | undefined;
 }) {
-  const figures = estimate.status === "estimated" ? estimate.estimate : undefined;
+  const figures = countsOf(estimate);
   const cached = promptCacheShareText(promptCacheShare);
   const isLoading = estimate.status === "counting";
   const empty = "None yet";
-  const note = noteOf(estimate);
+  const problem = problemOf({ estimate, modelName });
+  const help = helpOf({ estimate, modelName });
 
   return (
     <HStack
@@ -174,15 +224,15 @@ export function CostStrip({
         <Cell
           label="Matched"
           value={figures ? perDay(figures.matched) : empty}
-          isLoading={isLoading}
+          isLoading={isLoading && !figures?.matched}
         />
         <Separator orientation="vertical" height="28px" />
         {hasModelCalls && (
           <>
             <Cell
               label="Model calls"
-              value={figures ? perDay(figures.calls) : empty}
-              isLoading={isLoading}
+              value={figures?.calls ? perDay(figures.calls) : empty}
+              isLoading={isLoading && !figures?.calls}
             />
             <Separator orientation="vertical" height="28px" />
           </>
@@ -193,6 +243,7 @@ export function CostStrip({
             estimate.status === "estimated" && !estimate.withheld ? costPerDay(estimate) : empty
           }
           isLoading={isLoading}
+          help={help && <CostHelp text={help} />}
         />
       </HStack>
       {dailyCap && (
@@ -217,17 +268,16 @@ export function CostStrip({
       <HStack
         as="output"
         aria-live="polite"
-        gap={1.5}
         color="fg.muted"
         minWidth={0}
         // Takes its own line where little room is left, as beside Langy's panel.
-        flex="1 1 240px"
-        alignItems="flex-start"
+        flex={problem ? "1 1 240px" : undefined}
       >
-        <Clock size={12} aria-hidden style={{ flexShrink: 0, marginTop: 3 }} />
-        <Text textStyle="xs" title={note} data-testid="cost-strip-note">
-          {note}
-        </Text>
+        {problem && (
+          <Text textStyle="xs" title={problem} data-testid="cost-strip-note">
+            {problem}
+          </Text>
+        )}
       </HStack>
     </HStack>
   );

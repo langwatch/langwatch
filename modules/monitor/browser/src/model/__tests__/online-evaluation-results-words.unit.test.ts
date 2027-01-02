@@ -293,6 +293,47 @@ describe("cappedWordsOf", () => {
     ).toBe("Stopped until 16 Dec");
   });
 
+  /** @scenario An evaluation stopped by a budget says when the budget resets */
+  it("reads a monthly budget by the day it resets, and one that never resets by what to do", () => {
+    const stopped = (resumes: string) =>
+      cappedWordsOf({
+        cappedUntil: Date.UTC(2027, 0, 1),
+        executionMode: "ON_MESSAGE",
+        topSkipReason: `Skipped: the budget "Company AI" is spent. It evaluates again ${resumes}`,
+        now: NOON,
+        timeZone: AMSTERDAM,
+      });
+
+    expect(stopped("when the budget resets on 2027-01-01 00:00 UTC, or sooner if raised.")).toBe(
+      "Stopped until 1 Jan",
+    );
+    expect(stopped("once the budget is raised or reset.")).toBe(
+      "Stopped until the budget is raised",
+    );
+  });
+
+  /** @scenario An evaluation stopped by a budget says when the budget resets */
+  it.each([
+    [true, "Stopped until the budget is raised"],
+    [false, "Stopped until 1 Jan"],
+  ])(
+    "reads a stop whose waiting for a raise is %s before its past skips",
+    (waitsForRaise, said) => {
+      const never =
+        'Skipped: the budget "A" is spent. It evaluates again once the budget is raised or reset.';
+      expect(
+        cappedWordsOf({
+          cappedUntil: Date.UTC(2027, 0, 1),
+          executionMode: "ON_MESSAGE",
+          waitsForRaise,
+          topSkipReason: waitsForRaise ? null : never,
+          now: NOON,
+          timeZone: AMSTERDAM,
+        }),
+      ).toBe(said);
+    },
+  );
+
   it("reads nothing for a cap that has passed", () => {
     expect(
       cappedWordsOf({
@@ -358,8 +399,10 @@ describe("engineBadgeOf and levelNameOf", () => {
       "PII detection",
     );
     expect(engineBadgeOf({ checkType: "azure/content_safety", evaluator: null })?.name).toBe(
-      "Specialised model",
+      "Ready-made check",
     );
+    const workflow = { type: "workflow", config: {}, workflowId: "workflow_7" };
+    expect(engineBadgeOf({ checkType: "workflow", evaluator: workflow })?.name).toBe("Workflow");
     expect(
       engineBadgeOf({
         checkType: "langevals/llm_boolean",
@@ -372,6 +415,18 @@ describe("engineBadgeOf and levelNameOf", () => {
         },
       })?.name,
     ).toBe("Decision model");
+    expect(
+      engineBadgeOf({
+        checkType: "langevals/llm_boolean",
+        evaluator: {
+          type: "evaluator",
+          config: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { model: "langwatch/evals-preview" },
+          },
+        },
+      })?.name,
+    ).toBe("LLM judge");
     expect(engineBadgeOf({ checkType: "langwatch/topic_clustering", evaluator: null })?.name).toBe(
       "Topic clustering",
     );

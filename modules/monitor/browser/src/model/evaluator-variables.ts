@@ -26,7 +26,6 @@ export const EVALUATOR_PAGE_ENGINES: readonly EngineTile[] = [
   "code",
   "exact_checks",
   "pii",
-  "specialised",
 ];
 
 const DEFAULT_VARIABLES = ["input", "output"];

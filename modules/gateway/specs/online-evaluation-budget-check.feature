@@ -63,6 +63,12 @@ Feature: An online evaluation asks the gateway's budgets before a judge call
     But when the ledger cannot be read the answer is unreadable, not the last reading
 
   @unit
+  Scenario: A stop says when a limit could not be read
+    Given a spent day and budgets that cannot be read
+    When the evaluation asks for a fresh reading
+    Then it is stopped by its daily cap, and the answer says that a limit was not read
+
+  @unit
   Scenario: A check for a reading taken now does not take one already on its way
     Given a read of the ledger that has not answered yet and a day spent since it began
     When two checks ask for a fresh reading

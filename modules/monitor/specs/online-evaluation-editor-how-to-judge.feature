@@ -24,7 +24,6 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A new evaluation asks to pick an engine first
     When the editor opens
     Then How to judge offers LLM judge, Decision model, Code, Exact checks and PII detection
-    And Specialised model is shown as a way to the form for ready-made evaluators
     And there is no Agent judge choice, since nothing runs an agent judge yet
     And until an engine is picked the section says "Pick how to judge"
 
@@ -48,17 +47,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: Every engine's tile says what the engine is good for
     Given an evaluation where every engine can be picked
-    When the member hovers any of the seven tiles, or moves keyboard focus to it
+    When the member hovers any of the tiles, or moves keyboard focus to it
     Then a tooltip above the tile says in one line what that engine is good for
     And a tile that is switched off says why instead
-
-  @integration
-  Scenario: Specialised model lists the project's evaluators
-    When the editor opens
-    Then hovering Specialised model says it holds ready-made evaluators such as RAG checks and content safety
-    And no line says an engine cannot be set up here yet
-    When the member picks Specialised model
-    Then the project's evaluators are listed to pick from, and no drawer opens
 
   @integration
   Scenario: The editor offers Query result
@@ -209,6 +200,65 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And Save asks to pick a model and writes nothing
 
   @integration
+  Scenario: An LLM judge can run on LangWatch Evals
+    Given LangWatch's models are released and its judge router answers for the organization
+    When the member opens the LLM judge's models and picks LangWatch Evals
+    Then the judge stays an LLM judge, priced at what LangWatch Evals costs
+    And Save writes "langwatch/evals-preview", which opens again as an LLM judge on LangWatch Evals
+
+  @unit @integration
+  Scenario: An LLM judge can run on LangWatch Judge
+    Given LangWatch's models are released and the organization has LangWatch Judge
+    When the member opens the LLM judge's models and picks LangWatch Judge
+    Then the judge stays an LLM judge, priced at what LangWatch Judge costs
+    And Save writes "langwatch/judge-preview", which opens again as an LLM judge on LangWatch Judge
+
+  @integration
+  Scenario: LangWatch Judge is offered only to an organization that has it
+    Given the organization does not have LangWatch Judge, or LangWatch's models are not released
+    When the member picks LLM judge
+    Then its models do not list LangWatch Judge
+
+  @integration
+  Scenario: A judge saved on LangWatch Judge says when the organization no longer has it
+    Given an evaluation saved on LangWatch Judge, in an organization that no longer has it
+    When the member opens it
+    Then it still shows LangWatch Judge, and says it is not turned on and to pick another model
+    And the cost strip says LangWatch Judge can't run here, and the saved model does not change
+
+  @integration
+  Scenario: LangWatch Evals is listed under LangWatch in the LLM judge
+    Given the LLM judge offers LangWatch Evals beside the project's own models
+    When the member opens the LLM judge's models
+    Then LangWatch Evals stands under the heading "LangWatch", not "Decision models"
+
+  @integration
+  Scenario: LangWatch Evals is offered only where it can answer
+    Given the judge router is off for the organization, or LangWatch's models are not released
+    When the member picks LLM judge
+    Then its models do not list LangWatch Evals
+    And a judge already saved on LangWatch Evals still lists it
+
+  @integration
+  Scenario: An LLM judge in a project with no provider starts on LangWatch Evals
+    Given a project with no enabled model provider, where LangWatch Evals is offered
+    When the member picks LLM judge
+    Then LangWatch Evals is picked, and Save creates the evaluation
+
+  @integration
+  Scenario: An LLM judge in a project with no provider starts on LangWatch Judge where that is all it has
+    Given a project with no enabled model provider, where LangWatch Judge is offered and LangWatch Evals is not
+    When the member picks LLM judge
+    Then LangWatch Judge is picked, and nothing asks to add a provider
+
+  @unit
+  Scenario: LangWatch Evals reads one prompt, so it offers no messages
+    Given an LLM judge in messages mode
+    When LangWatch Evals is picked
+    Then its prompt shows the text of every message, and is saved with no messages
+    And another model brings the messages back, as one message where that prompt was edited
+
+  @integration
   Scenario: The project's models that fail to load can be retried
     Given the project's model providers cannot be read
     When the member picks LLM judge
@@ -298,6 +348,31 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the prompt says {{context}} is not one of the query's variables
 
   @integration
+  Scenario: The names a prompt reads and the query lacks are added with one press
+    Given the evaluation judges whole conversations and the prompt reads {{input}} and {{output}}
+    When the member presses Add input and output beside the names
+    Then the query selects both, each from the field that usually holds it
+    And the prompt no longer names an undefined variable
+
+  @integration
+  Scenario: A name with no usual field is handed to Langy
+    Given the prompt reads {{refund_policy}}, which no field of a trace holds
+    When the member presses Fix with Langy
+    Then the Query tab opens with the request to select refund_policy already written
+
+  @unit
+  Scenario: A variable's usual field follows the level
+    Then input, question and user_input read a trace's input, and the first message of a conversation
+    And output, answer and response read a trace's output, and the last trace of a conversation
+    And a name with no usual field adds nothing, whatever stands beside it
+
+  @integration
+  Scenario: A judge that nothing reaches is given its usual variables with one press
+    Given the member removed every variable of the query
+    When the member presses Add input and output under the judge
+    Then the query selects both again
+
+  @integration
   Scenario: A decision model judge asks only the question in its prompt
     Given the project has a decision model
     When the member picks Decision model and that model
@@ -312,12 +387,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And that editor is handed input and output as the variables it offers after {{
 
   @integration
-  Scenario: An LLM judge's prompt has a small switch in its corner to write messages instead
+  Scenario: An LLM judge's prompt can be written as messages, from its own label
     Given the query selects input and output
     When the member picks LLM judge
-    Then the judge has a single prompt, with a small Prompt switch in the corner of the field
-    When the member switches it to Messages
-    Then the prompt is the system message, edited in the messages editor the Prompts page uses
+    Then the judge has a single prompt
+    And "Use messages" shows under the word Prompt only while the pointer or the focus is there
+    When the member presses it
+    Then the label reads Messages, and the prompt is the system message, edited in the messages editor the Prompts page uses
     And the member can add user and assistant messages that read the query's variables
 
   @unit
@@ -364,10 +440,10 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the evaluator's settings hold no messages
 
   @integration
-  Scenario: A decision model judge takes a single question, so messages are off
+  Scenario: A decision model judge takes a single question, so it offers no messages
     Given the project has a decision model
     When the member picks Decision model
-    Then the switch to Messages is off and says a decision model reads one question
+    Then nothing offers to write its question as messages
 
   @integration
   Scenario: A message reading a variable the query does not select is refused
@@ -389,6 +465,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member picks Code
     Then the code is edited in the code editor Workflows use
     And that editor is handed input and output as the code's inputs
+    And every answer the code may return is offered, and none is asked for
 
   @integration
   Scenario: Renaming a variable renames it in the judge's prompt
@@ -439,6 +516,25 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the editor says the code already uses the name answer for something else
     And asks to rename the variable or change that name in the code
     And does not offer to take the variables, which would change the verdict
+
+  @integration
+  Scenario: A decision model judge starts on LangWatch's own model
+    When the member picks Decision model
+    Then LangWatch Instant is picked, also while the project's models are read
+    And where LangWatch's model is not offered, the judge starts on the project's own
+    And a model filled in this way is no unsaved change of the member's
+
+  @integration
+  Scenario: A new decision judge is saved on LangWatch Instant's own id
+    When the member picks Decision model and saves
+    Then the evaluator holds "langwatch/instant-preview", which always runs LangWatch Instant
+
+  @unit
+  Scenario: A judge saved on LangWatch's earlier id is named for what it runs
+    Given a decision judge saved as "langwatch/instant-evals"
+    When its model is listed
+    Then it reads LangWatch Evals where the judge router answers for the organization
+    And it reads LangWatch Instant everywhere else, and keeps the id it was saved with
 
   @integration
   Scenario: A decision model judge without decision models says where to add one
@@ -512,7 +608,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: The cost strip names no engine before one is picked
     Given an estimate for the default statement
     When no engine is picked yet
-    Then the strip says only the window it estimated on
+    Then the icon beside Estimated cost says only the window it was estimated on
     And it names an engine's price once How to judge picks one
 
   # Test it
@@ -585,10 +681,52 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the panel counts one fail and one error, not two fails
 
   @integration
+  Scenario: A judge call that errored says why in its row
+    When Test it returns a trace whose judge call errored
+    Then hovering its verdict says why, before anyone opens the row
+    And opening the row shows the same words in full
+
+  @integration
+  Scenario: Test it says when a spent budget skips the live runs
+    Given Test it was answered with a budget that is spent
+    When the panel shows the verdicts, of one trace or of all
+    Then it names the budget and says live runs are skipped until the day it resets
+    And for a budget that never resets it says until it is raised
+    And it says nothing once a later request finds room in the budget
+
+  @integration
   Scenario: Opening a tested trace shows what the judge read and why
     Given Test it returned a trace
     When the member opens it
-    Then the panel shows each variable the trace gave the judge, its reason and its cost
+    Then one block shows the verdict, the reason, and the time and cost of this evaluation
+    And what the judge read is folded under "Data sent"
+    And unfolding it shows each variable the trace gave the judge, in a box that scrolls
+
+  @integration
+  Scenario: Hovering a verdict shows its reason, time and cost
+    Given Test it judged a trace, which took 1.2 seconds and cost $0.0003
+    When the member hovers its verdict
+    Then it reads the judge's reason, "1.2s" and "$0.0003" without the row opening
+    And a member without cost:view reads the reason and the time alone
+
+  @integration
+  Scenario: The listed rows stay in place while another list is read
+    Given Test it lists the matching traces
+    When the member picks another range, or changes the query
+    Then the rows listed before stay, dimmed and with their Run off, until the new ones are there
+    And before the first list is read, as many empty rows stand as the member picked
+    And the line above the list keeps its place while it has nothing to say
+
+  @integration
+  Scenario: Run on a row says why it is off
+    Given Test it lists the matching traces and the judge misses something it needs
+    Then each row's Run is off and says why on hover, as Test it says under its button
+
+  @integration
+  Scenario: A saved question is not called incomplete while its query is read
+    Given a saved evaluation whose question reads a variable of its query
+    When the editor opens and the query is still being read
+    Then the question shows no warning of a missing variable, and nothing moves once it is read
 
   @integration
   Scenario: Test it hides cost from a member without cost:view
@@ -596,6 +734,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When Test it runs
     Then the verdicts show and the total reads "cost hidden"
     And an opened trace shows no cost
+
+  @integration
+  Scenario: Test it leaves the cost out where no run reported one
+    Given a member who holds cost:view
+    When Test it runs and every judge call stops before it costs anything
+    Then the total shows the verdicts alone, with no word of a hidden cost
 
   @integration
   Scenario: Test it waits for a query that parses and a finished judge
@@ -618,6 +762,51 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A test with no matching traces says so
     When Test it finds no trace in its window the query matches
     Then the panel says no trace in this window matches, whether the window is the last 7 days or a batch
+
+  @integration
+  Scenario: An empty Test it list says what would fill it
+    Given Test it finds no trace in its window the query matches
+    And the project holds older matches, matches from outside the live application, or both
+    When the member opens Test it
+    Then it says which of them match and offers one click to list them
+    And the click picks the last 90 days, takes the live application out of the query, or does both
+    And a click that changes the query says it removes the live application filter
+    And conversations older than the range are offered though its own traces carry no conversation id
+    And of a range of two picked dates it says other traces match, not older ones
+    And picked dates the project no longer keeps still offer the last 90 days
+    And traces are said to have no conversation id only when the picked dates hold none either
+    But nothing is offered when neither would list a trace
+
+  # --- Sample data ---
+
+  @integration
+  Scenario: Test it offers sample data when no trace matches, and always in its menu
+    Given an evaluation that reads input and output
+    When Test it finds no trace the query matches
+    Then the empty list offers Generate sample data
+    And the menu beside Test it offers it whether or not traces matched
+    And no row is made before the member asks for it
+
+  @integration
+  Scenario: Sample data takes the place of the traces and is marked as such
+    When the member generates sample data
+    Then the rows made for the variables the evaluation reads are listed under "Sample data"
+    And Test it judges them as rows, not as traces
+    And a value the member changes is judged as changed
+    And the member's own traces are one click back
+
+  @integration
+  Scenario: Sample data that cannot be made says why
+    Given an evaluation that groups traces into topics, or a query that gives no variables
+    When the member opens the menu beside Test it
+    Then Generate sample data is off and says why on hover
+
+  @integration
+  Scenario: Sample data without a model says where to choose one
+    Given the project has no model for quick work
+    When the member generates sample data
+    Then the panel says to choose a model first and links to the project's models
+    And once a model is chosen the member can try again in place
 
   @integration
   Scenario: Changing the draft clears the results of an earlier test
@@ -699,6 +888,53 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the list stays and every row shows that it is running
     And each verdict shows on its own row as its trace answers
 
+  # --- Traces picked by hand ---
+
+  @integration
+  Scenario: Test it runs on traces picked in the Trace Explorer
+    When the member presses "Select from Trace Explorer"
+    Then the Trace Explorer opens over the page and asks for the traces to use for testing
+    When the member picks some and uses them
+    Then Test it lists those traces in place of the latest matches, under "Your 3 traces"
+    And Test it judges them
+    And "Back to the latest matches" lists the query's own matches again
+
+  @integration
+  Scenario: Picked traces are judged though they do not match the evaluation
+    Given an evaluation that runs only on some traces
+    When the member picks traces that do not meet its conditions
+    Then Test it reads the picked traces without the query's conditions and without "Only when"
+    And what the query gives the judge stays the same
+
+  @integration
+  Scenario: A conversation evaluation judges the conversations of the picked traces
+    Given an evaluation that judges conversations
+    When the member picks three traces, two of them of one conversation
+    Then Test it reads that conversation once
+    And it says that one trace has no conversation id and is left out
+
+  @integration
+  Scenario: Traces cannot be picked where a run reads its whole window
+    Given an evaluation that runs in batches
+    Then "Select from Trace Explorer" is off and hovering it says a batch reads its whole window
+    And "Switch to traces" there lets the member pick them
+
+  @unit
+  Scenario: The picked traces take the place of the query's own conditions
+    Given a query with conditions, a grouping or an order
+    When it is read for picked traces
+    Then it reads those traces alone, and keeps its variables, grouping and order
+    And a query that reads conversations reads theirs
+    And nothing is read when no picked trace has a conversation
+
+  @unit
+  Scenario: The range read holds every picked trace
+    Given traces picked from several days
+    Then the range starts as far before the first as a live check reads: 3 days for a trace, 7 for a conversation
+    And it ends after the last, and is 90 days at most
+    And for conversations it ends when the traces were picked
+    And picked traces that could not be read are counted, with every reason a trace may be missing for
+
   @integration
   Scenario: Test it lists traces as the Trace Explorer draws them
     Given Test it lists the matching traces
@@ -708,7 +944,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: An opened Test it row opens its trace or its conversation
     Given Test it judged a trace, and at conversation level a conversation
-    When the member opens the row and presses the link with its id
+    When the member opens the row and presses "Open trace" or "Open conversation"
     Then the trace opens over the editor
     And a conversation opens on its conversation view
 
@@ -723,8 +959,22 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A variable the prompt never names is marked on its own row
     Given an LLM judge whose prompt reads {{output}} only
     When the member opens Variables
-    Then the row of {{input}} says "Not in the prompt" and the row of {{output}} does not
+    Then "Not in the prompt yet" shows under the row of {{input}} and not under the row of {{output}}
+    And hovering it says the judge does not see the variable until its prompt has it
     And nothing under the prompt says so
+
+  @integration
+  Scenario: A variable is added to the prompt from its row
+    Given an LLM judge whose prompt reads {{output}} only
+    When the member presses "Add to the prompt" under the row of {{input}}
+    Then the prompt ends with {{input}} under its own label
+    And the row of {{input}} no longer says it is not in the prompt
+
+  @unit
+  Scenario: A variable added to a judge written as messages goes in the last user message
+    Given a judge with a system message and a user message
+    When a variable is added to its prompt
+    Then the user message ends with the variable and the system message is unchanged
 
   @integration
   Scenario: A skipped row says why on hover
@@ -735,9 +985,19 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A verdict the member disagrees with goes to Langy with a note
     Given Test it judged a trace
-    When the member presses Disagree on it and writes what the judge should have said
-    And presses Ask Langy
+    When the member presses Disagree on it and writes why
+    And presses "Ask Langy to improve it"
     Then Langy is asked with the prompt, the disagreed verdict and the note
+    And the message calls the note "Why I disagree"
+    And it asks Langy to make the change in the editor, where the member keeps or undoes it
+    And it asks for the smallest change, so that the check still fails what it failed for other reasons
+    And it asks for a rule that names its result, so that a fast judge follows it too
+
+  @integration
+  Scenario: Pressing Disagree asks why, in view and ready to type
+    Given Test it judged a trace
+    When the member presses Disagree on it
+    Then "Why do you disagree?" opens in that row, scrolled into view, with the cursor in its box
 
   @integration
   Scenario: Langy is asked about what the judge runs on
@@ -754,110 +1014,77 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the new verdict is not marked as disagreed and the note is gone
 
   @integration
-  Scenario: Backtest runs the unsaved judge on a dataset and counts how often it agrees
-    Given a dataset with columns named after the query's variables and a label column
-    When the member opens Backtest, picks the dataset and picks label as the expected answer
-    Then each variable already points at the column with its name
-    And Run backtest sends the unsaved draft, the dataset, each variable's column and label
-    And each row shows its expected answer beside the judge's verdict
-    And the pane says how many verdicts match label
+  Scenario: Test it runs on the member's own traces or on a dataset
+    Then Test it has two tabs, "Your traces" and "Dataset", and opens on Your traces
+    When the member runs the judge on Your traces, opens Dataset, picks one and comes back
+    Then the verdicts and the picked dataset are still there
 
   @integration
-  Scenario: A long dataset or column name in Backtest is cut with an ellipsis
+  Scenario: Test it on a dataset runs the unsaved judge and counts how often it agrees
+    Given a dataset with columns named after the query's variables and a label column
+    When the member opens Dataset, picks the dataset and picks label as the expected answer
+    Then each variable already points at the column with its name
+    And Test it sends the unsaved draft, the dataset, each variable's column and label
+    And each row shows its expected answer beside the judge's verdict
+    And the tab says how many verdicts match label
+
+  @integration
+  Scenario: A long dataset or column name is cut with an ellipsis
     Given a dataset whose name is longer than its picker
     When the member picks it
     Then the picker ends the name in "..."
     And so does a column's picker
 
   @integration
-  Scenario: Backtest says what it still needs before it can run
-    When the member opens Backtest
-    Then Run backtest is off and the pane asks for a dataset
+  Scenario: The Dataset tab says what it still needs before it can run
+    When the member opens Dataset
+    Then Test it is off there and the tab asks for a dataset
     When the member picks a dataset whose columns do not match the variables
-    Then the pane names the variables that still need a column
-
-  @integration
-  Scenario: Switching the backtest's source keeps the other source's run and picks
-    Given a finished backtest on past traces and a dataset with its columns picked
-    When the member switches to the other source and back
-    Then the run, the dataset and its columns are still there
+    Then the tab names the variables that still need a column
 
   @integration
   Scenario: A variable's column can be cleared
     Given a dataset with columns named after the query's variables
     When the member picks no column for one variable
-    Then it stays without one and the pane asks for it
+    Then it stays without one and the tab asks for it
 
   @unit
-  Scenario: A backtest's verdicts are counted, and its scores read as their spread
-    Given a backtest that scored three rows from 0.2 to 0.9, skipped four and failed on one
-    Then its tally reads "scores 0.2 to 0.9, skipped 4, error 1"
+  Scenario: A run's verdicts are counted, and its scores read as their spread
+    Given a run that scored three traces from 0.2 to 0.9, skipped four and had an error on one
+    Then its summary reads "scores 0.2 to 0.9, skipped 4, error 1"
     And passes and fails are counted, the most frequent first
 
   @unit
-  Scenario: A backtest's verdict named true or false reads as its answer
+  Scenario: A dataset row's verdict named true or false reads as its answer
     Given a category verdict labelled "true" with no pass or fail
     Then its row reads "true", while a pass or fail verdict reads pass or fail
 
   @unit
-  Scenario: A backtest's fail is red and its pass green, whether or not it agrees
-    Given verdicts compared with an expected answer or with the current version
+  Scenario: A dataset row's fail is red and its pass green, whether or not it agrees
+    Given verdicts compared with an expected answer
     Then a fail is red and a pass is green, and one that disagrees is outlined
     And an answer that is neither is green when it agrees and red when it does not
 
   @integration
-  Scenario: Backtest says why a run failed and offers Retry
-    Given the backtest is refused because the dataset was not found
-    When the member runs the backtest
-    Then the pane says the dataset was not found and offers Retry
+  Scenario: A run on a dataset says why it failed and offers Retry
+    Given the run is refused because the dataset was not found
+    When the member runs it
+    Then the tab says the dataset was not found and offers Retry
 
   @integration
-  Scenario: Backtest runs the unsaved judge on past traces by default and tallies the verdicts
-    Given a new online evaluation
-    When the member opens Backtest, picks the last 30 days and runs it
-    Then Past traces is the source and the unsaved draft is sent with 30 days and no evaluation
-    And each matched trace is listed with the judge's verdict
-    And the pane says how the verdicts fell
-
-  @integration
-  Scenario: Backtest on past traces takes a range and a count, as Your traces does
-    Given Backtest runs on 20 traces of the last 7 days by default
-    When the member picks another range or 5, 10 or 50 traces
-    Then that many of the range's latest matches are judged
-    And the pane says what the run is expected to cost, and after it when more traces matched
-
-  @integration
-  Scenario: Backtest on past traces shows each verdict as it comes and counts what did not run
-    When a backtest's requests answer one after another and one fails
-    Then every listed trace shows before it is judged, with a spinner in place of its verdict
-    And each verdict shows as its request answers, with how many are judged so far
-    And at the end the pane says how many traces did not run, and so does each of their rows
-
-  @integration
-  Scenario: Backtest on a saved evaluation counts how many verdicts agree with the current version
+  Scenario: A test of a saved evaluation counts how many verdicts agree with the current version
     Given the member edits a saved online evaluation
-    When the member runs Backtest on past traces
+    When the member runs Test it on Your traces
     Then the saved evaluation is sent so each verdict is compared with its stored one
-    And the pane says how many of the compared verdicts agree with the current version
+    And the panel says how many of the compared verdicts agree with the current version
     And a trace whose verdict changed shows the stored verdict struck through, as "was fail"
+    And a new evaluation names none and compares nothing
 
   @integration
-  Scenario: Backtest on past traces says when no trace matched in the window
-    Given the query matched no trace in the picked window
-    When the member runs Backtest on past traces
-    Then the pane says no trace in the range matches the query
-
-  @integration
-  Scenario: Backtest on past traces says why it was refused
-    Given the backtest is refused because the query cannot be run
-    When the member runs Backtest on past traces
-    Then the pane says to fix the query and offers Retry
-
-  @integration
-  Scenario: Backtest says when the project has no datasets
+  Scenario: The Dataset tab says when the project has no datasets
     Given the project has no datasets
-    When the member opens Backtest
-    Then the pane says to create one on the Datasets page
+    When the member opens Dataset
+    Then the tab says to create one on the Datasets page
 
   @integration
   Scenario: Test it off for the project says so
@@ -1051,7 +1278,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A decision judge whose reasons carry descriptions is kept as it is
     Given a saved decision judge whose reasons on fail have descriptions
     When the member opens its edit address
-    Then Specialised model shows it picked and says why, so a save cannot drop the descriptions
+    Then Decision model shows it picked and says why, so a save cannot drop the descriptions
 
   @unit
   Scenario: Compare shows what a deterministic version changed
@@ -1072,6 +1299,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given two versions of a PII detection judge that differ only in a kept setting such as its language
     When the member compares the newer one
     Then the change shows as the stored settings before and after, not as nothing changed
+
+  @unit
+  Scenario: Compare names a LangWatch model as the picker does
+    Given two versions of a judge, the older on LangWatch Evals and the newer on LangWatch Instant
+    When the member compares the newer one
+    Then each side reads the model's name, never its stored id
 
   @unit
   Scenario: Compare shows the examples a version added and removed
@@ -1357,6 +1590,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And a text the judge reads beside the conversation, such as a tool's output, shows under its name
     But with neither, the row shows the last user message as its input
     And a trace row adds nothing to its trace
+
+  @unit
+  Scenario: A conversation row shows what was said, not the steps between
+    Given a conversation read with the tools its turns used, listed or named in a line
+    Then its row shows the last user message alone, even where the query names one of those tools
+    And the opened row shows the steps apart, between the messages
 
   @unit
   Scenario: The default prompt puts each variable under its own label

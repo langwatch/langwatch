@@ -94,7 +94,7 @@ export function judgeTestDraftOf({
   } satisfies EvaluatorTestInput["draft"];
 }
 
-/** The unsaved evaluation as a test or a backtest hands it to the evaluation module. */
+/** The unsaved evaluation as a test hands it to the evaluation module. */
 export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft"] {
   const { statement, write, level = "trace" } = input;
   const schedule = level === "batch" ? input.schedule : undefined;
@@ -115,8 +115,11 @@ function testInputOf({
   input,
   reads,
   selection,
+  monitorId,
 }: {
   projectId: string;
+  /** The saved evaluation being edited, whose stored verdicts each one is compared with. */
+  monitorId: string | undefined;
   input: StartInput;
   reads: TestReads;
   selection?: TestSelection;
@@ -126,6 +129,7 @@ function testInputOf({
     limit: reads.limit,
     ...(reads.window ? { window: reads.window } : {}),
     ...selection,
+    ...(monitorId === undefined ? {} : { monitorId }),
     draft: testDraftOf(input),
   };
 }
@@ -178,6 +182,8 @@ function draftKeyOf(draft: Draft): string {
     schedule: level === "batch" ? schedule : undefined,
   });
 }
+
+type BudgetStop = OnlineEvaluationTestResult["budgetStop"];
 
 type RowRuns = Readonly<Record<string, RowRun>>;
 
@@ -277,16 +283,43 @@ function useRowRuns({
   return { startOne, startAll, clear, rowsOf };
 }
 
-export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
+export function useOnlineEvaluationTest({
+  projectId,
+  monitorId,
+}: {
+  projectId: string;
+  monitorId?: string | undefined;
+}) {
   const [run, setRun] = useState<TestRun>({ status: "idle" });
   // The draft the shown run tested; a run for an older draft is not shown.
   const [ranFor, setRanFor] = useState<string | undefined>(undefined);
   const latest = useRef(0);
   const test = monitorApi.evaluations.testOnlineEvaluation.useMutation();
-  const call = ({ draft, reads }: RunInput, selection?: TestSelection) =>
-    test.mutateAsync(
-      testInputOf({ projectId, input: draft, reads, ...(selection ? { selection } : {}) }),
+  const asked = useRef(0);
+  // Where the budgets stood on each draft's latest answered request, whichever rows it was for.
+  const [stops, setStops] = useState<
+    Readonly<Record<string, Readonly<{ request: number; stop: BudgetStop }>>>
+  >({});
+  const call = async ({ draft, reads }: RunInput, selection?: TestSelection) => {
+    const request = ++asked.current;
+    const result = await test.mutateAsync(
+      testInputOf({
+        projectId,
+        monitorId,
+        input: draft,
+        reads,
+        ...(selection ? { selection } : {}),
+      }),
     );
+    const key = draftKeyOf(draft);
+    setStops((current) =>
+      // An answer that arrives after a later request's says where the budgets stood before it.
+      (current[key]?.request ?? 0) > request
+        ? current
+        : { ...current, [key]: { request, stop: result.budgetStop } },
+    );
+    return result;
+  };
   const rows = useRowRuns({ call });
 
   const start = async (input: RunInput) => {
@@ -314,5 +347,8 @@ export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
     await rows.startAll(input, listed);
   };
 
-  return { runFor, rowsOf: rows.rowsOf, start, startOne: rows.startOne, startAll };
+  /** The spent budget the draft's latest answer named; none once an answer names none. */
+  const budgetStopOf = (draft: Draft): BudgetStop => stops[draftKeyOf(draft)]?.stop;
+
+  return { runFor, rowsOf: rows.rowsOf, budgetStopOf, start, startOne: rows.startOne, startAll };
 }

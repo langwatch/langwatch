@@ -1,7 +1,7 @@
 /** Which engine and version of its evaluator a monitor runs, as it was read. Pure. */
 import { resolveEvaluatorEngine } from "@langwatch/evaluation-contract";
 import { readEvaluatorEngine, type EvaluatorEngine } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 
 /** The engine and version a monitor that was read resolved; absent before the monitor is read. */
@@ -20,7 +20,7 @@ export function resolvedVersionOf(monitor: MonitorWithEvaluator): ResolvedEvalua
       type: "evaluator",
       config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
     }),
-    isDecisionModel: isDecisionModelId,
+    isDecisionModel: isInstantEvalJudgedModelId,
   });
   return {
     evaluatorType: resolveEvaluatorEngine({

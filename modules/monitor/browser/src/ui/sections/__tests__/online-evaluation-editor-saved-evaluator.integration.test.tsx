@@ -66,11 +66,15 @@ async function pause() {
   });
 }
 
-async function openNew() {
-  const view = renderWithMonitorHost(
+function renderNew() {
+  return renderWithMonitorHost(
     <NewOnlineEvaluationScreen />,
     new FakeMonitorHost({ grants: GRANTS, editorEnabled: true }),
   );
+}
+
+async function openNew() {
+  const view = renderNew();
   fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Safe answers" } });
   await user().click(screen.getByTestId("engine-specialised"));
   await pause();
@@ -100,53 +104,123 @@ async function save() {
   await pause();
 }
 
-function workflowEvaluation() {
-  const evaluator = { ...WORKFLOW, fields: undefined };
+/** A saved evaluation that runs an evaluator of the project as it is. */
+function runs(
+  row: { id: string; name: string; type: string; config: Record<string, unknown> },
+  overrides: Record<string, unknown> = {},
+) {
+  const { evaluatorType } = row.config;
+  const checkType = typeof evaluatorType === "string" ? evaluatorType : "workflow";
+  const evaluator = { ...row, fields: undefined };
   return saved(
-    { ...JUDGE, checkType: "workflow", evaluator, mappings: null },
-    { evaluatorId: WORKFLOW.id, evaluator, parameters: { strict: true } },
+    { ...JUDGE, checkType, mappings: null },
+    { evaluatorId: row.id, evaluator, ...overrides },
   );
 }
+
+const workflowEvaluation = () => runs(WORKFLOW, { parameters: { strict: true } });
 
 beforeEach(() => {
   resetStore();
   store.evaluators = [SAFETY, WORKFLOW];
 });
 
-describe("given Specialised model on a new evaluation", () => {
+describe("given the tile for the project's workflow evaluators", () => {
+  /** @scenario "Workflow is offered only where the project has a workflow evaluator" */
+  it("offers no tile without a workflow evaluator, and lists only those with one", async () => {
+    store.evaluators = [SAFETY, PERSONAL_DATA];
+    const without = renderNew();
+    await pause();
+    expect(screen.queryByTestId("engine-specialised")).toBeNull();
+    without.unmount();
+
+    store.evaluators = [SAFETY, WORKFLOW];
+    await openNew();
+    expect(screen.getByTestId("engine-specialised")).toHaveTextContent("Workflow");
+    expect(screen.getByTestId("saved-evaluators")).toHaveTextContent(/^Refund policy$/);
+    expect(screen.queryByRole("textbox", { name: "Search evaluators" })).toBeNull();
+    expect(screen.queryByText("Create an evaluator")).toBeNull();
+  });
+
+  /** @scenario "Workflow is offered only where the project has a workflow evaluator" */
+  it("says the evaluators could not be read and reads them again", async () => {
+    store.evaluators = undefined;
+    await openNew();
+    expect(screen.getByTestId("saved-evaluators-failed")).toHaveTextContent(
+      "Couldn't load this project's evaluators.",
+    );
+    await user().click(screen.getByRole("button", { name: "Retry" }));
+    expect(wrote("evaluators.refetch")).toHaveLength(1);
+  });
+});
+
+describe("given an evaluation on an evaluator the form cannot show", () => {
+  const DESCRIBED = {
+    ...SAFETY,
+    id: "evaluator_described",
+    name: "Embarrassing replies",
+    config: {
+      evaluatorType: "langevals/llm_boolean",
+      settings: { model: "langwatch/instant-evals", prompt: "Is {{output}} embarrassing?" },
+    },
+    engine: {
+      kind: "decision",
+      resultType: "pass_fail",
+      reasons: {
+        options: [{ name: "rude", description: "It insults the customer" }],
+        askWhen: "fail",
+      },
+    },
+  };
+
+  /** @scenario "A judge the form cannot show is kept, and can be written again" */
+  it("shows it under its own engine, keeps it through another pick, and starts over on Change", async () => {
+    await openSaved(runs(DESCRIBED));
+    const decision = screen.getByTestId("engine-decision");
+    expect(decision).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Ready-made check")).toBeNull();
+    expect(screen.getByTestId("saved-evaluator")).toHaveTextContent("Embarrassing replies");
+
+    await user().click(screen.getByTestId("engine-code"));
+    expect(screen.queryByTestId("saved-evaluator")).toBeNull();
+    await user().click(screen.getByTestId("engine-decision"));
+    expect(screen.getByTestId("saved-evaluator")).toHaveTextContent("Embarrassing replies");
+
+    await user().click(screen.getByTestId("change-saved-evaluator"));
+    expect(screen.queryByTestId("saved-evaluator")).toBeNull();
+    expect(await screen.findByTestId("judge-prompt")).toBeInTheDocument();
+    expect(screen.getByTestId("engine-decision")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  /** @scenario "An older evaluation keeps its ready-made check" */
+  it("shows a ready-made check picked, with nothing else to pick", async () => {
+    store.evaluators = [SAFETY, WORKFLOW];
+    await openSaved(runs(SAFETY));
+    const tile = screen.getByTestId("engine-specialised");
+    expect(tile).toHaveAttribute("aria-pressed", "true");
+    expect(tile).toHaveTextContent("Ready-made check");
+    expect(screen.getByTestId("saved-evaluator")).toHaveTextContent("Unsafe content");
+    expect(screen.queryByTestId("change-saved-evaluator")).toBeNull();
+  });
+});
+
+describe("given a new evaluation on a workflow evaluator", () => {
   /** @scenario "A new evaluation runs an evaluator from the project" */
   it("creates the online evaluation on the evaluator picked and writes no evaluator", async () => {
     await openNew();
-    await pick(SAFETY.id);
-    expect(screen.getByTestId("saved-evaluator")).toHaveTextContent("Unsafe content");
+    await pick(WORKFLOW.id);
+    expect(screen.getByTestId("saved-evaluator")).toHaveTextContent("Refund policy");
     await save();
 
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("monitors.create")[0]).toMatchObject({
-      evaluatorId: SAFETY.id,
-      checkType: "azure/content_safety",
+      evaluatorId: WORKFLOW.id,
+      checkType: "workflow",
       settings: {},
       evaluatorLabel: null,
     });
     expect(wrote("evaluators.create")).toEqual([]);
     expect(wrote("evaluators.update")).toEqual([]);
-  });
-
-  /** @scenario "Picking an evaluator that detects personal data asks for the price too" */
-  it("shows the price before it saves on a picked PII evaluator", async () => {
-    store.evaluators = [PERSONAL_DATA];
-    await openNew();
-    await pick(PERSONAL_DATA.id);
-    await save();
-
-    await screen.findByTestId("pii-price-dialog");
-    expect(wrote("monitors.create")).toEqual([]);
-    await user().click(await screen.findByTestId("pii-switch-on"));
-    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
-    expect(wrote("monitors.create")[0]).toMatchObject({
-      evaluatorId: PERSONAL_DATA.id,
-    });
-    expect(wrote("evaluators.create")).toEqual([]);
   });
 
   /** @scenario "Save asks for an evaluator while none is picked" */
@@ -170,83 +244,16 @@ describe("given Specialised model on a new evaluation", () => {
     expect(screen.queryByText("Fix the marked fields to save.")).toBeNull();
   });
 
-  /** @scenario "An evaluator created from the editor comes back picked" */
-  it("shows the evaluator just created picked, and says when it cannot be read", async () => {
-    const { host } = await openNew();
-    await user().click(screen.getByTestId("create-evaluator"));
-    expect(host.evaluatorInputs).toEqual(["input", "output"]);
-    act(() => host.finishCreatingEvaluator?.("evaluator_gone"));
-    await waitFor(() => expect(host.failures).toHaveLength(1));
-    expect(host.failures[0]?.fallbackTitle).toBe("Couldn't load the new evaluator");
-
-    await user().click(screen.getByTestId("create-evaluator"));
-    act(() => host.finishCreatingEvaluator?.(WORKFLOW.id));
-    expect(await screen.findByTestId("saved-evaluator")).toHaveTextContent("Refund policy");
-    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Safe answers");
-  });
-
-  /** @scenario "An evaluator created from the editor comes back picked" */
-  it("says an evaluator whose read is refused failed to load", async () => {
-    const { host } = await openNew();
-    await user().click(screen.getByTestId("create-evaluator"));
-    store.evaluators = undefined;
-    act(() => host.finishCreatingEvaluator?.(WORKFLOW.id));
-    await waitFor(() => expect(host.failures).toHaveLength(1));
-    expect(host.failures[0]).toMatchObject({ error: expect.any(Error) });
-  });
-
-  /** @scenario "What the member changes while a new evaluator is read stays" */
-  it.each([
-    {
-      change: () => user().click(screen.getByTestId("engine-code")),
-      shown: () => expect(screen.queryByTestId("saved-evaluator-body")).toBeNull(),
-    },
-    {
-      change: () => pick(SAFETY.id),
-      shown: () =>
-        expect(screen.getByTestId("saved-evaluator")).toHaveTextContent("Unsafe content"),
-    },
-  ])("keeps what was picked while the new evaluator was read", async ({ change, shown }) => {
-    let finishRead = () => {};
-    store.evaluatorRead = new Promise((resolve) => (finishRead = resolve));
-    const { host } = await openNew();
-    await user().click(screen.getByTestId("create-evaluator"));
-    act(() => host.finishCreatingEvaluator?.(WORKFLOW.id));
-    await change();
-    shown();
-    finishRead();
-    await pause();
-    shown();
-    expect(host.failures).toEqual([]);
-  });
-
-  /** @scenario "The list says when it is empty or could not be read" */
-  it("says there is no evaluator to pick, or that they could not be loaded", async () => {
-    store.evaluators = [];
-    const empty = await openNew();
-    expect(screen.getByTestId("saved-evaluators-empty")).toHaveTextContent(
-      "This project has no evaluator to pick yet.",
-    );
-    empty.unmount();
-
-    store.evaluators = undefined;
-    await openNew();
-    expect(screen.getByTestId("saved-evaluators-failed")).toHaveTextContent(
-      "Couldn't load this project's evaluators.",
-    );
-    await user().click(screen.getByRole("button", { name: "Retry" }));
-    expect(wrote("evaluators.refetch")).toHaveLength(1);
-  });
-
   /** @scenario "A picked evaluator with labels lets the member pick the version" */
   it("saves the label picked, and Test it waits for the save", async () => {
-    store.versions[SAFETY.id] = {
+    store.evaluators = [{ ...WORKFLOW, version: 3 }];
+    store.versions[WORKFLOW.id] = {
       versions: [{ version: 3 }, { version: 2 }],
       labels: [{ label: "production", version: 2 }],
       availableLabels: ["production"],
     };
     await openNew();
-    await pick(SAFETY.id);
+    await pick(WORKFLOW.id);
     await user().click(screen.getByRole("combobox", { name: "Uses version" }));
     await user().click(await screen.findByRole("option", { name: /production/ }));
     expect(screen.getByTestId("test-blocked")).toHaveTextContent(
@@ -259,25 +266,25 @@ describe("given Specialised model on a new evaluation", () => {
 
   /** @scenario "The editor asks the price by the version the picked label points at" */
   it("shows the price for a label at a PII version of an evaluator that now checks safety", async () => {
+    const createdAt = new Date("2026-12-12T10:00:00Z");
     store.versions[SAFETY.id] = {
       versions: [
-        { version: 3, type: "evaluator", config: SAFETY.config },
-        { version: 2, type: "evaluator", config: PERSONAL_DATA.config },
+        { id: "v3", version: 3, createdAt, type: "evaluator", config: SAFETY.config },
+        { id: "v2", version: 2, createdAt, type: "evaluator", config: PERSONAL_DATA.config },
       ],
       labels: [{ label: "production", version: 2 }],
       availableLabels: ["production"],
     };
-    await openNew();
-    await pick(SAFETY.id);
+    await openSaved(runs(SAFETY, { enabled: true }));
     await user().click(screen.getByRole("combobox", { name: "Uses version" }));
     await user().click(await screen.findByRole("option", { name: /production/ }));
     await save();
 
     await screen.findByTestId("pii-price-dialog");
-    expect(wrote("monitors.create")).toEqual([]);
+    expect(wrote("monitors.update")).toEqual([]);
     await user().click(await screen.findByTestId("pii-switch-on"));
-    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
-    expect(wrote("monitors.create")[0]).toMatchObject({
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
       evaluatorLabel: "production",
     });
   });
@@ -296,8 +303,7 @@ describe("given Specialised model on a new evaluation", () => {
       draft: { evaluatorType: "custom/workflow_7", workflowId: "workflow_7" },
     },
   ])("tests with $evaluator.name", async ({ evaluator, draft }) => {
-    await openNew();
-    await pick(evaluator.id);
+    await openSaved(runs(evaluator));
     await user().click(screen.getByTestId("run-test"));
     await waitFor(() => expect(wrote("test")).toHaveLength(1));
     expect(wrote("test")[0]).toMatchObject({ draft });
@@ -348,13 +354,13 @@ describe("given a saved evaluation with a judge of its own", () => {
   it("points at the evaluator picked, on its latest version, and leaves its own alone", async () => {
     await openSaved(saved(JUDGE, { evaluatorLabel: "production", parameters: { model: "x" } }));
     await user().click(screen.getByTestId("engine-specialised"));
-    await pick(SAFETY.id);
+    await pick(WORKFLOW.id);
     await save();
 
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
     expect(wrote("monitors.update")[0]).toMatchObject({
-      evaluatorId: SAFETY.id,
-      checkType: "azure/content_safety",
+      evaluatorId: WORKFLOW.id,
+      checkType: "workflow",
       settings: {},
       evaluatorLabel: null,
     });
@@ -541,11 +547,11 @@ describe("given an evaluation set up before online evaluations had a query", () 
   it("saves the judge written on its latest version, not on the old label", async () => {
     await openSaved(older({ evaluator: null, evaluatorLabel: "production" }));
     await user().click(screen.getByTestId("engine-specialised"));
-    await pick(SAFETY.id);
+    await pick(WORKFLOW.id);
     await save();
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
     expect(wrote("monitors.update")[0]).toMatchObject({
-      evaluatorId: SAFETY.id,
+      evaluatorId: WORKFLOW.id,
       evaluatorLabel: null,
     });
   });

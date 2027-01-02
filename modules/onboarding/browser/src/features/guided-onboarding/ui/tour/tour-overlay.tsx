@@ -4,8 +4,8 @@ import { LogoIcon } from "@langwatch/design-system/logo-icon";
  * Langy's cursor travelling to it, and the caption. Presentational only —
  * nothing here knows about steps advancing; `tour-layer.tsx` is the engine.
  */
-import { Box, chakra, HStack, Text } from "@langwatch/design-system/primitives";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Box, HStack } from "@langwatch/design-system/primitives";
+import { Spotlight, SpotlightCaption } from "@langwatch/design-system/spotlight-tour";
 import { useEffect, useState } from "react";
 
 import type { TourHandoff } from "../../behavior/guided-tour-store.ts";
@@ -72,33 +72,16 @@ export function TourSpotlight({
   spotZ: number;
   handoff: TourHandoff;
 }) {
-  const transition = [
-    `left ${TOUR_TRAVEL_MS}ms ${EASING}`,
-    `top ${TOUR_TRAVEL_MS}ms ${EASING}`,
-    `width ${TOUR_TRAVEL_MS}ms ${EASING}`,
-    `height ${TOUR_TRAVEL_MS}ms ${EASING}`,
-    `box-shadow ${TOUR_TRAVEL_MS}ms ease`,
-    `opacity ${TOUR_HANDOFF_FADE_MS}ms ease`,
-  ].join(", ");
   return (
-    <Box
+    <Spotlight
       data-testid="tour-spotlight"
       data-handoff={handoff ?? undefined}
-      position="fixed"
-      pointerEvents="none"
-      borderRadius="xl"
-      style={{
-        zIndex: spotZ,
-        left: spot.x,
-        top: spot.y,
-        width: spot.w,
-        height: spot.h,
-        boxShadow: handoff
-          ? "0 0 0 200vmax var(--chakra-colors-takeover-tour-dim-lit)"
-          : "0 0 0 200vmax var(--chakra-colors-takeover-tour-dim)",
-        opacity: handoff === "fading" ? 0 : 1,
-        transition,
-      }}
+      spot={spot}
+      zIndex={spotZ}
+      travelMs={TOUR_TRAVEL_MS}
+      fadeMs={TOUR_HANDOFF_FADE_MS}
+      isDeep={handoff !== null}
+      isFading={handoff === "fading"}
     />
   );
 }
@@ -199,21 +182,10 @@ export function TourCaption({
   onNext: () => void;
 }) {
   return (
-    <Box
+    <SpotlightCaption
       data-testid="tour-caption"
-      position="fixed"
-      zIndex={TOUR_CHROME_Z}
-      width="340px"
-      borderRadius="2xl"
-      borderWidth="1px"
-      borderStyle="solid"
-      borderColor="border"
-      background="bg.card"
-      padding={4}
-      boxShadow="2xl"
-      style={{ left: caption.x, top: caption.y }}
-    >
-      <HStack align="start" gap={2.5}>
+      at={caption}
+      mark={
         <Box
           as="span"
           marginTop="1px"
@@ -226,65 +198,15 @@ export function TourCaption({
         >
           <LogoIcon height={22} />
         </Box>
-        <Text textStyle="bodySm">{step.text}</Text>
-      </HStack>
-      <HStack marginTop={3} justify="space-between">
-        <chakra.button
-          type="button"
-          onClick={onBack}
-          disabled={stepIndex === 0}
-          aria-label={stepIndex > 0 ? "Back one step" : undefined}
-          display="flex"
-          alignItems="center"
-          gap={0.5}
-          borderRadius="md"
-          paddingX={1}
-          paddingY={0.5}
-          textStyle="micro"
-          color="fg.subtle"
-          cursor={stepIndex > 0 ? "pointer" : "default"}
-          _hover={stepIndex > 0 ? { background: "bg.muted", color: "fg.muted" } : undefined}
-        >
-          {stepIndex > 0 && <ChevronLeft size={11} aria-hidden="true" />}
-          {stepIndex + 1} of {steps.length}
-        </chakra.button>
-        <HStack gap={1.5}>
-          <chakra.button
-            type="button"
-            onClick={onSkip}
-            cursor="pointer"
-            borderRadius="lg"
-            paddingX={2.5}
-            paddingY={1.5}
-            textStyle="caption"
-            fontWeight="medium"
-            color="fg.muted"
-            _hover={{ background: "bg.muted", color: "fg" }}
-          >
-            Skip
-          </chakra.button>
-          <chakra.button
-            type="button"
-            onClick={onNext}
-            display="flex"
-            alignItems="center"
-            gap={1.5}
-            cursor="pointer"
-            borderRadius="lg"
-            background="fg"
-            color="fg.inverted"
-            paddingX={3}
-            paddingY={1.5}
-            textStyle="caption"
-            fontWeight="semibold"
-            _hover={{ opacity: 0.9 }}
-          >
-            <TimerRing duration={readMs(step.text)} playKey={stepIndex} />
-            Next
-            <ChevronRight size={13} aria-hidden="true" />
-          </chakra.button>
-        </HStack>
-      </HStack>
-    </Box>
+      }
+      stepIndex={stepIndex}
+      stepCount={steps.length}
+      nextMark={<TimerRing duration={readMs(step.text)} playKey={stepIndex} />}
+      onBack={onBack}
+      onSkip={onSkip}
+      onNext={onNext}
+    >
+      {step.text}
+    </SpotlightCaption>
   );
 }

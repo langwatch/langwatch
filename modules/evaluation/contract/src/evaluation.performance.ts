@@ -157,6 +157,11 @@ const onlineEvaluationSummarySchema = z.object({
   promptCacheShare: z.number().min(0).max(1).nullable(),
   /** When it runs again after a daily cap or budget stop; null while not stopped (ADR-275). */
   cappedUntil: epochMillisecondsSchema.nullable(),
+  /**
+   * Whether only a raise ends the stop, as its budget never resets by itself. Left out while not
+   * stopped, when the budget could not be read, or by a previous release.
+   */
+  stopWaitsForRaise: z.boolean().optional(),
   /** When it last judged a trace of the window, epoch ms; null if never. Older servers omit it. */
   lastRunAt: epochMillisecondsSchema.nullable().optional(),
   /**
@@ -341,6 +346,8 @@ const onlineEvaluationLatestResultSchemaDefinition = z.object({
   details: z.string().nullable(),
   /** The code a skip was stored with; left out for any other result and for older rows. */
   skipCode: z.string().optional(),
+  /** Why an error failed, as the code it was stored with; left out for any other result. */
+  failureCause: z.string().optional(),
 });
 export interface OnlineEvaluationLatestResultSchema extends Named<
   typeof onlineEvaluationLatestResultSchemaDefinition

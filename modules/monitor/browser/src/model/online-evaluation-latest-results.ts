@@ -5,6 +5,9 @@
  */
 import type { OnlineEvaluationLatestResult } from "@langwatch/evaluation-contract";
 
+import { type AutoPausedPlan, limitWordsOf } from "./auto-paused-words.ts";
+import { limitLabelOf } from "./evaluation-spending-limit.ts";
+import type { JudgedRun } from "./judged-run-words.ts";
 import { formatScore, momentOf } from "./online-evaluation-results-words.ts";
 import { reasonTextOf } from "./online-evaluation-skip-words.ts";
 
@@ -14,8 +17,10 @@ export type LatestResultRow = {
   /** The trace's name and duration, the name alone, or when it ran. */
   title: string;
   when: string;
-  verdict: { text: string; palette: "green" | "red" | "gray" | "blue" };
+  verdict: { text: string; palette: "green" | "red" | "gray" | "blue" | "yellow" };
   detail: string | null;
+  /** What the verdict's badge reads: why, or the limit that stopped the run. */
+  run: JudgedRun;
 };
 
 const SECOND_MS = 1_000;
@@ -45,6 +50,8 @@ function titleOf({ result, when }: { result: OnlineEvaluationLatestResult; when:
 }
 
 function verdictOf(result: OnlineEvaluationLatestResult): LatestResultRow["verdict"] {
+  const limit = limitLabelOf(result);
+  if (limit !== undefined) return { text: limit, palette: "yellow" };
   if (result.status === "error") return { text: "Error", palette: "red" };
   if (result.status === "skipped") return { text: "Skipped", palette: "gray" };
   if (result.passed !== null) {
@@ -55,23 +62,48 @@ function verdictOf(result: OnlineEvaluationLatestResult): LatestResultRow["verdi
   return { text: "Judged", palette: "gray" };
 }
 
+function detailOf({
+  result,
+  plan,
+}: {
+  result: OnlineEvaluationLatestResult;
+  plan: AutoPausedPlan;
+}): string | null {
+  if (result.details === null) return null;
+  const text =
+    result.status === "error"
+      ? limitWordsOf({ text: result.details, cause: result.failureCause, plan })
+      : result.details;
+  return reasonTextOf(text, result);
+}
+
 /** One row per result, newest first as the read gives them. */
 export function latestResultRowsOf({
   results,
   timeZone,
+  plan,
 }: {
   results: readonly OnlineEvaluationLatestResult[];
   timeZone: string;
+  /** The plan an error stored with the free words is reworded by. */
+  plan: AutoPausedPlan;
 }): LatestResultRow[] {
   return results.map((result) => {
     const when = momentOf({ at: result.occurredAt, timeZone });
+    const detail = detailOf({ result, plan });
     return {
       id: result.evaluationId,
       traceId: result.traceId,
       title: titleOf({ result, when }),
       when,
       verdict: verdictOf(result),
-      detail: result.details === null ? null : reasonTextOf(result.details, result),
+      run: {
+        status: result.status,
+        details: limitLabelOf(result) === undefined ? detail : result.details,
+        failureCause: result.failureCause,
+        costUsd: null,
+      },
+      detail,
     };
   });
 }

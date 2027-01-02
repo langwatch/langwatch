@@ -25,6 +25,7 @@ const HEADER = {
   name: "support agent",
   traceName: "support agent",
   status: "ok",
+  durationMs: 1200,
   totalCost: 0.0123,
   input: '[{"role":"user","content":"What is in this picture?"}]',
   output: "A receipt.",
@@ -83,7 +84,7 @@ describe("TraceListRow", () => {
     renderWithDesignSystem(<TraceListRow traceId="trace_9" />);
 
     const row = screen.getByTestId("trace-row-trace_9");
-    expect(row).toHaveTextContent(/support agent\s*3h · \$0\.01/);
+    expect(row).toHaveTextContent(/3h\s*support agent\s*1\.2s · \$0\.01/);
     expect(row).toHaveTextContent("Input");
     expect(row).toHaveTextContent("What is in this picture?");
     expect(row).not.toHaveTextContent('"role"');

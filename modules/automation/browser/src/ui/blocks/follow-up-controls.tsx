@@ -4,6 +4,7 @@
  */
 import { VALUE_ALERT_DEFAULT_MIN_RESULTS } from "@langwatch/automation-contract";
 import { Checkbox } from "@langwatch/design-system/checkbox";
+import { DisabledReason, type DisabledReasonFix } from "@langwatch/design-system/disabled-reason";
 import {
   Box,
   Button,
@@ -75,7 +76,7 @@ export function NumberDraftInput({
 
 function chipBorderOf({ checked, issueId }: { checked: boolean; issueId?: string | undefined }) {
   if (issueId) return "border.error";
-  return checked ? "orange.muted" : "border";
+  return checked ? "border.emphasized" : "border";
 }
 
 /** One action: its tick, its name, and when folded what it does in grey. */
@@ -85,24 +86,32 @@ export function FollowUpActionChip({
   summary,
   issueId,
   disabled = false,
+  offReason,
+  offFix,
   onCheckedChange,
   onOpen,
 }: {
   label: string;
   checked: boolean;
   disabled?: boolean;
+  /** Why the action cannot be ticked here, said on hover; absent where it can. */
+  offReason?: string | undefined;
+  /** What makes it tickable, offered only to a member who may tick it. */
+  offFix?: DisabledReasonFix | undefined;
   summary?: string | undefined;
   /** The id of the line saying what this ticked action misses, while it is shown. */
   issueId?: string | undefined;
   onCheckedChange: (checked: boolean) => void;
   onOpen?: (() => void) | undefined;
 }) {
-  return (
+  const chip = (
     <HStack
       gap={2}
-      height="30px"
+      minHeight="30px"
+      maxWidth="full"
       paddingLeft={2}
       paddingRight={2.5}
+      paddingY={1}
       borderWidth="1px"
       borderColor={chipBorderOf({ checked, issueId })}
       borderRadius="md"
@@ -111,15 +120,14 @@ export function FollowUpActionChip({
     >
       <Checkbox
         size="sm"
-        colorPalette="orange"
         checked={checked}
-        disabled={disabled}
+        disabled={disabled || offReason !== undefined}
         aria-label={label}
         invalid={!!issueId}
         inputProps={{ "aria-describedby": issueId }}
         onCheckedChange={({ checked: next }) => onCheckedChange(next === true)}
       >
-        <Text as="span" textStyle="xs" color={checked ? "fg" : "fg.muted"}>
+        <Text as="span" textStyle="xs" color={checked ? "fg" : "fg.muted"} whiteSpace="nowrap">
           {label}
         </Text>
       </Checkbox>
@@ -129,6 +137,10 @@ export function FollowUpActionChip({
           size="2xs"
           paddingX={0}
           height="auto"
+          minWidth={0}
+          flexShrink={1}
+          whiteSpace="normal"
+          textAlign="left"
           color="fg.subtle"
           fontWeight="normal"
           aria-label={`Change ${label}`}
@@ -143,6 +155,12 @@ export function FollowUpActionChip({
         </Text>
       )}
     </HStack>
+  );
+  if (offReason === undefined) return chip;
+  return (
+    <DisabledReason label={label} reason={offReason} fix={disabled ? undefined : offFix}>
+      {chip}
+    </DisabledReason>
   );
 }
 
@@ -163,7 +181,7 @@ export function FollowUpIssueLine({
   );
 }
 
-/** The settings of a ticked action: a full-width line under the chips, the accent on its left. */
+/** The settings of a ticked action: a full-width line under the chips. */
 export function FollowUpSettings({
   label,
   children,
@@ -184,9 +202,7 @@ export function FollowUpSettings({
       paddingX={2.5}
       paddingY={1.5}
       borderWidth="1px"
-      borderLeftWidth="2px"
       borderColor="border"
-      borderLeftColor="orange.solid"
       borderRadius="md"
       bg="bg.subtle"
       aria-label={`${label} settings`}

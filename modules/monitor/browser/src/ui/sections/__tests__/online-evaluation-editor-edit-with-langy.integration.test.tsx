@@ -110,12 +110,19 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.monitors",
         ),
+        user: {
+          getDismissedTours: {
+            useQuery: () => ({ data: { tours: ["online_evaluation_editor"] } }),
+          },
+          dismissTour: { useMutation: () => ({}) },
+        } as never,
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", { id: "evaluator_1" }),
             checkUpdate: mutation("evaluators.checkUpdate", {}),
             update: mutation("evaluators.update", {}),
             assignLabel: mutation("evaluators.assignLabel", {}),
+            getAll: { useQuery: () => ({ ...answered([]), refetch: () => undefined }) },
             getCreationAllowance: { useQuery: () => answered(undefined) },
             listVersions: {
               useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),
@@ -134,11 +141,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             estimateOnlineEvaluationCost: {
               useQuery: () => ({ ...answered(store.estimate), isFetching: store.isCounting }),
             },
+            testEvaluator: { useMutation: () => ({}) },
+            generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
             testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", {}),
             previewOnlineEvaluationTest: { useQuery: () => answered(undefined) },
           } as never,
           "monitorApi.evaluations",
         ),
+        plan: { getActivePlan: { useQuery: () => answered({ type: "FREE" }) } } as never,
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
           getResolvedDefault: { useQuery: () => answered(null) },
@@ -221,6 +231,7 @@ function statementBox() {
 }
 
 async function ask(request = "only the ones that cost more than 1 dollar") {
+  await openTab("Query");
   await user().click(screen.getByTestId("edit-with-langy"));
   await user().type(screen.getByTestId("langy-request"), request);
   await user().click(screen.getByTestId("langy-ask"));
@@ -240,18 +251,31 @@ function litLines() {
 }
 
 describe("given a new online evaluation", () => {
+  /** @scenario "Edit with Langy shows only on the Query tab" */
+  it("shows Edit with Langy in Query, not in Simple or Variables", async () => {
+    renderNew();
+    for (const tab of ["Simple", "Variables"]) {
+      await openTab(tab);
+      expect(screen.queryByTestId("edit-with-langy")).toBeNull();
+    }
+    await openTab("Query");
+    expect(screen.getByTestId("edit-with-langy")).toBeInTheDocument();
+  });
+
   describe("when Langy answers a statement the check accepts", () => {
     /** @scenario "Asking Langy lights the condition it added" */
     it("says the new condition, lit, with Keep and Undo in place of the request", async () => {
       renderNew();
       await ask();
+      expect(await screen.findByTestId("langy-keep")).toHaveFocus();
+      await openTab("Simple");
 
       const added = await screen.findByTestId("plain-condition-1");
       expect(added).toHaveTextContent("$1");
       expect(added).toHaveAttribute("data-lit");
       expect(screen.queryByTestId("langy-removed")).toBeNull();
       expect(screen.getByTestId("plain-condition-0")).not.toHaveAttribute("data-lit");
-      expect(screen.getByTestId("langy-keep")).toHaveFocus();
+      expect(screen.getByTestId("langy-keep")).toBeInTheDocument();
       expect(screen.getByTestId("langy-undo")).toBeInTheDocument();
       expect(screen.queryByTestId("langy-request")).toBeNull();
       expect(asked()).toEqual([
@@ -297,46 +321,19 @@ describe("given a new online evaluation", () => {
       );
     });
 
-    /** @scenario "Undo brings back the statement and the tab" */
-    it("brings back Simple and the member's statement", async () => {
-      store.answer = { outcome: "rewritten", query: BEYOND };
-      renderNew();
-      await ask();
-      await waitFor(() => expect(statementBox()).toHaveValue(BEYOND));
-
-      await user().click(screen.getByTestId("langy-undo"));
-
-      expect(await screen.findByTestId("plain-words-sentence")).toBeInTheDocument();
-      await waitFor(() => expect(screen.queryByTestId("plain-condition-1")).toBeNull());
-      await openTab("Query");
-      expect(statementBox()).toHaveValue(START);
-    });
-
-    /** @scenario "Undo brings back the statement and the tab" */
-    it("brings back Simple after a statement that closed it", async () => {
+    /** @scenario "Undo brings back the statement" */
+    it("brings back the member's statement, and opens Simple a statement closed", async () => {
       store.answer = { outcome: "rewritten", query: GROUPED };
       renderNew();
       await ask();
       await waitFor(() => expect(statementBox()).toHaveValue(GROUPED));
-      expect(screen.getByRole("radio", { name: "Simple" })).toBeDisabled();
+      await waitFor(() => expect(screen.getByRole("radio", { name: "Simple" })).toBeDisabled());
 
       await user().click(screen.getByTestId("langy-undo"));
 
-      expect(await screen.findByTestId("plain-condition-0")).toBeInTheDocument();
-      expect(screen.getByRole("radio", { name: "Simple" })).toBeEnabled();
-    });
-
-    /** @scenario "A change the words cannot say opens the Query tab" */
-    it("opens Query for a condition without words, and lets the member go back", async () => {
-      store.answer = { outcome: "rewritten", query: BEYOND };
-      renderNew();
-      await ask();
-
-      await waitFor(() => expect(statementBox()).toHaveValue(BEYOND));
-      expect(litLines()).toEqual(["  AND length(CapturedInput) > 100"]);
-
-      await openTab("Simple");
-      expect(await screen.findByTestId("plain-condition-1")).toHaveAttribute("data-lit");
+      expect(statementBox()).toHaveValue(START);
+      await waitFor(() => expect(screen.getByRole("radio", { name: "Simple" })).toBeEnabled());
+      expect(screen.getByTestId("edit-with-langy")).toHaveFocus();
     });
 
     /** @scenario "Typing over Langy's statement keeps it" */
@@ -383,10 +380,9 @@ describe("given a new online evaluation", () => {
     });
 
     /** @scenario "A condition Langy only took out is named under the query" */
-    it.each(["Simple", "Query"])("names the removed condition, from %s", async (tab) => {
+    it("names the removed condition", async () => {
       store.answer = { outcome: "rewritten", query: START.split("\nWHERE")[0] };
       renderNew();
-      await openTab(tab);
       await ask();
 
       expect(await screen.findByTestId("langy-removed")).toHaveTextContent(
@@ -533,6 +529,56 @@ describe("given a new online evaluation", () => {
     const [input] = asked();
     expect(input).toMatchObject({ level: "batch", schedule: { cron: expect.any(String) } });
     expect(input?.query).toContain("{dashboard_context_period_start:DateTime64(3)}");
+  });
+
+  describe("when the prompt reads what the query does not select", () => {
+    async function readInPrompt(prompt: string) {
+      await user().click(screen.getByTestId("engine-llm_judge"));
+      fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: prompt } });
+    }
+
+    /** @scenario "The names a prompt reads and the query lacks are added with one press" */
+    it("selects both from a conversation's usual fields", async () => {
+      renderNew();
+      await openTab("Variables");
+      await user().click(within(screen.getByTestId("level-picker")).getByText("Conversation"));
+      await readInPrompt("Asked: {{input}}. Said: {{output}}.");
+
+      await user().click(screen.getByRole("button", { name: "Add input and output" }));
+
+      expect(screen.queryByTestId("fix-missing-variables")).toBeNull();
+      await openTab("Query");
+      expect(statementBox().value).toContain("first_user_message(ConversationId) AS input");
+      expect(statementBox().value).toContain("llm_readable_trace(TraceId, 8000) AS output");
+    });
+
+    /** @scenario "A name with no usual field is handed to Langy" */
+    it("opens the Query tab with the request written for Langy", async () => {
+      renderNew();
+      await readInPrompt("Does {{output}} follow {{refund_policy}}?");
+
+      await user().click(screen.getByRole("button", { name: "Fix with Langy" }));
+
+      expect(screen.getByTestId("langy-request")).toHaveValue(
+        "Also select refund_policy as a variable",
+      );
+      expect(statementBox()).toBeInTheDocument();
+    });
+
+    /** @scenario "A judge that nothing reaches is given its usual variables with one press" */
+    it("gives back the usual variables to a query that selects none", async () => {
+      renderNew();
+      await openTab("Query");
+      fireEvent.change(statementBox(), { target: { value: "SELECT TraceId FROM traces" } });
+      await user().click(screen.getByTestId("engine-llm_judge"));
+
+      await screen.findByTestId("nothing-read");
+      await user().click(await screen.findByTestId("query-fix"));
+
+      expect(screen.queryByTestId("nothing-read")).toBeNull();
+      expect(statementBox().value).toContain("CapturedInput AS input");
+      expect(statementBox().value).toContain("CapturedOutput AS output");
+    });
   });
 
   /** @scenario "Edit with Langy shows only to a member who may manage evaluations" */

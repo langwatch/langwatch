@@ -47,7 +47,7 @@ describe("given Topic clustering picked", () => {
     expect(judgeIssuesOf({ judge: TOPICS, variables: [], isBatch: false })).toEqual([
       {
         field: "engine",
-        message: "Topic clustering runs only at batch level. Pick Batch in What to evaluate.",
+        message: "Topic clustering runs only at batch level.",
       },
     ]);
     expect(isTopicClusteringEvaluator({ type: write.type, config: write.config })).toBe(true);

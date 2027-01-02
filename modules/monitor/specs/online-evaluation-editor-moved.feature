@@ -24,7 +24,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
   Scenario: A variable added to a moved evaluation replaces its mappings
     Given a moved evaluation that maps input and output
     When the member's query selects a variable
-    Then How to judge no longer names the mapped fields, and the variable's row says "Not in the prompt"
+    Then How to judge no longer names the mapped fields, and the variable's row says "Not in the prompt yet"
     And Test it sends no mappings that would replace it with the mapped fields
 
   @integration
@@ -50,11 +50,10 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     And the listed rows and verdicts show
 
   @integration
-  Scenario: Backtest reads a moved evaluation's own inputs
+  Scenario: Test it reads a moved evaluation's own inputs from a dataset
     Given a moved LLM judge whose prompt names input, and a moved PII detection
-    When the member opens Backtest
-    Then a run on past traces sends the evaluation's own mappings
-    And on a dataset each field the evaluation reads takes a column
+    When the member opens Dataset under Test it
+    Then each field the evaluation reads takes a column
     And a field the judge's prompt does not name may be left out, as may PII detection's until none is left
     And the run sends the columns picked
 
@@ -62,7 +61,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
   Scenario: Test it and the estimate apply the kept conditions
     Given a moved evaluation with a condition kept from its earlier setup
     When the member opens it
-    Then the listed traces, each test, a backtest on past traces and the estimate all send that condition
+    Then the listed traces, each test and the estimate all send that condition
     And a condition still being written, or a batch evaluation, sends none
 
   @unit @integration
@@ -70,7 +69,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     Given an evaluation whose stored conditions are not a list, as an older version left them
     When the member opens it
     Then "Only when" says the condition cannot be read, and offers to remove it
-    And the listed traces, each test, a backtest and the estimate send a condition no trace meets
+    And the listed traces, each test and the estimate send a condition no trace meets
     And saving writes the stored value back unchanged
     When they remove it
     Then "Only when" is gone and nothing is sent for it
@@ -79,7 +78,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
   Scenario: Test it says how many matches its conditions were checked on when it lists too few
     Given the conditions were checked on the first 200 matches and more matched
     When none of them meets the conditions
-    Then Test it and the backtest say "0 of the first 200 match" in place of an empty result
+    Then Test it says "0 of the first 200 match" in place of an empty result
     And with 3 that do, the line above the list says "3 of the first 200 match"
 
   @integration

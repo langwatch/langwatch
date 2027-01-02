@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import type { ModelRole } from "./model-feature-registry.ts";
 
-/** The hosted default's current id, the decision model alone; writes store the written id. */
+/** The hosted default's current id, the decision model alone. */
 export const LANGWATCH_DECISION_MODEL_ID = "langwatch/instant-preview";
 
 /** The hosted judge router (ADR-190): an LLM judge picks it where the router flag is on. */
@@ -44,13 +44,12 @@ export function picksLangWatchJudgeModel({
 }
 
 /**
- * The id every LangWatch hosted pick is written as, in Default models and judge settings: the one
- * the previous release reads (expand then contract, ADR-182 amendment 2026-11-23). Where the
- * router flag is on, a judge on it is routed. Writing the -preview ids is a planned follow-up.
+ * LangWatch's earlier public id. The evaluator drawer and the upgrade still store it on a judge,
+ * which is routed where the router flag is on (ADR-182, amendments 2026-11-23 and 2026-12-31).
  */
 export const LANGWATCH_WRITTEN_MODEL_ID = "langwatch/instant-evals";
 
-/** The earlier public id, read wherever a stored or sent id is read. Pickers never list it. */
+/** That earlier id, read wherever a stored or sent id is read. Pickers never list it. */
 export const LEGACY_LANGWATCH_MODEL_IDS: Readonly<Record<string, string>> = {
   [LANGWATCH_WRITTEN_MODEL_ID]: LANGWATCH_DECISION_MODEL_ID,
 };
@@ -58,11 +57,6 @@ export const LEGACY_LANGWATCH_MODEL_IDS: Readonly<Record<string, string>> = {
 /** The current id of a model: a legacy LangWatch id reads as its new one, any other id as is. */
 export function canonicalModelId(id: string): string {
   return Object.hasOwn(LEGACY_LANGWATCH_MODEL_IDS, id) ? LEGACY_LANGWATCH_MODEL_IDS[id]! : id;
-}
-
-/** The id a write stores: any LangWatch hosted id as the written one, any other id as is. */
-export function writtenModelId(id: string): string {
-  return isLangWatchDecisionModelId(id) ? LANGWATCH_WRITTEN_MODEL_ID : id;
 }
 
 /**
@@ -103,20 +97,27 @@ export function langWatchModelsFillingRole(role: ModelRole): LangWatchDecisionPr
   return LANGWATCH_DECISION_PREVIEWS.filter((preview) => preview.fills.includes(role));
 }
 
+/** The line each of LangWatch's judge models shows wherever it is picked or listed. */
+export const LANGWATCH_MODEL_CLAIMS = {
+  instant: "Optimized for search and quick classification",
+  evals: "Optimized for evals",
+  judge: "Optimized for scenario judge",
+} as const;
+
 const INSTANT_PREVIEW = {
   label: "LangWatch Instant (preview)",
-  description: "Optimized for search and quick classification",
+  description: LANGWATCH_MODEL_CLAIMS.instant,
 } as const;
 const EVALS_PREVIEW = {
   label: "LangWatch Evals (preview)",
-  description: "Optimized for evals",
+  description: LANGWATCH_MODEL_CLAIMS.evals,
 } as const;
 const JUDGE_PREVIEW = {
   label: "LangWatch Judge (preview)",
-  description: "Optimized for scenario judge",
+  description: LANGWATCH_MODEL_CLAIMS.judge,
 } as const;
 
-/** One of LangWatch's own decision models, named for what it is optimized for. */
+/** One of LangWatch's own decision models, with the line it sells by. */
 export type LangWatchDecisionPreview = Readonly<{
   id: string;
   label: string;
@@ -330,6 +331,25 @@ export const LANGWATCH_HOSTED_MODELS: readonly LangWatchHostedModel[] = [
 /** The hosted model an id or one of its aliases names. */
 export function findLangWatchHostedModel(id: string): LangWatchHostedModel | undefined {
   return LANGWATCH_HOSTED_MODELS.find((model) => model.id === id || model.aliases.includes(id));
+}
+
+/**
+ * What a typical call to a hosted model is listed at, by its input size. Only a model of
+ * LangWatch's that is priced by the token has such a price.
+ */
+export function getLangWatchListedCallUsd({
+  id,
+  inputTokens,
+}: {
+  id: string;
+  inputTokens: number;
+}): number {
+  const price = findLangWatchHostedModel(id)?.listedPrice;
+  if (price?.unit !== "tokens") throw new Error(`${id} is not listed at a price per token`);
+  const tier = price.tiers?.find(
+    ({ belowInputTokens }) => belowInputTokens === undefined || inputTokens < belowInputTokens,
+  );
+  return (inputTokens * (tier ?? price).inputUsdPer1M) / 1_000_000;
 }
 
 /** The one feature the `INSTANT_EVALS` role carries. */
@@ -624,6 +644,14 @@ export function isOfferedDecisionModel(entry: DecisionModelEntry): boolean {
 
 export function isDecisionModelId(id: string): boolean {
   return findDecisionModel(id) !== undefined;
+}
+
+/**
+ * Whether LangWatch's Instant Evals judge answers an LLM judge naming this id, never a chat model
+ * of the project: a decision model, or LangWatch Judge (preview).
+ */
+export function isInstantEvalJudgedModelId(id: string): boolean {
+  return isDecisionModelId(id) || isLangWatchJudgeModelId(id);
 }
 
 /** Whether a stored column value runs on the organization's own key. */

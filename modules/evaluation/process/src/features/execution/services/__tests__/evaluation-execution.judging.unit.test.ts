@@ -12,11 +12,13 @@ import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
   instantEvalSkipped,
   INSTANT_EVAL_JUDGE_MODEL_ID,
+  INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
 } from "@langwatch/instant-eval-judge-contract";
 import {
   LANGWATCH_EVALS_MODEL_ID,
+  LANGWATCH_JUDGE_MODEL_ID,
   type DecisionModelResolution,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
@@ -67,6 +69,7 @@ function buildService({
   decisionModel = { kind: "langwatch" },
   isRouted = false,
   isHostedOff = false,
+  isLangWatchJudgeOn = false,
   isInstantRouted = false,
   isEveryCallRouted = false,
   searchCall = { outcome: "routed", ceilingNanoUsd: 1_000 },
@@ -77,6 +80,7 @@ function buildService({
   decisionModel?: DecisionModelResolution;
   isRouted?: boolean;
   isHostedOff?: boolean;
+  isLangWatchJudgeOn?: boolean;
   isInstantRouted?: boolean | Error;
   isEveryCallRouted?: boolean;
   searchCall?: Awaited<ReturnType<InstantEvalJudgeApi["routedSearchCall"]>>;
@@ -140,6 +144,7 @@ function buildService({
     judgeRouting: {
       isRouted: isRoutedSpy,
       isHostedOff: isHostedOffSpy,
+      isLangWatchJudgeOn: async () => isLangWatchJudgeOn,
       isInstantRouted: isInstantRoutedSpy,
     },
     monitorJudgments,
@@ -636,6 +641,173 @@ describe("EvaluationExecutionService with the judge router", () => {
     });
   });
 
+  describe("given the judge runs on LangWatch Judge (preview)", () => {
+    /** @scenario "An LLM judge on LangWatch Judge (preview) is answered and billed as that model" */
+    it("asks for it by name, whatever the router flag and the project's own model say", async () => {
+      const { service, calls, isRouted, resolveDecisionModel } = buildService({
+        isLangWatchJudgeOn: true,
+        isRouted: true,
+      });
+
+      const result = await runBooleanJudge(service, LANGWATCH_JUDGE_MODEL_ID);
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({
+        route: { job: "scenario_judge" },
+        spendModel: INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL,
+      });
+      expect(calls[0]?.decisionModel).toBeUndefined();
+      expect(resolveDecisionModel).not.toHaveBeenCalled();
+      expect(isRouted).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "An LLM judge on LangWatch Judge (preview) never runs on another model" */
+    it("is an error that names it where the organization does not have it", async () => {
+      const { service, judge, evaluate } = buildService({ isLangWatchJudgeOn: false });
+
+      const result = await runBooleanJudge(service, LANGWATCH_JUDGE_MODEL_ID);
+
+      expect(judge).not.toHaveBeenCalled();
+      expect(evaluate).not.toHaveBeenCalled();
+      expect(result.status).toBe("error");
+      const error = result.status === "error" ? result.error : "";
+      const shown = evaluatorResultErrorTextOf({ details: error });
+      expect(shown).toContain("LangWatch Judge (preview) is not turned on for your organization");
+      expect(shown).not.toContain("not set up");
+    });
+
+    const noRoute = {
+      outcome: "refused",
+      code: "classifier_not_configured",
+      message: "LangWatch Judge (preview) is not set up on this installation yet.",
+    } as const;
+    const noSlot = {
+      outcome: "judged",
+      judgement: instantEvalSkipped("classifier_not_configured"),
+      priceUsd: 0,
+    } as const;
+    const score = { evaluatorType: "langevals/llm_score", answers: { min: 1, max: 5 } } as const;
+    const category = {
+      evaluatorType: "langevals/llm_category",
+      answers: { categories: [{ name: "billing", description: "" }] },
+    } as const;
+
+    /** @scenario "An LLM judge on LangWatch Judge (preview) never runs on another model" */
+    it.each([
+      { name: "no route for it", answer: noRoute, ...score },
+      { name: "no slot for a score", answer: noSlot, ...score },
+      { name: "no slot for a category", answer: noSlot, ...category },
+    ])("reads as not set up, never as turned off, given $name", async (given) => {
+      const { service } = buildService({
+        isLangWatchJudgeOn: true,
+        judge: async () => given.answer,
+      });
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: given.evaluatorType,
+        settings: { prompt: "judge it", ...given.answers, model: LANGWATCH_JUDGE_MODEL_ID },
+        data: { type: "default", data: { input: "hello", output: "hi" } },
+      });
+
+      expect(result).toMatchObject({ status: "error", error_type: "langwatch_judge_not_set_up" });
+      const shown = [
+        evaluatorResultErrorTextOf(result),
+        evaluatorResultErrorTextOf({ details: result.details }),
+      ];
+      for (const text of shown) {
+        expect(text).toContain("LangWatch Judge (preview) is not set up to answer this yet.");
+        expect(text).not.toContain("turned on");
+      }
+    });
+
+    const judgeByCategories = (
+      service: EvaluationExecutionService,
+      categories: { name: string; description: string }[],
+    ) =>
+      service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_category",
+        settings: { prompt: "which topic?", categories, model: LANGWATCH_JUDGE_MODEL_ID },
+        data: { type: "default", data: { input: "hello", output: "hi" } },
+      });
+    const judgedCategory: Judge = async () => ({
+      outcome: "judged",
+      judgement: {
+        verdicts: [{ questionId: "judge", label: "billing", probabilities: { billing: 1 } }],
+        inputTokens: 500,
+        isTextTruncated: false,
+      },
+      priceUsd: PRICE_USD,
+    });
+
+    /** @scenario "A category judge on LangWatch Judge asks each answer name once" */
+    it("offers a repeated answer name once and answers", async () => {
+      const { service, calls } = buildService({ isLangWatchJudgeOn: true, judge: judgedCategory });
+
+      const result = await judgeByCategories(service, [
+        { name: "billing", description: "first" },
+        { name: "other", description: "the rest" },
+        { name: "billing", description: "last" },
+      ]);
+
+      expect(calls[0]?.questions).toMatchObject([
+        {
+          options: [
+            { name: "billing", description: "last" },
+            { name: "other", description: "the rest" },
+          ],
+        },
+      ]);
+      expect(result).toMatchObject({ status: "processed", label: "billing" });
+    });
+
+    /** @scenario "A category judge on LangWatch Judge with no answers says so" */
+    it("is an error that says it has no answers, given only blank names", async () => {
+      const { service, judge } = buildService({ isLangWatchJudgeOn: true });
+
+      const result = await judgeByCategories(service, [
+        { name: "", description: "" },
+        { name: " ", description: "blank" },
+      ]);
+
+      expect(judge).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ status: "error", error_type: "judge_without_answers" });
+      expect(evaluatorResultErrorTextOf({ details: result.details })).toMatch(
+        /^LangWatch Judge could not judge this trace: .*has no answers to choose from/,
+      );
+      expect(result.details).not.toContain("not set up");
+    });
+
+    /** @scenario "A category judge on LangWatch Judge with no answers says so" */
+    it("answers with the catalogue's default answers, given an empty list", async () => {
+      const { service, calls } = buildService({ isLangWatchJudgeOn: true, judge: judgedCategory });
+
+      await judgeByCategories(service, []);
+
+      expect(calls[0]?.questions).toMatchObject([
+        { options: [{ name: "smalltalk" }, { name: "company" }] },
+      ]);
+    });
+
+    /** @scenario "A judge that could not answer is named by its model" */
+    it("says LangWatch Judge could not judge, not Instant Evals", async () => {
+      const { service } = buildService({ isLangWatchJudgeOn: false });
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        settings: { ...BOOLEAN_SETTINGS, model: LANGWATCH_JUDGE_MODEL_ID },
+        data: { type: "default", data: { input: "hello", output: "hi" } },
+      });
+
+      expect(result.details).toMatch(
+        /^LangWatch Judge could not judge this trace: langwatch_judge_off\./,
+      );
+    });
+  });
+
   describe("given the router flag is on and the judge runs on LangWatch Instant (preview)", () => {
     /** @scenario "An LLM judge on LangWatch Instant (preview) is never sent the llm_judge route" */
     it("sends no llm_judge route and never reads the judge router flag", async () => {
@@ -657,6 +829,43 @@ describe("EvaluationExecutionService with the judge router", () => {
 
       expect(calls[0]?.route).toEqual({ job: "llm_judge" });
     });
+  });
+
+  describe("given LangWatch Instant's own id and its earlier one", () => {
+    const judges = [
+      ["langevals/llm_boolean", {}],
+      ["langevals/llm_score", { min: 0, max: 10 }],
+      ["langevals/llm_category", { categories: [{ name: "a", description: "A" }] }],
+    ] as const;
+    const cases = judges.flatMap(([evaluatorType, answers]) =>
+      [true, false].flatMap((isGuardrail) =>
+        [true, false].map((isRouted) => ({ evaluatorType, answers, isGuardrail, isRouted })),
+      ),
+    );
+
+    /** @scenario "LangWatch Instant's own id and its earlier one each keep their route" */
+    it.each(cases)(
+      "routes only the earlier id, for $evaluatorType, guardrail $isGuardrail, flag $isRouted",
+      async ({ evaluatorType, answers, isGuardrail, isRouted }) => {
+        const { service, calls } = buildService({ isRouted });
+        const routeOf = async (model: string) => {
+          await service.executeForData({
+            projectId: PROJECT_ID,
+            evaluatorType,
+            settings: { prompt: "is it polite?", ...answers, model },
+            data: { type: "default", data: { input: "hello", output: "hi" } },
+            ...(isGuardrail ? { isGuardrail } : {}),
+          });
+          return calls.at(-1)?.route;
+        };
+
+        expect(await routeOf("langwatch/instant-preview")).toBeUndefined();
+        expect(await routeOf("langwatch/instant-evals")).toEqual(
+          isRouted ? { job: "llm_judge", ...(isGuardrail ? { isGuardrail } : {}) } : undefined,
+        );
+        expect(calls).toHaveLength(2);
+      },
+    );
   });
 
   describe("given the router flag is off", () => {
@@ -1134,6 +1343,48 @@ describe("EvaluationExecutionService for an organization LangWatch switched its 
       expect(shown).toContain("contact LangWatch");
       expect(shown).not.toContain("Model Providers");
     });
+  });
+
+  describe("given a judge on either of LangWatch Instant's ids", () => {
+    const runOn = (service: EvaluationExecutionService, model: string) =>
+      service.executeForTrace({
+        projectId: PROJECT_ID,
+        traceId: "trace-1",
+        evaluatorType: "langevals/llm_boolean",
+        settings: { ...BOOLEAN_SETTINGS, model },
+        mappings: null,
+      });
+
+    /** @scenario "Either id of LangWatch Instant is stopped and charged alike" */
+    it.each(["langwatch/instant-evals", "langwatch/instant-preview"])(
+      "never calls the judge for %s while hosted models are switched off",
+      async (model) => {
+        const { service, judge } = buildService({ isHostedOff: true, isRouted: true });
+
+        const result = await runOn(service, model);
+
+        expect(judge).not.toHaveBeenCalled();
+        expect(result).toMatchObject({
+          status: "error",
+          error: expect.stringContaining("instant_eval_hosted_disabled"),
+        });
+      },
+    );
+
+    /** @scenario "Either id of LangWatch Instant is stopped and charged alike" */
+    it.each(["langwatch/instant-evals", "langwatch/instant-preview"])(
+      "says the free budget is spent for %s",
+      async (model) => {
+        const code = "instant_eval_free_budget_exhausted";
+        const { service } = buildService({
+          judge: async () => ({ outcome: "refused", code, message: "refused for this test" }),
+        });
+
+        const result = await runOn(service, model);
+
+        expect(result).toMatchObject({ status: "error", error: expect.stringContaining(code) });
+      },
+    );
   });
 
   describe("given a judge whose prompt holds a condition", () => {

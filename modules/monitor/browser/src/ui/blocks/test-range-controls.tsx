@@ -1,5 +1,5 @@
 /**
- * The range Test it and Backtest read, as a menu of presets and a custom start and end, and how
+ * The range Test it reads, as a menu of presets and a custom start and end, and how
  * many examples of it one run takes.
  */
 import { DateRangePicker } from "@langwatch/design-system/date-range-picker";

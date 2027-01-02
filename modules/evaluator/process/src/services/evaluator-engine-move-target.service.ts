@@ -13,7 +13,7 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   azureSafetyKeysOf,
   defaultJudgeModelOf,
-  isDecisionModelId,
+  isInstantEvalJudgedModelId,
   isShutDownFor,
   type ModelProviderApi,
   type ModelProviderExecution,
@@ -139,7 +139,7 @@ export class EvaluatorEngineMoveTargetService {
       type: evaluator.type,
       config: evaluator.config,
       engine: evaluator.engine,
-      isDecisionModel: isDecisionModelId,
+      isDecisionModel: isInstantEvalJudgedModelId,
     });
     // A catalogue type always derives an engine; this guards a catalogue that lost the type.
     if (reading.kind !== "engine") return { kind: "left", reason: "no_move_defined" };
@@ -241,7 +241,7 @@ export class EvaluatorEngineMoveTargetService {
     model: string;
     providers: ReadProviders;
   }): Promise<boolean> {
-    if (isDecisionModelId(model)) return false;
+    if (isInstantEvalJudgedModelId(model)) return false;
     const providers = await read();
     if (isShutDownFor({ model, providers })) return false;
     try {

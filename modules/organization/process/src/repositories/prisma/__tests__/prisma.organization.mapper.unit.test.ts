@@ -27,6 +27,7 @@ describe("userFromRecord", () => {
       langyCodeAccessPreference: null,
       passkeyNudgeDismissedAt: null,
       joinOfferDismissedDomains: [],
+      dismissedTours: [],
       notificationPreferences: {},
       passwordResetRequiredAt: null,
       suspensionHeldAt: null,

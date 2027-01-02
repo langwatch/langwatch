@@ -33,7 +33,7 @@ export const SentenceAddLink = chakra("button", {
     alignItems: "center",
     gap: 1,
     height: 6,
-    marginLeft: 2,
+    marginRight: 2,
     paddingX: 2,
     textStyle: "xs",
     verticalAlign: "middle",

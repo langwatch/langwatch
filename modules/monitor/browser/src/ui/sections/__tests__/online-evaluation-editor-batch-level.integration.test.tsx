@@ -164,12 +164,19 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.monitors",
         ),
+        user: {
+          getDismissedTours: {
+            useQuery: () => ({ data: { tours: ["online_evaluation_editor"] } }),
+          },
+          dismissTour: { useMutation: () => ({}) },
+        } as never,
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
             checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
             update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
+            getAll: { useQuery: () => ({ ...answered([]), refetch: () => undefined }) },
             getCreationAllowance: { useQuery: () => answered(undefined) },
             listVersions: {
               useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),
@@ -189,6 +196,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: (_input: unknown, options: { enabled: boolean }) =>
                 answered(options.enabled ? store.estimate : undefined),
             },
+            testEvaluator: { useMutation: () => ({}) },
+            generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
             testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => TEST_RESULT),
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
@@ -199,6 +208,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.evaluations",
         ),
+        plan: { getActivePlan: { useQuery: () => answered({ type: "FREE" }) } } as never,
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
           getResolvedDefault: { useQuery: () => answered(null) },
@@ -391,6 +401,19 @@ describe("given a new online evaluation", () => {
     expect(screen.queryByTestId("batch-hint")).toBeNull();
     await user().click(within(settings).getByText("Hourly"));
     expect(screen.getByTestId("batch-hint")).toHaveTextContent("Every hour");
+  });
+
+  /** @scenario "Traces cannot be picked where a run reads its whole window" */
+  it("turns picking traces for Test it off, with the press that allows it", async () => {
+    renderNew();
+    expect(screen.getByTestId("pick-traces")).toBeEnabled();
+    await pickBatch();
+    expect(screen.getByTestId("pick-traces")).toBeDisabled();
+    const off = within(screen.getByTestId("pick-traces-off")).getByRole("group");
+    expect(off).toHaveAccessibleName(/A batch reads its whole window at once/);
+    await user().hover(off);
+    await user().click(await screen.findByRole("button", { name: "Switch to traces" }));
+    await waitFor(() => expect(screen.getByTestId("pick-traces")).toBeEnabled());
   });
 
   /** @scenario "Picking Batch over traces bounds the statement by the window" */

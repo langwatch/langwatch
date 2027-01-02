@@ -148,6 +148,17 @@ describe("given an organization kept on the hosted classifier", () => {
     expectNothingSent(kept);
   });
 
+  /** @scenario "An LLM judge on LangWatch Judge (preview) never runs on another model" */
+  it("refuses a judge call on LangWatch Judge instead of asking the classifier", async () => {
+    const kept = await bootHostedSwitches({ switches });
+
+    expect(await kept.app.judge({ ...CALL, route: { job: "scenario_judge" } })).toMatchObject({
+      outcome: "refused",
+      code: "instant_eval_hosted_classifier_only",
+    });
+    expectNothingSent(kept);
+  });
+
   /** @scenario "Without a hosted classifier in the route table every call is refused" */
   it("refuses every call where the route table names no hosted classifier", async () => {
     const table = syntheticRouteTable({

@@ -25,10 +25,10 @@ import { RowField } from "../elements/editor-row.tsx";
 
 /** What the code may return; the editor offers them inside `return {...}`. */
 const CODE_OUTPUTS = [
-  { identifier: "passed", type: "bool" },
-  { identifier: "score", type: "float" },
-  { identifier: "label", type: "str" },
-  { identifier: "details", type: "str" },
+  { identifier: "passed", type: "bool", isOptional: true },
+  { identifier: "score", type: "float", isOptional: true },
+  { identifier: "label", type: "str", isOptional: true },
+  { identifier: "details", type: "str", isOptional: true },
 ];
 
 /** Said once a check's code was edited, with the way back, which asks as it drops the edits. */

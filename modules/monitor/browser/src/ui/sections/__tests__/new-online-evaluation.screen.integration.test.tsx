@@ -221,8 +221,15 @@ function describeStatement(query: string) {
 
 vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: {
+    plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
     // How to judge and Save sit on the same screen; nothing here picks an engine or saves.
     useUtils: () => ({}),
+    user: {
+      getDismissedTours: {
+        useQuery: () => ({ data: { tours: ["online_evaluation_editor"] } }),
+      },
+      dismissTour: { useMutation: () => ({}) },
+    } as never,
     modelProvider: {
       getResolvedDefault: { useQuery: () => ({ data: null, isError: false }) },
       listAllForProjectForFrontend: { useQuery: () => ({ data: [], isError: false }) },
@@ -236,6 +243,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       checkUpdate: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       assignLabel: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       getCreationAllowance: { useQuery: () => ({ data: undefined }) },
+      getAll: { useQuery: () => ({ data: [], isError: false, refetch: vi.fn() }) },
       listVersions: { useQuery: () => ({ data: undefined, isLoading: false, isError: false }) },
     },
     monitors: {
@@ -289,6 +297,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       availableEvaluators: {
         useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
       },
+      testEvaluator: { useMutation: () => ({}) },
+      generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
       testOnlineEvaluation: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       previewOnlineEvaluationTest: {
         useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
@@ -368,6 +378,18 @@ function typeStatement(text: string) {
   fireEvent.change(statementBox(), { target: { value: text.slice(0, 10) } });
   fireEvent.change(statementBox(), { target: { value: text.slice(0, 30) } });
   fireEvent.change(statementBox(), { target: { value: text } });
+}
+
+/** What the icon beside the estimated cost says on hover, once the estimate is in. */
+async function expectCostHelp(text: string | RegExp) {
+  const hover = userEvent.setup({ pointerEventsCheck: 0 });
+  await waitFor(
+    async () => {
+      await hover.hover(screen.getByRole("button", { name: "How the cost is estimated" }));
+      expect(screen.getByRole("tooltip")).toHaveTextContent(text);
+    },
+    { timeout: 4000 },
+  );
 }
 
 describe("given a project with the editor on", () => {
@@ -730,9 +752,7 @@ describe("given a project with the editor on", () => {
       expect(issue).toHaveTextContent("This query cannot be saved.");
       expect(issue).toHaveTextContent("llm_readable_trace is not allowed here.");
       expect(screen.getByTestId("plain-add-condition")).toBeEnabled();
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "Estimated once the query parses",
-      );
+      await expectCostHelp("Estimated once the query parses");
 
       await user.click(within(issue).getByRole("button", { name: "Open Query" }));
       expect(await screen.findByTestId("query-issue")).toHaveTextContent(
@@ -829,9 +849,7 @@ describe("given a project with the editor on", () => {
       expect(within(strip).getByText("Matched")).toBeInTheDocument();
       expect(within(strip).getByText("Model calls")).toBeInTheDocument();
       expect(strip).toHaveTextContent("$0.02 a day");
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "Estimated on the last 7 days",
-      );
+      await expectCostHelp("Estimated on the last 7 days");
     });
   });
 
@@ -839,13 +857,7 @@ describe("given a project with the editor on", () => {
     /** @scenario "The cost strip names no engine before one is picked" */
     it("names no model while no engine is picked, whatever the basis", async () => {
       const { unmount } = renderEditor();
-      await waitFor(
-        () =>
-          expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-            /^Estimated on the last 7 days$/,
-          ),
-        { timeout: 3000 },
-      );
+      await expectCostHelp(/^Estimated on the last 7 days$/);
       unmount();
 
       state.estimate = {
@@ -853,13 +865,7 @@ describe("given a project with the editor on", () => {
         pricing: { ...ESTIMATE.pricing, basis: "decision_rate", detail: "routed_judge_price" },
       };
       renderEditor();
-      await waitFor(
-        () =>
-          expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-            /^Estimated on the last 7 days$/,
-          ),
-        { timeout: 3000 },
-      );
+      await expectCostHelp(/^Estimated on the last 7 days$/);
     });
   });
 
@@ -967,9 +973,7 @@ describe("given a project with the editor on", () => {
 
       expect(state.described.at(-1)).toContain("refund");
       expect(state.estimated.some((query) => query.includes("refund"))).toBe(false);
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "Estimated once the query parses",
-      );
+      await expectCostHelp("Estimated once the query parses");
     });
   });
 
@@ -990,9 +994,7 @@ describe("given a project with the editor on", () => {
         timeout: 3000,
       });
       expect(strip).toHaveTextContent("at least $0.00 a day");
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "Estimated on the last 24 hours",
-      );
+      await expectCostHelp("Estimated on the last 24 hours");
       unmount();
 
       // Calls that cost nothing cost exactly nothing, however many there are.
@@ -1115,6 +1117,8 @@ describe("given a project with the editor on", () => {
       const form = await screen.findByTestId("condition-form");
       await user.selectOptions(within(form).getByLabelText("Field"), "conversation_ended");
       expect(within(form).queryByLabelText("Value")).toBeNull();
+      expect(within(form).getByLabelText("Ends when a trace marks it ended")).toBeChecked();
+      expect(within(form).getByLabelText("Ends after quiet minutes")).not.toBeChecked();
       await user.click(within(form).getByRole("button", { name: "Done" }));
 
       await waitFor(() => expect(state.described.at(-1)).toContain("langwatch.conversation.ended"));
@@ -1127,6 +1131,109 @@ describe("given a project with the editor on", () => {
       expect(statementBox().value).toContain(
         "AND TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
       );
+    });
+
+    /** @scenario "A conversation that ends when it goes quiet is judged as a conversation" */
+    it("moves to the conversation level with the quiet minutes picked", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "conversation_ended");
+      await user.click(within(form).getByLabelText("Ends when a trace marks it ended"));
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+      expect(within(form).getByRole("alert")).toHaveTextContent("Pick at least one way");
+
+      await user.click(within(form).getByLabelText("Ends when a trace marks it ended"));
+      await user.click(within(form).getByLabelText("Ends after quiet minutes"));
+      expect(form).toHaveTextContent("Judges each conversation once it ends");
+      const minutes = within(form).getByLabelText("Quiet minutes");
+      await user.clear(minutes);
+      await user.type(minutes, "10");
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+
+      await waitFor(() => expect(sentence()).toHaveTextContent("Every ended conversation"));
+      await user.click(screen.getByTestId("plain-level"));
+      expect(await screen.findByTestId("end-rule-quiet-minutes")).toHaveValue("10");
+      expect(screen.getByLabelText("Ends when a trace marks it ended")).toBeChecked();
+    });
+
+    /** @scenario "A condition changed into a conversation that goes quiet leaves the statement" */
+    it("takes the edited condition out as the evaluation moves to conversations", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "tool");
+      await user.type(within(form).getByLabelText("Value"), "issue_refund");
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+
+      await user.click(await within(sentence()).findByTestId("plain-condition-1"));
+      const edited = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(edited).getByLabelText("Field"), "conversation_ended");
+      await user.click(within(edited).getByLabelText("Ends after quiet minutes"));
+      await user.click(within(edited).getByRole("button", { name: "Done" }));
+
+      await waitFor(() => expect(sentence()).toHaveTextContent("Every ended conversation"));
+      expect(within(sentence()).queryByTestId("plain-condition-1")).toBeNull();
+      await openTab("Query");
+      expect(statementBox().value).not.toContain("issue_refund");
+    });
+
+    /** @scenario "Conversation ended keeps the conditions the member sees, not those the level had before" */
+    it("keeps a condition added since the conversation level was last picked", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await user.click(screen.getByTestId("plain-level"));
+      await user.click(within(await screen.findByTestId("level-picker")).getByText("Conversation"));
+      await waitFor(() => expect(sentence()).toHaveTextContent("Every ended conversation"));
+      await user.click(within(await screen.findByTestId("level-picker")).getByText("Trace"));
+      await waitFor(() => expect(sentence()).not.toHaveTextContent("Every ended conversation"));
+      await user.keyboard("{Escape}");
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.type(within(form).getByLabelText("Metadata key"), "channel");
+      await user.type(within(form).getByLabelText("Value"), "web");
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+      await within(sentence()).findByTestId("plain-condition-1");
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const ends = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(ends).getByLabelText("Field"), "conversation_ended");
+      await user.click(within(ends).getByLabelText("Ends after quiet minutes"));
+      await user.click(within(ends).getByRole("button", { name: "Done" }));
+
+      await waitFor(() => expect(sentence()).toHaveTextContent("Every ended conversation"));
+      await openTab("Query");
+      expect(statementBox().value).toContain("FROM conversations");
+      expect(statementBox().value).toContain("web");
+    });
+
+    /** @scenario "A condition left half written is there when the form opens again" */
+    it("opens again on what was filled in, and empty after Done", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "input");
+      await user.type(within(form).getByLabelText("Value"), "refund");
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByTestId("condition-form")).toBeNull());
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const again = await screen.findByTestId("condition-form");
+      expect(within(again).getByLabelText("Field")).toHaveValue("input");
+      expect(within(again).getByLabelText("Value")).toHaveValue("refund");
+      await user.click(within(again).getByRole("button", { name: "Done" }));
+      await waitFor(() => expect(screen.queryByTestId("condition-form")).toBeNull());
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const next = await screen.findByTestId("condition-form");
+      expect(within(next).getByLabelText("Field")).toHaveValue("metadata");
+      expect(within(next).getByLabelText("Value")).toHaveValue("");
     });
 
     /** @scenario "The form offers Tool called and Conversation ended wherever the editor is on" */

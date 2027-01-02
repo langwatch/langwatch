@@ -14,9 +14,11 @@ import {
   type EndRuleDraft,
   type EndRuleIssues,
   type LevelChoice,
+  type QueryParts,
   scheduleOf,
 } from "@langwatch/monitor-contract/draft";
 
+import type { EndsConversation } from "../../model/condition-draft.ts";
 import { SettingRow } from "../elements/setting-row.tsx";
 import { BatchControls } from "./batch-controls.tsx";
 import { EndRuleControls } from "./end-rule-controls.tsx";
@@ -27,7 +29,8 @@ export type LevelSettingsValue = Readonly<{
   /** What one judged item is: a trace or a conversation, at batch level too. */
   level: EditorLevel;
   isBatch: boolean;
-  onLevelChange: (choice: LevelChoice) => void;
+  /** Moves to the level picked: with the query that level had, or with the parts to keep. */
+  onLevelChange: (choice: LevelChoice, keep?: QueryParts) => void;
   endRule: EndRuleDraft;
   onEndRuleChange: (endRule: EndRuleDraft) => void;
   endRuleIssues?: EndRuleIssues | undefined;
@@ -62,12 +65,34 @@ export function isConversationLevel(settings: LevelSettingsValue): boolean {
   return !settings.isBatch && settings.level === "conversation";
 }
 
+/**
+ * How a trace evaluation starts judging ended conversations; absent at any other level. `keep` is
+ * what the query keeps: all it has, without the condition the end rule takes the place of.
+ */
+export function endsConversationOf({
+  settings,
+  keep,
+}: {
+  settings: LevelSettingsValue;
+  keep: QueryParts;
+}): EndsConversation | undefined {
+  if (settings.isBatch || settings.level === "conversation") return undefined;
+  return (endRule) => {
+    settings.onLevelChange("conversation", keep);
+    settings.onEndRuleChange(endRule);
+  };
+}
+
 /** The level popover's body: the picker, then when a conversation ends or when a batch runs. */
 export function LevelSettings({ settings }: { settings: LevelSettingsValue }) {
   return (
     <VStack align="stretch" gap={2.5} width="400px" data-testid="level-settings">
       <SettingRow label="Every">
-        <LevelPicker size="xs" level={levelChoiceOf(settings)} onChange={settings.onLevelChange} />
+        <LevelPicker
+          size="xs"
+          level={levelChoiceOf(settings)}
+          onChange={(choice) => settings.onLevelChange(choice)}
+        />
       </SettingRow>
       {(isConversationLevel(settings) || settings.isBatch) && <Separator />}
       {isConversationLevel(settings) && (

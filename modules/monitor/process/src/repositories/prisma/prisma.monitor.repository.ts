@@ -554,6 +554,7 @@ export class PrismaMonitorRepository
     projectId: string;
     revision: Instant;
     until: Instant;
+    replaces?: Instant;
   }): Promise<boolean> {
     const revision = toDate(input.revision);
     const until = toDate(input.until);
@@ -563,7 +564,11 @@ export class PrismaMonitorRepository
         id: input.id,
         projectId: input.projectId,
         updatedAt: revision,
-        OR: [{ cappedUntil: null }, { cappedUntil: { lt: until } }],
+        OR: [
+          { cappedUntil: null },
+          { cappedUntil: { lt: until } },
+          ...(input.replaces ? [{ cappedUntil: toDate(input.replaces) }] : []),
+        ],
       },
       data: { cappedUntil: until, updatedAt: revision },
     });

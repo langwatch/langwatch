@@ -466,7 +466,6 @@ const LEGACY_INERT: string[] = [
   "specs/claude/drive-pr.feature",
   "specs/claude/telemetry-turn-bounding.feature",
   "specs/coding-agent/personal-usage.feature",
-  "specs/components/code-block-editor.feature",
   "specs/data-retention/data-size-metering.feature",
   "specs/data-retention/monitoring.feature",
   "specs/data-retention/trace-pinning.feature",

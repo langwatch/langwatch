@@ -15,7 +15,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import {
   defaultChatModelOf,
-  LANGWATCH_WRITTEN_MODEL_ID,
+  LANGWATCH_DECISION_MODEL_ID,
   ModelNotConfiguredError,
   toSelectableProvider,
   type ModelProviderApi,
@@ -131,7 +131,7 @@ export class MonitorTemplateService {
       // Asked for only when a pick calls it, so a project with no provider turns on the others.
       llmJudge:
         input.models?.llmJudge ?? (callsLlm ? await this.#llmJudgeModel(input.projectId) : ""),
-      decision: input.models?.decision ?? LANGWATCH_WRITTEN_MODEL_ID,
+      decision: input.models?.decision ?? LANGWATCH_DECISION_MODEL_ID,
     };
   }
 

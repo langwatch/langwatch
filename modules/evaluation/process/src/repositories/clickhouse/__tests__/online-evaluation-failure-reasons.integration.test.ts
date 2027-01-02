@@ -19,6 +19,7 @@ import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
+import { MemoryProviderSpendChannel } from "../../../channels/memory/memory.provider-spend.channel.ts";
 import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../../../features/results/services/online-evaluation-results.service.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../memory/memory.evaluation-batch-window.repository.ts";
@@ -196,6 +197,12 @@ function getResults(monitorId: string) {
     }),
   ];
   const service = OnlineEvaluationResultsService.create({
+    budgets: MemoryProviderSpendChannel.create(),
+    settingsRecovery: { isDisabled: async () => false },
+    retiredJudges: {
+      judgesOf: async () => [],
+      askedModelOf: async () => ({ model: "openai/gpt-5-mini" }),
+    },
     repository: ClickHouseOnlineEvaluationResultsRepository.create({
       resolveClient: async (tenant) => new ClickHouseEvaluationSession(client, tenant),
       resolveQueryClient: async () => client,
@@ -301,10 +308,10 @@ describe.skipIf(!clickHouseUrl)("online evaluation failure reasons on ClickHouse
       { status: "error", message: REFUSED, count: 1 },
       { status: "skipped", message: NOTHING_TO_JUDGE, count: 2, skipCode: "nothing_to_judge" },
     ]);
-    expect(latest.map(({ status, skipCode }) => [status, skipCode])).toEqual([
-      ["error", undefined],
-      ["skipped", "nothing_to_judge"],
-      ["skipped", undefined],
+    expect(latest.map((one) => [one.status, one.skipCode, one.failureCause])).toEqual([
+      ["error", undefined, "evaluator_rate_limited"],
+      ["skipped", "nothing_to_judge", undefined],
+      ["skipped", undefined, undefined],
     ]);
   });
 

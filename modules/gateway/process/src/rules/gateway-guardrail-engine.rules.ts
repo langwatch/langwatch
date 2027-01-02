@@ -18,7 +18,7 @@ import {
   takesProjectModel,
 } from "@langwatch/evaluator-contract";
 import type { GatewayGuardrailField, GatewayGuardrailRefusal } from "@langwatch/gateway-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 
 /** The parts of a call a built-in evaluator can be given. */
 const CALL_FIELDS: ReadonlySet<string> = new Set(["input", "output"]);
@@ -59,7 +59,10 @@ function engineRefusal(engine: EvaluatorEngine): Refusal {
 export function guardrailEngineOf(
   evaluator: Pick<Evaluator, "type" | "config" | "engine" | "workflowId">,
 ): GuardrailEngineReading {
-  const reading = readEvaluatorEngine({ ...evaluator, isDecisionModel: isDecisionModelId });
+  const reading = readEvaluatorEngine({
+    ...evaluator,
+    isDecisionModel: isInstantEvalJudgedModelId,
+  });
   if (reading.kind !== "engine") return { engineKind: null, refusal: "unknown_engine" };
   return { engineKind: reading.engine.kind, ...engineRefusal(reading.engine) };
 }

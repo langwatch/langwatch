@@ -13,7 +13,12 @@ import {
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummariesInput,
 } from "@langwatch/evaluation-contract";
+import { QUERY_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type {
+  OnlineEvaluationBudgetCheck,
+  OnlineEvaluationBudgetCheckInput,
+} from "@langwatch/gateway-contract";
 import {
   MonitorNotFoundError,
   type MonitorApi,
@@ -37,6 +42,7 @@ import {
   EvaluationEditorFlagService,
   ONLINE_EVALUATIONS_EDITOR_FLAG,
 } from "../../../execution/services/evaluation-editor-flag.service.ts";
+import { EvaluationRetiredEvaluatorService } from "../../../execution/services/evaluation-retired-evaluator.service.ts";
 import { OnlineEvaluationResultsService } from "../online-evaluation-results.service.ts";
 
 const PROJECT = "project-results";
@@ -118,7 +124,15 @@ async function serviceOver({
   countLateTraces = async ({ since }) => since.map(() => 0),
   headlines = [],
   batchWindows = [],
+  budget = { decision: "allow" },
+  checkBudget = async () => budget,
+  projectModel = null,
 }: {
+  checkBudget?: (asked: OnlineEvaluationBudgetCheckInput) => Promise<OnlineEvaluationBudgetCheck>;
+  /** The project's normal evaluator model, which judges a retired check. */
+  projectModel?: string | null;
+  /** Where the evaluations' budgets stand now. */
+  budget?: OnlineEvaluationBudgetCheck;
   runs: EvaluationRunData[];
   monitors: MonitorWithEvaluator[];
   /** What the trace module answers for the listed traces' names and durations. */
@@ -147,6 +161,19 @@ async function serviceOver({
   const findBuckets = vi.spyOn(repository, "findBuckets");
   const headlineRequests: TraceHeadlinesInput[] = [];
   const service = OnlineEvaluationResultsService.create({
+    budgets: { checkOnlineEvaluationBudget: checkBudget },
+    settingsRecovery: { isDisabled: async () => false },
+    retiredJudges: EvaluationRetiredEvaluatorService.create({
+      evaluators: { findRetiredTypes: async () => [] },
+      projectModels: { findModelToCall: async () => projectModel },
+      decisionModels: {
+        resolveDecisionModel: async () => ({ kind: "langwatch" }),
+        listDecisionModelsForProject: async () => [],
+      },
+      modelEnvResolver: { resolveForEvaluator: async () => ({ env: {} }) as never },
+      isSaas: true,
+    }),
+    stopsTimeoutMs: 50,
     repository,
     windows: repositories.batchWindows,
     monitors: createApiFixture<MonitorApi>({
@@ -442,6 +469,197 @@ describe("OnlineEvaluationResultsService", () => {
       const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
 
       expect(summary?.cappedUntil).toBe(tomorrow);
+    });
+
+    /** @scenario "An evaluation whose budget has room again is not shown as stopped" */
+    it.each([
+      ["has room", { decision: "allow" as const }, null],
+      ["cannot be read", { decision: "unreadable" as const }, "kept"],
+    ])("given a budget that %s, reads the stop as %s", async (_words, budget, expected) => {
+      const until = Date.parse("2027-01-01T00:00:00Z");
+      const parameters = { model: "openai/gpt-5-mini" };
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", cappedUntil: new Date(until), parameters })],
+        runs: [],
+        budget,
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBe(expected === null ? null : until);
+    });
+
+    /** @scenario "An evaluation whose budget has room again is not shown as stopped" */
+    it("reads the model its evaluator leaves to the monitor's parameters", async () => {
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const evaluator = { id: "evaluator_1", type: "evaluator", config: { settings: {} } };
+      const parameters = { model: "openai/gpt-5-mini" };
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", cappedUntil, parameters, evaluator })],
+        runs: [],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBeNull();
+    });
+
+    /** @scenario "An evaluation no limit can stop is not shown as stopped" */
+    it.each([
+      { checkType: "langevals/exact_match" },
+      { checkType: QUERY_EVALUATOR_TYPE },
+      { executionMode: "AS_GUARDRAIL" },
+    ])("does not read %j as stopped, whatever its budgets say", async (overrides) => {
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", cappedUntil, ...overrides })],
+        runs: [],
+        budget: { decision: "unreadable" },
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBeNull();
+    });
+
+    /** @scenario "A stopped evaluation shows the date of the budget that stops it now" */
+    it.each([{ model: "openai/gpt-5-mini" }, {}])(
+      "reads the daily cap's date over an older monthly mark, with settings %j",
+      async (parameters) => {
+        const cappedUntil = new Date("2027-01-01T00:00:00Z");
+        const tomorrow = Date.parse("2026-12-14T00:00:00Z");
+        const { service } = await serviceOver({
+          monitors: [monitor({ id: "judge", cappedUntil, parameters })],
+          runs: [],
+          budget: {
+            decision: "stop",
+            stop: {
+              budget: { kind: "daily_cap" },
+              limitUsd: 1,
+              spentUsd: 1.1,
+              resumesAt: tomorrow,
+            },
+          },
+        });
+
+        const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+        expect(summary?.cappedUntil).toBe(tomorrow);
+      },
+    );
+
+    /** @scenario "A stopped evaluation shows the date of the budget that stops it now" */
+    it("keeps the later date while the budget that set it cannot be read", async () => {
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const { service } = await serviceOver({
+        monitors: [
+          monitor({ id: "judge", cappedUntil, parameters: { model: "openai/gpt-5-mini" } }),
+        ],
+        runs: [],
+        budget: {
+          decision: "stop",
+          isPartial: true,
+          stop: {
+            budget: { kind: "daily_cap" },
+            limitUsd: 1,
+            spentUsd: 1.1,
+            resumesAt: Date.parse("2026-12-14T00:00:00Z"),
+          },
+        },
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBe(cappedUntil.getTime());
+    });
+
+    /** @scenario "A retired check's stop is read on the model that judges it" */
+    it.each([
+      ["that names no model", {}, "azure/gpt-5-mini"],
+      ["whose own model has room", { model: "openai/gpt-5-mini" }, "azure/gpt-5-mini"],
+      ["that no model can judge", { model: "openai/gpt-5-mini" }, null],
+    ])("keeps the mark of a retired check %s", async (_words, parameters, projectModel) => {
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const tomorrow = Date.parse("2026-12-14T00:00:00Z");
+      const spent = { limitUsd: 1, spentUsd: 1.1 };
+      const cap = { ...spent, budget: { kind: "daily_cap" as const }, resumesAt: tomorrow };
+      const ofJudge = {
+        ...spent,
+        budget: {
+          kind: "budget" as const,
+          id: "budget_1",
+          name: "Judges",
+          scope: "ORGANIZATION" as const,
+        },
+        resumesAt: cappedUntil.getTime(),
+      };
+      const { service } = await serviceOver({
+        monitors: [
+          monitor({ id: "judge", cappedUntil, parameters, checkType: "langevals/sentiment" }),
+        ],
+        runs: [],
+        projectModel,
+        checkBudget: async ({ model }) => {
+          if (model === "azure/gpt-5-mini") return { decision: "stop", stop: ofJudge };
+          return model ? { decision: "allow" } : { decision: "stop", stop: cap };
+        },
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBe(cappedUntil.getTime());
+    });
+
+    /** @scenario "A slow budget does not hold the list back" */
+    it("keeps the mark of a budget that does not answer, and drops the other", async () => {
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const parameters = { model: "openai/gpt-5-mini" };
+      let asked = 0;
+      const { service } = await serviceOver({
+        monitors: ["slow", "raised"].map((id) => monitor({ id, cappedUntil, parameters })),
+        runs: [],
+        checkBudget: () =>
+          asked++ === 0 ? new Promise(() => undefined) : Promise.resolve({ decision: "allow" }),
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.cappedUntil)).toEqual([
+        cappedUntil.getTime(),
+        null,
+      ]);
+    });
+
+    /** @scenario "A stop says whether only a raise ends it" */
+    it.each([
+      [null, true],
+      [Date.parse("2027-01-01T00:00:00Z"), false],
+    ])("given a budget that resets at %s, reads waiting for a raise as %s", async (at, waits) => {
+      const budget = {
+        decision: "stop" as const,
+        stop: {
+          budget: {
+            kind: "budget" as const,
+            id: "budget_1",
+            name: "Company AI",
+            scope: "ORGANIZATION" as const,
+          },
+          limitUsd: 5,
+          spentUsd: 5.2,
+          resumesAt: at,
+        },
+      };
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const parameters = { model: "openai/gpt-5-mini" };
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", cappedUntil, parameters })],
+        runs: [run({ evaluatorId: "judge", passed: true })],
+        budget,
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.stopWaitsForRaise).toBe(waits);
     });
 
     /** @scenario "A cap that has passed is not shown" */

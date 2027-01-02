@@ -13,6 +13,7 @@ import {
   ragasJudgesOf,
   readRetiredEvaluator,
   retiredEvaluatorDefinitions,
+  retiredEvaluatorTypes,
   type RetiredEvaluatorJudge,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
@@ -147,6 +148,17 @@ export class EvaluationRetiredEvaluatorService {
         ? AZURE_SAFETY_NOT_CONFIGURED_MESSAGE
         : OPENAI_MODERATION_NOT_SET_UP;
     return [{ status: "skipped", details }];
+  }
+
+  /** The retired checks whose service was never set up for the project, by type. */
+  async findTypesNotSetUp({ projectId }: { projectId: string }): Promise<string[]> {
+    const types = await Promise.all(
+      retiredEvaluatorTypes().map(async (evaluatorType) => {
+        const skips = await this.findSkips({ projectId, evaluatorType });
+        return skips.length > 0 ? [evaluatorType] : [];
+      }),
+    );
+    return types.flat();
   }
 
   /** Whether every variable the evaluator sent its service is set. */

@@ -50,8 +50,8 @@ func init() {
 		res, path := runReadableInterpreter(t)
 		require.NotNil(t, res.Error, "a fenced executor must refuse a readable interpreter before any run")
 		require.Equal(t, codeblock.RunnerErrorType, res.Error.Type)
-		assert.Contains(t, res.Error.Message, "code blocks are disabled: the runner cannot keep user code off the Lambda runtime API")
-		assert.Contains(t, res.Error.Message, path, "the refusal names the interpreter")
+		assert.Contains(t, res.Error.Exposure, "the runner cannot keep user code off the Lambda runtime API")
+		assert.Contains(t, res.Error.Exposure, path, "the refusal names the interpreter")
 	}
 	acceptsHide["unfenced-readable-interpreter"] = true
 	lambdaCases["unfenced-readable-interpreter"] = func(t *testing.T) {

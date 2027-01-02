@@ -2,6 +2,8 @@ import { useDrawer, useDrawerParams } from "@langwatch/browser-host/drawer";
 import type React from "react";
 import { useCallback, useState } from "react";
 
+import { useExplorerStore } from "../../../../behavior/explorer.store.ts";
+import { useRowPick } from "../../../../behavior/explorer/trace-table/row-pick-context.ts";
 import type { TraceListItem } from "../../../../behavior/explorer/types/trace.ts";
 import { useOpenTraceDrawer } from "../../../../features/trace-drawer/behavior/use-open-trace-drawer.ts";
 
@@ -18,6 +20,8 @@ export function useTraceLensKeyboard({ traces }: { traces: TraceListItem[] }): T
   const { closeDrawer, currentDrawer } = useDrawer();
   const params = useDrawerParams();
   const openTraceDrawer = useOpenTraceDrawer();
+  const isPicking = useRowPick();
+  const toggleSelected = useExplorerStore((s) => s.toggleSelected);
   const selectedTraceId = currentDrawer === "traceV2Details" ? (params.traceId ?? null) : null;
 
   const [focusedIndex, setFocusedIndex] = useState(-1);
@@ -25,13 +29,15 @@ export function useTraceLensKeyboard({ traces }: { traces: TraceListItem[] }): T
 
   const toggleTrace = useCallback(
     (trace: TraceListItem) => {
-      if (selectedTraceId === trace.traceId) {
+      if (isPicking) {
+        toggleSelected(trace.traceId);
+      } else if (selectedTraceId === trace.traceId) {
         closeDrawer();
       } else {
         openTraceDrawer(trace);
       }
     },
-    [selectedTraceId, closeDrawer, openTraceDrawer],
+    [isPicking, toggleSelected, selectedTraceId, closeDrawer, openTraceDrawer],
   );
 
   const togglePeek = useCallback(
@@ -42,7 +48,8 @@ export function useTraceLensKeyboard({ traces }: { traces: TraceListItem[] }): T
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) =>
       applyTraceLensKey({
-        closeDrawer,
+        // A picker closes itself on Escape; the page behind it keeps its drawer.
+        closeDrawer: isPicking ? () => undefined : closeDrawer,
         e,
         focusedIndex,
         setFocusedIndex,
@@ -50,7 +57,7 @@ export function useTraceLensKeyboard({ traces }: { traces: TraceListItem[] }): T
         togglePeek,
         traces,
       }),
-    [traces, focusedIndex, toggleTrace, togglePeek, closeDrawer],
+    [isPicking, traces, focusedIndex, toggleTrace, togglePeek, closeDrawer],
   );
 
   return {

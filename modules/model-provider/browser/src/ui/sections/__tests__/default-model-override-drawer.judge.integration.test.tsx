@@ -10,6 +10,7 @@ import {
   isLatestAlias,
   isOwnDecisionModelId,
   LANGWATCH_DECISION_MODEL_ID,
+  LANGWATCH_MODEL_CLAIMS,
 } from "@langwatch/model-provider-contract";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -206,7 +207,7 @@ describe("<DefaultModelOverrideDrawer/> Judge row", () => {
     expect(rows[0]?.dataset.testid).toBe("provider-model-selector-inherit");
     expect(rows[1]?.dataset.value).toBe("langwatch/judge-preview");
     expect(rows[1]).toHaveTextContent("LangWatch Judge (preview)");
-    expect(rows[1]).toHaveTextContent("Optimized for scenario judge");
+    expect(rows[1]).toHaveTextContent(LANGWATCH_MODEL_CLAIMS.judge);
     expect(optionValues("default").join("\n")).not.toContain("LangWatch Judge");
     expect(optionValues("fast").join("\n")).not.toContain("LangWatch Judge");
   });

@@ -10,6 +10,7 @@ import {
   LANGWATCH_HOSTED_MODELS,
   LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
   langWatchHostedListedPriceSchema,
+  getLangWatchListedCallUsd,
   type LangWatchHostedModel,
 } from "../decision-models.ts";
 
@@ -83,6 +84,22 @@ describe("given the hosted model list", () => {
       )?.inputUsdPer1M;
     expect(rateFor(7999)).toBe(0.24);
     expect(rateFor(8000)).toBe(1.57);
+  });
+
+  it("prices one call at the tier its size falls in, and no model priced by the character", () => {
+    const price = hosted("langwatch/judge-preview")?.listedPrice;
+    const [small, large] = price?.unit === "tokens" ? (price.tiers ?? []) : [];
+    const callUsd = (id: string, inputTokens: number) =>
+      getLangWatchListedCallUsd({ id, inputTokens });
+
+    expect(callUsd("langwatch/judge-preview", 2_000)).toBeCloseTo(
+      (small?.inputUsdPer1M ?? 0) * 0.002,
+    );
+    expect(callUsd("langwatch/judge-preview", 8_000)).toBeCloseTo(
+      (large?.inputUsdPer1M ?? 0) * 0.008,
+    );
+    expect(() => callUsd("langwatch/pii-redaction-1", 2_000)).toThrow(/price per token/);
+    expect(() => callUsd("openai/gpt-6-luna", 2_000)).toThrow(/price per token/);
   });
 
   /** @scenario "Every listed price reads as the listed price shape" */

@@ -17,6 +17,7 @@ import {
 import {
   instantEvalRefusalResultOf,
   instantEvalSkipResultOf,
+  langWatchJudgeOffResultOf,
 } from "../instant-eval-judge-result.rules.ts";
 
 const LANGEVALS = { engine: null, evaluatorType: "langevals/llm_boolean" };
@@ -68,6 +69,13 @@ describe("resultReasonFieldOf()", () => {
       expect(resultReasonFieldOf(instantEvalSkipResultOf("classifier_not_configured"))).toEqual({
         reason: "evaluator_model_disabled",
       });
+    });
+  });
+
+  /** @scenario "An LLM judge on LangWatch Judge (preview) never runs on another model" */
+  it("files a judge on LangWatch Judge that is off under its own cause", () => {
+    expect(resultReasonFieldOf(langWatchJudgeOffResultOf())).toEqual({
+      reason: "evaluator_langwatch_judge_off",
     });
   });
 

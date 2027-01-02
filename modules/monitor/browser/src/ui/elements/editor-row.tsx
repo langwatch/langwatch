@@ -32,18 +32,28 @@ const LABEL_STYLE = {
 
 export function RowField({
   label,
+  labelAction,
   invalid,
   children,
   testId,
 }: {
   label: ReactNode;
+  /** A small control under the label, which may wait for the pointer (`_groupHover`). */
+  labelAction?: ReactNode;
   invalid?: boolean;
   children: ReactNode;
   testId?: string;
 }) {
   return (
     <Field.Root invalid={invalid} {...ROW_LAYOUT} data-testid={testId}>
-      <Field.Label {...LABEL_STYLE}>{label}</Field.Label>
+      {labelAction ? (
+        <Box className="group" flex={ROW_LABEL_FLEX}>
+          <Field.Label {...LABEL_STYLE}>{label}</Field.Label>
+          {labelAction}
+        </Box>
+      ) : (
+        <Field.Label {...LABEL_STYLE}>{label}</Field.Label>
+      )}
       <VStack align="stretch" gap={1} {...ROW_CONTROLS}>
         {children}
       </VStack>

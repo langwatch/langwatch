@@ -1,4 +1,4 @@
-import { TRACE_MAPPING_LABELS } from "@langwatch/dataset-contract";
+import { MATCHED_RESULT_SOURCE, TRACE_MAPPING_LABELS } from "@langwatch/dataset-contract";
 import {
   Box,
   GridItem,
@@ -21,7 +21,10 @@ import {
   type KeyOption,
   type LocalTraceMappingState,
   type MappableTrace,
+  matchedResultKeyOf,
+  matchedResultOptionsOf,
   mergeProjectKeyOptions,
+  pickedSourceOf,
   PROJECT_FIELD_NAME_SOURCES,
   type ProjectKeyOptions,
   remapTraceMappingSource,
@@ -129,23 +132,40 @@ function WorkflowSourceSelect({
   );
 }
 
-/** The trace or thread source a column reads. */
+/** The trace, thread or matched result a column reads. */
 function TraceSourceSelect({
-  source,
+  targetField,
+  picked,
+  matchedResultFields,
   onChange,
 }: {
-  source: string;
-  onChange: (source: TraceMappingEntry["source"]) => void;
+  targetField: string;
+  picked: string;
+  matchedResultFields?: readonly KeyOption[] | undefined;
+  onChange: (next: { source: TraceMappingEntry["source"]; key?: string }) => void;
 }) {
+  const resultOptions = matchedResultOptionsOf({ fields: matchedResultFields, picked });
   return (
     <NativeSelect.Root width="full" minWidth="260px">
       <NativeSelect.Field
+        aria-label={`Value for ${targetField}`}
         onChange={(e) => {
-          if (isTraceMappingSource(e.target.value)) onChange(e.target.value);
+          const key = matchedResultKeyOf(e.target.value);
+          if (key !== undefined) onChange({ source: MATCHED_RESULT_SOURCE, key });
+          else if (isTraceMappingSource(e.target.value)) onChange({ source: e.target.value });
         }}
-        value={source}
+        value={picked}
       >
         <option value="" aria-label="None"></option>
+        {resultOptions.length > 0 && (
+          <optgroup label="This Evaluation">
+            {resultOptions.map(({ key, label }) => (
+              <option key={key} value={pickedSourceOf({ source: MATCHED_RESULT_SOURCE, key })}>
+                {label}
+              </option>
+            ))}
+          </optgroup>
+        )}
         <optgroup label="Current Trace">
           {CURRENT_TRACE_SOURCES.map((key) => (
             <option key={key} value={key}>
@@ -300,6 +320,7 @@ function TraceSourceFields({
   annotationScoreOptions,
   names,
   availableExpansions,
+  matchedResultFields,
   update,
 }: {
   targetField: string;
@@ -308,6 +329,7 @@ function TraceSourceFields({
   annotationScoreOptions: AnnotationScoreOptions;
   names: ProjectKeyNames;
   availableExpansions: Set<TraceExpansion>;
+  matchedResultFields?: readonly KeyOption[] | undefined;
   update: UpdateMappingState;
 }) {
   const { source, key, subkey } = entry;
@@ -328,10 +350,21 @@ function TraceSourceFields({
     <GridItem>
       <VStack align="start" width="full" gap={2}>
         <TraceSourceSelect
-          source={source}
+          targetField={targetField}
+          picked={pickedSourceOf({ source, key })}
+          matchedResultFields={matchedResultFields}
           onChange={(next) =>
             update((state) =>
-              remapTraceMappingSource({ state, targetField, source: next, availableExpansions }),
+              withTraceMappingChange({
+                state: remapTraceMappingSource({
+                  state,
+                  targetField,
+                  source: next.source,
+                  availableExpansions,
+                }),
+                targetField,
+                changes: { key: next.key },
+              }),
             )
           }
         />

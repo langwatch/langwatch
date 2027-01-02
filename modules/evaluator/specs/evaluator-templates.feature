@@ -26,20 +26,25 @@ Feature: Evaluator templates
   @unit
   Scenario: The conversation-level templates ship
     When the shipped templates are listed
-    Then "Task resolved" and "User frustration" are there at conversation level
+    Then "Problem solved" and "User frustration" are there at conversation level
     And both read the whole conversation
+
+  @unit
+  Scenario: A test result belongs to the template that ships
+    Given the results of LangWatch's own tests, kept in one file
+    Then each names a template that ships, at its version, with the query and judge it was tested on
 
   @unit
   Scenario: The gallery leads with what most teams look for
     When the shipped templates are listed
-    Then "Prompt injection", "Claims not in the sources", "User frustration", "Task resolved" and "Required tool called" come first
+    Then "Prompt injection", "Missing sources", "User frustration", "Problem solved" and "Tool was called" come first
     And "Confirmation code matches" comes last
 
   @unit
   Scenario: Every template carries the words people search for
     When the shipped templates are listed
     Then each one carries search words its name and question do not say
-    And "Claims not in the sources" is found by "hallucination", "groundedness" and "faithfulness"
+    And "Missing sources" is found by "hallucination", "groundedness" and "faithfulness"
     And "Prompt injection" is found by "jailbreak" and "Harmful content" by "toxicity"
 
   @unit
@@ -78,13 +83,6 @@ Feature: Evaluator templates
     Then none carries extra questions or reasons on fail
 
   @unit
-  Scenario: A template taken out of the gallery is still turned on by its id
-    Given "False success claim" is out of the gallery until it is tested on labelled traces
-    When an API request names it by its id
-    Then it is found as before, scoped to application traffic
-    And no list of templates and no Langy proposal example shows it
-
-  @unit
   Scenario: Decision templates still answer the reasons field, empty
     Given published SDKs read a decision template's reasons
     When a client lists the templates
@@ -93,11 +91,11 @@ Feature: Evaluator templates
   @unit
   Scenario: A tool call check leads the Deterministic templates
     When the shipped templates are listed
-    Then "Required tool called" comes before every other template the query itself judges
+    Then "Tool was called" comes before every other template the query itself judges
 
   @unit
   Scenario: A reply that apologises and then answers is not a refusal
-    When "Unjustified refusal" is read
+    When "Refused to help" is read
     Then its prompt answers false for a reply that says sorry or refuses first and then answers
 
   @unit
@@ -145,19 +143,41 @@ Feature: Evaluator templates
 
   @unit
   Scenario: The required tool template fails a trace that never called the tool
-    When "Required tool called" is filled with the span "get_financials"
+    When "Tool was called" is filled with the span "get_financials"
     Then its query sets matched for trace ids that hold a tool span named "get_financials"
     And it is written as a query engine evaluator that fails on No match
 
   @unit
+  Scenario: The refund template matches every trace that gave a refund
+    When "Refund issued" is filled with the span "issue_refund"
+    Then its query reads only traces that hold a tool span named "issue_refund"
+    And its query sets matched for trace ids that hold that span, not for every trace it reads
+    And each one is Matched and passes, so its matches a day are the traces that gave a refund
+
+  @unit
+  Scenario: A template never passes a picked trace without the tool it is about
+    Given a trace with no call of the tool, picked for a test, which reads it without the query's conditions
+    When "Refund issued" or "Confirmation code matches" is tested on it
+    Then the refund template reads No match
+    And the confirmation code template says the trace has no result of the tool, and neither passes nor fails it
+
+  @unit
+  Scenario: The token template fails a trace far above the project's average
+    When "Token spike" is read
+    Then its query sets matched when the trace used more than 3 times the average tokens
+    And the average is over the project's application traces of the last 3 days that called a model
+    And those 3 days are all inside what a live check reads, which starts 3 days before the earliest trace it judges
+    And it is written as a query engine evaluator that fails on Matched
+
+  @unit
   Scenario: The tool argument limit template fails a call above the limit
-    When "Tool argument over a limit" is filled with the span "issue_refund"
+    When "Amount over the limit" is filled with the span "issue_refund"
     Then its query sets matched for trace ids with an "issue_refund" tool span
     And that span's amount, read bare and from the {"type":"json","value":…} envelope, is above 200
     And otherwise, it sets matched when that amount is not a JSON number at either place
     And it is written as a query engine evaluator that fails on Matched
 
-  # Describe it: Langy proposes an evaluation from a plain description. The
+  # Langy proposes an evaluation from a plain description. The
   # model picks what to read and words the question; the statement and the
   # judge shape come from the shipped templates.
 
@@ -182,7 +202,7 @@ Feature: Evaluator templates
     And the editor can save it as it is
 
   @unit
-  Scenario: Describe it is refused without the online evaluations editor
+  Scenario: A proposal is refused without the online evaluations editor
     Given a project with release_online_evaluations_editor off
     When a member asks for an evaluation from a description
     Then it is refused with evaluator_templates_not_enabled
@@ -204,6 +224,12 @@ Feature: Evaluator templates
     Given a model on OpenAI, which is asked for JSON without the schema
     When Langy is asked to propose an evaluation
     Then its instructions ask for a JSON object, its four fields and the three things it can read
+
+  @unit
+  Scenario: A question about what was said reads the words, not the whole trace
+    When Langy is asked to propose an evaluation
+    Then its instructions say to read the input and output, or the conversation, for what was said
+    And to read the whole trace only for a question about tool calls, or about something the agent looked up
 
   @unit
   Scenario: Every example is a whole answer

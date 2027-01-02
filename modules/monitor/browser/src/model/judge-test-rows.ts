@@ -5,7 +5,7 @@
  */
 import type { EvaluatorTestInput, EvaluatorTestResult } from "@langwatch/evaluation-contract";
 
-import { verdictOf, type VerdictReading } from "./judge-verdict.ts";
+import { verdictOf, type VerdictReading, type VerdictTone } from "./judge-verdict.ts";
 import type { BacktestColumns } from "./online-evaluation-backtest.ts";
 import { readableVariableOf, TURN_ROLE_WORDS } from "./online-evaluation-test-row.ts";
 
@@ -291,7 +291,7 @@ export function answerKeyOf({
 
 export type AnswerView = Readonly<{
   text: string;
-  tone: "good" | "bad" | "neutral";
+  tone: VerdictTone;
   /** The answer it gave before, when this one is another. */
   was: string | undefined;
   /** Whether it is unlike the expected answer. */
@@ -317,7 +317,7 @@ export function answerViewOf({
 export type TallyChip = Readonly<{
   key: string;
   label: string;
-  tone: "good" | "bad" | "neutral" | "marked";
+  tone: VerdictTone | "marked";
 }>;
 
 const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -345,7 +345,7 @@ export function tallyOf({
   answers: readonly JudgeTestAnswer[];
   reading: VerdictReading;
 }): TallyChip[] {
-  const counts = new Map<string, { count: number; tone: AnswerView["tone"] }>();
+  const counts = new Map<string, { count: number; tone: VerdictTone }>();
   const views = answers.map((answer) => ({ answer, view: answerViewOf({ answer, reading }) }));
   for (const { answer, view } of views) {
     if (isScoreAlone(answer.result)) continue;
@@ -359,7 +359,7 @@ export function tallyOf({
   return [
     ...scoreChipOf(answers.map(({ result }) => result)),
     ...[...counts]
-      .toSorted(([a], [b]) => rankOf(a) - rankOf(b))
+      .toSorted(([a, one], [b, other]) => rankOf(a, one.tone) - rankOf(b, other.tone))
       .map(([text, { count, tone }]) => ({
         key: `answer:${text}`,
         label: `${capitalised(text)} ${count}`,
@@ -374,7 +374,8 @@ export function tallyOf({
 }
 
 /** Pass, then fail, then a judge's own answers, then what was not judged. */
-function rankOf(text: string): number {
+function rankOf(text: string, tone: VerdictTone): number {
+  if (tone === "limit") return 3;
   const at = ["pass", "fail"].indexOf(text);
   if (at !== -1) return at;
   return ["skipped", "error"].includes(text) ? 3 : 2;

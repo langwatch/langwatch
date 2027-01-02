@@ -54,7 +54,26 @@ const CASES = [
     "Error code: 400 - Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.",
     "evaluator_out_of_credit",
   ],
-  ["402 budget_exceeded: the virtual key's monthly budget is spent", "evaluator_out_of_credit"],
+  [
+    "402 budget_exceeded: the virtual key's monthly budget is spent",
+    "evaluator_gateway_budget_reached",
+  ],
+  [
+    "The project spending limit (per month) for this request has been reached. Contact your LangWatch admin to raise it.",
+    "evaluator_gateway_budget_reached",
+  ],
+  [
+    "Your organization's AI gateway spending limit has been reached. Contact your LangWatch admin to raise it.",
+    "evaluator_gateway_budget_reached",
+  ],
+  [
+    "This organization's prepaid credits are used up; buy more on Plan & billing (and check Auto top-up there if it is on) to continue. Nothing was charged",
+    "evaluator_credits_used_up",
+  ],
+  [
+    "LangWatch models calls are paid from prepaid credits; buy credits on Plan & billing to start. Nothing was charged",
+    "evaluator_credits_used_up",
+  ],
   ["Error code: 429 - Rate limit reached for gpt-6-luna in organization", "evaluator_rate_limited"],
   [
     "Evaluator input is too large, shorten the text sent to this evaluator",
@@ -80,6 +99,14 @@ const CASES = [
   [
     "Instant Evals could not judge this trace: instant_eval_hosted_disabled. LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own.",
     "evaluator_hosted_models_off",
+  ],
+  [
+    "Instant Evals could not judge this trace: langwatch_judge_off. LangWatch Judge (preview) is not turned on for this organization. Pick another model for this judge or contact LangWatch.",
+    "evaluator_langwatch_judge_off",
+  ],
+  [
+    "LangWatch Judge could not judge this trace: langwatch_judge_not_set_up. LangWatch Judge (preview) is not set up to answer this yet. Pick another model for this judge or contact LangWatch.",
+    "evaluator_langwatch_judge_not_set_up",
   ],
   ["Evaluator cannot be reached", "evaluator_provider_unavailable"],
   [

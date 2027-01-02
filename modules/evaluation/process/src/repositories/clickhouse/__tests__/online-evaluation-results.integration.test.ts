@@ -30,6 +30,7 @@ import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
+import { MemoryProviderSpendChannel } from "../../../channels/memory/memory.provider-spend.channel.ts";
 import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../../../features/results/services/online-evaluation-results.service.ts";
 import { bucketStartOf, bucketStartsIn } from "../../../rules/online-evaluation-results.rules.ts";
@@ -358,6 +359,12 @@ function serviceOver(
     ...(windows ? [buildMonitor({ id: BATCHED, projectId: tenantId, level: "batch" })] : []),
   ];
   const service = OnlineEvaluationResultsService.create({
+    budgets: MemoryProviderSpendChannel.create(),
+    settingsRecovery: { isDisabled: async () => false },
+    retiredJudges: {
+      judgesOf: async () => [],
+      askedModelOf: async () => ({ model: "openai/gpt-5-mini" }),
+    },
     repository: repositoryOver(client),
     windows: windows ?? MemoryEvaluationBatchWindowRepository.create(),
     monitors: createApiFixture<MonitorApi>({

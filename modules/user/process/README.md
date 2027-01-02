@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Portable User use cases exposed to process peers and transports.
 
-Peers call these through the token, declared at `../contract/src/user.api.ts:69`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/user.api.ts:71`; nothing else in this package is public.
 
 #### `findById`
 
@@ -86,6 +86,22 @@ getTraceExplorerTourPreference(input: UserIdInput): Promise<UserTourPreference>;
 
 ```typescript
 dismissTraceExplorerTour(input: UserIdInput): Promise<UserTourPreference>;
+```
+
+#### `getDismissedTours`
+
+The page tours this person has closed, on any project or device.
+
+```typescript
+getDismissedTours(input: UserIdInput): Promise<UserDismissedTours>;
+```
+
+#### `dismissTour`
+
+Records that this person closed a tour; closing it again changes nothing.
+
+```typescript
+dismissTour(input: UserDismissTourInput): Promise<UserDismissedTours>;
 ```
 
 #### `getLangyCodeAccessPreference`
@@ -559,13 +575,15 @@ type Response = unknown;
 
 ### `user`
 
-Contract `../contract/src/user.trpc.ts:41`, router `src/transport/user.trpc.ts:40`.
+Contract `../contract/src/user.trpc.ts:43`, router `src/transport/user.trpc.ts:40`.
 
 | Procedure                             | Kind     | Gate                                                                                                                                                           | Input                                         | Output                                  |
 | ------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------- |
 | `user.getAvatarUrl`                   | query    | No permission: a photo shows wherever a person is shown, across organizations; the object's purpose and owner kind gate it                                     | `userAvatarRestParamsSchema`                  | `userAvatarUrlSchema`                   |
 | `user.getTraceExplorerTourPreference` | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userTourPreferenceSchema`              |
 | `user.dismissTraceExplorerTour`       | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userTourPreferenceSchema`              |
+| `user.getDismissedTours`              | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userDismissedToursSchema`              |
+| `user.dismissTour`                    | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiDismissTourInputSchema`               | `userDismissedToursSchema`              |
 | `user.getNotificationPreference`      | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiNotificationTopicInputSchema`         | `userNotificationPreferenceSchema`      |
 | `user.setNotificationPreference`      | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiSetNotificationPreferenceInputSchema` | `userNotificationPreferenceSavedSchema` |
 | `user.isAdmin`                        | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiIsAdminSchema`                  |
@@ -588,13 +606,13 @@ Contract `../contract/src/user.trpc.ts:41`, router `src/transport/user.trpc.ts:4
 ```typescript
 // user.getAvatarUrl
 type Input = z.infer<typeof userAvatarRestParamsSchema>; // ../contract/src/user-rest.schemas.ts:32
-// Output: userAvatarUrlSchema, ../contract/src/user.ts:500
+// Output: userAvatarUrlSchema, ../contract/src/user.ts:522
 interface Output {
   url: string;
 }
 
 // user.getTraceExplorerTourPreference
-// Input: userApiEmptyInputSchema, ../contract/src/user.schemas.ts:18
+// Input: userApiEmptyInputSchema, ../contract/src/user.schemas.ts:19
 type Input = Record<string, unknown>;
 // Output: userTourPreferenceSchema, ../contract/src/user.ts:373
 interface Output {
@@ -603,11 +621,25 @@ interface Output {
 }
 
 // user.dismissTraceExplorerTour
-type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
 type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:373
 
+// user.getDismissedTours
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
+// Output: userDismissedToursSchema, ../contract/src/user.ts:464
+interface Output {
+  tours: "online_evaluation_editor"[];
+}
+
+// user.dismissTour
+// Input: userApiDismissTourInputSchema, ../contract/src/user.schemas.ts:27
+interface Input {
+  tour: "online_evaluation_editor";
+}
+type Output = z.infer<typeof userDismissedToursSchema>; // ../contract/src/user.ts:464
+
 // user.getNotificationPreference
-// Input: userApiNotificationTopicInputSchema, ../contract/src/user.schemas.ts:28
+// Input: userApiNotificationTopicInputSchema, ../contract/src/user.schemas.ts:37
 interface Input {
   topic: "langy" | "staff-access";
 }
@@ -618,7 +650,7 @@ interface Output {
 }
 
 // user.setNotificationPreference
-// Input: userApiSetNotificationPreferenceInputSchema, ../contract/src/user.schemas.ts:39
+// Input: userApiSetNotificationPreferenceInputSchema, ../contract/src/user.schemas.ts:48
 interface Input {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
@@ -631,31 +663,31 @@ interface Output {
 }
 
 // user.isAdmin
-type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
 // Output: userApiIsAdminSchema, ../contract/src/user.responses.ts:22
 interface Output {
   isAdmin: boolean;
 }
 
 // user.updateLastLogin
-type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
 
 // user.getSsoStatus
-type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
 // Output: userSsoStatusSchema, ../contract/src/user.ts:360
 interface Output {
   pendingSsoSetup: boolean;
 }
 
 // user.getAccountInfo
-type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
 // Output: userAccountInfoSchema, ../contract/src/user.ts:345
 interface Output {
   createdAt: unknown;
 }
 
 // user.getLinkedAccounts
-type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
 // Output: userApiLinkedAccountsSchema, ../contract/src/user.responses.ts:69
 type Output = {
   id: string;
@@ -664,15 +696,15 @@ type Output = {
 }[];
 
 // user.getHeldBackSignInMethods
-type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
 // Output: userApiHeldBackSignInMethodsSchema, ../contract/src/user.responses.ts:32
 interface Output {
   heldBack: string[];
 }
 
 // user.secureAccountNudge
-type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:628
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
+// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:650
 interface Output {
   offer: boolean;
   passkey: boolean;
@@ -681,14 +713,14 @@ interface Output {
 }
 
 // user.dismissSecureAccountNudge
-type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
 // Output: userApiSuccessSchema, ../contract/src/user.responses.ts:12
 interface Output {
   success: true;
 }
 
 // user.updateName
-// Input: userApiUpdateNameInputSchema, ../contract/src/user.schemas.ts:47
+// Input: userApiUpdateNameInputSchema, ../contract/src/user.schemas.ts:56
 interface Input {
   name: string;
 }
@@ -698,36 +730,36 @@ interface Output {
 }
 
 // user.hasPassword
-type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
 // Output: userApiHasPasswordSchema, ../contract/src/user.responses.ts:40
 interface Output {
   hasPassword: boolean;
 }
 
 // user.reactivate
-// Input: userApiUserInputSchema, ../contract/src/user.schemas.ts:100
+// Input: userApiUserInputSchema, ../contract/src/user.schemas.ts:109
 interface Input {
   userId: string;
 }
 type Output = z.infer<typeof userApiSuccessSchema>; // ../contract/src/user.responses.ts:12
 
 // user.setAvatar
-// Input: userApiSetAvatarInputSchema, ../contract/src/user.schemas.ts:114
+// Input: userApiSetAvatarInputSchema, ../contract/src/user.schemas.ts:123
 interface Input {
   organizationId: string;
   imageDataUrl: string;
 }
-// Output: userAvatarResultSchema, ../contract/src/user.ts:494
+// Output: userAvatarResultSchema, ../contract/src/user.ts:516
 interface Output {
   image: string;
 }
 
 // user.removeAvatar
-type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:19
 type Output = z.infer<typeof userApiSuccessSchema>; // ../contract/src/user.responses.ts:12
 
 // user.requestBudgetIncrease
-// Input: userApiRequestBudgetIncreaseInputSchema, ../contract/src/user.schemas.ts:138
+// Input: userApiRequestBudgetIncreaseInputSchema, ../contract/src/user.schemas.ts:147
 interface Input {
   organizationId: string;
   scope: string;
@@ -744,7 +776,7 @@ interface Output {
 }
 
 // user.setLastHomePath
-// Input: userApiSetLastHomePathInputSchema, ../contract/src/user.schemas.ts:147
+// Input: userApiSetLastHomePathInputSchema, ../contract/src/user.schemas.ts:156
 interface Input {
   path: string | null;
 }
@@ -754,7 +786,7 @@ interface Output {
 }
 
 // user.homePagePickerState
-// Input: userApiOrganizationInputSchema, ../contract/src/user.schemas.ts:122
+// Input: userApiOrganizationInputSchema, ../contract/src/user.schemas.ts:131
 interface Input {
   organizationId: string;
 }

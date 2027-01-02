@@ -19,6 +19,7 @@ import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
+import { MemoryProviderSpendChannel } from "../../../channels/memory/memory.provider-spend.channel.ts";
 import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../../../features/results/services/online-evaluation-results.service.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../memory/memory.evaluation-batch-window.repository.ts";
@@ -161,6 +162,12 @@ function serviceOver({ monitorIds }: { monitorIds: readonly string[] }) {
     buildMonitor({ id, name: `Evaluation ${id}`, projectId: tenantId }),
   );
   return OnlineEvaluationResultsService.create({
+    budgets: MemoryProviderSpendChannel.create(),
+    settingsRecovery: { isDisabled: async () => false },
+    retiredJudges: {
+      judgesOf: async () => [],
+      askedModelOf: async () => ({ model: "openai/gpt-5-mini" }),
+    },
     repository: ClickHouseOnlineEvaluationResultsRepository.create({
       resolveClient: async (tenant) => new ClickHouseEvaluationSession(client, tenant),
       resolveQueryClient: async () => client,

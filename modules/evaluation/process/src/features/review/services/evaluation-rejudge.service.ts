@@ -11,7 +11,7 @@ import {
   type ReviewBatchItem,
 } from "@langwatch/evaluation-contract";
 import { isJudgeEngine, judgeEngineOnSettings } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isInstantEvalJudgedModelId } from "@langwatch/model-provider-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
@@ -275,7 +275,7 @@ export class EvaluationRejudgeService {
     const engine = judgeEngineOnSettings({
       engine: prepared.engine,
       settings,
-      isDecisionModel: isDecisionModelId,
+      isDecisionModel: isInstantEvalJudgedModelId,
     });
     const result = await this.deps.execution.execute({
       projectId: monitor.projectId,

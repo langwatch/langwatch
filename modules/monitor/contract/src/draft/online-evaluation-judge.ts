@@ -31,7 +31,11 @@ import {
   requiredPromptVariablesOf,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import {
+  isDecisionModelId,
+  isInstantEvalJudgedModelId,
+  LANGWATCH_EVALS_MODEL_ID,
+} from "@langwatch/model-provider-contract";
 
 import { isReservedInPython, requiredCodeParametersOf } from "./online-evaluation-code-names.ts";
 import {
@@ -65,7 +69,7 @@ import {
   type SavedEvaluator,
 } from "./online-evaluation-saved-evaluator.ts";
 
-/** The engines the picker offers; Specialised model runs an evaluator the project already has. */
+/** The engines the picker offers; "specialised" runs an evaluator the project already has. */
 export const WRITABLE_ENGINES = [
   "llm_judge",
   "decision",
@@ -110,7 +114,7 @@ function savedSentenceOf(judge: JudgeDraft): SentenceReading {
 /**
  * Every tile the picker shows, in the order the mocks draw them. Exact checks holds the checks in
  * {@link EXACT_CHECK_CHOICES}. Topic clustering groups a whole window (ADR-262), so it is offered
- * only at batch level. Specialised model picks one of the project's evaluators.
+ * only at batch level. Workflow picks one of the project's workflow evaluators.
  */
 export const ENGINE_CHOICES = [
   { kind: "llm_judge", label: "LLM judge", needs: null },
@@ -119,7 +123,7 @@ export const ENGINE_CHOICES = [
   { kind: "exact_checks", label: "Exact checks", needs: null },
   { kind: "pii", label: "PII detection", needs: null },
   { kind: "topics", label: "Topic clustering", needs: "batch" },
-  { kind: "specialised", label: "Specialised model", needs: null },
+  { kind: "specialised", label: "Workflow", needs: null },
 ] as const;
 
 /** A tile of the picker: an engine of its own, or Exact checks, which holds three. */
@@ -139,6 +143,36 @@ export const QUERY_RESULT_NEEDS_MICROBATCH =
 /** The tile an engine is picked from. */
 export function engineTileOf(engine: JudgeEngineKind): EngineTile {
   return isExactCheck(engine) || engine === "query" ? "exact_checks" : engine;
+}
+
+/** The field an engine keeps its model in; an engine that is not here has none to name. */
+const MODEL_FIELD: Partial<Record<JudgeEngineKind, "llmModel" | "decisionModel">> = {
+  llm_judge: "llmModel",
+  decision: "decisionModel",
+};
+
+/** Whether the engine picked calls a model that is still to be named. */
+export function needsModel(judge: JudgeDraft): boolean {
+  const field = judge.engine && MODEL_FIELD[judge.engine];
+  return field ? judge[field] === "" : false;
+}
+
+/** The judge on another model; one that has none stays as it is. */
+export function withModel({ judge, model }: { judge: JudgeDraft; model: string }): JudgeDraft {
+  const field = judge.engine && MODEL_FIELD[judge.engine];
+  return field ? { ...judge, [field]: model } : judge;
+}
+
+/** The judge as the member left it: a model filled in for them is no change of theirs. */
+export function withoutFilledModel({
+  judge,
+  filledModel,
+}: {
+  judge: JudgeDraft;
+  filledModel: string | undefined;
+}): JudgeDraft {
+  const field = judge.engine && MODEL_FIELD[judge.engine];
+  return field && judge[field] === filledModel ? { ...judge, [field]: "" } : judge;
 }
 
 /** Whether the engine runs without any model call, so it has no spend to cap. */
@@ -167,14 +201,14 @@ export const TOPICS_NEED_BATCH = "Topic clustering runs only at batch level.";
 
 /** What each engine is good for, as its tile says on hover. */
 const ENGINE_PURPOSE: Readonly<Record<EngineTile, string>> = {
-  llm_judge: "A model reads each trace and answers a question you write in plain words.",
-  decision: "Fast, low-cost answers to simple questions, on every trace.",
+  llm_judge: "A model answers a question you write in plain words.",
+  decision: "Fast, low-cost answers to simple questions.",
   code: "Your own Python code, for exact rules such as checking a format.",
   exact_checks:
     "Checks with one right answer: the same text, rules on the text, or a query result.",
   pii: "Finds personal data such as names, emails and card numbers.",
   topics: "Groups the traces of each batch by what they are about.",
-  specialised: "Ready-made evaluators, such as RAG checks and content safety.",
+  specialised: "An evaluator built as a workflow in this project.",
 };
 
 /** What an engine's tile says on hover or focus: what it is good for, or why it is off here. */
@@ -228,7 +262,7 @@ export type JudgeDraft = Readonly<{
   query: QueryJudge;
   /** The kinds of personal data PII detection looks for, and the confidence it needs. */
   pii: PiiJudge;
-  /** The project's own evaluator Specialised model runs; null until one is picked. */
+  /** The project's own evaluator the evaluation runs as it is; null until one is picked. */
   saved: SavedEvaluator | null;
   /** The marks and reasons of the result types left, given back when one is picked again. */
   setAside?: Readonly<{
@@ -341,14 +375,24 @@ const RESULT_BY_LEGACY_TYPE: Readonly<Record<string, EvaluatorJudgeResultType>> 
 /** The settings keys the form writes; every other key a saved evaluator holds is kept. */
 const JUDGE_SETTING_KEYS = ["model", "prompt", "messages", "categories", "min", "max"] as const;
 
+/** Whether an LLM judge runs on LangWatch's own model, which reads one prompt and no messages. */
+export function isOwnModelJudge({ engine, llmModel }: JudgeDraft): boolean {
+  return engine === "llm_judge" && isInstantEvalJudgedModelId(llmModel);
+}
+
 /** Whether the judge sends its messages: an LLM judge in messages mode. */
 export function isMessagesJudge(judge: JudgeDraft): boolean {
-  return judge.promptMode === "messages" && judge.engine === "llm_judge";
+  return judge.promptMode === "messages" && judge.engine === "llm_judge" && !isOwnModelJudge(judge);
+}
+
+/** Whether the judge's messages are read as one prompt: LangWatch's own model takes no messages. */
+function readsMessagesAsPrompt(judge: JudgeDraft): boolean {
+  return judge.promptMode === "messages" && judge.messages.length > 0 && isOwnModelJudge(judge);
 }
 
 /** Every text the judge reads: its messages' text, or its prompt. */
 export function judgePromptText(judge: JudgeDraft): string {
-  if (!isMessagesJudge(judge)) return judge.prompt;
+  if (!isMessagesJudge(judge) && !readsMessagesAsPrompt(judge)) return judge.prompt;
   return judge.messages.map((message) => message.content).join("\n\n");
 }
 
@@ -357,7 +401,6 @@ function promptOfMessages(messages: readonly JudgeMessage[]): string {
   const system = messages.find((message) => message.role === "system");
   return system ? system.content : messages.map((message) => message.content).join("\n\n");
 }
-
 /** The judge in a mode, its prompt and messages holding the same words. */
 export function withPromptMode({
   judge,
@@ -370,11 +413,17 @@ export function withPromptMode({
   return { ...judge, promptMode: mode, messages: [{ role: "system", content: judge.prompt }] };
 }
 
+/** The judge with its prompt changed; messages read as one prompt become one message. */
+export function withPrompt({ judge, prompt }: { judge: JudgeDraft; prompt: string }): JudgeDraft {
+  if (!readsMessagesAsPrompt(judge)) return withSystemPrompt({ judge, prompt });
+  return { ...judge, prompt, messages: [{ role: "system", content: prompt }] };
+}
+
 /**
  * The judge with its prompt changed, and its messages with it: the system message, or one user
  * message in place of messages that have no system message.
  */
-export function withPrompt({ judge, prompt }: { judge: JudgeDraft; prompt: string }): JudgeDraft {
+function withSystemPrompt({ judge, prompt }: { judge: JudgeDraft; prompt: string }): JudgeDraft {
   const { messages } = judge;
   const system = messages.find((message) => message.role === "system");
   if (messages.length === 0) return { ...judge, prompt };
@@ -461,6 +510,31 @@ export function unreadVariablesOf({
   return variables.filter((name) => !read.includes(name));
 }
 
+/** The variable under its own label, as the default prompts write theirs. */
+function labelledVariableOf(name: string): string {
+  const words = name.replace(/[._]+/g, " ").trim();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}:\n{{${name}}}`;
+}
+
+/** The judge reading one more variable: at the end of its prompt, or of its last user message. */
+export function withVariableRead({ judge, name }: { judge: JudgeDraft; name: string }): JudgeDraft {
+  const added = (text: string) => [text.trimEnd(), labelledVariableOf(name)].filter(Boolean);
+  if (!isMessagesJudge(judge)) {
+    return withPrompt({ judge, prompt: added(judgePromptText(judge)).join("\n\n") });
+  }
+  const { messages } = judge;
+  const at = Math.max(
+    messages.findLastIndex(({ role }) => role === "user"),
+    0,
+  );
+  return withMessages({
+    judge,
+    messages: messages.map((message, index) =>
+      index === at ? { ...message, content: added(message.content).join("\n\n") } : message,
+    ),
+  });
+}
+
 /** The level's default prompts the prompt is one of, or nothing for a prompt someone wrote. */
 export function detectDefaultPrompts(
   prompt: string,
@@ -483,7 +557,7 @@ export function withResultType(
   const marks = { ...judge.setAside?.failOn, [judge.resultType]: judge.failOn };
   const reasons = judge.resultType === "score" ? judge.setAside?.reasons : judge.reasons;
   return {
-    ...(prompt === judge.prompt ? judge : withPrompt({ judge, prompt })),
+    ...(prompt === judge.prompt ? judge : withSystemPrompt({ judge, prompt })),
     resultType,
     failOn: marks[resultType] ?? (resultType === "pass_fail" ? ["false"] : []),
     reasons: resultType === "score" ? [] : (reasons ?? judge.reasons),
@@ -646,7 +720,7 @@ function ownCodeMissingOf({
   return [
     {
       field: "code",
-      message: `The code takes ${missing.join(" and ")}, which the query does not select. Add ${them} in What to evaluate, or take ${them} out of the code.`,
+      message: `The code takes ${missing.join(" and ")}, which the query does not select. Add ${them}, or take ${them} out of the code.`,
     },
   ];
 }
@@ -682,7 +756,7 @@ function resultIssuesOf(judge: JudgeDraft): JudgeIssue[] {
       : [{ field: "score", message: "The highest score is above the lowest." }];
   }
   if (judge.resultType === "category" && judge.categories.length < 2) {
-    return [{ field: "answers", message: "List at least two answers." }];
+    return [{ field: "answers", message: "List at least two options." }];
   }
   const check = judgeFailOnCheckOf({
     resultType: judge.resultType,
@@ -694,7 +768,7 @@ function resultIssuesOf(judge: JudgeDraft): JudgeIssue[] {
 
 function decisionIssuesOf(judge: JudgeDraft): JudgeIssue[] {
   const issues: JudgeIssue[] = [];
-  if (!judge.decisionModel) issues.push({ field: "model", message: "Pick a decision model." });
+  if (!judge.decisionModel) issues.push({ field: "model", message: "Choose a model." });
   const written = judge.questions.filter((question) => question.instructions.trim().length > 0);
   if (written.length < judge.questions.length) {
     issues.push({ field: "questions", message: "Write each question or remove it." });
@@ -735,9 +809,7 @@ export function judgeIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
     }).map((message) => ({ field: "pii" as const, message }));
   }
   if (judge.engine === "topics") {
-    return isBatch
-      ? []
-      : [{ field: "engine", message: `${TOPICS_NEED_BATCH} Pick Batch in What to evaluate.` }];
+    return isBatch ? [] : [{ field: "engine", message: TOPICS_NEED_BATCH }];
   }
   if (judge.engine === "code") return codeIssuesOf(judge, variables);
   if (isExactCheck(judge.engine)) {
@@ -868,13 +940,6 @@ function parseSpecialisedReading({
   return { kind: "editable", judge: { ...DEFAULT_JUDGE, engine: check, exact: checks }, base };
 }
 
-/** The engine and model of a saved judge; one saved without a model asks the project's default. */
-function judgeModelOf({ model, isDecision }: { model: string; isDecision: boolean }) {
-  if (isDecision) return { engine: "decision", llmModel: "", decisionModel: model } as const;
-  const isOnProjectModel = model === "" ? { isOnProjectModel: true } : {};
-  return { engine: "llm_judge", llmModel: model, decisionModel: "", ...isOnProjectModel } as const;
-}
-
 /** A saved evaluator read into the form, or a reason it is shown read-only. */
 export function judgeOfEvaluator(evaluator: {
   id: string;
@@ -904,23 +969,25 @@ export function judgeOfEvaluator(evaluator: {
     type: evaluator.type,
     config: evaluator.config,
     engine: evaluator.engine,
-    isDecisionModel: isDecisionModelId,
+    isDecisionModel: isInstantEvalJudgedModelId,
   });
   const engine: EvaluatorEngine | null = reading.kind === "engine" ? reading.engine : null;
   if (hasDescribedReasons(engine)) {
     return READ_ONLY("Its reasons on fail have descriptions this editor does not show yet.");
   }
-  const isDecision = isDecisionModelId(model);
   const storedFailOn = engine && "failOn" in engine ? engine.failOn : undefined;
   const asks = decisionAsksOf(engine);
   return {
     kind: "editable",
     judge: {
       ...DEFAULT_JUDGE,
-      ...judgeModelOf({ model, isDecision }),
+      ...pickedModelOf({ model, engine }),
       resultType,
       prompt,
-      ...messagesModeOf({ isDecision, settings: config.settings }),
+      ...messagesModeOf({
+        isDecision: isInstantEvalJudgedModelId(model),
+        settings: config.settings,
+      }),
       categories,
       failOn: storedFailOn ?? (resultType === "pass_fail" ? ["false"] : []),
       scoreMin,
@@ -931,6 +998,23 @@ export function judgeOfEvaluator(evaluator: {
     },
     base: { type: "evaluator", config },
   };
+}
+
+/** The tile a saved judge opens on, and its model; one saved without asks the project's default. */
+function pickedModelOf({
+  model,
+  engine,
+}: {
+  model: string;
+  engine: EvaluatorEngine | null;
+}): Pick<JudgeDraft, "engine" | "llmModel" | "decisionModel" | "isOnProjectModel"> {
+  const asks = decisionAsksOf(engine);
+  const hasAsks = !!asks.questions?.length || !!asks.reasons;
+  // LangWatch Evals is picked as an LLM judge, whose form shows no questions of its own.
+  const isDecision = isDecisionModelId(model) && (model !== LANGWATCH_EVALS_MODEL_ID || hasAsks);
+  if (isDecision) return { engine: "decision", llmModel: "", decisionModel: model };
+  const isOnProjectModel = model === "" ? { isOnProjectModel: true } : {};
+  return { engine: "llm_judge", llmModel: model, decisionModel: "", ...isOnProjectModel };
 }
 
 /** Reasons with descriptions the editor does not show, which a save here would drop. */
@@ -1159,11 +1243,11 @@ export function judgeWriteOf({
   if (isExactCheck(judge.engine)) {
     return exactEvaluatorWriteOf({ check: judge.engine, checks: judge.exact, baseConfig });
   }
-  const kind = judge.engine === "decision" ? "decision" : "llm_judge";
-  const settings = judgeSettingsWriteOf({ judge, kind, baseConfig });
+  const kind = judgeKindOf(judge);
+  const settings = judgeSettingsWriteOf({ judge, baseConfig });
   const evaluatorType = LEGACY_TYPE_BY_RESULT[judge.resultType];
   const failOn = judge.resultType === "score" ? null : [...judge.failOn];
-  const decisionAsks = kind === "decision" ? writtenAsksOf(judge) : null;
+  const decisionAsks = judge.engine === "decision" ? writtenAsksOf(judge) : null;
   const engine = judgeEngineOf({ kind, judge, failOn, decisionAsks });
   return {
     type: "evaluator",
@@ -1176,26 +1260,23 @@ export function judgeWriteOf({
   };
 }
 
+/** The engine a judge is stored and priced as: LangWatch's own models answer as decision models. */
+function judgeKindOf(judge: JudgeDraft): "decision" | "llm_judge" {
+  return judge.engine === "decision" || isOwnModelJudge(judge) ? "decision" : "llm_judge";
+}
+
 /** The model a judge is saved with; none while it goes on asking the project's default one. */
-function judgeModelWriteOf({
-  judge,
-  kind,
-}: {
-  judge: JudgeDraft;
-  kind: "decision" | "llm_judge";
-}): { model?: string } {
-  if (kind === "decision") return { model: judge.decisionModel };
+function judgeModelWriteOf(judge: JudgeDraft): { model?: string } {
+  if (judge.engine === "decision") return { model: judge.decisionModel };
   return judge.isOnProjectModel ? {} : { model: judge.llmModel };
 }
 
 /** A judge's settings, keeping the saved ones this editor does not show. */
 function judgeSettingsWriteOf({
   judge,
-  kind,
   baseConfig,
 }: {
   judge: JudgeDraft;
-  kind: "decision" | "llm_judge";
   baseConfig: Record<string, unknown>;
 }): Record<string, unknown> {
   const kept = Object.fromEntries(
@@ -1205,7 +1286,7 @@ function judgeSettingsWriteOf({
   );
   return {
     ...kept,
-    ...judgeModelWriteOf({ judge, kind }),
+    ...judgeModelWriteOf(judge),
     prompt: judgePromptText(judge),
     ...(isMessagesJudge(judge) ? { messages: judge.messages } : {}),
     ...(judge.resultType === "category" ? { categories: judge.categories } : {}),
@@ -1254,7 +1335,8 @@ function exactEvaluatorWriteOf(
 /** A saved evaluator as a test runs it; nothing of it is ever written back. */
 function savedWriteOf(saved: SavedEvaluator | null): JudgeWrite {
   const config = recordOf(saved?.config);
-  const reading = saved && readEvaluatorEngine({ ...saved, isDecisionModel: isDecisionModelId });
+  const reading =
+    saved && readEvaluatorEngine({ ...saved, isDecisionModel: isInstantEvalJudgedModelId });
   const evaluatorType = saved ? savedRunTypeOf(saved) : "";
   return {
     type: saved?.type === "code" ? "code" : "evaluator",
@@ -1317,20 +1399,22 @@ export function deriveEstimateEngine(draft: JudgeDraft): EstimatedEngine | undef
   }
   const examples = judgeExamplesBytesOf(answerableExamplesOf({ judge, examples: judge.examples }));
   const examplesBytes = examples > 0 ? { examplesBytes: examples } : {};
-  return judge.engine === "decision"
+  const model = judge.engine === "decision" ? judge.decisionModel : judge.llmModel;
+  const asks = judge.engine === "decision" ? writtenAsksOf(judge) : {};
+  return judgeKindOf(judge) === "decision"
     ? {
         kind: "decision",
-        ...(judge.decisionModel ? { model: judge.decisionModel } : {}),
-        prompt: judge.prompt,
+        ...(model ? { model } : {}),
+        prompt: judgePromptText(judge),
         ...onlineEvaluationEstimateAsksOf({
-          engine: { resultType: judge.resultType, ...writtenAsksOf(judge) },
+          engine: { resultType: judge.resultType, ...asks },
           settings: { min: judge.scoreMin, max: judge.scoreMax, categories: judge.categories },
         }),
         ...examplesBytes,
       }
     : {
         kind: "llm_judge",
-        ...(judge.llmModel ? { model: judge.llmModel } : {}),
+        ...(model ? { model } : {}),
         prompt: judgePromptText(judge),
         ...examplesBytes,
       };

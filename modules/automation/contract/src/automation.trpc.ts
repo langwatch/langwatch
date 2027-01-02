@@ -38,6 +38,7 @@ import {
   automationApiFollowUpScopeSchema,
   automationApiSaveFollowUpActionsInputSchema,
   automationFollowUpCountSchema,
+  automationFollowUpPrivacySchema,
   triggerQueryDescriptionSchema,
 } from "./follow-up-actions.ts";
 import { testFireResultSchema } from "./test-fire.ts";
@@ -170,6 +171,11 @@ export const automationTrpc = defineTrpcContract("automation")
   .query("countFollowUpActions")
   .withInput(automationApiFollowUpScopeSchema)
   .withOutput(automationFollowUpCountSchema)
+
+  /** Whether a privacy rule leaves the evaluation's variables out of a follow-up's dataset rows. */
+  .query("getFollowUpPrivacy")
+  .withInput(automationApiProjectScopeSchema)
+  .withOutput(automationFollowUpPrivacySchema)
 
   /** Replaces an online evaluation's follow-up actions with the set sent; answers the live set. */
   .mutation("saveFollowUpActions")

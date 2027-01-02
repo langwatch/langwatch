@@ -25,12 +25,14 @@ import { describe, expect, it } from "vitest";
 
 import { taughtJudge } from "../../../../__tests__/support/evaluation-draft-examples.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
+import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
 import {
   storedAgreementOf,
   storedVerdictsOf,
 } from "../../../../rules/evaluation-backtest.rules.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
+import { EvaluationStoredVerdictService } from "../evaluation-stored-verdict.service.ts";
 import { EvaluationTraceBacktestService } from "../evaluation-trace-backtest.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
 
@@ -47,7 +49,7 @@ const PROOF = sealAuthorization({
   scope: { organizationId: "organization-1" },
   grants: [{ projectId: PROJECT_ID, permissions: ["traces:view"], via: [], kind: "own" }],
   expiresAt: NOW + 5 * 60 * 1000,
-  purpose: { kind: "operator", entry: "EvaluationTraceBacktestService.backtest" },
+  purpose: { kind: "operator", entry: "EvaluationStoredVerdictService.savedEvaluation" },
 });
 const QUERY = "SELECT TraceId, ComputedInput AS input FROM traces";
 
@@ -202,7 +204,31 @@ function harness({
     resolveViewerProtections: () =>
       neverAnswers === "protections" ? pending() : Promise.resolve({ canSeeCosts } as never),
   };
+  const storedVerdicts = EvaluationStoredVerdictService.create({
+    runs: {
+      findTraceEvaluations: async ({ traceIds, withoutInputs, authorization }) => {
+        storedReads.push({
+          traceIds,
+          authorization,
+          ...(withoutInputs === undefined ? {} : { withoutInputs }),
+        });
+        return stored.filter((one) => one.traceId !== null && traceIds.includes(one.traceId));
+      },
+    },
+    monitors: createApiFixture<MonitorApi>({
+      findById: () =>
+        neverAnswers === "monitor"
+          ? pending()
+          : Promise.resolve({
+              evaluator: { version: currentVersion, createdAt: evaluatorCreatedAt },
+              evaluatorSince,
+            } as never),
+    }),
+    authz: createApiFixture<AuthzApi>({ authorizeInternal: async () => PROOF }),
+  });
   const tests = EvaluationDraftTestService.create({
+    stored: storedVerdicts,
+    storedTimeoutMs: 50,
     examples: taughtJudge().examples,
     flag: { isOn: async () => true },
     monitors,
@@ -225,6 +251,8 @@ function harness({
     preconditions: { pick: async () => ({ ids: [], checked: 0 }) },
     costs: { recordEntry: async (entry) => ({ id: entry.id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
+    budgets: MemoryProviderSpendChannel.create(),
+    models: { findModelToCall: async () => null },
     traces: protections,
     retention: { getRetentionDays: async () => 0 },
     now: () => NOW,
@@ -232,26 +260,7 @@ function harness({
   });
   const service = EvaluationTraceBacktestService.create({
     tests,
-    runs: {
-      findTraceEvaluations: async ({ traceIds, withoutInputs, authorization }) => {
-        storedReads.push({
-          traceIds,
-          authorization,
-          ...(withoutInputs === undefined ? {} : { withoutInputs }),
-        });
-        return stored.filter((one) => one.traceId !== null && traceIds.includes(one.traceId));
-      },
-    },
-    monitors: createApiFixture<MonitorApi>({
-      findById: () =>
-        neverAnswers === "monitor"
-          ? pending()
-          : Promise.resolve({
-              evaluator: { version: currentVersion, createdAt: evaluatorCreatedAt },
-              evaluatorSince,
-            } as never),
-    }),
-    authz: createApiFixture<AuthzApi>({ authorizeInternal: async () => PROOF }),
+    stored: storedVerdicts,
     traces: protections,
   });
   const backtest = (input: OnlineEvaluationTraceBacktestInput) =>
@@ -423,6 +432,57 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
       expect(result.agreement).toEqual({ matched: 1, compared: 2 });
       expect(storedReads).toEqual([
         { traceIds: ["trace-a", "trace-b"], withoutInputs: true, authorization: PROOF },
+      ]);
+    });
+  });
+
+  describe("given a Test it run of a saved evaluation that stored pass on both traces", () => {
+    const traces = { "trace-a": { input: "a" }, "trace-b": { input: "b" } };
+    const stored = [
+      storedRun({ traceId: "trace-a", passed: true }),
+      storedRun({ traceId: "trace-b", passed: true }),
+    ];
+    const run = async (input: DraftRun): Promise<SingleEvaluationResult> => ({
+      status: "processed",
+      passed: input.data.data.input === "a",
+      cost: { amount: 0.002, currency: "USD" },
+    });
+    const testOf = (input: object) =>
+      onlineEvaluationTestInputSchema.parse({ projectId: PROJECT_ID, draft: DRAFT, ...input });
+
+    /** @scenario "A test of a saved evaluation sets each verdict beside its stored one" */
+    it("says where the unsaved version agrees and what the saved one answered", async () => {
+      const { tests } = harness({ traces, stored, run });
+
+      const result = await tests.test({ input: testOf({ monitorId: MONITOR_ID }), by: USER });
+
+      expect(
+        result.traces.map((trace) => [trace.traceId, trace.previous?.passed, trace.agrees]),
+      ).toEqual([
+        ["trace-a", true, true],
+        ["trace-b", true, false],
+      ]);
+    });
+
+    /** @scenario "A test of a new evaluation compares nothing" */
+    it("reads no stored verdict when no saved evaluation is named", async () => {
+      const { tests, storedReads } = harness({ traces, stored, run });
+
+      const result = await tests.test({ input: testOf({}), by: USER });
+
+      expect(result.traces.map((trace) => trace.agrees)).toEqual([undefined, undefined]);
+      expect(storedReads).toEqual([]);
+    });
+
+    /** @scenario "Stored verdicts that cannot be read leave the test's own verdicts" */
+    it("answers the paid verdicts when the stored ones take too long", async () => {
+      const { tests } = harness({ traces, stored, run, neverAnswers: "monitor" });
+
+      const result = await tests.test({ input: testOf({ monitorId: MONITOR_ID }), by: USER });
+
+      expect(result.traces.map((trace) => [trace.passed, trace.agrees])).toEqual([
+        [true, undefined],
+        [false, undefined],
       ]);
     });
   });

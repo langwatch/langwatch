@@ -32,6 +32,7 @@ import {
   withVariableExpression,
 } from "../../model/online-evaluation-variable-mapping.ts";
 import { ROW_CONTROLS, ROW_LABEL_FLEX, ROW_LAYOUT } from "../elements/editor-row.tsx";
+import { UnreadVariableNote } from "../elements/unread-variable-note.tsx";
 import {
   BatchHint,
   BatchItemPicker,
@@ -42,6 +43,7 @@ import { ConditionPopover } from "./condition-popover.tsx";
 import { EndRuleControls } from "./end-rule-controls.tsx";
 import { LevelPicker } from "./level-picker.tsx";
 import {
+  endsConversationOf,
   isConversationLevel,
   levelChoiceOf,
   TRACE_LEVEL,
@@ -66,13 +68,13 @@ function FilterChip({
   index,
   disabled,
   onChange,
-  level,
+  levelSettings,
 }: {
   parts: QueryParts;
   index: number;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
-  level: EditorLevel;
+  levelSettings: LevelSettingsValue;
 }) {
   const { nameOf } = useUpstreamEvaluations();
   const condition = parts.conditions[index];
@@ -90,7 +92,11 @@ function FilterChip({
       <ConditionPopover
         condition={condition}
         disabled={disabled}
-        scope={level}
+        scope={levelSettings.level}
+        onEnds={endsConversationOf({
+          settings: levelSettings,
+          keep: withoutCondition({ parts, index }),
+        })}
         onSave={(next) => onChange(withCondition({ parts, condition: next, index }))}
         onRemove={() => onChange(withoutCondition({ parts, index }))}
         trigger={
@@ -132,9 +138,11 @@ function VariableMappingRows({
   upstream,
   sources,
   unreadNames,
+  onReadVariable,
 }: {
-  /** The variables the judge's prompt never names, marked on their rows. */
+  /** The variables the judge's prompt never names, marked under their rows. */
   unreadNames: readonly string[];
+  onReadVariable: ((name: string) => void) | undefined;
   parts: QueryParts;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
@@ -183,7 +191,12 @@ function VariableMappingRows({
           renderSourceIcon={() => <SourceIcon size={12} />}
           showTypes={false}
           nameBadges
-          variableNotes={Object.fromEntries(unreadNames.map((name) => [name, "Not in the prompt"]))}
+          variableNotes={Object.fromEntries(
+            unreadNames.map((name) => [
+              name,
+              <UnreadVariableNote key={name} name={name} onRead={onReadVariable} />,
+            ]),
+          )}
           hideTitle
           showAddButton={false}
           canAddRemove={!disabled}
@@ -255,15 +268,14 @@ function FilterChips({
   parts,
   disabled,
   onChange,
-  level,
-  isBatch,
+  levelSettings,
 }: {
   parts: QueryParts;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
-  level: EditorLevel;
-  isBatch: boolean;
+  levelSettings: LevelSettingsValue;
 }) {
+  const { level, isBatch } = levelSettings;
   return (
     <HStack gap={2} flexWrap="wrap" data-testid="variables-filters">
       {parts.conditions.length === 0 && (
@@ -278,12 +290,13 @@ function FilterChips({
           index={index}
           disabled={disabled}
           onChange={onChange}
-          level={level}
+          levelSettings={levelSettings}
         />
       ))}
       <ConditionPopover
         disabled={disabled}
         scope={level}
+        onEnds={endsConversationOf({ settings: levelSettings, keep: parts })}
         onSave={(condition) => onChange(withCondition({ parts, condition }))}
         trigger={addButton({ label: "Add filter", disabled, testId: "variables-add-filter" })}
       />
@@ -298,11 +311,14 @@ export function QueryVariablesRows({
   onChange,
   upstreamNames = [],
   unreadNames = [],
+  onReadVariable,
   levelSettings = TRACE_LEVEL,
   projectFields = NO_PROJECT_FIELDS,
 }: {
   /** The variables the judge's prompt never names. */
   unreadNames?: readonly string[] | undefined;
+  /** Writes a variable into the judge's prompt; absent where the prompt is not edited here. */
+  onReadVariable?: ((name: string) => void) | undefined;
   parts: QueryParts;
   isEditable: boolean;
   /** Whether the query says more than `parts` hold: its filters and variables are not drawn. */
@@ -327,7 +343,10 @@ export function QueryVariablesRows({
   return (
     <VStack align="stretch" gap={2.5}>
       <Row label="Level">
-        <LevelPicker level={levelChoiceOf(levelSettings)} onChange={levelSettings.onLevelChange} />
+        <LevelPicker
+          level={levelChoiceOf(levelSettings)}
+          onChange={(choice) => levelSettings.onLevelChange(choice)}
+        />
       </Row>
       {levelSettings.isBatch && (
         <>
@@ -366,8 +385,7 @@ export function QueryVariablesRows({
               parts={parts}
               disabled={disabled}
               onChange={onChange}
-              level={level}
-              isBatch={levelSettings.isBatch}
+              levelSettings={levelSettings}
             />
           </Row>
           <Row label="Variables">
@@ -380,6 +398,7 @@ export function QueryVariablesRows({
                 upstream={upstream}
                 sources={sources}
                 unreadNames={unreadNames}
+                onReadVariable={onReadVariable}
               />
               <HStack justify="space-between" gap={2}>
                 <VariableMenu

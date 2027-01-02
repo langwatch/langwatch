@@ -33,7 +33,7 @@ import {
   TRACE_ID,
 } from "./online-evaluation-editor-moved.fixture.ts";
 
-const NOTHING = "Nothing reaches the judge yet. Add a variable in What to evaluate.";
+const NOTHING = "Nothing reaches the judge yet.";
 
 vi.mock("@langwatch/dataset-client", () => ({
   datasetClient: createApiFixture(
@@ -196,13 +196,14 @@ describe.each(CASES)("given $kind, moved at $level level with $stored mappings",
     });
     expect(await screen.findByTestId("test-verdict")).toHaveTextContent("pass");
     await user().click(screen.getByTestId(`test-row-${TRACE_ID}`));
+    await user().click(screen.getByTestId("data-sent-toggle"));
     expect(screen.getByTestId(`test-detail-${TRACE_ID}`)).toHaveTextContent(
       "How much is the stay?",
     );
   });
 });
 
-describe("given Backtest on a moved evaluation", () => {
+describe("given the Dataset tab on a moved evaluation", () => {
   const judge = {
     ...JUDGE,
     mappings: null,
@@ -213,32 +214,17 @@ describe("given Backtest on a moved evaluation", () => {
   };
   const pii = CASES.find((one) => one.checkType === "presidio/pii_detection" && !one.mappings)!;
 
-  async function openBacktest(moved: typeof judge | typeof pii) {
+  async function openDataset(moved: typeof judge | typeof pii) {
     await open(saved(moved));
-    await user().click(screen.getByTestId("backtest-tab"));
+    await user().click(screen.getByTestId("dataset-tab"));
   }
 
-  /** @scenario "Backtest reads a moved evaluation's own inputs" */
-  it.each([
-    { kind: "an LLM judge", moved: judge },
-    { kind: "PII detection", moved: pii },
-  ])("sends $kind's own mappings on past traces", async ({ moved }) => {
-    await openBacktest(moved);
-    await user().click(await screen.findByTestId("run-backtest"));
-
-    await waitFor(() => expect(wrote("backtestOnTraces")).toHaveLength(1));
-    expect(wrote("backtestOnTraces")[0]).toMatchObject({
-      draft: { evaluatorType: moved.checkType, mappings: moved.mappings },
-    });
-  });
-
-  /** @scenario "Backtest reads a moved evaluation's own inputs" */
+  /** @scenario "Test it reads a moved evaluation's own inputs from a dataset" */
   it.each([
     { kind: "an LLM judge", moved: judge, waiting: "Point {{input}} at a column." },
     { kind: "PII detection", moved: pii, waiting: "Point at least one variable at a column." },
   ])("runs $kind on a dataset with its input alone", async ({ moved, waiting }) => {
-    await openBacktest(moved);
-    await user().click(await screen.findByText("Dataset"));
+    await openDataset(moved);
     await user().selectOptions(await screen.findByTestId("backtest-dataset"), "dataset_1");
 
     expect(screen.getByTestId("backtest-column-output")).toHaveDisplayValue("None, leave it out");
@@ -427,7 +413,7 @@ describe("given a moved code evaluator whose mappings hold a field it does not d
 
 describe("given a moved evaluation with a kept condition", () => {
   /** @scenario "Test it and the estimate apply the kept conditions" */
-  it("sends the condition with the list, the test, the backtest and the estimate", async () => {
+  it("sends the condition with the list, the test and the estimate", async () => {
     await open(saved(JUDGE, { preconditions: KEPT }));
     expect(wrote("preview").at(-1)).toMatchObject({ preconditions: KEPT });
     expect(wrote("estimate").at(-1)).toMatchObject({ preconditions: KEPT });
@@ -435,12 +421,6 @@ describe("given a moved evaluation with a kept condition", () => {
     await user().click(screen.getByTestId("run-test"));
     await waitFor(() => expect(wrote("test")).toHaveLength(1));
     expect(wrote("test")[0]).toMatchObject({ draft: { preconditions: KEPT } });
-
-    await user().click(screen.getByTestId("backtest-tab"));
-    await user().click(await screen.findByTestId("run-backtest"));
-    await waitFor(() => expect(wrote("backtestOnTraces")).toHaveLength(1));
-    expect(wrote("backtestOnTraces")[0]).toMatchObject({ draft: { preconditions: KEPT } });
-    expect(wrote("backtestList").at(-1)).toMatchObject({ preconditions: KEPT });
   });
 
   /** @scenario "Conditions no run can read show under Only when and judge nothing" */

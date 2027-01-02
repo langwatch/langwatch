@@ -4,7 +4,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-filled-in-by-langy.feature
  */
 import { exactCheckWriteOf, isExactCheck } from "./online-evaluation-exact-checks.ts";
-import type { JudgeDraft } from "./online-evaluation-judge.ts";
+import { isOwnModelJudge, type JudgeDraft } from "./online-evaluation-judge.ts";
 import { PII_ENTITY_CHOICES } from "./online-evaluation-pii.ts";
 
 type Named = Readonly<Record<string, unknown>>;
@@ -58,7 +58,7 @@ function heldSettingsOf(judge: JudgeDraft): readonly string[] {
   return [
     "model",
     "prompt",
-    ...(judge.engine === "llm_judge" ? ["messages"] : []),
+    ...(judge.engine === "llm_judge" && !isOwnModelJudge(judge) ? ["messages"] : []),
     ...(judge.resultType === "category" ? ["categories"] : []),
     ...(judge.resultType === "score" ? ["min", "max"] : []),
   ];

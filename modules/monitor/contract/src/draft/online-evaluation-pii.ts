@@ -127,7 +127,7 @@ export function piiWriteOf({ pii, savedSettings }: { pii: PiiJudge; savedSetting
 }
 
 /** The variables PII detection reads: it joins the input and the output (ADR-213). */
-const PII_VARIABLES = ["input", "output"] as const;
+export const PII_VARIABLES = ["input", "output"] as const;
 
 /** What stops a PII judge from saving; an empty list saves. */
 export function piiJudgeIssuesOf({
@@ -147,9 +147,7 @@ export function piiJudgeIssuesOf({
     issues.push("The confidence is a number from 0 to 1.");
   }
   if (!PII_VARIABLES.some((name) => variables.includes(name))) {
-    issues.push(
-      "PII detection reads input and output. Select at least one of them in What to evaluate.",
-    );
+    issues.push("PII detection reads input and output, and the query selects neither.");
   }
   return issues;
 }

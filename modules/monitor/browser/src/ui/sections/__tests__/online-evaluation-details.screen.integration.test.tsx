@@ -341,6 +341,18 @@ beforeAll(() => {
     unobserve() {}
     disconnect() {}
   };
+  window.IntersectionObserver ??= class {
+    readonly root = null;
+    readonly rootMargin = "";
+    readonly scrollMargin = "";
+    readonly thresholds = [];
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  };
   // jsdom has no layout: the chart's container gets a box so Recharts draws.
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({
     ...BOX,
@@ -1400,6 +1412,30 @@ describe("given an evaluation's latest results", () => {
     const detail = screen.getByTestId("results-latest-detail");
     expect(detail).toHaveTextContent("Your organization reached its Instant Evals limit");
     expect(detail).not.toHaveTextContent(/upgrade|free/i);
+  });
+
+  /** @scenario "The results page names a used-up limit too" */
+  it("reads budget reached in amber, and says on hover what ran out", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.latest = {
+      results: [
+        latestResult({
+          status: "error",
+          details:
+            "An AI Gateway budget that pays for this evaluator is used up: budget_exceeded. Raise it.",
+        }),
+      ],
+    };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const verdict = screen.getByTestId("results-latest-verdict");
+    expect(verdict).toHaveTextContent("Budget reached");
+    expect(verdict).toHaveAttribute("data-palette", "yellow");
+    await user.hover(verdict);
+    expect(
+      (await screen.findAllByText(/budget that pays for this evaluator is used up\. Ask an admin/))
+        .length,
+    ).toBeGreaterThan(0);
   });
 
   it("leaves a judged result's explanation alone, even when it names the free budget", () => {

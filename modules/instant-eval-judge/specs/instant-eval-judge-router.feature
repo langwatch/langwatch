@@ -439,6 +439,26 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And the same holds for a malformed score or category question, so no text is sent twice
 
   @unit
+  Scenario: A question LangWatch Judge has no slot for is never answered by the classifier
+    Given a route table with no routes for score or category questions
+    When LangWatch Judge (preview) is asked one, alone or beside yes-or-no questions
+    Then no model is called, and the call is skipped as not configured and logged at error
+
+  @unit
+  Scenario: A category judge on LangWatch Judge asks each answer name once
+    Given a category judge on LangWatch Judge (preview) that lists one answer name twice
+    When it runs
+    Then the question offers each name once, in its first place and with its last description
+    And the judge answers as it does for a list without repeats
+
+  @unit
+  Scenario: A category judge on LangWatch Judge with no answers says so
+    Given a category judge on LangWatch Judge (preview) whose answer names are all blank
+    When it runs
+    Then no model is called, and the result is an error that says it has no answers to choose from
+    And a judge that lists no answers at all still answers with the catalogue's default ones
+
+  @unit
   Scenario: A score or category question takes its kind's slot, else the kind's default
     Given a route table with score and category routes
     When a score or category question is routed
@@ -1086,6 +1106,32 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And the flag is read for the project within its organization, so an organization rule applies
 
   @unit
+  Scenario: An LLM judge on LangWatch Judge (preview) is answered and billed as that model
+    Given an organization that has LangWatch Judge (preview)
+    And an LLM judge evaluation whose model is LangWatch Judge (preview)
+    When it runs, whatever the router flag and the project's own decision model say
+    Then the judge call carries the route for the "scenario_judge" job
+    And its spend row names LangWatch Judge, not LangWatch Evals
+
+  @unit
+  Scenario: An LLM judge on LangWatch Judge (preview) never runs on another model
+    Given an LLM judge evaluation saved on LangWatch Judge (preview)
+    When it runs in an organization that does not have it, or that is kept on the hosted classifier
+    Or on an installation whose route table is not set up for it, as a scenario asks it
+    Then no model is called
+    And its result is an error, which says LangWatch Judge (preview) is not turned on where that is why
+    And where the table has no answer for it or for the question's kind, the error says it is not set up
+    And the stored and shown text keeps the two reasons apart
+
+  @unit
+  Scenario: LangWatch Instant's own id and its earlier one each keep their route
+    Given a pass or fail, a score or a category judge, run on a trace or as a guardrail
+    When it is on "langwatch/instant-preview"
+    Then no llm_judge route is sent, with the router flag on or off
+    When it is on "langwatch/instant-evals"
+    Then the llm_judge route is sent with the router flag on, and none with it off
+
+  @unit
   Scenario: An LLM judge on LangWatch Instant (preview) is never sent the llm_judge route
     Given the router flag is on and the routed Instant flag is off for the project's organization
     And an LLM judge evaluation whose model is LangWatch Instant (preview)
@@ -1192,3 +1238,24 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And they say how many questions were escalated
     And they name no backend that answered
     And an unrouted result's details read exactly as before
+
+  @unit
+  Scenario Outline: A result that names its model does not also say Instant Evals
+    Given a routed judgement of a <kind> judge
+    When the evaluation result is built
+    Then its details read "<details>"
+
+    Examples:
+      | kind                                     | details                                           |
+      | true or false                            | False, 92% confident. LangWatch Judge             |
+      | true or false, with one answer escalated | True, 92% confident. LangWatch Judge, 1 escalated |
+      | score                                    | 8. LangWatch Judge                                |
+      | category, as the member wrote it         | true, 64% confident. LangWatch Judge              |
+
+  @unit
+  Scenario: A judge that could not answer is named by its model
+    Given a judge on LangWatch Judge (preview) or LangWatch Evals (preview)
+    When it stops with an error or skips the evaluation
+    Then the words name that model, such as "LangWatch Judge could not judge this trace"
+    And a judge on LangWatch Instant (preview) still says "Instant Evals could not judge this trace"
+    And a provider's own decision model keeps its provider in front of the same words

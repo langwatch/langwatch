@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * New online evaluation's templates, Your evaluators and Describe it, and the editor opened on what
+ * New online evaluation's question, Your evaluators and templates, and the editor opened on what
  * each starts, over an API fixture shaped like the shipped templates that records what Save sends.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
@@ -13,7 +13,7 @@ import { uiDeclarations } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 import { ModelSelectorToken, type ModelSelectorProps } from "@langwatch/model-provider-client";
-import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
+import { LANGWATCH_DECISION_MODEL_ID } from "@langwatch/model-provider-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -21,7 +21,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MonitorHostProvider } from "../../../model/monitor-host.ts";
+import { START_PLACEHOLDER, START_QUESTION } from "../../../model/online-evaluation-templates.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
+import { TemplateCard } from "../../blocks/template-card.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import OnlineEvaluationTemplatesScreen from "../online-evaluation-templates.screen.tsx";
 
@@ -33,7 +35,7 @@ const TEMPLATES: EvaluatorTemplate[] = [
   {
     id: "task-resolved",
     version: 1,
-    name: "Task resolved",
+    name: "Problem solved",
     question: "Did the user leave with what they came for, and who resolved it?",
     level: "conversation",
     useCases: ["support", "voice", "sales", "workflow"],
@@ -91,7 +93,7 @@ const TEMPLATES: EvaluatorTemplate[] = [
   {
     id: "claims-not-in-sources",
     version: 1,
-    name: "Claims not in the sources",
+    name: "Missing sources",
     question: "Does the reply state facts the retrieved documents do not support?",
     level: "trace",
     useCases: ["knowledge", "financial"],
@@ -144,7 +146,7 @@ const TEMPLATES: EvaluatorTemplate[] = [
   {
     id: "tool-loop",
     version: 1,
-    name: "Tool loop",
+    name: "Stuck in a loop",
     question: "Did the agent call the same tool with the same arguments 5 or more times?",
     level: "trace",
     useCases: ["coding"],
@@ -175,6 +177,16 @@ function savedWithPrompt(prompt: string) {
     config: { ...config, settings: { ...config.settings, prompt } },
   };
 }
+
+const SAVED_SAFETY_CHECK = {
+  id: "evaluator_safety",
+  name: "Unsafe content",
+  type: "evaluator",
+  config: { evaluatorType: "azure/content_safety", settings: { severity_threshold: 2 } },
+  workflowId: null,
+  version: 1,
+  fields: [{ identifier: "output", type: "str", optional: true }],
+};
 
 const SAVED_CODE_EVALUATOR = {
   id: "evaluator_code",
@@ -217,6 +229,7 @@ const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   spanNames: [] as { name: string; count: number }[],
   evaluators: [] as unknown[],
+  evaluatorsRead: "ready" as "ready" | "failed",
   templatesRead: "ready" as "ready" | "loading" | "failed",
   /** Called after `evaluators` changes under an open page, as a refetch does. */
   evaluatorReaders: new Set<() => void>(),
@@ -281,6 +294,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
   return {
     monitorApi: {
+      plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
       useUtils: () => ({
         monitors: {
           getAllForProject: invalidate,
@@ -317,6 +331,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         }),
         update: mutation("monitors.update", (input) => ({ id: input.id })),
       },
+      user: {
+        getDismissedTours: {
+          useQuery: () => ({ data: { tours: ["online_evaluation_editor"] } }),
+        },
+        dismissTour: { useMutation: () => ({}) },
+      } as never,
       evaluators: {
         listTemplates: {
           useQuery: () => ({
@@ -326,16 +346,17 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           }),
         },
         getAll: {
-          useQuery: () =>
-            answered(
-              useSyncExternalStore(
-                (refetched) => {
-                  store.evaluatorReaders.add(refetched);
-                  return () => store.evaluatorReaders.delete(refetched);
-                },
-                () => store.evaluators,
-              ),
-            ),
+          useQuery: () => {
+            const evaluators = useSyncExternalStore(
+              (refetched) => {
+                store.evaluatorReaders.add(refetched);
+                return () => store.evaluatorReaders.delete(refetched);
+              },
+              () => store.evaluators,
+            );
+            if (store.evaluatorsRead === "ready") return answered(evaluators);
+            return { ...answered(undefined), isError: true, error: new Error("no evaluators") };
+          },
         },
         proposeTemplate: {
           useMutation: () => {
@@ -379,9 +400,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       evaluations: {
         listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
         estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
+        testEvaluator: { useMutation: () => ({}) },
+        generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
         testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => ({})),
         previewOnlineEvaluationTest: { useQuery: () => answered(undefined) },
         availableEvaluators: { useQuery: () => answered(undefined) },
+        checksNotSetUp: { useQuery: () => answered([]) },
       },
       modelProvider: {
         listDecisionModelsForProject: { useQuery: () => answered(store.decisionModels) },
@@ -441,6 +465,7 @@ beforeEach(() => {
   store.provider = "openai";
   store.spanNames = [];
   store.evaluators = [];
+  store.evaluatorsRead = "ready";
   store.templatesRead = "ready";
   store.monitors = [];
   store.proposal = undefined;
@@ -544,7 +569,7 @@ describe("given a project with the online evaluation editor on", () => {
     });
 
     /** @scenario "The gallery lists templates by use case, Security among them" */
-    it("lists the use cases and Security in one list with icons, and a use case shows its templates with engine, level and result", async () => {
+    it("lists the use cases and Security with icons, and says whom a template is for only on All templates", async () => {
       renderGallery();
 
       const rail = screen.getByRole("navigation", { name: "Templates navigation" });
@@ -561,14 +586,19 @@ describe("given a project with the online evaluation editor on", () => {
         "template-section-coding",
         "template-section-sales",
         "template-section-security",
-        "template-section-evaluators",
       ]);
       for (const entry of within(rail).getAllByRole("link")) {
         expect(entry.querySelector("svg")).not.toBeNull();
       }
       expect(shownCards()).toHaveLength(TEMPLATES.length);
+      expect(screen.getByTestId("template-grid")).toHaveAttribute("data-columns", "2");
+      const audience = screen.getByTestId("template-audience-confirmation-code-matches");
+      expect(audience).toHaveTextContent(
+        /^For\s*Inbound voice agents\s*Workflow automation agents$/,
+      );
+      expect(screen.queryByTestId("template-audience-prompt-injection")).toBeNull();
 
-      await user().click(within(rail).getByText("Inbound voice agent"));
+      await user().click(within(rail).getByText("Inbound voice agents"));
       expect(shownCards()).toEqual([
         "task-resolved",
         "caller-frustration",
@@ -576,8 +606,10 @@ describe("given a project with the online evaluation editor on", () => {
       ]);
       const card = screen.getByTestId("template-card-task-resolved");
       expect(card).toHaveTextContent("Decision model");
-      expect(card).toHaveTextContent("Conversation");
-      expect(card).toHaveTextContent("Category");
+      expect(card).toHaveTextContent("Did the user leave with what they came for");
+      expect(card).not.toHaveTextContent("Conversation");
+      expect(card).not.toHaveTextContent("Category");
+      expect(screen.queryByTestId(/^template-audience-/)).toBeNull();
       expect(screen.getByTestId("template-card-caller-frustration")).toHaveTextContent(
         "User frustration",
       );
@@ -587,9 +619,78 @@ describe("given a project with the online evaluation editor on", () => {
 
       await user().click(within(rail).getByText("Security"));
       expect(shownCards()).toEqual(["prompt-injection", "tool-loop"]);
-      expect(screen.getByTestId("template-card-tool-loop")).toHaveTextContent(
-        "Matched or no match",
+      expect(screen.getByTestId("template-card-tool-loop")).not.toHaveTextContent("Matched");
+    });
+
+    /** @scenario "The start page asks what to evaluate over the templates" */
+    it("shows the question over the templates, and only the list while a category or a search is on", async () => {
+      renderGallery();
+      const question = screen.getByRole("heading", {
+        name: START_QUESTION,
+      });
+      expect(
+        question.compareDocumentPosition(screen.getByText("Or choose a template")) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(screen.getByPlaceholderText(START_PLACEHOLDER)).toBeVisible();
+      await user().type(screen.getByTestId("describe-text"), "Flag rude replies");
+
+      await user().click(screen.getByTestId("template-section-support"));
+      expect(screen.queryByTestId("describe-it")).toBeNull();
+      expect(screen.queryByText("Or choose a template")).toBeNull();
+
+      await user().click(screen.getByTestId("template-section-all"));
+      expect(screen.getByTestId("describe-text")).toHaveValue("Flag rude replies");
+
+      await search("tool");
+      expect(screen.queryByTestId("describe-it")).toBeNull();
+      await user().clear(screen.getByRole("searchbox", { name: "Search all templates" }));
+      expect(screen.getByTestId("describe-text")).toHaveValue("Flag rude replies");
+    });
+
+    /** @scenario "A template LangWatch tested says so" */
+    it("says a tested template is tested, with its accuracy, and nothing on the others", () => {
+      const templateOf = (id: string) => TEMPLATES.find((template) => template.id === id)!;
+      const template = templateOf("prompt-injection");
+      const card = { template, href: "/new", search: "", showsAudience: false };
+      const result = {
+        templateVersion: template.version,
+        model: "openai/gpt-6-luna",
+        right: 191,
+        total: 200,
+        problems: { caught: 96, total: 100 },
+        falseAlarms: { count: 5, total: 100 },
+        errors: 0,
+        changedAnswers: { count: 0, total: 200, passes: 3 },
+        testedAt: "2026-12-31",
+        dataset: {
+          name: "ACME chats",
+          url: "https://example.com/acme-chats",
+          licence: "CC-BY-4.0",
+          version: "1",
+          labelledBy: "people" as const,
+        },
+        configHash: "sha256:0",
+      };
+      const { unmount } = renderWithMonitorHost(
+        <>
+          <TemplateCard {...card} result={result} />
+          <TemplateCard {...card} template={templateOf("claims-not-in-sources")} result={result} />
+        </>,
+        new FakeMonitorHost(),
       );
+      const tested = screen.getByTestId("template-card-prompt-injection");
+      expect(tested).toHaveTextContent("Tested by LangWatch");
+      expect(tested).not.toHaveTextContent("gpt-6-luna");
+      expect(tested).toHaveTextContent("95% accuracy");
+      expect(screen.getByTestId("template-card-claims-not-in-sources")).toHaveTextContent(
+        "Tested by LangWatch with gpt-6-luna",
+      );
+      unmount();
+
+      renderWithMonitorHost(<TemplateCard {...card} />, new FakeMonitorHost());
+      const untested = screen.getByTestId("template-card-prompt-injection");
+      expect(untested).not.toHaveTextContent(/Tested|accuracy/);
     });
   });
 
@@ -606,11 +707,12 @@ describe("given a project with the online evaluation editor on", () => {
       expect(screen.getByTestId("template-search-heading")).toHaveTextContent(
         "2 templates for “tool”",
       );
-      const sections = screen.getByTestId("template-sections-confirmation-code-matches");
-      expect(sections).toHaveTextContent("From");
-      expect(sections).toHaveTextContent("Inbound voice agent");
-      expect(sections).toHaveTextContent("Workflow automation agent");
-      expect(screen.getByTestId("template-sections-tool-loop")).toHaveTextContent("Security");
+      expect(screen.getByTestId("template-audience-confirmation-code-matches")).toHaveTextContent(
+        "Inbound voice agents",
+      );
+      expect(screen.getByTestId("template-audience-tool-loop")).toHaveTextContent(
+        "Internal coding agents",
+      );
     });
 
     /** @scenario "Searching finds a template by a word it does not show" */
@@ -645,7 +747,7 @@ describe("given a project with the online evaluation editor on", () => {
           grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
         }),
       );
-      await screen.findByTestId("template-origin");
+      await screen.findByTestId("evaluation-title");
       await user().click(screen.getByTestId("save-evaluation"));
 
       await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
@@ -654,7 +756,7 @@ describe("given a project with the online evaluation editor on", () => {
         failOn: ["true"],
         config: {
           evaluatorType: "langevals/llm_boolean",
-          settings: { model: LANGWATCH_WRITTEN_MODEL_ID },
+          settings: { model: LANGWATCH_DECISION_MODEL_ID },
         },
       });
     });
@@ -677,15 +779,15 @@ describe("given a project with the online evaluation editor on", () => {
             grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
           }),
         );
-        await screen.findByTestId("template-origin");
+        await screen.findByTestId("evaluation-title");
         await user().click(screen.getByTestId("save-evaluation"));
       }
 
       /** @scenario "A template starts on no decision model that is only for a pick" */
-      it("starts with no model picked, and Save asks for one", async () => {
+      it("starts with no model picked, and Save asks to choose one", async () => {
         await saveLanguageTemplate([PICK_ONLY]);
 
-        expect(await screen.findByText("Pick a decision model.")).toBeInTheDocument();
+        expect(await screen.findByText("Choose a model.")).toBeInTheDocument();
         expect(wrote("evaluators.create")).toEqual([]);
       });
 
@@ -714,14 +816,10 @@ describe("given a project with the online evaluation editor on", () => {
 
   describe("when a member presses Build your own", () => {
     /** @scenario "Build your own opens the empty editor" */
-    it("opens the editor with no template, from a header with the ways to start in the middle and no checkboxes or Turn on", async () => {
+    it("opens the editor with no template, from a page with no tabs, checkboxes or Turn on", async () => {
       const { host } = renderGallery();
 
-      const tabs = screen.getByTestId("templates-tabs");
-      expect(within(tabs).getByText("Templates")).toBeInTheDocument();
-      expect(within(tabs).queryByText("Your evaluators")).toBeNull();
-      expect(within(tabs).getByText("Describe it")).toBeInTheDocument();
-      expect(within(tabs).queryByText("Build your own")).toBeNull();
+      expect(screen.queryByText("Describe it")).toBeNull();
       expect(screen.queryByRole("checkbox")).toBeNull();
       expect(screen.queryByText("Turn on")).toBeNull();
 
@@ -751,10 +849,8 @@ describe("given a project with the online evaluation editor on", () => {
         }),
       );
 
-      expect(await screen.findByTestId("template-origin")).toHaveTextContent(
-        "From template: Prompt injection",
-      );
-      expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Prompt injection");
+      expect(await screen.findByTestId("evaluation-title")).toHaveTextContent("Prompt injection");
+      expect(screen.queryByText(/From template/)).toBeNull();
       expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
         "LangWatch Instant (preview)",
       );
@@ -769,7 +865,7 @@ describe("given a project with the online evaluation editor on", () => {
         template: { id: "prompt-injection", version: 1 },
         failOn: ["true"],
         config: {
-          settings: { model: LANGWATCH_WRITTEN_MODEL_ID },
+          settings: { model: LANGWATCH_DECISION_MODEL_ID },
         },
       });
       expect(wrote("monitors.create")[0]).toMatchObject({
@@ -839,29 +935,10 @@ describe("given a project with the online evaluation editor on", () => {
 });
 
 describe("given a member who does not find the evaluation in the templates", () => {
-  /** @scenario "Explain my use case leads the gallery and starts Describe it from the search" */
-  it("shows Explain my use case above the templates and opens Describe it with the word searched", async () => {
-    renderGallery();
-
-    const explain = screen.getByTestId("explain-use-case");
-    expect(explain).toHaveTextContent("Explain my use case");
-    expect(
-      explain.compareDocumentPosition(screen.getByTestId("template-grid")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
-    await search("refund");
-    await user().click(screen.getByTestId("explain-describe"));
-
-    expect(screen.getByTestId("describe-it")).toBeInTheDocument();
-    expect(screen.getByTestId("describe-text")).toHaveValue("refund");
-  });
-
   /** @scenario "Describing it opens what Langy proposed in the editor unsaved" */
   it("sends the description to Langy, opens the proposal in the editor, and saving records no template", async () => {
     store.proposal = PROPOSAL;
     const { host, unmount } = renderGallery();
-    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
 
     await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
     await user().click(screen.getByTestId("describe-propose"));
@@ -883,8 +960,9 @@ describe("given a member who does not find the evaluation in the templates", () 
       }),
     );
 
-    expect(await screen.findByTestId("template-origin")).toHaveTextContent("Proposed by Langy");
-    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Made up opening hours");
+    expect(await screen.findByTestId("evaluation-title")).toHaveTextContent(
+      "Made up opening hours",
+    );
     expect(store.writes).toHaveLength(1);
 
     await user().click(screen.getByTestId("save-evaluation"));
@@ -901,20 +979,17 @@ describe("given a member who described an evaluation", () => {
   async function describeAndLeave() {
     store.proposal = PROPOSAL;
     const { host, unmount } = renderGallery();
-    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
     await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
     await user().click(screen.getByTestId("describe-propose"));
     expect(host.editorsOpened()).toHaveLength(1);
     unmount();
-    return host.navigations.find((address) => address.includes("tab=describe")) ?? "";
+    return host.navigations.find(isGalleryAddress) ?? "";
   }
 
   /** @scenario "Back from the proposal returns to the description" */
-  it("opens Describe it with the description again on Back, and the address holds none of its words", async () => {
+  it("shows the description again on Back, and the address holds none of its words", async () => {
     const address = await describeAndLeave();
-    expect(address).toMatch(
-      /^\/web-app\/online-evaluations\/templates\?tab=describe&draft=[a-z0-9]{1,30}$/,
-    );
+    expect(address).toMatch(/^\/web-app\/online-evaluations\/templates\?draft=[a-z0-9]{1,30}$/);
 
     renderGallery(address);
 
@@ -922,25 +997,45 @@ describe("given a member who described an evaluation", () => {
   });
 
   /** @scenario "Back from the proposal returns to the description" */
-  it("starts empty when Describe it is opened anew", async () => {
+  it("starts empty when the page is opened anew", async () => {
     await describeAndLeave();
 
     renderGallery();
-    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
 
     expect(screen.getByTestId("describe-text")).toHaveValue("");
   });
 });
 
-describe("given a member who switches project on Describe it", () => {
-  /** @scenario "Switching project starts Describe it afresh" */
-  it("drops the searched words, and a proposal answered after the switch opens nowhere", async () => {
+describe("given a member who looks at the templates while Langy proposes", () => {
+  /** @scenario "A proposal still opens after a category or a search is picked" */
+  it.each([
+    {
+      name: "a category",
+      look: () => user().click(screen.getByTestId("template-section-support")),
+    },
+    { name: "a search", look: () => search("tool") },
+  ])("opens the proposal answered after picking $name", async ({ look }) => {
     store.proposal = PROPOSAL;
     store.heldProposals = [];
     const { host } = renderGallery();
-    await search("refund");
-    await user().click(screen.getByRole("button", { name: "Describe it" }));
-    expect(screen.getByTestId("describe-text")).toHaveValue("refund");
+    await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
+    await user().click(screen.getByTestId("describe-propose"));
+
+    await look();
+    expect(screen.queryByTestId("describe-it")).toBeNull();
+    for (const answer of store.heldProposals) answer();
+
+    expect(host.editorsOpened()).toHaveLength(1);
+  });
+});
+
+describe("given a member who switches project while Langy proposes", () => {
+  /** @scenario "Switching project starts the description afresh" */
+  it("drops the words, and a proposal answered after the switch opens nowhere", async () => {
+    store.proposal = PROPOSAL;
+    store.heldProposals = [];
+    const { host } = renderGallery();
+    await user().type(screen.getByTestId("describe-text"), "refund");
     await user().click(screen.getByTestId("describe-propose"));
     expect(store.heldProposals).toHaveLength(1);
 
@@ -953,8 +1048,8 @@ describe("given a member who switches project on Describe it", () => {
 });
 
 describe("given Langy cannot propose the evaluation", () => {
-  /** @scenario "Describe it says when Langy could not propose the evaluation" */
-  it("shows why on Describe it, keeps the text and opens nothing", async () => {
+  /** @scenario "The page says when Langy could not propose the evaluation" */
+  it("shows why, keeps the text and opens nothing", async () => {
     store.proposeError = {
       code: "ai_call_failed",
       httpStatus: 400,
@@ -962,7 +1057,6 @@ describe("given Langy cannot propose the evaluation", () => {
       meta: { featureKey: "evaluator.propose", featureDisplayName: "Describe an evaluation" },
     };
     const { host } = renderGallery();
-    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
     await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
     await user().click(screen.getByTestId("describe-propose"));
 
@@ -979,8 +1073,8 @@ describe("given Langy cannot propose the evaluation", () => {
     expect(screen.queryByTestId("describe-failed")).toBeNull();
   });
 
-  /** @scenario "Describe it offers Try again only when it could work" */
-  it("offers no Try again on a refusal that would answer the same, and an example clears it", async () => {
+  /** @scenario "Try again is offered only when it could work" */
+  it("offers no Try again on a refusal that would answer the same, and an edit clears it", async () => {
     store.proposeError = {
       code: "ai_call_failed",
       httpStatus: 400,
@@ -988,23 +1082,19 @@ describe("given Langy cannot propose the evaluation", () => {
       meta: { featureKey: "evaluator.propose", featureDisplayName: "Describe an evaluation" },
     };
     renderGallery();
-    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
     await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
     await user().click(screen.getByTestId("describe-propose"));
 
     expect(await screen.findByTestId("describe-failed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 
-    await user().click(
-      screen.getByRole("button", { name: "The user asked for a person and did not get one" }),
-    );
+    await user().type(screen.getByTestId("describe-text"), " again");
     expect(screen.queryByTestId("describe-failed")).toBeNull();
   });
 
-  /** @scenario "Describe it says what is missing when the description is too short" */
+  /** @scenario "The box says what is missing when the description is too short" */
   it("says the description is too short on the button and the shortcut, and asks Langy nothing", async () => {
     renderGallery();
-    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
     const box = screen.getByTestId("describe-text");
     await user().type(box, "QA");
     expect(screen.queryByText(/Write at least 3 characters/)).toBeNull();
@@ -1021,9 +1111,57 @@ describe("given Langy cannot propose the evaluation", () => {
 
   it("stops the text at the longest description Langy reads", async () => {
     renderGallery();
-    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
 
     expect(screen.getByTestId("describe-text")).toHaveAttribute("maxLength", "2000");
+  });
+});
+
+describe("given the project's own evaluators", () => {
+  const own = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      ...SAVED_EVALUATOR,
+      id: `evaluator_${index}`,
+      name: `Evaluator ${index}`,
+    }));
+
+  /** @scenario "The project's own evaluators come first" */
+  it("starts the rail with them and lists the most used over the templates", async () => {
+    store.evaluators = own(5);
+    store.monitors = [{ ...SAVED_MONITOR, evaluatorId: "evaluator_4" }];
+    renderGallery();
+
+    const rail = screen.getByRole("navigation", { name: "Templates navigation" });
+    expect(within(rail).getAllByRole("link")[0]).toHaveTextContent("Your evaluators");
+    const start = screen.getByTestId("start-own-evaluators");
+    const cards = within(start).getAllByTestId(/^saved-evaluator-card-/);
+    expect(cards).toHaveLength(4);
+    expect(cards[0]).toHaveTextContent("Evaluator 4");
+    expect(
+      start.compareDocumentPosition(screen.getByTestId("template-grid")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await user().click(within(start).getByRole("button", { name: /See all 5/ }));
+    expect(screen.getAllByTestId(/^saved-evaluator-card-/)).toHaveLength(5);
+    expect(screen.queryByTestId("describe-it")).toBeNull();
+  });
+
+  /** @scenario "A project with no evaluator is offered none" */
+  it("mentions them nowhere when there are none, on an address that names them too", () => {
+    renderGallery("/web-app/online-evaluations/templates?use=evaluators");
+
+    expect(screen.queryByText("Your evaluators")).toBeNull();
+    expect(screen.getByTestId("describe-it")).toBeInTheDocument();
+  });
+
+  /** @scenario "Evaluators that cannot be read stay in the rail" */
+  it("keeps the rail's entry when they cannot be read, and says why there", async () => {
+    store.evaluatorsRead = "failed";
+    renderGallery();
+    expect(shownCards()).toHaveLength(TEMPLATES.length);
+
+    await user().click(screen.getByTestId("template-section-evaluators"));
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });
 
@@ -1059,9 +1197,7 @@ describe("given a project with a saved evaluator", () => {
       }),
     );
 
-    expect(await screen.findByTestId("template-origin")).toHaveTextContent(
-      "Reuses evaluator: Polite replies",
-    );
+    expect(await screen.findByTestId("evaluation-title")).toHaveTextContent("Polite replies");
     await user().click(screen.getByTestId("edit-evaluation-name"));
     await user().clear(screen.getByTestId("evaluation-name"));
     await user().type(screen.getByTestId("evaluation-name"), "Polite on sales");
@@ -1075,6 +1211,40 @@ describe("given a project with a saved evaluator", () => {
       name: "Polite on sales",
       query: "SELECT TraceId, CapturedOutput AS output FROM traces",
       evaluatorId: "evaluator_saved",
+    });
+  });
+
+  /** @scenario "A saved ready-made check starts a new online evaluation that runs it as it is" */
+  it("shows a ready-made check as it is and saves the evaluation on it", async () => {
+    store.evaluators = [SAVED_SAFETY_CHECK];
+    store.monitors = [];
+    const { unmount } = renderGallery();
+    await user().click(screen.getByTestId("template-section-evaluators"));
+    const card = screen.getByTestId("saved-evaluator-card-evaluator_safety");
+    expect(card).toHaveTextContent("Ready-made check");
+    unmount();
+
+    renderWithMonitorHost(
+      <NewOnlineEvaluationScreen />,
+      new FakeMonitorHost({
+        editorEnabled: true,
+        query: { evaluator: "evaluator_safety" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
+      }),
+    );
+    expect(await screen.findByTestId("evaluation-title")).toHaveTextContent("Unsafe content");
+    const tile = screen.getByTestId("engine-specialised");
+    expect(tile).toHaveAttribute("aria-pressed", "true");
+    expect(tile).toHaveTextContent("Ready-made check");
+    expect(screen.queryByTestId("change-saved-evaluator")).toBeNull();
+    await user().click(screen.getByTestId("save-evaluation"));
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")).toEqual([]);
+    expect(wrote("evaluators.update")).toEqual([]);
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      evaluatorId: "evaluator_safety",
+      checkType: "azure/content_safety",
     });
   });
 
@@ -1099,7 +1269,7 @@ describe("given a project with a saved evaluator", () => {
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),
     );
-    await screen.findByTestId("template-origin");
+    await screen.findByTestId("evaluation-title");
     await user().click(screen.getByTestId("save-evaluation"));
 
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
@@ -1125,7 +1295,7 @@ describe("given a project with a saved evaluator", () => {
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),
     );
-    await screen.findByTestId("template-origin");
+    await screen.findByTestId("evaluation-title");
   }
 
   /** @scenario "Starting from a saved evaluator says nothing about the evaluators left" */

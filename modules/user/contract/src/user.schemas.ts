@@ -6,6 +6,7 @@ import {
   userNotificationChoiceSchema,
   userNotificationTopicSchema,
   userProfileNameSchema,
+  userTourSchema,
 } from "./user.ts";
 
 /**
@@ -16,6 +17,14 @@ import {
 const userApiEmptyInputSchemaDefinition = z.object({});
 export interface UserApiEmptyInputSchema extends Named<typeof userApiEmptyInputSchemaDefinition> {}
 export const userApiEmptyInputSchema: UserApiEmptyInputSchema = userApiEmptyInputSchemaDefinition;
+
+/** The caller closes one page tour. */
+const userApiDismissTourInputSchemaDefinition = z.object({ tour: userTourSchema });
+export interface UserApiDismissTourInputSchema extends Named<
+  typeof userApiDismissTourInputSchemaDefinition
+> {}
+export const userApiDismissTourInputSchema: UserApiDismissTourInputSchema =
+  userApiDismissTourInputSchemaDefinition;
 
 /** The caller's own choice for one notification topic. */
 const userApiNotificationTopicInputSchemaDefinition = z.object({

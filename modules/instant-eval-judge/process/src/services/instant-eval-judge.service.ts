@@ -34,6 +34,7 @@ import type { InstantEvalJudgeAdmission } from "../rules/instant-eval-judge-refu
 import {
   instantEvalJudgeSpendPricedOf,
   instantEvalJudgeSpendRequestId,
+  type InstantEvalJudgeCallNames,
   type InstantEvalJudgeSpendTarget,
 } from "../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeAdmissionService } from "./instant-eval-judge-admission.service.ts";
@@ -66,6 +67,8 @@ type InstantEvalJudgeServiceDeps = Omit<InstantEvalJudgeClassifyDeps, "logger"> 
     flags: InstantEvalJudgeChannels["flags"];
     /** LangWatch cloud, the only install a judge call is answered on. */
     isCloud: boolean;
+    /** Whether the route table can answer LangWatch Judge, asked as a scenario asks it. */
+    isScenarioJudgeConfigured: () => boolean;
     /** Appends the priced fact; the judge's spend row and gateway's ledger row follow from it. */
     recordSpendPriced: (fact: InstantEvalJudgeSpendPricedEventData) => Promise<void>;
     /** Keeps a priced fact the queue did not take, for the worker to append later. */
@@ -85,12 +88,6 @@ type InstantEvalJudgeServiceDeps = Omit<InstantEvalJudgeClassifyDeps, "logger"> 
     sleep?: (ms: number) => Promise<void>;
   }>;
 
-/** Who a call is charged to and under which id, beside its organization. */
-type JudgeCallNames = Pick<
-  InstantEvalJudgeSpendTarget,
-  "requestKey" | "spendModel" | "virtualKeyId" | "onlineEvaluation"
->;
-
 export class InstantEvalJudgeService {
   private readonly logger: InstantEvalJudgeLogger;
   private readonly classify: InstantEvalJudgeClassifyService;
@@ -106,11 +103,12 @@ export class InstantEvalJudgeService {
       logger: this.logger,
       ...(deps.sleep ? { sleep: deps.sleep } : {}),
     });
-    const { repositories, classifier, isCloud, flags } = deps;
+    const { repositories, classifier, isCloud, isScenarioJudgeConfigured, flags } = deps;
     this.admission = InstantEvalJudgeAdmissionService.create({
       repositories,
       classifier,
       isCloud,
+      isScenarioJudgeConfigured,
       hostedSwitch: InstantEvalJudgeHostedSwitchService.create({ flags, logger: this.logger }),
       logger: this.logger,
     });
@@ -154,6 +152,7 @@ export class InstantEvalJudgeService {
       projectId,
       isRouted: route !== undefined,
       needsLlm,
+      isLangWatchJudge: route?.job === "scenario_judge",
       checksFreeBudget: billedAs === undefined,
     });
     if (admission.outcome === "refused") return admission;
@@ -179,7 +178,7 @@ export class InstantEvalJudgeService {
   }: {
     admission: Extract<InstantEvalJudgeAdmission, { outcome: "admitted" }>;
     billedAs: InstantEvalJudgeCall["billedAs"];
-    named: JudgeCallNames;
+    named: InstantEvalJudgeCallNames;
     call: InstantEvalSentCall;
   }): Promise<InstantEvalJudgeAnswer> {
     const { projectId } = call;
@@ -212,7 +211,7 @@ export class InstantEvalJudgeService {
     planNanoUsd,
   }: {
     capped: Parameters<InstantEvalJudgeService["callHoldOf"]>[0];
-    named: JudgeCallNames;
+    named: InstantEvalJudgeCallNames;
     call: InstantEvalSentCall;
     planNanoUsd?: number | undefined;
   }): Promise<InstantEvalJudgeAnswer> {
@@ -322,44 +321,30 @@ export class InstantEvalJudgeService {
     try {
       return await this.classify.classify({ ...call, onLateSpend: this.lateSpendOf(spend) });
     } catch (error) {
-      if (error instanceof InstantEvalJudgeStoppedError) {
-        const { organizationId, projectId, spendModel, holdId, beforeRecord, billedAs } = spend;
-        const { virtualKeyId, onlineEvaluation } = spend;
-        const { inputTokens, outputTokens, costNanoUsd, mayStillBeCharged } = error;
-        // Nothing is billed yet for a stop whose open sends report their usage later.
-        if (!isInstantEvalSpendBillable(error)) throw error;
-        let priceUsd: number;
-        try {
-          priceUsd = await this.priceAndRecord({
-            organizationId,
-            projectId,
-            holdId,
-            beforeRecord,
-            inputTokens,
-            outputTokens,
-            costNanoUsd,
-            spendModel,
-            billedAs,
-            virtualKeyId,
-            onlineEvaluation,
-          });
-        } catch (recordError) {
-          this.logger.error(
-            { error: recordError, organizationId, projectId, inputTokens, costNanoUsd },
-            "Instant Evals judge could not record a stopped call's paid legs; rethrowing the stop",
-          );
-          throw error;
-        }
-        throw new InstantEvalJudgeStoppedError({
-          inputTokens,
-          outputTokens,
-          costNanoUsd,
-          priceUsd,
-          mayStillBeCharged,
-          cause: error.cause,
-        });
+      if (!(error instanceof InstantEvalJudgeStoppedError)) throw error;
+      // Nothing is billed yet for a stop whose open sends report their usage later.
+      if (!isInstantEvalSpendBillable(error)) throw error;
+      const { requestKey: _requestKey, ...payer } = spend;
+      const { organizationId, projectId } = spend;
+      const { inputTokens, outputTokens, costNanoUsd, mayStillBeCharged } = error;
+      let priceUsd: number;
+      try {
+        priceUsd = await this.priceAndRecord({ ...payer, inputTokens, outputTokens, costNanoUsd });
+      } catch (recordError) {
+        this.logger.error(
+          { error: recordError, organizationId, projectId, inputTokens, costNanoUsd },
+          "Instant Evals judge could not record a stopped call's paid legs; rethrowing the stop",
+        );
+        throw error;
       }
-      throw error;
+      throw new InstantEvalJudgeStoppedError({
+        inputTokens,
+        outputTokens,
+        costNanoUsd,
+        priceUsd,
+        mayStillBeCharged,
+        cause: error.cause,
+      });
     }
   }
 

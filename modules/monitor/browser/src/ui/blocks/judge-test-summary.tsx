@@ -14,6 +14,7 @@ const CHIP_PALETTE: Readonly<Record<TallyChip["tone"], string>> = {
   good: "green",
   bad: "red",
   neutral: "gray",
+  limit: "yellow",
   marked: "orange",
 };
 

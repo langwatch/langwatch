@@ -94,7 +94,8 @@ function Answer({
       </Text>
     );
   }
-  return <AnswerBadge view={answerViewOf({ answer, reading })} isStale={answer.isStale} />;
+  const view = answerViewOf({ answer, reading });
+  return <AnswerBadge view={view} result={answer.result} isStale={answer.isStale} />;
 }
 
 /** Whether a row stands out: it is unlike the expected answer, or not what it was. */
@@ -127,8 +128,9 @@ export function JudgeTestTable({
   isLoading: boolean;
   onEdit: (edit: CellEdit) => void;
   onOpen: (rowId: string) => void;
-  onAdd: () => void;
-  onRemove: (rowId: string) => void;
+  /** Absent where every row is made elsewhere. */
+  onAdd?: (() => void) | undefined;
+  onRemove?: ((rowId: string) => void) | undefined;
 }) {
   return (
     <VStack align="stretch" gap={1.5}>
@@ -184,7 +186,7 @@ export function JudgeTestTable({
                       number={index + 1}
                       row={row}
                       onOpen={() => onOpen(row.id)}
-                      onRemove={() => onRemove(row.id)}
+                      onRemove={() => onRemove?.(row.id)}
                     />
                   </ListTable.Cell>
                   {variables.map((variable) => {
@@ -221,11 +223,13 @@ export function JudgeTestTable({
           </ListTable.Body>
         </ListTable>
       </Box>
-      <HStack>
-        <Button size="xs" variant="ghost" color="fg.muted" onClick={onAdd}>
-          <Plus size={12} /> Add row
-        </Button>
-      </HStack>
+      {onAdd && (
+        <HStack>
+          <Button size="xs" variant="ghost" color="fg.muted" onClick={onAdd}>
+            <Plus size={12} /> Add row
+          </Button>
+        </HStack>
+      )}
     </VStack>
   );
 }

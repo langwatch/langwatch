@@ -30,6 +30,7 @@ import { buildMonitor } from "../../../../__tests__/support/evaluation-execution
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
+import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
@@ -99,6 +100,7 @@ function executionOver(lost: string[] = []): EvaluationExecutionService {
       isRouted: async () => false,
       isInstantRouted: async () => false,
       isHostedOff: async () => false,
+      isLangWatchJudgeOn: async () => false,
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
@@ -148,6 +150,7 @@ async function testedInputOf(monitor: MonitorWithEvaluator): Promise<unknown> {
   const execution = executionOver();
   const runner = EvaluationVerdictRunService.create({ execution });
   const service = EvaluationDraftTestService.create({
+    stored: createApiFixture({}, "stored verdicts"),
     examples: taughtJudge().examples,
     flag: { isOn: async () => true },
     monitors: createApiFixture<MonitorApi>({
@@ -177,6 +180,8 @@ async function testedInputOf(monitor: MonitorWithEvaluator): Promise<unknown> {
     preconditions: { pick: async () => ({ ids: [], checked: 0 }) },
     costs: { recordEntry: async ({ id }) => ({ id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
+    budgets: MemoryProviderSpendChannel.create(),
+    models: { findModelToCall: async () => null },
     traces: { resolveViewerProtections: async () => ({ canSeeCosts: true }) as never },
     retention: { getRetentionDays: async () => 0 },
   });

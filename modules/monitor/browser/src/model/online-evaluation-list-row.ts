@@ -1,6 +1,6 @@
 /**
  * How one row of the online evaluations list reads beyond the shared result words: a topic
- * clustering evaluation's topics, the label strip, the judged count and the model's name.
+ * clustering evaluation's topics, the label strip and the judged count.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
@@ -8,12 +8,6 @@ import {
   OTHER_TOPIC_LABEL,
   type OnlineEvaluationResultTotals,
 } from "@langwatch/evaluation-contract";
-import {
-  decisionModelPickerTitle,
-  findDecisionModel,
-  isOfferedDecisionModel,
-  modelDisplayLabel,
-} from "@langwatch/model-provider-contract";
 
 import {
   formatCount,
@@ -68,26 +62,6 @@ export function judgedWordsOf(runs: number): string {
 }
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** The mark every decision model's id carries after its provider. */
-const DECISION_MODEL_MARK = "/decisions:";
-
-/** Whether a stored id names a decision model we stopped offering, or one we do not know. */
-export function isRetiredModel(modelId: string): boolean {
-  const decision = findDecisionModel(modelId);
-  return decision ? !isOfferedDecisionModel(decision) : modelId.includes(DECISION_MODEL_MARK);
-}
-
-/**
- * A model's name as a person reads it: LangWatch's own by product name, others bare, and a
- * retired decision model without its name or vendor.
- */
-export function modelNameOf(modelId: string): string {
-  if (isRetiredModel(modelId)) return "Model no longer offered";
-  const decision = findDecisionModel(modelId);
-  if (decision) return decisionModelPickerTitle(decision);
-  return modelDisplayLabel({ fullModelId: modelId }) || modelId;
-}
 
 /**
  * What a week without results reads: a new evaluation that is on waits for traces, an older one

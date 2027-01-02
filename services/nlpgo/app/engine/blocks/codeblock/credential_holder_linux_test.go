@@ -116,8 +116,9 @@ func runHolderCase(t *testing.T, holder int, advice string) {
 	require.NoError(t, err)
 	require.NotNil(t, res.Error, "code blocks must refuse to run beside a readable holder")
 	require.Equal(t, codeblock.RunnerErrorType, res.Error.Type, "the refusal is the runner's structured error: %+v", res.Error)
-	want := fmt.Sprintf("code blocks are disabled: process %d holds %s and its environment is readable by user code; %s", holder, roleSecretEnv, advice)
-	assert.Equal(t, want, res.Error.Message)
+	want := fmt.Sprintf("process %d holds %s and its environment is readable by user code; %s", holder, roleSecretEnv, advice)
+	assert.Equal(t, want, res.Error.Exposure)
+	assert.Equal(t, codeblock.DisabledMessage, res.Error.Message, "the author of the code is told nothing about the server")
 }
 
 func init() {

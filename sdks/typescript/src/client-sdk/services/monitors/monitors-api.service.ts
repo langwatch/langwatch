@@ -197,6 +197,7 @@ export interface MonitorLatestResult {
   label: string | null;
   details: string | null;
   skipCode?: string;
+  failureCause?: string;
 }
 
 export interface MonitorLatestResults {
