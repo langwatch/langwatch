@@ -73,6 +73,13 @@ const withinWindow = ({ sql, fromMs }: { sql: string; fromMs: number }) =>
   "uniqExact(t.TraceId) AS TraceCount FROM traces AS t GROUP BY ConversationId) " +
   `SELECT * FROM (${sql}) AS q WHERE q.TraceId IN {trace_ids:Array(String)}`;
 
+/** A UTC time as text: the server profile LangWatch ships reads no number with decimals. */
+const utcTextOf = (atMs: number): string =>
+  Temporal.Instant.fromEpochMilliseconds(atMs)
+    .toString({ fractionalSecondDigits: 3 })
+    .replace("T", " ")
+    .replace("Z", "");
+
 describe.skipIf(!clickHouseUrl || !redisUrl)("a picked trace's window", () => {
   let client: ClickHouseClient;
   let redis: RedisConnection;
@@ -117,7 +124,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a picked trace's window", () => {
       values: rows.map((row) => ({
         TraceId: id(row.trace),
         ConversationId: id(row.conversation ?? row.trace),
-        OccurredAt: row.atMs / 1000,
+        OccurredAt: utcTextOf(row.atMs),
         Tokens: row.tokens ?? 0,
       })),
     });
@@ -223,7 +230,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a picked trace's window", () => {
     await client.command({
       query:
         `CREATE TABLE ${DATABASE}.traces (TraceId String, ConversationId String, ` +
-        "OccurredAt DateTime64(3), Tokens UInt32) ENGINE = MergeTree ORDER BY TraceId",
+        "OccurredAt DateTime64(3, 'UTC'), Tokens UInt32) ENGINE = MergeTree ORDER BY TraceId",
     });
     redis = new RedisConnectionService().connect({
       url: redisUrl,
