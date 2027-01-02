@@ -18,6 +18,7 @@ import type {
   GatewayGuardrailDirection,
   GuardrailWireDirection,
 } from "@langwatch/gateway-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { GUARDRAIL_JUDGE_LIMITS } from "@langwatch/instant-eval-judge-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger, withholdWhere } from "@langwatch/observability";
@@ -337,7 +338,10 @@ export class GatewayGuardrailEvaluationService {
         "guardrail evaluator threw",
       );
 
-      return guardrailFailureVerdict({ guardrail, reason: "guardrail evaluator failed to run" });
+      return guardrailFailureVerdict({
+        guardrail,
+        reason: failedRunReasonOf({ guardrail, error }),
+      });
     }
 
     if (outcome.status === "stopped") {
@@ -390,6 +394,19 @@ export class GatewayGuardrailEvaluationService {
 
     return guardrailVerdictOf({ guardrail, checkType, direction, result });
   }
+}
+
+/** Why the evaluator threw, for the caller: only a missing field is named, by its check. */
+function failedRunReasonOf({
+  guardrail,
+  error,
+}: {
+  guardrail: { name: string };
+  error: unknown;
+}): string {
+  return HandledError.isHandled(error) && error.code === "evaluator_missing_field"
+    ? `Guardrail "${guardrail.name}" could not run: ${error.message}`
+    : "guardrail evaluator failed to run";
 }
 
 function joinedReasons(verdicts: readonly GuardrailCheckVerdict[]): string {

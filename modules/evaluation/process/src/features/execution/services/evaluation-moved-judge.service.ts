@@ -103,6 +103,24 @@ function oldTypeSkipsOf({
   return unaskedResultsOf({ prompt: judgeTextOf(settings), data: data.data });
 }
 
+/** Skips at the gateway, where the side of the call a guardrail is on never has the field. */
+function skipsWithoutField({
+  run: { trace, guardrailDirection },
+  field,
+  name,
+}: {
+  run: RunEvaluationParams;
+  field: string;
+  name: string;
+}): SingleEvaluationResult[] {
+  if (guardrailDirection === undefined) {
+    throw new EvaluatorMissingFieldError(field, name, { onTrace: trace !== undefined });
+  }
+  const needed = field.replace(/_/g, " ");
+  const details = `Skipped: ${name} needs the ${needed}, which this call does not have.`;
+  return [{ status: "skipped", details }];
+}
+
 function unmappedFieldError({
   field,
   name,
@@ -200,7 +218,10 @@ export class EvaluationMovedJudgeService {
     return (await this.#findWrittenFor(asked)).length > 0 ? { readsWholeTrace: false } : {};
   }
 
-  /** With the editor off a run that lacks a field ends as by the old id: online, API, gateway. */
+  /**
+   * Whether a run that lacks a field ends as by the old id: every run with the editor off, and a
+   * gateway's always, as a call carries only the request or the reply, whatever the check needs.
+   */
   async #answersAsOldType({
     run,
     isAsWritten,
@@ -209,6 +230,7 @@ export class EvaluationMovedJudgeService {
     isAsWritten: boolean;
   }): Promise<boolean> {
     if (!isAsWritten || !lacksNamedField(run)) return false;
+    if (run.guardrailDirection !== undefined) return true;
     return !(await this.deps.editorFlag?.isOn(run.projectId));
   }
 
@@ -242,10 +264,7 @@ export class EvaluationMovedJudgeService {
     const field = requiredFields.find((it) => blank.includes(it) && unmapped.includes(it));
     if (field) throw unmappedFieldError({ field, name, retiredType });
     const reading = movedJudgeReadingOf({ ...reads, retiredType, requiredFields });
-    if (reading.kind === "missing") {
-      const onTrace = trace !== undefined;
-      throw new EvaluatorMissingFieldError(reading.field, name, { onTrace });
-    }
+    if (reading.kind === "missing") return skipsWithoutField({ run, field: reading.field, name });
     return reading.kind === "skipped" ? [reading.result] : [];
   }
 }
