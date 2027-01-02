@@ -24,7 +24,20 @@ export abstract class GatewayGuardrailRepository {
     id: string;
     projectId: string;
   }): Promise<GatewayGuardrailResource | null>;
-  abstract create(input: GatewayGuardrailCreateRow): Promise<GatewayGuardrailResource>;
+  abstract create(
+    input: GatewayGuardrailCreateRow,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayGuardrailResource>;
+  /**
+   * Runs `save`, its check of the evaluator included, while the evaluator cannot change what a
+   * guardrail runs. What it writes goes on the transaction it is handed. Never nested: the same
+   * evaluator held twice waits for itself.
+   */
+  abstract holdEvaluator<Result>(input: {
+    projectId: string;
+    evaluatorId: string;
+    save: (transaction: GatewayPersistenceTransaction) => Promise<Result>;
+  }): Promise<Result>;
   /** @throws GatewayGuardrailChangedError when the live row is not the one read at `readAt`. */
   abstract update(
     input: GatewayGuardrailUpdateRow,

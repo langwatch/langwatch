@@ -14,6 +14,7 @@ import { toDate } from "@langwatch/time";
 import type {
   EvaluatorRepository,
   EvaluatorVersionRecord,
+  HeldEvaluatorWrites,
 } from "../repositories/evaluator.repository.ts";
 import { evaluatorAtVersion } from "../rules/evaluator-at-version.rules.ts";
 import type { EvaluatorGuardrailCheckService } from "./evaluator-guardrail-check.service.ts";
@@ -38,13 +39,18 @@ export class EvaluatorLabelService {
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel> {
     const { projectId, evaluatorId, label, caller } = input;
-    const { id: versionId } = await this.assertAssignable(input);
-    const { evaluatorId: _evaluatorId, ...assigned } = await this.deps.repository.assignLabel({
-      projectId,
-      evaluatorId,
-      label,
-      versionId,
-      actorId: caller?.type === "user" ? caller.id : null,
+    const { evaluatorId: _evaluatorId, ...assigned } = await this.deps.repository.holdGuardrails({
+      evaluators: [{ id: evaluatorId, projectId }],
+      write: async (held) => {
+        const { id: versionId } = await this.assertAssignable(input);
+        return held.assignLabel({
+          projectId,
+          evaluatorId,
+          label,
+          versionId,
+          actorId: caller?.type === "user" ? caller.id : null,
+        });
+      },
     });
     return { ...assigned, updatedAt: toDate(assigned.updatedAt) };
   }
@@ -73,15 +79,26 @@ export class EvaluatorLabelService {
   }
 
   /** What follows the label runs the latest version once it is gone. */
-  async removeLabel(input: RemoveEvaluatorLabelInput): Promise<void> {
-    const { projectId, evaluatorId, label } = input;
+  removeLabel(input: RemoveEvaluatorLabelInput): Promise<void> {
+    return this.deps.repository.holdGuardrails({
+      evaluators: [{ id: input.evaluatorId, projectId: input.projectId }],
+      write: (held) => this.removeHeldLabel({ ...input, held }),
+    });
+  }
+
+  private async removeHeldLabel({
+    projectId,
+    evaluatorId,
+    label,
+    held,
+  }: RemoveEvaluatorLabelInput & { held: HeldEvaluatorWrites }): Promise<void> {
     const evaluator = await this.require({ projectId, evaluatorId });
     await this.deps.guardrails.assertKeepsRunning({
       before: await this.deps.versions.atLabelOrLatest({ evaluator, label }),
       after: await this.deps.versions.atLabelOrLatest({ evaluator, label: null }),
       label,
     });
-    const removed = await this.deps.repository.removeLabel({ projectId, evaluatorId, label });
+    const removed = await held.removeLabel({ projectId, evaluatorId, label });
     if (!removed) throw new EvaluatorVersionNotFoundError({ evaluatorId, label });
   }
 

@@ -55,6 +55,36 @@ Feature: A write of an evaluator keeps the gateway guardrails that run it
       Then the gateway is not asked and the evaluator is saved
 
     @unit
+    Scenario: No guardrail is saved on an evaluator between the check of a write and the write
+      Given an evaluator, a copy of it and a workflow evaluator
+      When one is saved, restored, pushed or synced, labelled, or pinned to a workflow version
+      Then the gateway saves no guardrail on it from the check of the write until it is written
+
+    @integration
+    Scenario: Writes that hold the same evaluator's guardrails run one after the other
+      Given a push to two copies that holds both of them
+      When another write holds the same copies in the other order
+      Then it waits for the push to end, and neither waits for the other for ever
+
+    @integration
+    Scenario: A write that fails while it holds the guardrails changes nothing
+      Given a write that holds the guardrails of an evaluator
+      When it has written a new version and the hold is then lost
+      Then the evaluator and its versions are as they were
+
+    @integration
+    Scenario: A guardrail made while its evaluator is saved can run it, or is refused
+      Given a save of an evaluator as code that no guardrail stands against
+      When a guardrail the code could not run is created before the save is written
+      Then the guardrail waits for the save, and is refused for the code
+
+    @integration
+    Scenario: A save made while a guardrail is moved to its evaluator keeps the guardrail running
+      Given a guardrail being moved to an evaluator it can run
+      When the evaluator is saved as code it could not run before the move is written
+      Then the save waits for the move, and is refused with "evaluator_guardrails_stopped"
+
+    @unit
     Scenario: A push to copies that stops one guardrail writes none of them
       Given an evaluator changed into code, with two copies in other projects
       And a gateway guardrail that runs the second copy and could not run the code

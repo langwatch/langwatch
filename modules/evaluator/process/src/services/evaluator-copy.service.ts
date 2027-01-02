@@ -9,7 +9,10 @@ import {
 } from "@langwatch/evaluator-contract";
 import { ValidationError } from "@langwatch/handled-error";
 
-import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
+import type {
+  EvaluatorRepository,
+  HeldEvaluatorWrites,
+} from "../repositories/evaluator.repository.ts";
 import { checkWorkflowLink } from "../rules/evaluator-workflow-link.rules.ts";
 import { readOf } from "../rules/evaluator-write-read.rules.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
@@ -39,6 +42,7 @@ type CopyWrite = {
   source: Evaluator;
   commitMessage: string;
 };
+type HeldCopyWrite = CopyWrite & { held: HeldEvaluatorWrites };
 
 /** Keeps the copies of an evaluator in step with their source: pushes, syncs and their reads. */
 export class EvaluatorCopyService {
@@ -76,17 +80,11 @@ export class EvaluatorCopyService {
 
     const allowed = input.allowedProjectIds ? new Set(input.allowedProjectIds) : undefined;
     const writable = allowed ? selected.filter((copy) => allowed.has(copy.projectId)) : selected;
-    // Asked of every copy before one is written, so a refusal leaves them all as they were.
-    await Promise.all(writable.map((copy) => this.#assertCopyTakes({ copy, source })));
-    await Promise.all(
-      writable.map((copy) =>
-        this.#writeFromSource({
-          copy,
-          source,
-          commitMessage: "Pushed from the source evaluator",
-        }),
-      ),
-    );
+    await this.#writeCopies({
+      copies: writable,
+      source,
+      commitMessage: "Pushed from the source evaluator",
+    });
 
     return { pushedTo: writable.length, selectedCopies: selected.length };
   }
@@ -97,14 +95,27 @@ export class EvaluatorCopyService {
       projectId: input.projectId,
     });
     const source = input.source ?? (await this.getCopySource(input)).source;
-    await this.#assertCopyTakes({ copy, source });
-    await this.#writeFromSource({
-      copy,
+    await this.#writeCopies({
+      copies: [copy],
       source,
       commitMessage: "Synced from the source evaluator",
     });
 
     return { ok: true };
+  }
+
+  /** Asks about every copy before it writes one, so a refusal leaves them all as they were. */
+  #writeCopies({
+    copies,
+    ...change
+  }: Omit<CopyWrite, "copy"> & { copies: readonly CopyWrite["copy"][] }): Promise<void> {
+    return this.#deps.repository.holdGuardrails({
+      evaluators: copies,
+      write: async (held) => {
+        await Promise.all(copies.map((copy) => this.#assertCopyTakes({ copy, ...change })));
+        for (const copy of copies) await this.#writeFromSource({ copy, ...change, held });
+      },
+    });
   }
 
   /** Refuses a type the copy has no workflow for, and a write that would stop a guardrail. */
@@ -124,17 +135,17 @@ export class EvaluatorCopyService {
   }
 
   /** Writes the source's name, type, config and engine onto one copy, as a push or a sync does. */
-  #writeFromSource(input: CopyWrite): Promise<void> {
+  #writeFromSource(input: HeldCopyWrite): Promise<void> {
     return this.#freshly.run(() => this.#writeFromSourceOnce(input));
   }
 
-  async #writeFromSourceOnce({ copy, source, commitMessage }: CopyWrite): Promise<void> {
+  async #writeFromSourceOnce({ copy, source, commitMessage, held }: HeldCopyWrite): Promise<void> {
     const config = evaluatorConfigSchema.safeParse(source.config);
     const { id, projectId } = copy;
     const read = await this.#deps.repository.findById({ id, projectId });
     const stored = read?.engine;
     const engine = await this.#deps.engines?.forCopy({ projectId, source, stored });
-    await this.#deps.repository.updateNameAndConfig({
+    await held.updateNameAndConfig({
       id,
       projectId,
       name: source.name,

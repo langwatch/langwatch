@@ -5,9 +5,11 @@ import {
   EvaluatorWorkflowAlreadyAssignedError,
   EvaluatorWorkflowChangedError,
   evaluatorConfigSchema,
+  evaluatorGuardrailsLockKey,
   evaluatorSchema,
   evaluatorTypeSchema,
   evaluatorVersionAuthorKindSchema,
+  projectGuardrailsLockKey,
   parseStoredEvaluatorEngine,
   type Evaluator,
   type EvaluatorConfig,
@@ -21,6 +23,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import {
+  holdAdvisoryLocks,
   PrismaRepository,
   type PrismaRepositoryTransactionClient,
   skipTenantCheck,
@@ -52,6 +55,7 @@ import {
   type EvaluatorRepository,
   type EvaluatorVersionLookup,
   type EvaluatorVersionRecord,
+  type HeldEvaluatorWrites,
   type PersistEvaluatorInput,
   type UpdatePersistedEvaluatorInput,
   type WorkflowPinPage,
@@ -221,6 +225,35 @@ function createDataOf({
   };
 }
 
+/**
+ * The database of the writes a hold makes: they go on its transaction, each behind a savepoint,
+ * so a version number another writer took first leaves the transaction open for a second try.
+ */
+function heldDatabase(transaction: Prisma.TransactionClient): PrismaEvaluatorDatabase {
+  const unscoped = skipTenantCheck({
+    // A savepoint reads no table.
+    SKIP_TENANT_CHECK: true,
+  });
+  const $transaction = async <Result>(
+    write: (client: Prisma.TransactionClient) => Promise<Result>,
+  ): Promise<Result> => {
+    await transaction.$executeRaw`SAVEPOINT held_write ${unscoped}`;
+    try {
+      return await write(transaction);
+    } catch (error) {
+      await transaction.$executeRaw`ROLLBACK TO SAVEPOINT held_write ${unscoped}`;
+      throw error;
+    }
+  };
+  return {
+    evaluator: transaction.evaluator,
+    evaluatorVersion: transaction.evaluatorVersion,
+    evaluatorVersionLabel: transaction.evaluatorVersionLabel,
+    $queryRaw: transaction.$queryRaw.bind(transaction),
+    $transaction,
+  } as PrismaEvaluatorDatabase;
+}
+
 export class PrismaEvaluatorRepository
   extends PrismaRepository.transactionalFor(
     "Evaluator",
@@ -236,6 +269,27 @@ export class PrismaEvaluatorRepository
 
   private constructor(private readonly database: PrismaEvaluatorDatabase) {
     super(database);
+  }
+
+  async holdGuardrails<Result>({
+    evaluators,
+    write,
+  }: {
+    evaluators: readonly Pick<Evaluator, "id" | "projectId">[];
+    write: (held: HeldEvaluatorWrites) => Promise<Result>;
+  }): Promise<Result> {
+    // In one order, so two holds of the same evaluators never wait for each other.
+    const projects = [...new Set(evaluators.map(projectGuardrailsLockKey))].toSorted();
+    const keys = evaluators.map(({ id, projectId }) =>
+      evaluatorGuardrailsLockKey({ projectId, evaluatorId: id }),
+    );
+    const own = [...new Set(keys)].toSorted();
+    return holdAdvisoryLocks({
+      database: this.database,
+      locks: [...projects.map((key) => ({ key, isShared: true })), ...own.map((key) => ({ key }))],
+      work: (transaction: Prisma.TransactionClient) =>
+        write(new PrismaEvaluatorRepository(heldDatabase(transaction))),
+    });
   }
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined> {

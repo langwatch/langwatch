@@ -41,6 +41,7 @@ export * from "./evaluator-engine.ts";
 export * from "./evaluator-engine-alias.ts";
 export * from "./evaluator-engine-move.ts";
 export * from "./evaluator-failure-log.ts";
+export * from "./evaluator-guardrail-lock.ts";
 export * from "./evaluator-template.ts";
 export * from "./evaluator-proposal.ts";
 export * from "./prompt-conditions.ts";

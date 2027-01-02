@@ -117,6 +117,9 @@ class EmptyCacheRuleRepository extends GatewayCacheRuleRepository {
 }
 
 class EmptyGuardrailRepository extends GatewayGuardrailRepository {
+  holdEvaluator(): never {
+    throw new Error("not used");
+  }
   findAttached(): never {
     throw new Error("not used");
   }

@@ -9,15 +9,27 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
-import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
+import type {
+  EvaluatorRepository,
+  HeldEvaluatorWrites,
+} from "../repositories/evaluator.repository.ts";
 import {
   FOLLOW_LATEST_COMMIT_MESSAGE,
   workflowPinCommitMessage,
 } from "../rules/evaluator-workflow-pin.rules.ts";
 import type { EvaluatorGuardrailCheckService } from "./evaluator-guardrail-check.service.ts";
 
+type WorkflowPinInput = {
+  id: string;
+  projectId: string;
+  workflowVersionId?: string;
+  caller?: EvaluatorCaller;
+};
+
+type HeldPin = { input: WorkflowPinInput; held: HeldEvaluatorWrites };
+
 type Dependencies = {
-  repository: Pick<EvaluatorRepository, "findById" | "update">;
+  repository: Pick<EvaluatorRepository, "findById" | "holdGuardrails">;
   workflows: Pick<WorkflowApi, "getFields">;
   /** Refuses a change of version that would stop a gateway guardrail on the evaluator. */
   guardrails: Pick<EvaluatorGuardrailCheckService, "assertKeepsRunning">;
@@ -43,12 +55,24 @@ export class EvaluatorWorkflowPinService {
    * named version (the one the editor offered) must be that published version, so a stale
    * editor never pins a draft or an older publish.
    */
-  async useWorkflowVersion(input: {
-    id: string;
-    projectId: string;
-    workflowVersionId?: string;
-    caller?: EvaluatorCaller;
-  }): Promise<Evaluator> {
+  useWorkflowVersion(input: WorkflowPinInput): Promise<Evaluator> {
+    return this.#deps.repository.holdGuardrails({
+      evaluators: [input],
+      write: (held) => this.#pinToPublished({ input, held }),
+    });
+  }
+
+  /** Unpins the evaluator, as a new evaluator version; unchanged when it follows already. */
+  followLatestWorkflowVersion(
+    input: Omit<WorkflowPinInput, "workflowVersionId">,
+  ): Promise<Evaluator> {
+    return this.#deps.repository.holdGuardrails({
+      evaluators: [input],
+      write: (held) => this.#unpin({ input, held }),
+    });
+  }
+
+  async #pinToPublished({ input, held }: HeldPin): Promise<Evaluator> {
     const evaluator = await this.#workflowEvaluator(input);
     const { published } = await this.#deps.workflows.getFields({
       workflowId: evaluator.workflowId!,
@@ -69,7 +93,7 @@ export class EvaluatorWorkflowPinService {
     if (evaluator.workflowVersionId === published.id) return evaluator;
     await this.#assertKeepsRunning({ evaluator, workflowVersionId: published.id });
 
-    return this.#deps.repository.update({
+    return held.update({
       id: evaluator.id,
       projectId: input.projectId,
       data: {},
@@ -80,16 +104,11 @@ export class EvaluatorWorkflowPinService {
     });
   }
 
-  /** Unpins the evaluator, as a new evaluator version; unchanged when it follows already. */
-  async followLatestWorkflowVersion(input: {
-    id: string;
-    projectId: string;
-    caller?: EvaluatorCaller;
-  }): Promise<Evaluator> {
+  async #unpin({ input, held }: HeldPin): Promise<Evaluator> {
     const evaluator = await this.#workflowEvaluator(input);
     if ((evaluator.workflowVersionId ?? null) === null) return evaluator;
     await this.#assertKeepsRunning({ evaluator, workflowVersionId: null });
-    return this.#deps.repository.update({
+    return held.update({
       id: evaluator.id,
       projectId: input.projectId,
       data: {},

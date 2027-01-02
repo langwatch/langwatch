@@ -1,3 +1,5 @@
+import { projectGuardrailsLockKey } from "@langwatch/evaluator-contract";
+import { holdAdvisoryLocks } from "@langwatch/prisma-client";
 import {
   workflowProjectPathSchema,
   workflowSchema,
@@ -11,6 +13,7 @@ import {
 import { z } from "zod";
 
 import { WorkflowLineageRepository } from "../workflow-lineage.repository.ts";
+import type { WorkflowPersistenceTransaction } from "../workflow.repository.ts";
 
 /** The workflow and version tables, named structurally so Prisma types stay here. */
 export type WorkflowLineageDatabase = {
@@ -22,6 +25,12 @@ export type WorkflowLineageDatabase = {
   workflowVersion: {
     findFirst(args: unknown): Promise<unknown>;
   };
+  $transaction<Result>(
+    work: (transaction: {
+      $executeRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<number>;
+    }) => Promise<Result>,
+    options: { timeout: number; maxWait: number },
+  ): Promise<Result>;
 };
 
 type WorkflowScope = Readonly<{ workflowId: string; projectId: string }>;
@@ -164,6 +173,20 @@ export class PrismaWorkflowLineageRepository extends WorkflowLineageRepository {
     });
 
     return flagsSchema.parse(row);
+  }
+
+  holdGuardrails<Result>({
+    projectId,
+    change,
+  }: {
+    projectId: string;
+    change: (transaction: WorkflowPersistenceTransaction) => Promise<Result>;
+  }): Promise<Result> {
+    return holdAdvisoryLocks({
+      database: this.database,
+      locks: [{ key: projectGuardrailsLockKey({ projectId }) }],
+      work: change,
+    });
   }
 
   async findVersion(input: {

@@ -10,6 +10,7 @@ import type {
 } from "@langwatch/workflow-contract";
 
 import { WorkflowLineageRepository } from "../workflow-lineage.repository.ts";
+import type { WorkflowPersistenceTransaction } from "../workflow.repository.ts";
 import type { WorkflowMemoryStore } from "./workflow-memory.store.ts";
 
 type WorkflowScope = Readonly<{ workflowId: string; projectId: string }>;
@@ -20,8 +21,21 @@ export class WorkflowLineageMemoryRepository extends WorkflowLineageRepository {
     return new WorkflowLineageMemoryRepository(store);
   }
 
+  #held: Promise<unknown> = Promise.resolve();
+
   private constructor(private readonly store: WorkflowMemoryStore) {
     super();
+  }
+
+  /** One hold at a time, whichever project it names. */
+  holdGuardrails<Result>({
+    change,
+  }: {
+    change: (transaction: WorkflowPersistenceTransaction) => Promise<Result>;
+  }): Promise<Result> {
+    const held = this.#held.then(() => change({}));
+    this.#held = held.catch(() => undefined);
+    return held;
   }
 
   async findWithCopyLineage(input: { projectId: string }): Promise<readonly WorkflowLineageRow[]> {

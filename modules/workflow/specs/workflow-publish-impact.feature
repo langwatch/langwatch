@@ -93,3 +93,21 @@ Feature: The Publish dialog says what a new workflow version changes
     Then it is refused with "evaluator_guardrails_stopped" and the version stays published
     And it is unpublished once evaluator no longer refuses it
     And evaluator is not asked about a workflow that publishes nothing, and nothing is written
+
+  @unit
+  Scenario: No guardrail is saved between the check of a publish and the publish
+    Given a published workflow, and a gateway that may save a guardrail at any moment
+    When another version is published, or the workflow is unpublished
+    Then no guardrail is saved in the project from the check until the workflow is written
+
+  @integration
+  Scenario: A guardrail made while its workflow is published can run the version, or is refused
+    Given a publish of a version that asks for more than the one before, with no guardrail on it
+    When a guardrail the version could not run is created before the publish is written
+    Then the guardrail waits for the publish, and is refused for the new version
+
+  @integration
+  Scenario: A publish made while a guardrail is moved to its evaluator is refused
+    Given a guardrail being moved to the evaluator of a workflow, whose published version it can run
+    When a version it could not run is published before the move is written
+    Then the publish waits for the move, and is refused with "evaluator_guardrails_stopped"

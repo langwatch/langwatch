@@ -81,7 +81,7 @@ async function setup(
   const publishedId = async () => (await app.getById({ id: workflowId, projectId })).publishedId;
   const unpublish = () => app.unpublish({ id: workflowId, projectId });
   const updated = vi.spyOn(workflows, "updateWorkflow");
-  return { publish, unpublish, publishedId, updated };
+  return { publish, unpublish, publishedId, updated, repositories };
 }
 
 describe("given a workflow version to publish", () => {
@@ -138,5 +138,40 @@ describe("given a published workflow", () => {
     await unpublish();
     expect(asked).not.toHaveBeenCalled();
     expect(updated).not.toHaveBeenCalled();
+  });
+});
+
+describe("given a gateway that may save a guardrail at any moment", () => {
+  /** @scenario "No guardrail is saved between the check of a publish and the publish" */
+  it("holds the project's guardrails across the check and the write", async () => {
+    let isHeld = false;
+    const seen: string[] = [];
+    const see = (step: string) => void seen.push(`${step}, ${isHeld ? "held" : "not held"}`);
+    const { publish, unpublish, repositories } = await setup({
+      assertWorkflowPublishable: async () => see("check"),
+      assertWorkflowUnpublishable: async () => see("check"),
+    });
+    await publish();
+    const { lineage, workflows } = repositories;
+    const hold = lineage.holdGuardrails.bind(lineage);
+    lineage.holdGuardrails = ({ projectId: held, change }) =>
+      hold({
+        projectId: held,
+        change: async (transaction) => {
+          isHeld = held === projectId;
+          return change(transaction).finally(() => (isHeld = false));
+        },
+      });
+    const original = {
+      publish: workflows.publish.bind(workflows),
+      updateWorkflow: workflows.updateWorkflow.bind(workflows),
+    };
+    workflows.publish = (...write) => (see("write"), original.publish(...write));
+    workflows.updateWorkflow = (...write) => (see("write"), original.updateWorkflow(...write));
+
+    await publish(nextVersionId);
+    expect(seen.splice(0)).toEqual(["check, held", "write, held"]);
+    await unpublish();
+    expect(seen.splice(0)).toEqual(["check, held", "write, held"]);
   });
 });

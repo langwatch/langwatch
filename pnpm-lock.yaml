@@ -1187,6 +1187,9 @@ importers:
       '@langwatch/evaluation-contract':
         specifier: workspace:*
         version: link:../../modules/evaluation/contract
+      '@langwatch/evaluator-contract':
+        specifier: workspace:*
+        version: link:../../modules/evaluator/contract
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../packages/eventing
@@ -1250,6 +1253,9 @@ importers:
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../packages/vitest-config
+      '@langwatch/workflow-contract':
+        specifier: workspace:*
+        version: link:../../modules/workflow/contract
       '@types/node':
         specifier: ^26.0.1
         version: 26.2.0
@@ -19920,6 +19926,9 @@ importers:
 
   packages/prisma-client:
     dependencies:
+      '@langwatch/limiter':
+        specifier: workspace:*
+        version: link:../limiter
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../observability

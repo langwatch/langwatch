@@ -45,6 +45,9 @@ export type WorkflowVersionHistoryRecord = {
   author: { name: string | null; image: string | null } | null;
 };
 
+/** Opaque transaction hand-off; only the Prisma backend reads it. */
+export type WorkflowPersistenceTransaction = object;
+
 export abstract class WorkflowRepository {
   abstract findSummaries(input: {
     projectId: string;
@@ -89,11 +92,10 @@ export abstract class WorkflowRepository {
     versionId?: string;
   }): Promise<WorkflowVersion | null>;
   abstract createWorkflow(input: PersistWorkflowInput): Promise<WorkflowWithVersion>;
-  abstract updateWorkflow(input: {
-    id: string;
-    projectId: string;
-    data: Record<string, unknown>;
-  }): Promise<Workflow>;
+  abstract updateWorkflow(
+    input: { id: string; projectId: string; data: Record<string, unknown> },
+    transaction?: WorkflowPersistenceTransaction,
+  ): Promise<Workflow>;
   abstract createVersion(input: PersistWorkflowVersionInput): Promise<WorkflowVersion>;
   abstract updateAutoSavedVersion(
     input: PersistWorkflowVersionInput & { id: string },
@@ -113,11 +115,9 @@ export abstract class WorkflowRepository {
     currentVersionId: string;
     latestVersionId?: string | null;
   }): Promise<void>;
-  abstract publish(input: {
-    id: string;
-    projectId: string;
-    versionId: string;
-    actorId?: string;
-  }): Promise<Workflow>;
+  abstract publish(
+    input: { id: string; projectId: string; versionId: string; actorId?: string },
+    transaction?: WorkflowPersistenceTransaction,
+  ): Promise<Workflow>;
   abstract findCopies(input: { workflowId: string; projectId: string }): Promise<Workflow[]>;
 }

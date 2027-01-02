@@ -35,6 +35,7 @@ import {
   type EvaluatorRepository,
   type EvaluatorVersionLookup,
   type EvaluatorVersionRecord,
+  type HeldEvaluatorWrites,
   type PersistEvaluatorInput,
   type UpdatePersistedEvaluatorInput,
   type WorkflowPinPage,
@@ -57,6 +58,8 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
   #versions: EvaluatorVersionRecord[] = [];
   #labels: (Omit<EvaluatorLabelRecord, "version"> & { projectId: string })[] = [];
 
+  #held: Promise<unknown> = Promise.resolve();
+
   private constructor() {}
 
   /** `unversioned` seeds rows as an older release wrote them, with no versions and no creator. */
@@ -64,6 +67,42 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     const repository = new MemoryEvaluatorRepository();
     for (const row of input.unversioned ?? []) repository.seedUnversioned(row);
     return repository;
+  }
+
+  /** One hold at a time, whichever evaluators it names. */
+  holdGuardrails<Result>({
+    evaluators,
+    write,
+  }: {
+    evaluators: readonly Pick<Evaluator, "id" | "projectId">[];
+    write: (held: HeldEvaluatorWrites) => Promise<Result>;
+  }): Promise<Result> {
+    const ids = new Set(evaluators.map(({ id }) => id));
+    const held = this.#held.then(() => this.#keptOrUndone({ ids, write: () => write(this) }));
+    this.#held = held.catch(() => undefined);
+    return held;
+  }
+
+  /** Puts the evaluators, their versions and their labels back when the write fails. */
+  async #keptOrUndone<Result>({
+    ids,
+    write,
+  }: {
+    ids: ReadonlySet<string>;
+    write: () => Promise<Result>;
+  }): Promise<Result> {
+    const isHeld = ({ evaluatorId }: { evaluatorId: string }) => ids.has(evaluatorId);
+    const rows = [...this.#rows].filter(([id]) => ids.has(id));
+    const versions = this.#versions.filter(isHeld).map((version) => ({ ...version }));
+    const labels = this.#labels.filter(isHeld).map((label) => ({ ...label }));
+    try {
+      return await write();
+    } catch (error) {
+      for (const [id, row] of rows) this.#rows.set(id, row);
+      this.#versions = [...this.#versions.filter((version) => !isHeld(version)), ...versions];
+      this.#labels = [...this.#labels.filter((label) => !isHeld(label)), ...labels];
+      throw error;
+    }
   }
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined> {

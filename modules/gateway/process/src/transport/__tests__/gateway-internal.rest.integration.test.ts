@@ -99,6 +99,9 @@ class TestGuardrailRepository extends GatewayGuardrailRepository {
   override create(): Promise<GatewayGuardrailResource> {
     return Promise.reject(new Error("not used by this test"));
   }
+  override holdEvaluator(): Promise<never> {
+    return Promise.reject(new Error("not used by this test"));
+  }
   override update(): Promise<GatewayGuardrailResource> {
     return Promise.reject(new Error("not used by this test"));
   }

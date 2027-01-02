@@ -130,6 +130,12 @@ Feature: A gateway guardrail runs an evaluator at a label
       When the guardrail is edited or archived
       Then the change fails, the guardrail stays as it was and nothing is audited
 
+    @unit
+    Scenario: A guardrail whose audit entry cannot be written is not saved
+      Given an audit log that cannot be written
+      When a guardrail is created, or moved to another evaluator
+      Then the change fails and the project's guardrails stay as they were
+
   Rule: The price of PII detection
     PII detection is paid, so the app shows its price before a guardrail that names its evaluator
     itself starts to run it, as the online evaluation editor does.

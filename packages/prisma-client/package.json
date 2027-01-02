@@ -37,6 +37,7 @@
     "db:seed": "pnpm --silent --filter @langwatch/tasks task storage-seed"
   },
   "dependencies": {
+    "@langwatch/limiter": "workspace:*",
     "@langwatch/observability": "workspace:*",
     "@langwatch/time": "workspace:*",
     "@prisma/adapter-pg": "catalog:",

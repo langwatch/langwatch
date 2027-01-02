@@ -1,4 +1,8 @@
 import {
+  evaluatorGuardrailsLockKey,
+  projectGuardrailsLockKey,
+} from "@langwatch/evaluator-contract";
+import {
   type ArchiveGatewayGuardrailInput,
   type GatewayAttachedGuardrail,
   GatewayGuardrailChangedError,
@@ -8,7 +12,7 @@ import {
   type GatewayGuardrailVariables,
   gatewayGuardrailVariablesSchema,
 } from "@langwatch/gateway-contract";
-import { skipTenantCheck } from "@langwatch/prisma-client";
+import { holdAdvisoryLocks, skipTenantCheck } from "@langwatch/prisma-client";
 import type { GatewayGuardrail, Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
@@ -27,9 +31,15 @@ import type { GatewayPersistenceTransaction } from "../gateway-transaction.repos
  * composition adapter can state what it needs without importing it directly.
  */
 export type GatewayGuardrailDatabase = Pick<PrismaClient, "gatewayGuardrail" | "$queryRaw"> & {
-  $transaction<Result>(work: (client: GuardrailTransaction) => Promise<Result>): Promise<Result>;
+  $transaction<Result>(
+    work: (client: GuardrailTransaction) => Promise<Result>,
+    options?: { timeout: number; maxWait: number },
+  ): Promise<Result>;
 };
-type GuardrailTransaction = Pick<Prisma.TransactionClient, "gatewayGuardrail" | "$queryRaw">;
+type GuardrailTransaction = Pick<
+  Prisma.TransactionClient,
+  "gatewayGuardrail" | "$queryRaw" | "$executeRaw"
+>;
 
 /** Private Prisma mapping for Gateway's project-scoped guardrail catalogue. */
 export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository {
@@ -131,8 +141,12 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     return row ? toResource(row) : null;
   }
 
-  async create(input: GatewayGuardrailCreateRow): Promise<GatewayGuardrailResource> {
-    const row = await this.database.gatewayGuardrail.create({
+  async create(
+    input: GatewayGuardrailCreateRow,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayGuardrailResource> {
+    const client = (transaction as Prisma.TransactionClient | undefined) ?? this.database;
+    const row = await client.gatewayGuardrail.create({
       data: {
         projectId: input.projectId,
         name: input.name,
@@ -148,6 +162,25 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
       },
     });
     return toResource(row);
+  }
+
+  holdEvaluator<Result>({
+    projectId,
+    evaluatorId,
+    save,
+  }: {
+    projectId: string;
+    evaluatorId: string;
+    save: (transaction: GatewayPersistenceTransaction) => Promise<Result>;
+  }): Promise<Result> {
+    return holdAdvisoryLocks({
+      database: this.database,
+      locks: [
+        { key: projectGuardrailsLockKey({ projectId }), isShared: true },
+        { key: evaluatorGuardrailsLockKey({ projectId, evaluatorId }) },
+      ],
+      work: save,
+    });
   }
 
   async update(
