@@ -38,7 +38,7 @@ Feature: A judge's prompt can hold a section only when its variable has a value
   @unit
   Scenario: A condition is settled on every value the judge is given
     Given a prompt with {% if policy %} Follow {{policy}}. {% endif %}
-    When a call sends a policy, a variable no evaluator declares, to an LLM judge
+    When a call sends a policy, a variable no evaluator declares, to an LLM judge or a decision model
     Then the judge is asked to follow that policy
     And a condition in one of the judge's messages is settled the same way
     But a judge that is never given that variable is asked without the section

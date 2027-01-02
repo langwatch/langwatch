@@ -86,6 +86,20 @@ describe("getEvaluatorDataForParams coercion", () => {
     });
   });
 
+  describe("when contexts are something a context cannot be read from", () => {
+    /** @scenario "Contexts that are a number or a boolean are refused by the field's name" */
+    it.each([
+      ["contexts", 7],
+      ["expected_contexts", true],
+      ["contexts", ["a text", 7]],
+      ["expected_contexts", [null]],
+    ])("refuses %s given as %j", (name, value) => {
+      expect(() => evaluate({ output: "Yes", [name]: value })).toThrow(
+        `${name} must be a text or a list of texts`,
+      );
+    });
+  });
+
   describe("when checkType is a custom evaluator", () => {
     it("passes params through without coercion (custom evaluators self-validate)", () => {
       const result = getEvaluatorDataForParams("custom/wf_123", {

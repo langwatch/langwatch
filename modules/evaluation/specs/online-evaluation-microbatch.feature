@@ -329,6 +329,19 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     And the evaluator reads the carried variables
 
   @unit
+  Scenario: A list selected as JSON text is read as a list
+    Given a statement that selects contexts or expected contexts as the text of a JSON list
+    When the evaluator reads the carried variables
+    Then each item of the list is one context
+    And an empty list or an empty text is no contexts
+
+  @unit
+  Scenario: Any other selected text stays one context
+    Given a statement that selects contexts as a plain text
+    When the evaluator reads the carried variables
+    Then the whole text is one context
+
+  @unit
   Scenario: A matched run of a plan without variables keeps the monitor's mappings
     When executeEvaluation arrives from the micro-batch for a plan that selects no variable
     Then the evaluator reads the monitor's own mappings

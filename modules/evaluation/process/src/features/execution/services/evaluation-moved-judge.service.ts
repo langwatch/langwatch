@@ -151,6 +151,7 @@ function readsOf({ settings, data: input, traceMedia, ...run }: RunEvaluationPar
       isBeside && data.conversation === NO_EARLIER_MESSAGES ? { ...data, conversation: "" } : data,
     traceMedia,
     isNullText: input.type === "default" ? input.isNullText : undefined,
+    isOnTrace: run.trace !== undefined,
   };
 }
 

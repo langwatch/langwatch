@@ -7,6 +7,7 @@ import {
   coerceEvaluatorScalar,
   findEvaluatorDefinitions,
 } from "@langwatch/evaluator-contract";
+import { ValidationError } from "@langwatch/handled-error";
 import { extractChunkTextualContent, rAGChunkSchema } from "@langwatch/trace-contract";
 import { z } from "zod";
 
@@ -47,12 +48,18 @@ const CANONICAL_KEYS: ReadonlySet<string> = new Set([
   "conversation",
 ]);
 
-const parseContexts = (contexts: unknown): string[] | undefined => {
+const parseContexts = (
+  field: "contexts" | "expected_contexts",
+  contexts: unknown,
+): string[] | undefined => {
   if (contexts === null || contexts === undefined) return undefined;
   const parsedContexts = Array.isArray(contexts) ? contexts : [contexts];
 
   return parsedContexts.map((context) => {
     if (typeof context === "string") return context;
+    if (typeof context !== "object" || context === null) {
+      throw new ValidationError(`${field} must be a text or a list of texts`);
+    }
 
     return extractChunkTextualContent("content" in context ? context.content : context);
   });
@@ -73,8 +80,8 @@ export const getEvaluatorDataForParams = (
 
   const data_ = defaultEvaluatorInputSchema.parse({
     ...params,
-    contexts: parseContexts(params.contexts),
-    expected_contexts: parseContexts(params.expected_contexts),
+    contexts: parseContexts("contexts", params.contexts),
+    expected_contexts: parseContexts("expected_contexts", params.expected_contexts),
   });
 
   // Preserve evaluator-specific fields (e.g. pairwise's candidate_a_id /

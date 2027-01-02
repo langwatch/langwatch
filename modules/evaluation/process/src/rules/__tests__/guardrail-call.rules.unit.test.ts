@@ -204,9 +204,8 @@ describe("what a judge is handed on a guardrail call", () => {
       settings: { ...settings, model: "langwatch/instant-evals" },
     });
 
-    expect(data).toMatchObject({ data: { output: "Refunded", order: "A-1" } });
-    expect(data.data).not.toHaveProperty("trace_id");
-    expect(data).not.toHaveProperty("placeholders");
+    expect(data).toMatchObject({ data: { output: "Refunded" }, placeholders: { order: "A-1" } });
+    expect(data).not.toHaveProperty("placeholders.trace_id");
   });
 
   /** @scenario "A judge asked about an image still reads the named variables" */

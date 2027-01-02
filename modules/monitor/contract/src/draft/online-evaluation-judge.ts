@@ -812,6 +812,9 @@ type JudgeSettings = Readonly<{
   scoreMax: number;
 }>;
 
+/** The range a score judge saved without one runs on. */
+const UNSET_SCORE_RANGE = { min: 0, max: 1 } as const;
+
 /** A judge's saved settings in the form's shape; undefined when one of them is not. */
 function parseJudgeSettings(
   settings: Record<string, unknown>,
@@ -820,11 +823,13 @@ function parseJudgeSettings(
   const model = settings.model ?? "";
   const prompt = settings.prompt ?? DEFAULT_PROMPTS[resultType];
   const categories = parseCategories(settings.categories);
-  // A score judge saved without a range runs on 0 to 1; any other judge has no range yet.
-  const [lowest, highest] =
-    resultType === "score" ? [0, 1] : [DEFAULT_JUDGE.scoreMin, DEFAULT_JUDGE.scoreMax];
-  const scoreMin = parseNumberOr(settings.min, lowest);
-  const scoreMax = parseNumberOr(settings.max, highest);
+  // Any judge but a score one has no range yet.
+  const unset =
+    resultType === "score"
+      ? UNSET_SCORE_RANGE
+      : { min: DEFAULT_JUDGE.scoreMin, max: DEFAULT_JUDGE.scoreMax };
+  const scoreMin = parseNumberOr(settings.min, unset.min);
+  const scoreMax = parseNumberOr(settings.max, unset.max);
   if (typeof model !== "string" || typeof prompt !== "string" || !categories) return undefined;
   if (scoreMin === undefined || scoreMax === undefined) return undefined;
   return { model, prompt, categories, scoreMin, scoreMax };
@@ -1209,7 +1214,26 @@ function judgeSettingsWriteOf({
     prompt: judgePromptText(judge),
     ...(isMessagesJudge(judge) ? { messages: judge.messages } : {}),
     ...(judge.resultType === "category" ? { categories: judge.categories } : {}),
-    ...(judge.resultType === "score" ? { min: judge.scoreMin, max: judge.scoreMax } : {}),
+    ...scoreRangeWriteOf({ judge, baseConfig }),
+  };
+}
+
+/** A score judge's bounds; one it was saved without is written once the member changes it. */
+function scoreRangeWriteOf({
+  judge,
+  baseConfig,
+}: {
+  judge: JudgeDraft;
+  baseConfig: Record<string, unknown>;
+}): { min?: number; max?: number } {
+  if (judge.resultType !== "score") return {};
+  const isSaved = baseConfig.evaluatorType === LEGACY_TYPE_BY_RESULT.score;
+  const saved = recordOf(baseConfig.settings);
+  const isUnset = (bound: "min" | "max", value: number) =>
+    isSaved && (saved[bound] ?? null) === null && value === UNSET_SCORE_RANGE[bound];
+  return {
+    ...(isUnset("min", judge.scoreMin) ? {} : { min: judge.scoreMin }),
+    ...(isUnset("max", judge.scoreMax) ? {} : { max: judge.scoreMax }),
   };
 }
 

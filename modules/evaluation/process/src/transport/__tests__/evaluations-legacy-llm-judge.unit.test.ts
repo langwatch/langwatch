@@ -14,6 +14,10 @@ import {
 import { AVAILABLE_EVALUATORS, type EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
+  INSTANT_EVAL_JUDGE_MODEL_ID,
+  type InstantEvalJudgeCall,
+} from "@langwatch/instant-eval-judge-contract";
+import {
   AiCallFailedError,
   EvaluatorConfigError,
   type ModelProviderApi,
@@ -88,6 +92,7 @@ function projectWith({
   modelCheck?: (input?: { model: string }) => Promise<void>;
 }) {
   const judged: JudgeCall[] = [];
+  const decided: InstantEvalJudgeCall[] = [];
   const judgeStructured: JudgeStructured = async (input) => {
     judged.push(input);
     const object = input.schema.parse(await verdict(input));
@@ -126,7 +131,18 @@ function projectWith({
     langevalsClient: { evaluate },
     evaluators,
     workflowExecutor: { run: unused },
-    judges: { judge: unused, routedSearchCall: async () => ({ outcome: "unrouted" }) },
+    judges: {
+      judge: async (input) => {
+        decided.push(input);
+        const verdicts = [{ questionId: "judge", probability: 0.9 }];
+        return {
+          outcome: "judged",
+          judgement: { verdicts, inputTokens: 400, isTextTruncated: false },
+          priceUsd: 0.0001,
+        };
+      },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
+    },
     projectModels: { findModelToCall: async () => null },
     decisionModels: {
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
@@ -170,7 +186,7 @@ function projectWith({
     recordEvaluationCost: async () => ({ id: "cost-1" }),
     runEvaluator: (input) => runner.runEvaluation(input),
   } as Partial<EvaluationApi>);
-  return { call: callerOf(app), judged, evaluate, runner };
+  return { call: callerOf(app), judged, decided, evaluate, runner };
 }
 
 function callerOf(app: EvaluationApi) {
@@ -852,5 +868,57 @@ describe("Feature: The evaluate API and guardrails send a judge written as messa
     const sent = JSON.stringify(on.judged[0]);
     expect(sent).toContain(`Return false when ${data.output} is late`);
     expect(sent).not.toContain("Read the manual.");
+  });
+});
+
+describe("given a decision judge called over the evaluate API or as a guardrail", () => {
+  const prompt = "Does {{output}} follow {{policy}}?";
+  const text = "# Input\nWhere is my order?\n\n# Output\nIt ships tomorrow.";
+  const DOORS = [ON, OFF].flatMap((flag) =>
+    BOTH_DOORS.map((door) => ({ flag, door, isOn: flag === ON })),
+  );
+  type Door = Pick<(typeof DOORS)[number], "flag" | "door">;
+  const askedOn = async ({
+    door,
+    flag,
+    fields,
+    asks = prompt,
+  }: Door & { fields: Record<string, unknown>; asks?: string }) => {
+    const { call, decided } = projectWith({ flag });
+    const settings = { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt: asks };
+    const { body } = await call("", { data: { ...data, ...fields }, settings }, door);
+    return { body, asked: decided.map((sent) => [sent.questions[0]?.instructions, sent.text]) };
+  };
+
+  /** @scenario "A decision judge reads the other fields its prompt names" */
+  it.each(DOORS)("reads the policy sent on $door, flag on: $isOn", async (door) => {
+    const fields = { policy: "Ship within a day.", region: "EU" };
+
+    const { body, asked } = await askedOn({ ...door, fields });
+
+    expect(body).toMatchObject({ status: "processed", passed: true });
+    expect(asked).toEqual([
+      ["Does {{output}} follow the policy below?", `${text}\n\n# Policy\nShip within a day.`],
+    ]);
+  });
+
+  /** @scenario "A decision judge is asked the same when a call has no other field for its prompt" */
+  it.each(DOORS)("asks the same without one on $door, flag on: $isOn", async (door) => {
+    const plain = "Is {{output}} polite?";
+
+    const unnamed = await askedOn({ ...door, fields: { policy: "Ship." }, asks: plain });
+    const unsent = await askedOn({ ...door, fields: {} });
+
+    expect(unnamed.asked).toEqual([[plain, text]]);
+    // A guardrail that fails closed refuses a call without the field, and asks no judge.
+    const isRefused = door.isOn && door.door.startsWith("guardrails/");
+    expect(unsent.asked).toEqual(isRefused ? [] : [[prompt, text]]);
+  });
+
+  /** @scenario "A field that was given empty reads as empty in a decision judge's question" */
+  it.each(DOORS)("reads an empty policy as empty on $door, flag on: $isOn", async (door) => {
+    const { asked } = await askedOn({ ...door, fields: { policy: "" } });
+
+    expect(asked).toEqual([["Does {{output}} follow ?", text]]);
   });
 });
