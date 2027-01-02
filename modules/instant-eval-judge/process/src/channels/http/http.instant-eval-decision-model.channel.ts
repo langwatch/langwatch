@@ -27,10 +27,13 @@ import {
   isGatewayBudgetRefusal,
   isKeyRefusal,
   isProviderKeyInvalidBody,
-  operatorKeyRefusalLogOf,
   parseDecisionResponse,
   readDecisionUsage,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
+import {
+  instantEvalGatewayKeyRefusalOf,
+  type InstantEvalGatewayKeyUse,
+} from "../../rules/instant-eval-gateway-key.rules.ts";
 import { instantEvalUsageFromSizeOf } from "../../rules/instant-eval-llm-tool-call-wire.rules.ts";
 import { instantEvalRetryAfterMsOf } from "../../rules/instant-eval-retry-after.rules.ts";
 import type {
@@ -54,25 +57,36 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   private constructor(
     private readonly dispatcher: Dispatcher | undefined,
     private readonly sleep: Sleep,
-    private readonly settings: { maxAttempts: number; logger: DecisionModelLogger },
+    private readonly settings: {
+      maxAttempts: number;
+      logger: DecisionModelLogger;
+      gatewayKeyUse: InstantEvalGatewayKeyUse;
+    },
   ) {}
 
   /**
    * `dispatcher` is a suite's stand-in for the socket; undici's global pool otherwise.
    * `maxAttempts` is 1 for a caller that paces every send itself, as the router's hosted leg does.
+   * `gatewayKeyUse` names LangWatch's own key in the log of a refusal.
    */
   static create({
     dispatcher,
     sleep = abortableSleep,
     maxAttempts = MAX_ATTEMPTS,
     logger = defaultLogger,
+    gatewayKeyUse = "checks",
   }: {
     dispatcher?: Dispatcher;
     sleep?: Sleep;
     maxAttempts?: number;
     logger?: DecisionModelLogger;
+    gatewayKeyUse?: InstantEvalGatewayKeyUse;
   } = {}): HttpInstantEvalDecisionModelChannel {
-    return new HttpInstantEvalDecisionModelChannel(dispatcher, sleep, { maxAttempts, logger });
+    return new HttpInstantEvalDecisionModelChannel(dispatcher, sleep, {
+      maxAttempts,
+      logger,
+      gatewayKeyUse,
+    });
   }
 
   async classify(
@@ -235,10 +249,9 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         isProviderKeyInvalidBody(await response.json().catch(() => undefined));
       await response.body?.cancel().catch(() => undefined);
       if (isOperatorGatewayKey && isKeyRefusal(response.status)) {
-        this.settings.logger.error(
-          { status: response.status },
-          operatorKeyRefusalLogOf({ isBudgetExceeded }),
-        );
+        const { logger, gatewayKeyUse: keyUse } = this.settings;
+        const refusal = instantEvalGatewayKeyRefusalOf({ isBudgetExceeded, keyUse });
+        logger[refusal.level]({ status: response.status }, refusal.message);
       }
       return {
         kind: "failed",

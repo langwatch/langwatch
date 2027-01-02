@@ -29,6 +29,12 @@ import type { InstantEvalTraceProofService } from "./instant-eval-trace-proof.se
 
 const logger = createLogger("langwatch:instant-eval:classify-search");
 
+/**
+ * How long a search waits for its classification. Past it the sentence is routed without one, so
+ * a model that hangs never holds the search bar for the minutes a judge call may take.
+ */
+const CLASSIFY_DEADLINE_MS = 10_000;
+
 /** What the classification reads beyond the judge. */
 interface InstantEvalClassifySearchPeers {
   /** Whether Instant Evals are released for the project (the flag alone). */
@@ -43,16 +49,19 @@ export class InstantEvalClassifySearchService {
   private constructor(
     private readonly classifications: Pick<InstantEvalClassifyService, "classify">,
     private readonly peers: InstantEvalClassifySearchPeers,
+    private readonly deadlineMs: number,
   ) {}
 
   static create({
     classifications,
     peers,
+    deadlineMs = CLASSIFY_DEADLINE_MS,
   }: {
     classifications: Pick<InstantEvalClassifyService, "classify">;
     peers: InstantEvalClassifySearchPeers;
+    deadlineMs?: number;
   }): InstantEvalClassifySearchService {
-    return new InstantEvalClassifySearchService(classifications, peers);
+    return new InstantEvalClassifySearchService(classifications, peers, deadlineMs);
   }
 
   async classifySearch(
@@ -78,6 +87,8 @@ export class InstantEvalClassifySearchService {
           known,
         }),
         questions: [question],
+        signal: AbortSignal.timeout(this.deadlineMs),
+        isSmartSearch: true,
       });
       const answer = routeAnswerOf({ judgement, question });
       const classified = answer.kind === "routed" ? answer.route : null;

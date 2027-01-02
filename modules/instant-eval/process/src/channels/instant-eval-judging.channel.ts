@@ -39,6 +39,8 @@ export interface InstantEvalClassifyRequest {
   readonly onLateSpend?: (spend: InstantEvalLateSpend) => void;
   /** Told when the hosted classifier answered and its usage was lost, also when the call throws. */
   readonly onUsageUnread?: () => void;
+  /** True for a sentence typed in the search bar, sent on its own key where LangWatch has one. */
+  readonly isSmartSearch?: boolean;
 }
 
 export interface InstantEvalJudgeChannel {

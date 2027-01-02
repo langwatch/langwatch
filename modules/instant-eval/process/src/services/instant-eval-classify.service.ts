@@ -35,6 +35,7 @@ export class InstantEvalClassifyService {
     questions,
     signal,
     onLateSpend,
+    isSmartSearch,
   }: {
     projectId: string;
     organizationId?: string;
@@ -42,6 +43,7 @@ export class InstantEvalClassifyService {
     questions: readonly InstantEvalQuestion[];
     signal?: AbortSignal;
     onLateSpend?: (spend: InstantEvalLateSpend) => void;
+    isSmartSearch?: boolean;
   }): Promise<InstantEvalJudgement> {
     const asked = {
       projectId,
@@ -49,6 +51,7 @@ export class InstantEvalClassifyService {
       questions,
       ...(organizationId ? { organizationId } : {}),
       ...(onLateSpend ? { onLateSpend } : {}),
+      ...(isSmartSearch ? { isSmartSearch } : {}),
     };
     return this.judge.classify(asked, signal);
   }

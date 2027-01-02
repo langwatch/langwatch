@@ -35,6 +35,14 @@ export const llmJudgeGeminiApiKey = Secret.load("INSTANT_EVAL_GEMINI_API_KEY", {
 export const gatewayApiKey = Secret.load("INSTANT_EVAL_GATEWAY_API_KEY", { optional: true });
 
 /**
+ * A second gateway virtual key for the search bar's sentences alone, so its own budget limits them
+ * without touching the checks' budget. Unset, they are sent on `INSTANT_EVAL_GATEWAY_API_KEY`.
+ */
+export const searchGatewayApiKey = Secret.load("INSTANT_EVAL_SEARCH_GATEWAY_API_KEY", {
+  optional: true,
+});
+
+/**
  * Told the tokens of a send given up on, at its time limit or on the caller's stop. With it the
  * send is left to finish for a while, since the provider charges it either way.
  */

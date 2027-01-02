@@ -50,6 +50,7 @@ import {
   llmJudgeAnthropicApiKey,
   llmJudgeGeminiApiKey,
   llmJudgeOpenAiApiKey,
+  searchGatewayApiKey,
 } from "../channels/instant-eval-llm-judge.channel.ts";
 import {
   buildInstantEvalJudgeFactsPipeline,
@@ -141,6 +142,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     classifierApiKey,
     hostedDecisionsApiKey,
     gatewayApiKey,
+    searchGatewayApiKey,
     llmJudgeAnthropicApiKey,
     llmJudgeGeminiApiKey,
     llmJudgeOpenAiApiKey,
@@ -199,16 +201,20 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       pricing: routePricing,
       hasHostedClassifier: classifier !== undefined,
     });
-    const router = InstantEvalJudgeRouterService.create({
-      table: routeTable,
-      pricing: routePricing,
-      classifier,
-      hostedDecisions: setup.channels.hostedDecisions,
-      llmJudge: setup.channels.llmJudge,
-      limiter,
-    });
+    const routing = { table: routeTable, pricing: routePricing, classifier, limiter };
+    const { hostedDecisions, llmJudge, smartSearch } = setup.channels;
+    const router = InstantEvalJudgeRouterService.create({ ...routing, hostedDecisions, llmJudge });
     this.#judge = InstantEvalJudgeService.create({
       router,
+      ...(smartSearch
+        ? {
+            smartSearchRouter: InstantEvalJudgeRouterService.create({
+              ...routing,
+              hostedDecisions: smartSearch.hostedDecisions,
+              llmJudge: smartSearch.llmJudge,
+            }),
+          }
+        : {}),
       routePricing,
       repositories: setup.repositories,
       classifier,
@@ -278,18 +284,23 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   }
 
   static async create(setup: InstantEvalJudgeConfiguredSetup): Promise<InstantEvalJudgeModule> {
-    const { classifier, gatewayKeyCheck } = setup.channels;
+    const { classifier, gatewayKeyCheck, smartSearch } = setup.channels;
+    const keyChecks = {
+      "instant-eval-gateway-key-check": gatewayKeyCheck,
+      "instant-eval-search-gateway-key-check": smartSearch?.gatewayKeyCheck,
+    };
     if (classifier) {
       setup.resources.own(
         "Instant Evals classifier",
         () => classifier.close?.() ?? Promise.resolve(),
       );
     }
-    if (gatewayKeyCheck) {
+    for (const [name, check] of Object.entries(keyChecks)) {
+      if (!check) continue;
       // At start, not here: the gateway API refuses calls while the process is constructing.
       setup.resources.ownService({
-        name: "instant-eval-gateway-key-check",
-        start: () => gatewayKeyCheck.verify(),
+        name,
+        start: () => check.verify(),
         stop: () => void 0,
       });
     }

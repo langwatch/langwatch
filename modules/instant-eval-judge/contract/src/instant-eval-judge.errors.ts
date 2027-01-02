@@ -108,8 +108,14 @@ export type InstantEvalGatewayProblem =
   | "key_not_structural"
   | "key_unreadable";
 
-const GATEWAY_PROBLEM_WORDS: Readonly<Record<InstantEvalGatewayProblem, string>> = {
-  half_set: "set both INSTANT_EVAL_GATEWAY_BASE_URL and INSTANT_EVAL_GATEWAY_API_KEY, or neither",
+/** The secrets that hold a gateway key: every judge call's, and the search bar's own. */
+export type InstantEvalGatewayKeyVariable =
+  | "INSTANT_EVAL_GATEWAY_API_KEY"
+  | "INSTANT_EVAL_SEARCH_GATEWAY_API_KEY";
+
+const GATEWAY_PROBLEM_WORDS: Readonly<
+  Record<Exclude<InstantEvalGatewayProblem, "half_set">, string>
+> = {
   base_url_not_https:
     "INSTANT_EVAL_GATEWAY_BASE_URL must be an https URL, or the virtual key would travel in clear",
   not_a_judging_host: "it is set on a host that does not run the judge; unset it there",
@@ -126,8 +132,15 @@ const GATEWAY_PROBLEM_WORDS: Readonly<Record<InstantEvalGatewayProblem, string>>
 export class InstantEvalGatewayMisconfiguredError extends Error {
   readonly problem: InstantEvalGatewayProblem;
 
-  constructor(problem: InstantEvalGatewayProblem) {
-    super(`Instant Evals gateway: ${GATEWAY_PROBLEM_WORDS[problem]}`);
+  constructor(
+    problem: InstantEvalGatewayProblem,
+    variable: InstantEvalGatewayKeyVariable = "INSTANT_EVAL_GATEWAY_API_KEY",
+  ) {
+    const words =
+      problem === "half_set"
+        ? `set both INSTANT_EVAL_GATEWAY_BASE_URL and ${variable}, or neither`
+        : GATEWAY_PROBLEM_WORDS[problem];
+    super(`Instant Evals gateway: ${words}`);
     this.name = "InstantEvalGatewayMisconfiguredError";
     this.problem = problem;
   }

@@ -112,3 +112,40 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
   Scenario: A gateway redirect is never followed
     Given the gateway answers a leg with a redirect
     Then the leg is skipped and the virtual key is sent to no other host
+
+  # The search bar's sentences are free to customers, so LangWatch pays for them. Their own key,
+  # INSTANT_EVAL_SEARCH_GATEWAY_API_KEY, carries its own budget in the gateway.
+
+  @unit
+  Scenario: Search bar sentences go on their own gateway key
+    Given the gateway origin, the gateway key and a structural search key are set
+    And the route table names no hosted classifier
+    When a search bar sentence and a check are judged
+    Then the sentence is sent with the search key and the check with the gateway key
+
+  @unit
+  Scenario: A spent search limit stops only the searches
+    Given the gateway origin, the gateway key and a structural search key are set
+    When the gateway answers the search key with 402 "budget_exceeded"
+    Then a search bar sentence is skipped as "classifier_hosted_limit_reached" and never retried on the gateway key
+    And a check is still answered on the gateway key
+    And the operator reads a warning that searches reached their own limit, not the checks' spent budget
+
+  @unit
+  Scenario: With no search key a search bar sentence goes on the gateway key
+    Given the gateway origin and the gateway key are set, and no search key
+    When a search bar sentence is judged
+    Then it is sent with the gateway key
+
+  @unit
+  Scenario: A search key the judge cannot use shuts only the searches
+    Given the gateway origin and the gateway key are set
+    When the search key is not minted structural
+    Then a search bar sentence is skipped without being sent on either key
+    And a check is still answered on the gateway key
+
+  @unit
+  Scenario: A table that names the hosted classifier keeps search bar sentences on it
+    Given the route table names the hosted classifier and its key is set
+    When a search bar sentence is judged with a search key set
+    Then the hosted classifier answers it and the gateway is not called

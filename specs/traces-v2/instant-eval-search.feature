@@ -593,6 +593,17 @@ Feature: Instant Evals inside the Trace Explorer
       Then the answer has no classification and reports the release as read
 
     @unit
+    Scenario: A classification that takes too long is given up on
+      Given the classifier does not answer
+      When the browser asks instantEval.classifySearch for "frustrated users"
+      Then the wait ends at its deadline with no classification, so the search is routed without one
+
+    @unit
+    Scenario: The judge is told the sentence comes from the search bar
+      When the browser asks instantEval.classifySearch for "frustrated users"
+      Then the judge is asked with the sentence marked as a search bar one, so LangWatch can limit it on its own
+
+    @unit
     Scenario: Known signals that cannot be read leave the context without them
       Given the project's evaluator and event names cannot be read
       When the browser asks instantEval.classifySearch for "frustrated users"

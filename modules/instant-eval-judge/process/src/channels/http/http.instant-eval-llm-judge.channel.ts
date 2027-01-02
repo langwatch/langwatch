@@ -16,13 +16,16 @@ import {
   decisionFailureOf,
   isGatewayBudgetRefusal,
   isKeyRefusal,
-  operatorKeyRefusalLogOf,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import {
   INSTANT_EVAL_OPENAI_EU_ORIGIN,
   instantEvalDirectRouteOf,
   type InstantEvalLegRoute,
 } from "../../rules/instant-eval-eu-endpoint.rules.ts";
+import {
+  instantEvalGatewayKeyRefusalOf,
+  type InstantEvalGatewayKeyUse,
+} from "../../rules/instant-eval-gateway-key.rules.ts";
 import { LATE_USAGE_WAIT_MS } from "../../rules/instant-eval-late-usage.rules.ts";
 import {
   instantEvalLlmJudgeBodyOf,
@@ -96,6 +99,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
   private readonly logger: InstantEvalLlmJudgeLogger;
   private readonly gatewayBaseUrl: string | undefined;
   private readonly gatewayGuard: (() => Promise<boolean>) | undefined;
+  private readonly gatewayKeyUse: InstantEvalGatewayKeyUse;
   private readonly openAiOrigin: string;
 
   private constructor(settings: {
@@ -104,6 +108,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     logger: InstantEvalLlmJudgeLogger;
     gatewayBaseUrl: string | undefined;
     gatewayGuard: (() => Promise<boolean>) | undefined;
+    gatewayKeyUse: InstantEvalGatewayKeyUse;
     openAiOrigin: string;
   }) {
     this.keys = settings.keys;
@@ -111,6 +116,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     this.logger = settings.logger;
     this.gatewayBaseUrl = settings.gatewayBaseUrl;
     this.gatewayGuard = settings.gatewayGuard;
+    this.gatewayKeyUse = settings.gatewayKeyUse;
     this.openAiOrigin = settings.openAiOrigin;
   }
 
@@ -121,6 +127,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     logger = defaultLogger,
     gatewayBaseUrl,
     gatewayGuard,
+    gatewayKeyUse = "checks",
     openAiOrigin = INSTANT_EVAL_OPENAI_EU_ORIGIN,
   }: {
     keys: Keys;
@@ -130,6 +137,8 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     gatewayBaseUrl?: string;
     /** Asked before each gateway send; false skips the leg (the key may no longer be safe). */
     gatewayGuard?: () => Promise<boolean>;
+    /** Names the key in the log of a refusal. */
+    gatewayKeyUse?: InstantEvalGatewayKeyUse;
     /** Where the OpenAI leg goes off the gateway; OpenAI's EU host unless an operator names one. */
     openAiOrigin?: string;
   }): HttpInstantEvalLlmJudgeChannel {
@@ -150,6 +159,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       logger,
       gatewayBaseUrl,
       gatewayGuard,
+      gatewayKeyUse,
       openAiOrigin,
     });
   }
@@ -428,7 +438,9 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       isOperatorGatewayKey: isGateway,
     });
     if (isGateway && isKeyRefusal(status)) {
-      this.logger.error({ wire, status }, operatorKeyRefusalLogOf({ isBudgetExceeded }));
+      const keyUse = this.gatewayKeyUse;
+      const { level, message } = instantEvalGatewayKeyRefusalOf({ isBudgetExceeded, keyUse });
+      this.logger[level]({ wire, status }, message);
     }
     const refusal = this.skip({ wire, reason, status });
     if (kind !== "retry") return refusal;

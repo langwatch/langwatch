@@ -47,6 +47,8 @@ export type InstantEvalJudgeClassifyDeps = Readonly<{
   limiter: InstantEvalRateLimiter;
   /** Answers a call that carries a route. */
   router: InstantEvalJudgeRouterService;
+  /** Answers a routed search bar sentence on its own gateway key; absent, `router` does. */
+  smartSearchRouter?: InstantEvalJudgeRouterService | undefined;
   /** The route a call with none takes: set only where no hosted classifier could answer it. */
   defaultRoute?: InstantEvalJudgeRouteRequest | undefined;
   /** The published rates the classifier's one send is held and settled at. */
@@ -128,6 +130,7 @@ export class InstantEvalJudgeClassifyService {
     countsTowardBreaker,
     onlineEvaluation,
     onUsageUnread,
+    isSmartSearch,
   }: InstantEvalClassification & {
     requestKey?: string | undefined;
     onlineEvaluation?: InstantEvalJudgeCall["onlineEvaluation"];
@@ -151,10 +154,10 @@ export class InstantEvalJudgeClassifyService {
       });
       return judgement;
     }
-    const { classifier, limiter, router } = this.deps;
+    const { classifier, limiter } = this.deps;
     // The router skips a missing classifier itself, and its table may never reach it.
     if (route) {
-      return router.classify({
+      return this.routerOf(isSmartSearch).classify({
         projectId,
         text,
         questions,
@@ -176,5 +179,11 @@ export class InstantEvalJudgeClassifyService {
       },
       ...signalArgs,
     );
+  }
+
+  /** The search bar's router where its sentences have a key of their own, else every call's. */
+  private routerOf(isSmartSearch = false): InstantEvalJudgeRouterService {
+    const { router, smartSearchRouter } = this.deps;
+    return isSmartSearch && smartSearchRouter ? smartSearchRouter : router;
   }
 }

@@ -7,6 +7,7 @@ import { sealAuthorization, type Actor } from "@langwatch/authorization";
 import type { ExplorerSearchClassificationInput } from "@langwatch/instant-eval-contract";
 import type {
   InstantEvalCategoryQuestion,
+  InstantEvalJudgeApi,
   InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -14,7 +15,8 @@ import type { FacetValuesResult, TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { InstantEvalClassifySearchService } from "../instant-eval-classify-search.service.ts";
-import type { InstantEvalClassifyService } from "../instant-eval-classify.service.ts";
+import { InstantEvalClassifyService } from "../instant-eval-classify.service.ts";
+import { InstantEvalCloudJudgeService } from "../instant-eval-cloud-judge.service.ts";
 import type { InstantEvalTraceProofService } from "../instant-eval-trace-proof.service.ts";
 
 const DAY = { from: 0, to: 24 * 3_600_000 };
@@ -51,11 +53,13 @@ function harness({
   readFacetValues = async ({ facetKey }) =>
     facetKey === "evaluator" ? facet("ragas/faithfulness") : facet("thumbs_up_down"),
   proof = async () => PROOF,
+  deadlineMs,
 }: {
   released?: () => Promise<boolean>;
-  judgement?: () => Promise<InstantEvalJudgement>;
+  judgement?: InstantEvalClassifyService["classify"];
   readFacetValues?: TraceApi["readFacetValues"];
   proof?: InstantEvalTraceProofService["mint"];
+  deadlineMs?: number;
 } = {}) {
   const classify = vi.fn<InstantEvalClassifyService["classify"]>(judgement);
   const facets = vi.fn<TraceApi["readFacetValues"]>(readFacetValues);
@@ -67,6 +71,7 @@ function harness({
       traces: createApiFixture<Pick<TraceApi, "readFacetValues">>({ readFacetValues: facets }),
       proofs: { mint: mints },
     },
+    ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
   /** The one request the judge was sent. */
   const asked = () => {
@@ -181,6 +186,47 @@ describe("given a classifier with no route to answer", () => {
         classified: null,
         isInstantEvalAvailable: true,
       });
+    });
+  });
+});
+
+describe("given a classifier that does not answer", () => {
+  describe("when the browser asks to classify a sentence", () => {
+    /** @scenario "A classification that takes too long is given up on" */
+    it("answers no classification once the deadline passes", async () => {
+      const { service } = harness({
+        deadlineMs: 20,
+        judgement: ({ signal }) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => reject(signal.reason));
+          }),
+      });
+
+      await expect(service.classifySearch(INPUT)).resolves.toEqual({
+        classified: null,
+        isInstantEvalAvailable: true,
+      });
+    });
+  });
+});
+
+describe("given a sentence typed in the search bar", () => {
+  describe("when the judge is asked about it", () => {
+    /** @scenario "The judge is told the sentence comes from the search bar" */
+    it("marks the request as a search bar one, all the way to the judge", async () => {
+      const judged = vi.fn(async () => answering("filter"));
+      const classifications = InstantEvalClassifyService.create({
+        judge: InstantEvalCloudJudgeService.create({
+          judges: createApiFixture<Pick<InstantEvalJudgeApi, "classify">>({ classify: judged }),
+        }),
+      });
+      const { service } = harness({ judgement: (input) => classifications.classify(input) });
+
+      await service.classifySearch(INPUT);
+
+      expect(judged).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: "project-1", isSmartSearch: true }),
+      );
     });
   });
 });
