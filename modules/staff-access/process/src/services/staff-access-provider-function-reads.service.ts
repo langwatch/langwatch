@@ -1,8 +1,11 @@
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import { pMapLimited } from "@langwatch/eventing";
 import type {
   GatewayApi,
   GatewayBudgetScopeType,
   GatewayBudgetWithSeats,
   GatewayDispatchChainEntry,
+  GatewayGuardrailDirectionCount,
   GatewayProjectKeyRef,
   GatewayVirtualKeyOpsFacts,
 } from "@langwatch/gateway-contract";
@@ -24,10 +27,12 @@ import {
   isoOfMs,
   pageInputOf,
   pageOf,
+  PROJECT_READS_IN_FLIGHT,
   scanPageOf,
   type StaffAccessFunctionRuns,
   type StaffAccessPage,
 } from "../rules/staff-access-function.rules.ts";
+import { mostFirstKey } from "../rules/staff-access-platform-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
 
 type ProviderReadsDeps = Readonly<{
@@ -37,10 +42,12 @@ type ProviderReadsDeps = Readonly<{
     | "findKeyDispatchChains"
     | "findVirtualKeysForProject"
     | "findVirtualKeyOpsFacts"
+    | "findGuardrailDirectionCounts"
     | "listBudgetsWithHealth"
   >;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
   organizations: Pick<OrganizationApi, "findProvisioningSummary" | "listAllIds">;
+  entitlements: Pick<EntitlementApi, "getActivePlan">;
 }>;
 
 type Name = keyof typeof STAFF_ACCESS_PROVIDER_FUNCTIONS;
@@ -56,6 +63,7 @@ export class StaffAccessProviderFunctionReadsService {
       "org.gateway_key_chain": (call) => this.keyChains(call),
       "gateway.virtual_keys_by_id": (call) => this.keysById(call),
       "orgs.over_blocking_budget": (call) => this.overBlockingBudget(call),
+      "gateway.guardrail_direction_differences": (call) => this.directionDifferences(call),
     };
   }
 
@@ -180,6 +188,58 @@ export class StaffAccessProviderFunctionReadsService {
       name: "orgs.over_blocking_budget",
       ...pageInputOf(input),
     });
+  }
+
+  /** The counts over every organization; only the page's organizations are looked up. */
+  private async directionDifferences({
+    input,
+  }: {
+    input: StaffAccessFunctionInput<"gateway.guardrail_direction_differences">;
+  }): Promise<StaffAccessFunctionOutput<"gateway.guardrail_direction_differences">> {
+    const counts = await this.deps.gateway.findGuardrailDirectionCounts();
+    const page = pageOf({
+      rows: counts.filter((count) => count.keysThatDiffer + count.inactiveKeysThatDiffer > 0),
+      keyOf: (count) =>
+        mostFirstKey({
+          count: count.keysThatDiffer,
+          id: mostFirstKey({ count: count.inactiveKeysThatDiffer, id: count.organizationId }),
+        }),
+      name: "gateway.guardrail_direction_differences",
+      ...pageInputOf(input),
+    });
+    const paid = await this.paidPlansOf(page.items);
+    return {
+      keysWithGuardrail: counts.reduce((sum, count) => sum + count.keysWithGuardrail, 0),
+      keysThatDiffer: counts.reduce((sum, count) => sum + count.keysThatDiffer, 0),
+      inactiveKeysThatDiffer: counts.reduce((sum, count) => sum + count.inactiveKeysThatDiffer, 0),
+      organizations: {
+        ...page,
+        items: page.items.map(({ organizationId, keysThatDiffer, inactiveKeysThatDiffer }) => ({
+          organizationId,
+          paid: paid.get(organizationId) ?? null,
+          keysThatDiffer,
+          inactiveKeysThatDiffer,
+        })),
+      },
+    };
+  }
+
+  /** Whether each organization's plan is paid; a deleted one is left out. */
+  private async paidPlansOf(
+    counts: readonly GatewayGuardrailDirectionCount[],
+  ): Promise<Map<string, boolean>> {
+    const paid = new Map<string, boolean>();
+    await pMapLimited({
+      items: [...counts],
+      concurrency: PROJECT_READS_IN_FLIGHT,
+      fn: async ({ organizationId }) => {
+        const summary = await this.deps.organizations.findProvisioningSummary(organizationId);
+        if (!summary) return;
+        const plan = await this.deps.entitlements.getActivePlan({ organizationId });
+        paid.set(organizationId, !plan.free);
+      },
+    });
+    return paid;
   }
 
   /** The keys the input names, refusing a project of another organization. */

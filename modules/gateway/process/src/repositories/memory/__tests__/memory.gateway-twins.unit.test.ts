@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { GatewaySpendState } from "../../../eventing/gateway-spend.projection.ts";
 import { EMPTY_SPEND_USAGE } from "../../../rules/gateway-spend-projection.rules.ts";
+import { GatewayGuardrailDirectionReadService } from "../../../services/gateway-guardrail-direction-read.service.ts";
 import { gatewayRepositories } from "../../gateway-repositories.registry.ts";
 import { MemoryGatewayBudgetSpendRepository } from "../memory.gateway-budget-spend.repository.ts";
 import { MemoryGatewayCacheRuleRepository } from "../memory.gateway-cache-rule.repository.ts";
@@ -69,6 +70,8 @@ function spendState(overrides: Partial<GatewaySpendState> = {}): GatewaySpendSta
 }
 
 type AttachOptions = { traceProjectId?: string | null; expiresAt?: Instant };
+
+type SaveOptions = { organizationId?: string; traceProjectId?: string; expiresAt?: Instant };
 
 /** What a guardrail made on a monitor stores of its evaluator. */
 const ON_MONITOR = { evaluatorLabel: null, variables: null, usesMonitor: true };
@@ -340,6 +343,84 @@ describe("memory gateway twins", () => {
 
     await expect(guardrails.findAttached({ evaluatorIds: ["ev_1"], now })).resolves.toEqual([
       { projectId: PROJECT, evaluatorId: "ev_1", evaluatorLabel: null, usesMonitor: true },
+    ]);
+  });
+
+  /** @scenario "The gateway counts keys by their saved guardrail direction across organizations" */
+  it("counts keys by organization, and apart the inactive ones that miss an own direction", async () => {
+    const store = MemoryGatewayStore.create();
+    const guardrails = MemoryGatewayGuardrailRepository.create(store);
+    const keys = MemoryGatewayVirtualKeyRepository.create(store);
+    const now = nowInstant();
+    const made = (direction: "PRE" | "POST") =>
+      guardrails.create({
+        projectId: PROJECT,
+        name: direction,
+        evaluatorId: "ev_1",
+        ...ON_MONITOR,
+        direction,
+        actorUserId: "usr_1",
+      });
+    const pre = (await made("PRE")).id;
+    const post = (await made("POST")).id;
+    const archived = (await made("POST")).id;
+    await guardrails.archive({ id: archived, projectId: PROJECT, actorUserId: "usr_1" });
+    const save = async (
+      id: string,
+      stored: { direction: string; guardrailIds: string[] }[],
+      { organizationId = ORG, traceProjectId = PROJECT, expiresAt }: SaveOptions = {},
+    ) =>
+      keys.create({
+        ...keyInput(id),
+        organizationId,
+        config: { guardrailAttachments: stored },
+        traceProjectId,
+        ...(expiresAt ? { expiresAt } : {}),
+      });
+    const onPre = (...guardrailIds: string[]) => ({ direction: "pre", guardrailIds });
+    await save("vk_same", [onPre(pre), { direction: "post", guardrailIds: [post] }]);
+    await save("vk_other", [onPre(pre, post)]);
+    await save("vk_both", [onPre(post), { direction: "post", guardrailIds: [post] }], {
+      organizationId: "org_2",
+    });
+    await save("vk_archived", [onPre(archived)], { organizationId: "org_3" });
+    await save("vk_elsewhere", [onPre(post)], { traceProjectId: "project_2" });
+    const past = now.subtract({ hours: 1 });
+    await save("vk_expired", [onPre(post)], { organizationId: "org_4", expiresAt: past });
+    await save("vk_revoked", [onPre(post)]);
+    await save("vk_revoked_expired", [onPre(post)], { expiresAt: past });
+    for (const id of ["vk_revoked", "vk_revoked_expired"]) {
+      await keys.revoke({ id, organizationId: ORG, revokedById: "usr_1" });
+    }
+    await save("vk_off_expired", [onPre(post)], { organizationId: "org_4", expiresAt: past });
+    await save("vk_off_only", [onPre(post)], { organizationId: "org_4" });
+    await save("vk_off_same", [onPre(pre)]);
+    await save("vk_off", [onPre(post)]);
+    for (const [id, organizationId] of [
+      ["vk_off_expired", "org_4"],
+      ["vk_off_only", "org_4"],
+      ["vk_off_same", ORG],
+      ["vk_off", ORG],
+    ] as const) {
+      await keys.setDisabled({ id, organizationId, disabled: true, reason: null });
+    }
+
+    await expect(
+      GatewayGuardrailDirectionReadService.create(guardrails).findCounts(),
+    ).resolves.toEqual([
+      { organizationId: ORG, keysWithGuardrail: 2, keysThatDiffer: 1, inactiveKeysThatDiffer: 1 },
+      {
+        organizationId: "org_2",
+        keysWithGuardrail: 1,
+        keysThatDiffer: 0,
+        inactiveKeysThatDiffer: 0,
+      },
+      {
+        organizationId: "org_4",
+        keysWithGuardrail: 0,
+        keysThatDiffer: 0,
+        inactiveKeysThatDiffer: 3,
+      },
     ]);
   });
 

@@ -4,7 +4,9 @@ import {
   type GatewayGuardrailBundleEntry,
   GatewayGuardrailChangedError,
   type GatewayGuardrailDirection,
+  type GatewayGuardrailDirectionCount,
   type GatewayGuardrailResource,
+  type GatewayVirtualKeyRecord,
   parseVirtualKeyConfig,
 } from "@langwatch/gateway-contract";
 import { fromDate, type Instant, nowInstant, toDate } from "@langwatch/time";
@@ -52,11 +54,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
   }): Promise<GatewayAttachedGuardrail[]> {
     const attached = new Set(
       [...this.store.virtualKeys.values()]
-        .filter(
-          ({ status, expiresAt }) =>
-            status === "ACTIVE" &&
-            (!expiresAt || expiresAt.epochMilliseconds > input.now.epochMilliseconds),
-        )
+        .filter((key) => servesAt({ key, now: input.now }))
         .flatMap(({ config, traceProjectId }) =>
           parseVirtualKeyConfig(config).guardrailAttachments.flatMap(({ guardrailIds }) =>
             guardrailIds.map((id) => `${traceProjectId} ${id}`),
@@ -76,6 +74,40 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
         evaluatorLabel,
         usesMonitor,
       }));
+  }
+
+  async findDirectionCounts({ now }: { now: Instant }): Promise<GatewayGuardrailDirectionCount[]> {
+    const counts = new Map<string, GatewayGuardrailDirectionCount>();
+    for (const key of this.store.virtualKeys.values()) {
+      if (key.status === "REVOKED") continue;
+      const { config, organizationId, traceProjectId } = key;
+      const attachments = parseVirtualKeyConfig(config).guardrailAttachments;
+      const attached = [...this.store.guardrails.values()].filter(
+        ({ id, projectId, archivedAt }) =>
+          projectId === traceProjectId &&
+          archivedAt === null &&
+          attachments.some(({ guardrailIds }) => guardrailIds.includes(id)),
+      );
+      if (attached.length === 0) continue;
+      const differs = attached.some(
+        ({ id, direction }) =>
+          !attachments.some(
+            (stored) =>
+              stored.direction === wireDirectionOf(direction) && stored.guardrailIds.includes(id),
+          ),
+      );
+      const active = servesAt({ key, now });
+      const count = counts.get(organizationId);
+      counts.set(organizationId, {
+        organizationId,
+        keysWithGuardrail: (count?.keysWithGuardrail ?? 0) + (active ? 1 : 0),
+        keysThatDiffer: (count?.keysThatDiffer ?? 0) + (active && differs ? 1 : 0),
+        inactiveKeysThatDiffer: (count?.inactiveKeysThatDiffer ?? 0) + (!active && differs ? 1 : 0),
+      });
+    }
+    return [...counts.values()].toSorted((left, right) =>
+      byCodePoint(left.organizationId, right.organizationId),
+    );
   }
 
   async findById(input: {
@@ -182,6 +214,17 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
 
     return { ...next };
   }
+}
+
+/** Whether a key serves calls at `now`: active and not expired. */
+function servesAt({
+  key: { status, expiresAt },
+  now,
+}: {
+  key: Pick<GatewayVirtualKeyRecord, "status" | "expiresAt">;
+  now: Instant;
+}): boolean {
+  return status === "ACTIVE" && (!expiresAt || expiresAt.epochMilliseconds > now.epochMilliseconds);
 }
 
 /** The enum's declared order, which is how Postgres sorts it. */

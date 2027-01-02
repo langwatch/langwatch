@@ -90,6 +90,9 @@ class TestGuardrailRepository extends GatewayGuardrailRepository {
   override findAttached(): Promise<never[]> {
     return Promise.reject(new Error("not used by this test"));
   }
+  override findDirectionCounts(): Promise<never[]> {
+    return Promise.reject(new Error("not used by this test"));
+  }
   override findBundleEntries(): Promise<GatewayGuardrailBundleEntry[]> {
     return Promise.reject(new Error("not used by this test"));
   }
