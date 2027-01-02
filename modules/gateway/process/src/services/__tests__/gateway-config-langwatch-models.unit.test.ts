@@ -31,6 +31,13 @@ import { GatewayConfigAssemblyService } from "../gateway-config-assembly.service
 import { GatewayConfigMaterialiserService } from "../gateway-config-materialisation.service.ts";
 import { GatewayScopeResolutionService } from "../gateway-scope-resolution.service.ts";
 
+/** The published prices, in USD per 1M input tokens. */
+const EVALS_USD = 0.37;
+const EVALS_PRICING_VERSION = "2026-11-27.prod-1";
+const JUDGE_USD_UNDER_8K = 0.35;
+const JUDGE_USD_FROM_8K = 0.2;
+const JUDGE_PRICING_VERSION = "2027-01-07.prod-9";
+
 const AT = Temporal.Instant.from("2026-12-01T00:00:00.000Z");
 
 /** A project with no model provider of its own. */
@@ -285,10 +292,10 @@ describe("the configuration of a project's managed model key", () => {
           aliases: [],
           owned_by: "langwatch",
           pricing: {
-            input_per_1m_tokens_usd: 0.37,
+            input_per_1m_tokens_usd: EVALS_USD,
             output_per_1m_tokens_usd: 0,
             is_average: true,
-            pricing_version: "2026-11-27.prod-1",
+            pricing_version: EVALS_PRICING_VERSION,
           },
         },
         {
@@ -296,16 +303,19 @@ describe("the configuration of a project's managed model key", () => {
           aliases: [],
           owned_by: "langwatch",
           pricing: {
-            input_per_1m_tokens_usd: 0.24,
+            input_per_1m_tokens_usd: JUDGE_USD_UNDER_8K,
             output_per_1m_tokens_usd: 0,
             is_average: true,
             tiers: [
               {
                 below_input_tokens: 8000,
-                input_per_1m_tokens_usd: 0.24,
-                pricing_version: "2026-11-27.prod-1",
+                input_per_1m_tokens_usd: JUDGE_USD_UNDER_8K,
+                pricing_version: JUDGE_PRICING_VERSION,
               },
-              { input_per_1m_tokens_usd: 1.57, charged_from: "2027-01-01" },
+              {
+                input_per_1m_tokens_usd: JUDGE_USD_FROM_8K,
+                pricing_version: JUDGE_PRICING_VERSION,
+              },
             ],
           },
         },

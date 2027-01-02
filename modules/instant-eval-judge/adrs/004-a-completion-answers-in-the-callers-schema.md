@@ -72,8 +72,8 @@ to go. The gateway module may import only this contract, so the whole answer is 
 - **Judge on the gateway uses the `llm_judge` route.** Until the table names a route of its own for
   Judge, Evals and Judge reach the same backends and differ in their spend model and listed price.
 - **The listed tiers reach the gateway beside a flat base price.** A gateway older than this change
-  ignores the tiers and lists the first tier as a flat price for the length of a deploy. The higher
-  step is charged only from 2027-01-01, so no one is charged above what the list showed.
+  ignores the tiers and lists the first tier as a flat price for the length of a deploy. The list is
+  for display: a call is charged its cost times the markup, whatever the list shows.
 - **The route header says who answered.** On chat and responses Evals reads `decision` or `llm` by
   the backend that answered; System One keeps its fixed header per model, unchanged.
 - **A caller's `pattern` is not checked by us.** The model receives it, but an answer that breaks

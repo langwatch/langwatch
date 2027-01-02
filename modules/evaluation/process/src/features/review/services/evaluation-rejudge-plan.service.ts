@@ -9,7 +9,9 @@ import {
   findLangWatchHostedModel,
   isDecisionModelId,
   isLangWatchJudgeModelId,
+  LANGWATCH_EVALS_MODEL_ID,
   LANGWATCH_JUDGE_FEATURE_KEY,
+  LANGWATCH_JUDGE_MODEL_ID,
   type ModelCostRate,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
@@ -43,10 +45,22 @@ const PRICED_INPUT_TOKENS = 1_000;
 
 type Call = Readonly<{ promptTokens: number; completionTokens: number }>;
 
-/** What LangWatch lists for reading the same call with its own model; 0 for any other. */
+/**
+ * What a stronger model must cost more than, in USD per 1M input tokens, where LangWatch's own
+ * judge judges. Not its listed price: a cheaper one would start judging again on small default
+ * models, which the project pays for.
+ */
+const HOSTED_JUDGE_FLOOR_USD_PER_1M: Readonly<Record<string, number>> = {
+  [LANGWATCH_EVALS_MODEL_ID]: 0.37,
+  [LANGWATCH_JUDGE_MODEL_ID]: 0.24,
+};
+
+/** What the same call is compared at on LangWatch's own models; 0 for any other. */
 function hostedInputPriceOf(model: string): number {
   const listed = findLangWatchHostedModel(model)?.listedPrice;
-  return listed?.unit === "tokens" ? (listed.inputUsdPer1M * PRICED_INPUT_TOKENS) / 1_000_000 : 0;
+  const usdPer1M =
+    HOSTED_JUDGE_FLOOR_USD_PER_1M[model] ?? (listed?.unit === "tokens" ? listed.inputUsdPer1M : 0);
+  return (usdPer1M * PRICED_INPUT_TOKENS) / 1_000_000;
 }
 
 export class EvaluationRejudgePlanService {
