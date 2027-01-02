@@ -1,5 +1,24 @@
 # Changelog
 
+## [3.6.0](https://github.com/langwatch/langwatch/compare/mcp-server@v3.5.0...mcp-server@v3.6.0) (2027-01-02)
+
+
+### Features
+
+* **evaluation:** read online evaluation results over the api, cli and mcp ([#11310](https://github.com/langwatch/langwatch/issues/11310)) ([70dd3ea](https://github.com/langwatch/langwatch/commit/70dd3eaf18bef3ccda42d4171b6147994b792ff4))
+* **online-evaluations:** give everyone the new evaluations and stop calling langevals ([#11437](https://github.com/langwatch/langwatch/issues/11437)) ([8bb3262](https://github.com/langwatch/langwatch/commit/8bb3262288f3f5a0226d1e43816460a14f3eb79b))
+
+
+### Bug Fixes
+
+* **docs:** check documented CLI commands and MCP tools against the published packages ([#11459](https://github.com/langwatch/langwatch/issues/11459)) ([d8b4143](https://github.com/langwatch/langwatch/commit/d8b414371dad2949613053a4d70dce898518f90e))
+* **hosted-mcp:** accept API keys made in Settings, each tool held to the key ([#11393](https://github.com/langwatch/langwatch/issues/11393)) ([e6b88d2](https://github.com/langwatch/langwatch/commit/e6b88d261602127af70f70b2a53956e872122c16)), closes [#11024](https://github.com/langwatch/langwatch/issues/11024)
+
+
+### Miscellaneous
+
+* point in-app docs links at langwatch.ai/docs ([#11009](https://github.com/langwatch/langwatch/issues/11009)) ([d99fa68](https://github.com/langwatch/langwatch/commit/d99fa6885b8a867255f45cc45e9141195de1d8e6))
+
 ## [3.5.0](https://github.com/langwatch/langwatch/compare/mcp-server@v3.4.0...mcp-server@v3.5.0) (2026-12-27)
 
 
