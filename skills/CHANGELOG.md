@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.8.0](https://github.com/langwatch/langwatch/compare/skills@v1.7.0...skills@v1.8.0) (2027-01-02)
+
+
+### Features
+
+* **cli:** templates, conditions and versions of online evaluations from the CLI and MCP ([#11309](https://github.com/langwatch/langwatch/issues/11309)) ([b57ecc4](https://github.com/langwatch/langwatch/commit/b57ecc40efafa4c47f48cf5c3d673844b01d411c))
+* **evaluation:** read online evaluation results over the api, cli and mcp ([#11310](https://github.com/langwatch/langwatch/issues/11310)) ([70dd3ea](https://github.com/langwatch/langwatch/commit/70dd3eaf18bef3ccda42d4171b6147994b792ff4))
+* **insight:** insight cards act like feed cards, with Langy-written actions, comment, postpone and done ([#10705](https://github.com/langwatch/langwatch/issues/10705)) ([5c32128](https://github.com/langwatch/langwatch/commit/5c3212854ac7ce0ca36727dd183d276fdac8d9ce))
+* **monitor:** exact checks, Langy in the open editor, cost cards and daily judge checks ([#11349](https://github.com/langwatch/langwatch/issues/11349)) ([c248286](https://github.com/langwatch/langwatch/commit/c24828623f4b77c5fbcc2061c4aa3ee651878a35))
+* **onboarding:** offer LangWatch Models in the guided onboarding ([#10599](https://github.com/langwatch/langwatch/issues/10599)) ([9aa3d1c](https://github.com/langwatch/langwatch/commit/9aa3d1c6f0fbad4ea802cc5d1b83e1d7e498ba1b))
+* **online-evaluations:** create and change query-based evaluations from the CLI and MCP ([#11028](https://github.com/langwatch/langwatch/issues/11028)) ([9a3ea37](https://github.com/langwatch/langwatch/commit/9a3ea371b00a2da4db4199b8296d5930ba2075fd))
+* **online-evaluations:** give everyone the new evaluations and stop calling langevals ([#11437](https://github.com/langwatch/langwatch/issues/11437)) ([8bb3262](https://github.com/langwatch/langwatch/commit/8bb3262288f3f5a0226d1e43816460a14f3eb79b))
+
+
+### Bug Fixes
+
+* **docs:** check documented CLI commands and MCP tools against the published packages ([#11459](https://github.com/langwatch/langwatch/issues/11459)) ([d8b4143](https://github.com/langwatch/langwatch/commit/d8b414371dad2949613053a4d70dce898518f90e))
+* **langy:** grade holdout rows as overfitting checks and read the current refusal envelope ([#10842](https://github.com/langwatch/langwatch/issues/10842)) ([5b83840](https://github.com/langwatch/langwatch/commit/5b8384040bc5e0a68d4a161bd4fcb2b2e238004d))
+* **langy:** keep set-aside rows unread and test failures with different causes ([#11298](https://github.com/langwatch/langwatch/issues/11298)) ([b1481e0](https://github.com/langwatch/langwatch/commit/b1481e03d534ba7be776a12bf997685a28b123b4))
+* **langy:** let a team chat's page actions run for the member who sent the turn ([#11378](https://github.com/langwatch/langwatch/issues/11378)) ([c89c1a8](https://github.com/langwatch/langwatch/commit/c89c1a85f502c4d490e54059b42e4661d2758ab3))
+
+
+### Documentation
+
+* **scenarios:** setup and teardown report what changed in the skills, cookbooks and connector pages ([#10616](https://github.com/langwatch/langwatch/issues/10616)) ([bf15c81](https://github.com/langwatch/langwatch/commit/bf15c816b29e0006f75169b1b976851f62a22eac))
+
 ## [1.7.0](https://github.com/langwatch/langwatch/compare/skills@v1.6.0...skills@v1.7.0) (2026-12-07)
 
 
