@@ -41,6 +41,13 @@ Feature: ClickHouse Analytics Column Pruning
     Then the dedup subquery includes the column mapped to "total_cost"
     And the dedup subquery does not read the Attributes map
 
+  @unit
+  Scenario: A metadata value filter reads only the Attributes keys it names
+    When an analytics query averages "evaluations.evaluation_score" filtered by a "metadata.value"
+    Then the dedup subquery reconstructs a narrow map of the filter's parameterised Attributes keys
+    And the whole Attributes map column is not selected into the dedup subquery
+    And the dedup keeps the latest version with argMax instead of re-reading trace_summaries
+
   # ---------------------------------------------------------------------------
   # Evaluation runs subquery JOIN
   # ---------------------------------------------------------------------------
