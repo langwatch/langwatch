@@ -21,8 +21,10 @@ import {
 } from "react-icons/lu";
 
 import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
+import type { MissingKeyWords } from "../../model/missing-key-words.ts";
 import type { PiiStatus } from "../../model/online-evaluation-results-words.ts";
 import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
+import { MissingKeyNotice } from "../elements/missing-key-notice.tsx";
 import { ModelNotice } from "../elements/model-notice.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { PerformancePreview } from "../elements/online-evaluation-performance-preview.tsx";
@@ -43,6 +45,8 @@ export type OnlineEvaluationRow = {
   createdByName?: string | null;
   /** What to say when its model shut down, or shuts down within 30 days. */
   modelNotice?: SavedModelNotice | undefined;
+  /** What to say when it is off and needs a key nobody set up. */
+  missingKey?: MissingKeyWords | undefined;
   performance?: OnlineEvaluationPerformance;
   hasPerformanceError?: boolean;
 };
@@ -114,6 +118,7 @@ function NameAndModel({ row }: { row: OnlineEvaluationRow }) {
           .join(" • ")}
       </Text>
       <ModelNotice notice={row.modelNotice} />
+      <MissingKeyNotice words={row.missingKey} />
     </VStack>
   );
 }

@@ -29,6 +29,7 @@ import { LuPencil } from "react-icons/lu";
 import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
 import { useLastRunAt } from "../../behavior/use-last-run-at.ts";
+import { useMissingKeyWords } from "../../behavior/use-missing-key-words.ts";
 import { useOnlineEvaluationBackfill } from "../../behavior/use-online-evaluation-backfill.ts";
 import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
@@ -39,6 +40,7 @@ import { pricedSwitchOf, usePiiPriceConfirm } from "../../behavior/use-pii-price
 import { usePiiModelUnavailability } from "../../behavior/use-pii-redaction.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
+import { type MissingKeyCheck, serviceNeededWhenOff } from "../../model/missing-key-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { resultsRefreshMsOf } from "../../model/online-evaluation-backfill-words.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
@@ -76,6 +78,7 @@ import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.t
 import { AutoPausedNotice } from "../elements/auto-paused-notice.tsx";
 import { ConfirmPiiPrice } from "../elements/confirm-pii-price.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
+import { MissingKeyNotice } from "../elements/missing-key-notice.tsx";
 import { EngineChip, LevelChip } from "../elements/result-words.tsx";
 import { OnlineEvaluationReview } from "./online-evaluation-review.tsx";
 import { PiiPausedText } from "./pii-paused-text.tsx";
@@ -577,6 +580,29 @@ function ResultsLoadError({
   );
 }
 
+/** The key an evaluation that is off needs to check anything, when nobody set it up. */
+function MissingKeyLine({
+  monitor,
+  projectId,
+}: {
+  monitor: (MissingKeyCheck & { id: string }) | undefined;
+  projectId: string | undefined;
+}) {
+  if (!monitor || !serviceNeededWhenOff(monitor)) return null;
+  return <NeededKeyLine monitor={monitor} projectId={projectId} />;
+}
+
+function NeededKeyLine({
+  monitor,
+  projectId,
+}: {
+  monitor: MissingKeyCheck & { id: string };
+  projectId: string | undefined;
+}) {
+  const words = useMissingKeyWords({ projectId, monitors: [monitor] });
+  return <MissingKeyNotice words={words.get(monitor.id)} textStyle="sm" />;
+}
+
 /** What a PII guardrail that is off does, or what stops PII detection that is on. */
 function PiiStatusLine({
   monitor,
@@ -779,6 +805,7 @@ export default function OnlineEvaluationDetailsScreen() {
             canManage={canManage}
             onConfirm={piiPrice.offer}
           />
+          <MissingKeyLine monitor={data} projectId={projectId} />
           <MonitorLoadError monitor={monitor} />
           {data && !data.enabled && data.autoPausedReason && (
             <AutoPausedNotice

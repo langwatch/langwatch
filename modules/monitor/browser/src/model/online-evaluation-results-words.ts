@@ -25,6 +25,7 @@ import { batchItemOf } from "@langwatch/monitor-contract/draft";
 import { Temporal } from "@langwatch/time";
 import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
+import type { MissingKeyWords } from "./missing-key-words.ts";
 import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
@@ -53,6 +54,8 @@ export type OnlineEvaluationSummaryRow = {
   summary: OnlineEvaluationSummary | undefined;
   /** What to say when its model shut down, or shuts down within 30 days. */
   modelNotice?: SavedModelNotice | undefined;
+  /** What to say when it is off and needs a key nobody set up. */
+  missingKey?: MissingKeyWords | undefined;
 };
 
 const ENGINE_NAMES: Record<EvaluatorEngineKind, string> = {

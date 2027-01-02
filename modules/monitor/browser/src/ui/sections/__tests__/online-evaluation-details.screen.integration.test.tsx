@@ -4,6 +4,7 @@
  * Tests an online evaluation's details page: the Results tab over the window the viewer picks,
  * its chart, label share, score spread and versions, and the pages it shows when it cannot.
  * @see modules/monitor/specs/online-evaluation-results-screens.feature
+ * @see modules/monitor/specs/monitor-missing-key-notice.feature
  */
 
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -89,6 +90,7 @@ type DetailsClient = {
     };
   };
   experiments: { getAllByProjectId: Query };
+  modelProvider: { getAllForProjectForFrontend: Query };
   plan: { getActivePlan: Query };
   currency: { billedCurrency: Query; detectCurrency: Query };
   evaluations: {
@@ -161,6 +163,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         },
         "monitorApi.monitors",
       ),
+      modelProvider: { getAllForProjectForFrontend: { useQuery: () => ({ data: {} }) } },
       plan: createApiFixture<DetailsClient["plan"]>(
         {
           getActivePlan: {
@@ -855,6 +858,21 @@ describe("given the viewer pauses the evaluation on its details page", () => {
       "getById",
       { projectId: "proj-1", id: "mon_judge" },
       { id: "mon_judge", enabled: false },
+    );
+  });
+});
+
+describe("given a check on Azure Prompt Shield that is off and no Azure Safety key", () => {
+  /** @scenario "The page of a check without its Azure Safety key says what to do" */
+  it.each([
+    ["ON_MESSAGE", "edit it to judge with a model instead."],
+    ["AS_GUARDRAIL", "set up a new guardrail that uses a model."],
+  ])("says for %s to add the key, or to %s", (executionMode, instead) => {
+    state.monitor = monitor({ checkType: "azure/prompt_injection", enabled: false, executionMode });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("monitor-missing-key")).toHaveTextContent(
+      `This check needs an Azure Safety key to check anything, and this project has none. Add the key in Settings > Model Providers and turn the check on, or ${instead}`,
     );
   });
 });
