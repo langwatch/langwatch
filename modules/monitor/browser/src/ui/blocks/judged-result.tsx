@@ -68,7 +68,7 @@ function DataSent({ variables }: { variables: Readonly<Record<string, unknown>> 
   );
 }
 
-/** Why it was judged so; for a used-up limit, what ran out, the page that lifts it and the error. */
+/** Why it was judged so; for a used-up limit, what ran out, the page that lifts it, the error. */
 function Reason({ run }: { run: JudgedRun }) {
   const limit = useSpendingLimit(run);
   const reason = limit?.why ?? runReasonOf(run);

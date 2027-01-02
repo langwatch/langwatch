@@ -6,7 +6,7 @@ import type {
   OnlineEvaluationTestTrace,
   OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
-import { nowEpochMs, Temporal } from "@langwatch/time";
+import { Temporal } from "@langwatch/time";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
 import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";

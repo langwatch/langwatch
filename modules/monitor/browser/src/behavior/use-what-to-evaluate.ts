@@ -103,8 +103,10 @@ export type WhatToEvaluate = Readonly<{
   isBatch: boolean;
   /** The level a save writes and the server reads. */
   savedLevel: MonitorQueryLevel;
-  /** Picks a trace, a conversation or a batch; a batch keeps the item it had. `keep` is what it reads
-   * there, in place of the query the level had before. */
+  /**
+   * Picks a trace, a conversation or a batch; a batch keeps the item it had. `keep` is what it
+   * reads there, in place of the query the level had before.
+   */
   setLevel: (choice: LevelChoice, keep?: QueryParts) => void;
   /** At batch level, what one judged item is. */
   setBatchItem: (item: EditorLevel) => void;

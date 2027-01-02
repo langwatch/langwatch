@@ -537,7 +537,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       const result = await service.test({ input: inputOf(draft), by: USER });
 
       expect(runs).toHaveLength(2);
-      for (const trace of result.traces) expect(trace).not.toHaveProperty("durationMs");
+      expect(result.traces.map((trace) => trace.durationMs)).toEqual([undefined, undefined]);
     });
 
     /** @scenario "The keys and page passes read the last 7 days only" */
@@ -691,7 +691,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         ["trace-a", false, "Matched"],
         ["trace-b", true, "No match"],
       ]);
-      for (const trace of result.traces) expect(trace).not.toHaveProperty("durationMs");
+      expect(result.traces.map((trace) => trace.durationMs)).toEqual([undefined, undefined]);
       expect(result.totalCostUsd).toBe(0);
     });
   });

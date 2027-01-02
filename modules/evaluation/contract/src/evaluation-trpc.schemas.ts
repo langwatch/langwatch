@@ -327,7 +327,7 @@ const onlineEvaluationTestTraceSchema = z.object({
   /** Whether the draft's verdict matches the stored one; null when either has no verdict. */
   agrees: z.boolean().nullable().optional(),
   details: z.string().nullable(),
-  /** Why an error failed, as the code its cause has; absent where neither cause nor text names one. */
+  /** Why an error failed, as its cause's code; absent where neither cause nor text names one. */
   failureCause: z.string().optional(),
   costUsd: z.number().nullable(),
   /** How long the judge took on this trace; absent where no call was made for it alone. */
