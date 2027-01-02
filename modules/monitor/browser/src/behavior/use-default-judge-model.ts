@@ -6,7 +6,7 @@ import { defaultChatModelOf, expandLatestAlias } from "@langwatch/model-provider
 import { type JudgeDraft, needsModel, withModel } from "@langwatch/monitor-contract/draft";
 import { useState } from "react";
 
-import { EVALS_JUDGE_MODEL } from "../model/decision-models.ts";
+import { EVALS_JUDGE_MODEL, LANGWATCH_JUDGE_MODEL } from "../model/decision-models.ts";
 import { templateDecisionModelOf } from "../model/online-evaluation-templates.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { type DecisionModels, useDecisionModels } from "./use-decision-models.ts";
@@ -99,13 +99,16 @@ function isProjectDefault({
   return start.model === expandLatestAlias(resolved);
 }
 
-/** With no provider of its own, the project still has LangWatch's judge where it is offered. */
+/** With no provider of its own, the project still has LangWatch's own models where offered. */
 function startWithoutProviderOf(evals: ReturnType<typeof useEvalsJudgeModel>): {
   defaultModel: DefaultJudgeModel;
   model?: string;
 } {
-  if (evals.isLoading) return { defaultModel: { status: "loading" } };
   if (evals.isOffered) return { defaultModel: SETTLED, model: EVALS_JUDGE_MODEL.value };
+  if (evals.isLoading) return { defaultModel: { status: "loading" } };
+  if (evals.isLangWatchJudgeOffered) {
+    return { defaultModel: SETTLED, model: LANGWATCH_JUDGE_MODEL.value };
+  }
   return { defaultModel: { status: "none" } };
 }
 

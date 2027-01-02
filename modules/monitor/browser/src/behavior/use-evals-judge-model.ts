@@ -17,7 +17,7 @@ export function useEvalsJudgeModel({
   isOffered: boolean;
   /** LangWatch Judge (preview). */
   isLangWatchJudgeOffered: boolean;
-  /** Whether it is still unknown if LangWatch Evals is offered. */
+  /** Whether it is still unknown which of the two is offered. */
   isLoading: boolean;
 } {
   const host = useMonitorHost();
@@ -33,6 +33,6 @@ export function useEvalsJudgeModel({
   return {
     isOffered: isRouted === true && isReleased,
     isLangWatchJudgeOffered: isJudgeOn === true && isReleased,
-    isLoading: isRouted === undefined || (isRouted && isReading),
+    isLoading: isRouted === undefined || isJudgeOn === undefined || isReading,
   };
 }

@@ -207,7 +207,8 @@ export function SavedEvaluatorJudge({
     if (isStale) onRead(latest);
   });
   const hasOthers = !!evaluators.workflows?.some((row) => row.id !== saved?.id);
-  const change = hasOthers ? () => pick(null) : undefined;
+  // The list holds workflows alone, so a ready-made check has no other to change to.
+  const change = saved?.type === "workflow" && hasOthers ? () => pick(null) : undefined;
 
   return (
     <VStack align="stretch" gap={2} data-testid="saved-evaluator-body">

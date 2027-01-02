@@ -123,6 +123,15 @@ describe("given LangWatch's models are released and the judge router answers", (
     await save();
   });
 
+  /** @scenario "An LLM judge in a project with no provider starts on LangWatch Judge where that is all it has" */
+  it("starts an LLM judge on LangWatch Judge where LangWatch Evals is not offered", async () => {
+    store.providers = [];
+    await openNew({ judgeRouted: false, langWatchJudgeOn: true });
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    expect(await screen.findByTestId("llm-model")).toHaveTextContent("langwatch/judge-preview");
+    await save();
+  });
+
   /** @scenario "A new decision judge is saved on LangWatch Instant's own id" */
   it("saves a new Decision model judge as langwatch/instant-preview", async () => {
     await openNew({ judgeRouted: true });

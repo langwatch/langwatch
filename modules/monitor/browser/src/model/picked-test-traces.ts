@@ -94,5 +94,8 @@ export function pickedLeftOutOf({
   }
   const missing = pickedRowCountOf({ picked, isConversation }) - (listed ?? Infinity);
   if (missing <= 0) return undefined;
-  return `${missing} of them could not be read. Test it reads up to ${ONLINE_EVALUATION_TEST_MAX_DAYS} days back.`;
+  const reasons = `deleted, older than ${ONLINE_EVALUATION_TEST_MAX_DAYS} days or than the project keeps traces, or left out by the query's LIMIT`;
+  return missing === 1
+    ? `1 of them could not be read. It may be ${reasons}.`
+    : `${missing} of them could not be read. They may be ${reasons}.`;
 }

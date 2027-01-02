@@ -194,7 +194,7 @@ describe("given an evaluation on an evaluator the form cannot show", () => {
 
   /** @scenario "An older evaluation keeps its ready-made check" */
   it("shows a ready-made check picked, with nothing else to pick", async () => {
-    store.evaluators = [SAFETY];
+    store.evaluators = [SAFETY, WORKFLOW];
     await openSaved(runs(SAFETY));
     const tile = screen.getByTestId("engine-specialised");
     expect(tile).toHaveAttribute("aria-pressed", "true");

@@ -245,6 +245,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member picks LLM judge
     Then LangWatch Evals is picked, and Save creates the evaluation
 
+  @integration
+  Scenario: An LLM judge in a project with no provider starts on LangWatch Judge where that is all it has
+    Given a project with no enabled model provider, where LangWatch Judge is offered and LangWatch Evals is not
+    When the member picks LLM judge
+    Then LangWatch Judge is picked, and nothing asks to add a provider
+
   @unit
   Scenario: LangWatch Evals reads one prompt, so it offers no messages
     Given an LLM judge in messages mode
@@ -927,7 +933,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the range starts as far before the first as a live check reads: 3 days for a trace, 7 for a conversation
     And it ends after the last, and is 90 days at most
     And for conversations it ends when the traces were picked
-    And picked traces that could not be read are counted
+    And picked traces that could not be read are counted, with every reason a trace may be missing for
 
   @integration
   Scenario: Test it lists traces as the Trace Explorer draws them

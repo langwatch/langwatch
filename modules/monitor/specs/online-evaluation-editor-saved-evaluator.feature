@@ -43,6 +43,7 @@ Feature: An online evaluation runs an evaluator the project already has
     Given a saved evaluation on a ready-made content safety check
     When the member opens it
     Then Ready-made check is picked and names it, with nothing else to pick there
+    And that holds in a project with workflow evaluators too
     And How to judge offers it to no new evaluation
 
   @integration

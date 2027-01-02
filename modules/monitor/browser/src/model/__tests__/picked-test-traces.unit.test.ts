@@ -39,6 +39,7 @@ describe("given traces picked on different days", () => {
     });
   });
 
+  /** @scenario "The range read holds every picked trace" */
   it("names what it lists, and what it leaves out", () => {
     expect(pickedTitleOf({ count: 1, noun: "traces" })).toBe("Your trace");
     expect(pickedTitleOf({ count: 3, noun: "conversations" })).toBe("Your 3 conversations");
@@ -46,7 +47,10 @@ describe("given traces picked on different days", () => {
       pickedLeftOutOf({ picked: PICKED, listed, isConversation });
     expect(left(2)).toBeUndefined();
     expect(left(undefined)).toBeUndefined();
-    expect(left(1)).toMatch(/^1 of them could not be read\. /);
+    expect(left(1)).toBe(
+      "1 of them could not be read. It may be deleted, older than 90 days or than the project keeps traces, or left out by the query's LIMIT.",
+    );
+    expect(left(0)).toMatch(/^2 of them could not be read\. They may be /);
     expect(left(1, true)).toBe("1 of these traces has no conversation id and is left out.");
   });
 });
