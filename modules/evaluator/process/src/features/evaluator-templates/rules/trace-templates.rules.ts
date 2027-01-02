@@ -28,7 +28,7 @@ WHERE ${TRACE_SCOPE}`;
 
 export const confirmationCodeMatchesTemplate: EvaluatorTemplate = {
   id: "confirmation-code-matches",
-  version: 2,
+  version: 3,
   name: "Confirmation code matches",
   question: "Is the code the agent said the same as the one the booking tool returned?",
   level: "trace",
@@ -49,6 +49,8 @@ WHERE ${TRACE_SCOPE}
 
 class Code:
     def __call__(self, output: str = None, tool_result: str = None):
+        if not tool_result:
+            return {"label": "no tool result", "details": "The trace has no result of the tool"}
         # A confirmation code: 4 to 12 capitals and digits, with at least one digit.
         codes = [
             code

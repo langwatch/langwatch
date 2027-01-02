@@ -140,6 +140,12 @@ Feature: Evaluator templates
     Then the evaluator still carries templateId "harmful-content"
     And the new version holds the changed prompt
 
+  @unit
+  Scenario: The confirmation code template never passes a picked trace without the tool
+    Given a trace with no call of the tool, picked for a test, which reads it without the query's conditions
+    When "Confirmation code matches" is tested on it
+    Then it says the trace has no result of the tool, and neither passes nor fails it
+
   # No-code tool checks on the query engine: no model call, no cost. These
   # scenarios pin the query text; its verdicts on ClickHouse were replayed by hand.
 

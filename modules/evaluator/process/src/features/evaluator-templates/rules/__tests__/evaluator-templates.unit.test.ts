@@ -289,6 +289,15 @@ describe("the no-code tool templates", () => {
     return filled.query;
   }
 
+  /** @scenario "The confirmation code template never passes a picked trace without the tool" */
+  it("says a trace has no result of the tool before it looks for a code", () => {
+    const { judge } = templateOf("confirmation-code-matches");
+    if (judge.engine !== "code") throw new Error("the template runs code");
+    expect(judge.code).toMatch(
+      /str = None\):\n\s+if not tool_result:\s+return \{"label": "no tool result"/,
+    );
+  });
+
   /** @scenario "The required tool template fails a trace that never called the tool" */
   it("matches a trace with the named tool span and fails on No match", () => {
     expect(templateOf("required-tool-called").span).toEqual({
