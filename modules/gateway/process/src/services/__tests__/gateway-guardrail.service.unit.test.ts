@@ -412,8 +412,8 @@ describe("GatewayGuardrailService", () => {
       });
     });
 
-    /** @scenario "A saved guardrail on a check the upgrade moves can still be edited" */
-    it("edits one saved on a check the upgrade turns into an LLM judge", async () => {
+    /** @scenario "A saved guardrail on a check the upgrade moves keeps what it runs" */
+    it("edits only its name and failure mode on a check that becomes an LLM judge", async () => {
       const { edit, repositories } = catalogueWith({
         seeds: { check: { versions: [builtIn("lingua/language_detection")] } },
       });
@@ -427,12 +427,20 @@ describe("GatewayGuardrailService", () => {
         usesMonitor: false,
         direction: "POST",
       });
-      const variables = { output: "output", input: "input" } as const;
 
-      await expect(edit({ id, name: "Renamed" })).resolves.toMatchObject({ name: "Renamed" });
-      await expect(
-        edit({ id, evaluatorId: "check", evaluatorLabel: null, variables }),
-      ).resolves.toMatchObject({ variables });
+      await expect(edit({ id, name: "Renamed", failureMode: "FAIL_OPEN" })).resolves.toMatchObject({
+        name: "Renamed",
+        failureMode: "FAIL_OPEN",
+      });
+      for (const change of [
+        { variables: { output: "output", input: "input" } },
+        { direction: "PRE" },
+      ] as const) {
+        await expect(edit({ id, ...change })).rejects.toMatchObject({
+          code: "gateway_guardrail_engine_not_allowed",
+          meta: { reason: "llm_judge" },
+        });
+      }
     });
 
     /** @scenario "A new label or direction checks the saved variables again" */

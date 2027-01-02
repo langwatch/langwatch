@@ -109,10 +109,11 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then the edit is saved and its variables stay
 
     @unit
-    Scenario: A saved guardrail on a check the upgrade moves can still be edited
+    Scenario: A saved guardrail on a check the upgrade moves keeps what it runs
       Given a guardrail saved on a retired built-in check the upgrade turns into an LLM judge
-      When its name or its variables are edited
+      When its name, description or failure mode is edited
       Then the edit is saved
+      And a change of its variables or direction is refused with the reason "llm_judge"
 
     @unit
     Scenario: A new label or direction checks the saved variables again

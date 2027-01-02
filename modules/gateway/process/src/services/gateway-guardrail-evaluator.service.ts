@@ -23,7 +23,7 @@ import { defaultJudgeModelOf, type ModelProviderApi } from "@langwatch/model-pro
 import type { EnabledGuardrailMonitor } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 
-import { isMovedByUpgrade, newGuardrailEngineOf } from "../rules/gateway-guardrail-choice.rules.ts";
+import { isMovedByUpgrade, guardrailChoiceOf } from "../rules/gateway-guardrail-choice.rules.ts";
 import {
   detectsPii,
   guardrailCheckTypeOf,
@@ -62,9 +62,6 @@ type StoppableGuardrail = Pick<
   monitor?: Pick<EnabledGuardrailMonitor, "mappings">;
 };
 
-/** An evaluator at a label, or its latest version. */
-type VersionAt = { projectId: string; evaluatorId: string; label: string | null };
-
 type Deps = Readonly<{
   evaluators: EvaluatorApi;
   projects: Pick<ProjectApi, "findOrganizationId">;
@@ -97,7 +94,7 @@ export class GatewayGuardrailEvaluatorService {
     const evaluators = await this.deps.evaluators.getAllWithFields({ projectId });
     const judgeKind = await this.judgeKindOf({ projectId, evaluators });
     return evaluators.map((evaluator) =>
-      choiceOf(evaluator, newGuardrailEngineOf({ evaluator, judgeKind })),
+      choiceOf(evaluator, guardrailChoiceOf({ evaluator, judgeKind })),
     );
   }
 
@@ -119,24 +116,21 @@ export class GatewayGuardrailEvaluatorService {
   }
 
   /** @throws GatewayGuardrailEvaluatorInvalidError when the project has no such evaluator. */
-  async getAt(input: VersionAt): Promise<GatewayGuardrailEvaluator> {
-    const evaluator = await this.versionAt(input);
-    const { projectId } = input;
-    const judgeKind = await this.judgeKindOf({ projectId, evaluators: [evaluator] });
-    return choiceOf(evaluator, newGuardrailEngineOf({ evaluator, judgeKind }));
-  }
-
-  private async versionAt({
+  async getAt({
     projectId,
     evaluatorId,
     label,
-  }: VersionAt): Promise<EvaluatorWithFields> {
+  }: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<GatewayGuardrailEvaluator> {
     const evaluator = await this.deps.evaluators.findByIdWithFields({
       id: evaluatorId,
       projectId,
     });
     if (!evaluator) throw new GatewayGuardrailEvaluatorInvalidError();
-    if (label === null) return evaluator;
+    if (label === null) return this.choiceFor(evaluator);
 
     const atLabel = await this.deps.evaluators.findByIdOrSlugWithFields({
       idOrSlug: evaluatorId,
@@ -144,12 +138,13 @@ export class GatewayGuardrailEvaluatorService {
       label,
     });
     if (!atLabel) throw new GatewayGuardrailEvaluatorInvalidError();
-    return atLabel;
+    return this.choiceFor(atLabel);
   }
 
-  private async savedAt(input: VersionAt): Promise<GatewayGuardrailEvaluator> {
-    const evaluator = await this.versionAt(input);
-    return choiceOf(evaluator, guardrailEngineOf(evaluator));
+  private async choiceFor(evaluator: EvaluatorWithFields): Promise<GatewayGuardrailEvaluator> {
+    const { projectId } = evaluator;
+    const judgeKind = await this.judgeKindOf({ projectId, evaluators: [evaluator] });
+    return choiceOf(evaluator, guardrailChoiceOf({ evaluator, judgeKind }));
   }
 
   /** The guardrails naming their own evaluator that detect personal data at their label. */
@@ -188,15 +183,14 @@ export class GatewayGuardrailEvaluatorService {
     label,
     direction,
     variables,
-    isSaved = false,
-  }: VersionAt & {
+  }: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
     direction: GatewayGuardrailDirection;
     variables: GatewayGuardrailVariables | undefined;
-    /** The guardrail names this version already, so an edit asks only what it runs today. */
-    isSaved?: boolean;
   }): Promise<{ variables: GatewayGuardrailVariables; detectsPii: boolean }> {
-    const named = { projectId, evaluatorId, label };
-    const { fields, ...engine } = isSaved ? await this.savedAt(named) : await this.getAt(named);
+    const { fields, ...engine } = await this.getAt({ projectId, evaluatorId, label });
     const { engineKind } = engine;
     const { refusal } = readGatewayGuardrailRefusal({ ...engine, direction });
     if (refusal) throw new GatewayGuardrailEngineNotAllowedError(refusal);

@@ -23,8 +23,8 @@ export function isMovedByUpgrade({ type, config }: Pick<Evaluator, "type" | "con
   );
 }
 
-/** What a new guardrail may choose: a version the gateway runs, also once the upgrade moved it. */
-export function newGuardrailEngineOf({
+/** What a guardrail may choose: a version the gateway runs, also once the upgrade moved it. */
+export function guardrailChoiceOf({
   evaluator,
   judgeKind,
 }: {
