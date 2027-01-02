@@ -23,6 +23,7 @@ import {
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   estimateInstantEvalRequestTokens,
+  INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG,
   INSTANT_EVALS_HOSTED_DISABLED_FLAG,
   INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG,
   INSTANT_EVALS_ROUTED_FLAG,
@@ -224,6 +225,7 @@ function serviceOf({
   flagsOn = [],
   decisionModel = { kind: "langwatch" },
   searchCall = async () => ({ outcome: "routed", ceilingNanoUsd: 1_000 }),
+  isScenarioJudgeConfigured = true,
   judgeEstimate = async ({ route }) =>
     route ? { outcome: "estimated", priceUsd: 0.0042, judgedTokens: 321 } : { outcome: "unrouted" },
   inputs = {},
@@ -250,6 +252,8 @@ function serviceOf({
   decisionModel?: DecisionModelResolution | Error;
   searchCall?: InstantEvalJudgeApi["routedSearchCall"];
   judgeEstimate?: InstantEvalJudgeApi["routedJudgeEstimate"];
+  /** Whether this installation's route table can answer LangWatch Judge. */
+  isScenarioJudgeConfigured?: boolean;
 } = {}) {
   const described: Parameters<MonitorApi["describeQuery"]>[0][] = [];
   const monitors = createApiFixture<MonitorApi>({
@@ -308,6 +312,7 @@ function serviceOf({
     }),
     judgeRouting,
     judges: createApiFixture<InstantEvalJudgeApi>({
+      isScenarioJudgeConfigured: async () => isScenarioJudgeConfigured,
       routedJudgeEstimate: async (input) => {
         estimatedCalls.push(input);
         return judgeEstimate(input);
@@ -1097,7 +1102,9 @@ describe("OnlineEvaluationEstimateService", () => {
       it.each([
         { flagsOn: [] as string[] },
         { flagsOn: ["release_langwatch_judge_preview", INSTANT_EVALS_HOSTED_DISABLED_FLAG] },
-      ])("has no price where the organization does not have it, with $flagsOn", async (given) => {
+        { flagsOn: ["release_langwatch_judge_preview", INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG] },
+        { flagsOn: ["release_langwatch_judge_preview"], isScenarioJudgeConfigured: false },
+      ])("has no price where a run of it is refused, with $flagsOn", async (given) => {
         const { service } = serviceOf(given);
         const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
 

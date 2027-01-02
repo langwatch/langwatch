@@ -316,6 +316,8 @@ Feature: Cost strip for a draft online evaluation
     @unit
     Scenario: A draft no hosted model may answer has no price
       Given LangWatch's hosted model, or the LangWatch Judge the draft names, is off for the organization
+      Or the draft names LangWatch Judge, and the organization is kept on the hosted classifier
+      Or this installation is not set up to answer it
       When the estimate of a draft on it is asked for, from the editor, over REST or for a backfill
       Then the cost reads as unpriced and says hosted models are off, because a run is skipped
       And the matches and calls are still counted

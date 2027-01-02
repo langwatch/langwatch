@@ -22,10 +22,8 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import { instantEvalJudgePickOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
-import type {
-  EvaluationJudgeRouteService,
-  EvaluationJudgeRouting,
-} from "../../../services/evaluation-judge-route.service.ts";
+import type { EvaluationJudgeRouteService } from "../../../services/evaluation-judge-route.service.ts";
+import type { EvaluationJudgeRoutingService } from "../../../services/evaluation-judge-routing.service.ts";
 import {
   estimatedDecisionCallOf,
   JUDGE_BYTES_PER_TOKEN,
@@ -45,9 +43,12 @@ export type OnlineEvaluationEstimatePricingDeps = Readonly<{
   /** The judge's own routing rule, so a call is priced as routed only when it would be. */
   routes: Pick<EvaluationJudgeRouteService, "routingOf">;
   /** Whether the organization has the hosted model; a call to one it has not is never made. */
-  judgeRouting: Pick<EvaluationJudgeRouting, "isHostedOff" | "isLangWatchJudgeOn">;
+  judgeRouting: Pick<
+    EvaluationJudgeRoutingService,
+    "isHostedOff" | "isLangWatchJudgeOn" | "isClassifierOnly"
+  >;
   /** What the judge's own route would charge a call, so the estimate matches the charge. */
-  judges: Pick<InstantEvalJudgeApi, "routedJudgeEstimate">;
+  judges: Pick<InstantEvalJudgeApi, "routedJudgeEstimate" | "isScenarioJudgeConfigured">;
   projects: Pick<ProjectApi, "findOrganizationId">;
 }>;
 
@@ -139,12 +140,14 @@ export class OnlineEvaluationEstimatePricingService {
     const limits = { ...INSTANT_EVAL_CLASSIFIER_LIMITS, bytesPerInputToken: JUDGE_BYTES_PER_TOKEN };
     const judgedTokens = estimateInstantEvalRequestTokens({ ...call, limits });
     const priceUsd = getLangWatchListedCallUsd({ id: model, inputTokens: judgedTokens });
-    const { judgeRouting, projects } = this.deps;
+    const { judgeRouting, judges, projects } = this.deps;
     try {
       const organizationId = await projects.findOrganizationId(projectId);
       const flags = { projectId, organizationId };
       if (await judgeRouting.isHostedOff(flags)) return "hosted_off";
       if (!(await judgeRouting.isLangWatchJudgeOn(flags))) return "hosted_off";
+      if (await judgeRouting.isClassifierOnly(flags)) return "hosted_off";
+      if (!(await judges.isScenarioJudgeConfigured())) return "hosted_off";
     } catch (error) {
       logger.warn(
         { projectId, error },
