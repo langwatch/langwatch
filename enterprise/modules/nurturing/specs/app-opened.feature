@@ -85,6 +85,8 @@ Feature: App opens reach Customer.io on the opening user
 
   # Langy's first message (2026-11-10): langy records first_message_seen against the
   # conversation's owner; the trait is the person's, not the organization's.
+  # Limit: that fact is recorded once. A failed send is retried, but if the worker dies mid-send or
+  # a claim cannot be given back, the retry ends as done and the trait is never sent.
   @unit
   Scenario: Langy's first answer to a person sets saw_langy_first_message on them, once
     Given langy recorded that a person got an answer from Langy in a project

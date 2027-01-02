@@ -48,7 +48,9 @@ export class NurturingDeliveryDebounceService {
         );
       if (held) return true;
     }
-    // A once-per-person claim is short until its send confirms it, so a lost release only delays it.
+    // Short until the send confirms it, so a later usage_page_viewed still sends after a lost release.
+    // saw_langy_first_message is recorded once: a failed send retries, but a worker death mid-send
+    // or a failed claim release loses it, as the retry finds a claim held and ends as done.
     const seconds = pickOncePerPersonClaim(signal) ? UNCONFIRMED_WINDOW_SECONDS : debounce.seconds;
     return !(await claims.claim(debounce.claimKey, seconds));
   }

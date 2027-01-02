@@ -21,6 +21,19 @@ export function isConfirmedAfterSend(signal: NurturingSignal): boolean {
   return signal.kind === "key_budget_threshold";
 }
 
+/** Sends awaited and retried: a crash between their claim and their send must not spend it. */
+const AWAITED_SEND_KINDS: ReadonlySet<NurturingSignal["kind"]> = new Set([
+  "first_trace_integrated",
+  "coding_agent_first_session",
+  "invite_accepted",
+  "sso_auto_added",
+]);
+
+/** Whether a signal's Customer.io send is awaited: a failed one gives back its claim and fails. */
+export function isAwaitedSend(signal: NurturingSignal): boolean {
+  return AWAITED_SEND_KINDS.has(signal.kind);
+}
+
 /**
  * A claim held short until its send confirms it, held short and given back once its send went, or
  * held for its whole window from the start.
@@ -32,7 +45,7 @@ export type NurturingDeliveredLease =
 
 /** How a signal's delivered claim is held before its send went. */
 export function deliveredLeaseOf(signal: NurturingSignal): NurturingDeliveredLease {
-  if (isConfirmedAfterSend(signal)) {
+  if (isConfirmedAfterSend(signal) || isAwaitedSend(signal)) {
     return { kind: "until_sent", seconds: UNCONFIRMED_WINDOW_SECONDS };
   }
   // The held mark stops a repeat; a kept claim would drop the Accept of a person held again.

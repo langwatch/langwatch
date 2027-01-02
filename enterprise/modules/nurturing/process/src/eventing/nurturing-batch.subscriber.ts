@@ -19,11 +19,13 @@ export function nurturingBatchLane<Data extends ParsingSchema>({
   eventType,
   data,
   handleBatch,
+  onExhausted,
   limitedSlots,
 }: Readonly<{
   eventType: string;
   data: Data;
   handleBatch: (items: readonly PeerSubscriberBatchItem<Data>[]) => Promise<void>;
+  onExhausted?: "dead-letter";
   limitedSlots?: "first";
 }>): PeerBatchSubscriberDefinition<Data> {
   return {
@@ -33,6 +35,7 @@ export function nurturingBatchLane<Data extends ParsingSchema>({
     options: {
       groupKeyFn: (event: Event) => `nurturing-batch:${event.tenantId}`,
       coalesceMaxBatch: NURTURING_BATCH_MAX,
+      onExhausted,
       ...(limitedSlots ? { limitedSlots } : {}),
     },
   };

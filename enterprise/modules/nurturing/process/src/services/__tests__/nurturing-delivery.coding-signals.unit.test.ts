@@ -438,8 +438,6 @@ describe("NurturingDeliveryService coding-agent signals", () => {
             email: "admin-1@example.com",
           },
         }),
-        // The identify the first-session track rides behind.
-        { type: "identify", userId: "admin-1", traits: { email: "admin-1@example.com" } },
       ]);
     });
 

@@ -32,6 +32,8 @@ export function fireFirstTraceIntegrated(
         sdk_framework: sdkFramework,
         project_id: projectId,
       },
+      // Fixed per person and project, so Customer.io drops a retry whose first reply was lost.
+      messageId: `first_trace_integrated:${userId}:${projectId}`,
     },
   ];
 }
