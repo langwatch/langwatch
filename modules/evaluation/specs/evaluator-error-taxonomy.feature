@@ -44,6 +44,8 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
       | 500 Internal Server Error                                                                            | evaluator_internal_error     |
       | Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. | evaluator_free_evals_used_up |
       | LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own. | evaluator_hosted_models_off |
+      | LangWatch Judge (preview) is not turned on for this organization. Pick another model for this judge. | evaluator_langwatch_judge_off |
+      | LangWatch Judge (preview) is not set up to answer this yet. Pick another model for this judge.       | evaluator_langwatch_judge_not_set_up |
       | Cannot connect to API: getaddrinfo ENOTFOUND acme-langwatch-nlp                                      | evaluator_cannot_run         |
       | Cannot connect to API: connect ECONNREFUSED 127.0.0.1:5561                                           | evaluator_provider_unavailable |
 

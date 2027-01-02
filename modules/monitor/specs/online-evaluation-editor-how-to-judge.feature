@@ -224,7 +224,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given an evaluation saved on LangWatch Judge, in an organization that no longer has it
     When the member opens it
     Then it still shows LangWatch Judge, and says it is not turned on and to pick another model
-    And the cost strip says so too, and the saved model does not change
+    And the cost strip says LangWatch Judge can't run here, and the saved model does not change
 
   @integration
   Scenario: LangWatch Evals is listed under LangWatch in the LLM judge

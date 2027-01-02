@@ -138,7 +138,7 @@ function problemOf({
       if (estimate.withheld) return WITHHELD_NOTE[estimate.withheld];
       const { detail } = estimate.estimate.pricing;
       if (detail === "hosted_off" && modelName === LANGWATCH_JUDGE_MODEL.label) {
-        return `${modelName} is not turned on for this organization`;
+        return `${modelName} can't run here`;
       }
       return estimate.engine && SKIPPED_NOTE[detail ?? ""];
     }

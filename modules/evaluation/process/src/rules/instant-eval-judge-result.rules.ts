@@ -7,6 +7,7 @@
 import {
   INSTANT_EVAL_LIMIT_REACHED_CODE,
   JUDGE_WITHOUT_ANSWERS_CODE,
+  LANGWATCH_JUDGE_NOT_SET_UP_CODE,
   LANGWATCH_JUDGE_OFF_CODE,
 } from "@langwatch/evaluation-contract";
 import type {
@@ -312,7 +313,10 @@ export function instantEvalRefusalResultOf({
 
 /** A judge on LangWatch Judge (preview) where the organization no longer has it. */
 export function langWatchJudgeOffResultOf(): SingleEvaluationResult {
-  return langWatchJudgeStopOf("is not turned on for this organization");
+  return langWatchJudgeStopOf({
+    code: LANGWATCH_JUDGE_OFF_CODE,
+    why: "is not turned on for this organization",
+  });
 }
 
 /** A category judge with no named answer: there is nothing the model could pick. */
@@ -323,9 +327,9 @@ export function judgeWithoutAnswersResultOf(): SingleEvaluationResult {
   });
 }
 
-function langWatchJudgeStopOf(why: string): EvaluationResultError {
+function langWatchJudgeStopOf({ code, why }: { code: string; why: string }): EvaluationResultError {
   return errorResultOf({
-    code: LANGWATCH_JUDGE_OFF_CODE,
+    code,
     message: `LangWatch Judge (preview) ${why}. Pick another model for this judge or contact LangWatch.`,
   });
 }
@@ -384,7 +388,10 @@ export function withStoppedJudgeNamed({
     result.status === "error" &&
     result.error_type === "classifier_not_configured"
   ) {
-    const { error_type, details } = langWatchJudgeStopOf("is not set up to answer this yet");
+    const { error_type, details } = langWatchJudgeStopOf({
+      code: LANGWATCH_JUDGE_NOT_SET_UP_CODE,
+      why: "is not set up to answer this yet",
+    });
     return { ...result, error_type, details: details?.replace(STOPPED_JUDGE, "LangWatch Judge") };
   }
   const isNamed = isRoutable || isLangWatchJudge;

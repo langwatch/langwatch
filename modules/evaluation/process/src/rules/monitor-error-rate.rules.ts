@@ -21,6 +21,7 @@ const SETUP_ERROR_CAUSES: ReadonlySet<EvaluatorFailureCause> = new Set([
   "evaluator_model_disabled",
   "evaluator_hosted_models_off",
   "evaluator_langwatch_judge_off",
+  "evaluator_langwatch_judge_not_set_up",
   "evaluator_model_retired",
   "evaluator_address_not_found",
   "evaluator_out_of_credit",

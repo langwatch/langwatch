@@ -104,6 +104,10 @@ const CASES = [
     "Instant Evals could not judge this trace: langwatch_judge_off. LangWatch Judge (preview) is not turned on for this organization. Pick another model for this judge or contact LangWatch.",
     "evaluator_langwatch_judge_off",
   ],
+  [
+    "LangWatch Judge could not judge this trace: langwatch_judge_not_set_up. LangWatch Judge (preview) is not set up to answer this yet. Pick another model for this judge or contact LangWatch.",
+    "evaluator_langwatch_judge_not_set_up",
+  ],
   ["Evaluator cannot be reached", "evaluator_provider_unavailable"],
   [
     "Failed after 3 attempts. Last error: Cannot connect to API: getaddrinfo ENOTFOUND acme-langwatch-nlp",

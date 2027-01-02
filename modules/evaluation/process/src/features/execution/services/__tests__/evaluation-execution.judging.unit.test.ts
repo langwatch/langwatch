@@ -672,43 +672,54 @@ describe("EvaluationExecutionService with the judge router", () => {
       expect(evaluate).not.toHaveBeenCalled();
       expect(result.status).toBe("error");
       const error = result.status === "error" ? result.error : "";
-      expect(evaluatorResultErrorTextOf({ details: error })).toContain(
-        "LangWatch Judge (preview) is not turned on for",
-      );
+      const shown = evaluatorResultErrorTextOf({ details: error });
+      expect(shown).toContain("LangWatch Judge (preview) is not turned on for your organization");
+      expect(shown).not.toContain("not set up");
     });
+
+    const noRoute = {
+      outcome: "refused",
+      code: "classifier_not_configured",
+      message: "LangWatch Judge (preview) is not set up on this installation yet.",
+    } as const;
+    const noSlot = {
+      outcome: "judged",
+      judgement: instantEvalSkipped("classifier_not_configured"),
+      priceUsd: 0,
+    } as const;
+    const score = { evaluatorType: "langevals/llm_score", answers: { min: 1, max: 5 } } as const;
+    const category = {
+      evaluatorType: "langevals/llm_category",
+      answers: { categories: [{ name: "billing", description: "" }] },
+    } as const;
 
     /** @scenario "An LLM judge on LangWatch Judge (preview) never runs on another model" */
     it.each([
-      {
-        name: "a route table not set up for it",
-        answer: {
-          outcome: "refused",
-          code: "classifier_not_configured",
-          message: "LangWatch Judge (preview) is not set up on this installation yet.",
-        } as const,
-      },
-      {
-        name: "no slot for the kind it asks",
-        answer: {
-          outcome: "judged",
-          judgement: instantEvalSkipped("classifier_not_configured"),
-          priceUsd: 0,
-        } as const,
-      },
-    ])("is an error that says to pick another model, given $name", async ({ answer }) => {
-      const { service } = buildService({ isLangWatchJudgeOn: true, judge: async () => answer });
+      { name: "no route for it", answer: noRoute, ...score },
+      { name: "no slot for a score", answer: noSlot, ...score },
+      { name: "no slot for a category", answer: noSlot, ...category },
+    ])("reads as not set up, never as turned off, given $name", async (given) => {
+      const { service } = buildService({
+        isLangWatchJudgeOn: true,
+        judge: async () => given.answer,
+      });
 
       const result = await service.executeForData({
         projectId: PROJECT_ID,
-        evaluatorType: "langevals/llm_score",
-        settings: { prompt: "how polite?", min: 1, max: 5, model: LANGWATCH_JUDGE_MODEL_ID },
+        evaluatorType: given.evaluatorType,
+        settings: { prompt: "judge it", ...given.answers, model: LANGWATCH_JUDGE_MODEL_ID },
         data: { type: "default", data: { input: "hello", output: "hi" } },
       });
 
-      expect(result).toMatchObject({ status: "error", error_type: "langwatch_judge_off" });
-      expect(result.details).toMatch(
-        /^LangWatch Judge could not judge this trace: langwatch_judge_off\. .*is not set up to answer this yet\. Pick another model/,
-      );
+      expect(result).toMatchObject({ status: "error", error_type: "langwatch_judge_not_set_up" });
+      const shown = [
+        evaluatorResultErrorTextOf(result),
+        evaluatorResultErrorTextOf({ details: result.details }),
+      ];
+      for (const text of shown) {
+        expect(text).toContain("LangWatch Judge (preview) is not set up to answer this yet.");
+        expect(text).not.toContain("turned on");
+      }
     });
 
     const judgeByCategories = (

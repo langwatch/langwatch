@@ -205,9 +205,7 @@ describe("given LangWatch Judge cannot answer", () => {
       screen.getByText(`${JUDGE} is not turned on for this organization. Pick another model.`),
     ).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        `${JUDGE} is not turned on for this organization`,
-      ),
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(`${JUDGE} can't run here`),
     );
   });
 });

@@ -13,6 +13,9 @@ export const INSTANT_EVAL_LIMIT_REACHED_CODE = "instant_eval_limit_reached";
 /** A judge on LangWatch Judge (preview) where the organization does not have it. */
 export const LANGWATCH_JUDGE_OFF_CODE = "langwatch_judge_off";
 
+/** LangWatch Judge (preview) is on for the organization, with no model set up for the question. */
+export const LANGWATCH_JUDGE_NOT_SET_UP_CODE = "langwatch_judge_not_set_up";
+
 /** A category judge whose saved answers all have a blank name. */
 export const JUDGE_WITHOUT_ANSWERS_CODE = "judge_without_answers";
 
@@ -41,6 +44,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_model_disabled",
   "evaluator_hosted_models_off",
   "evaluator_langwatch_judge_off",
+  "evaluator_langwatch_judge_not_set_up",
   "evaluator_model_retired",
   "evaluator_address_not_found",
   "evaluator_out_of_credit",
@@ -214,6 +218,12 @@ const CAUSE_RULES: readonly CauseRule[] = [
     kind: "evaluator_error",
     pattern: `${LANGWATCH_JUDGE_OFF_CODE}|langwatch judge \\(preview\\) is not turned on`,
     hint: "LangWatch Judge (preview) is not turned on for your organization. Pick another model for this evaluator, or contact LangWatch.",
+  },
+  {
+    cause: "evaluator_langwatch_judge_not_set_up",
+    kind: "evaluator_error",
+    pattern: `${LANGWATCH_JUDGE_NOT_SET_UP_CODE}|langwatch judge \\(preview\\) is not set up`,
+    hint: "LangWatch Judge (preview) is not set up to answer this yet. Pick another model for this evaluator, or contact LangWatch.",
   },
   {
     // LangWatch's own judge: a free organization's Instant Evals allowance is spent (ADR-174).
@@ -504,6 +514,7 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["instant_eval_hosted_unreadable", "evaluator_error"],
   [JUDGE_WITHOUT_ANSWERS_CODE, "evaluator_error"],
   [LANGWATCH_JUDGE_OFF_CODE, "evaluator_langwatch_judge_off"],
+  [LANGWATCH_JUDGE_NOT_SET_UP_CODE, "evaluator_langwatch_judge_not_set_up"],
   ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
   [INSTANT_EVAL_LIMIT_REACHED_CODE, "evaluator_instant_evals_limit_reached"],
 ]);
