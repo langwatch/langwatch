@@ -127,3 +127,7 @@ the repository's doc comment says so.
   dead-letter choice had no precedent). `no_payment_required` gets its own warn. Rollout assumptions
   for the worker's settings and the async payment event added. Not changed: subscription events stay
   unordered, as Stripe delivers them; that predates this change.
+
+- v3: subscription update deliveries now use their subscription id to read current status and
+  quantities from Stripe before applying them (#11491). A failed provider read fails the command
+  for retry; an already-cancelled record is not cancelled again.

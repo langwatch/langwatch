@@ -9,7 +9,6 @@ import { getFreePlanLimits, PLAN_LIMITS, PlanTypes } from "@langwatch/enterprise
 import type { LicensingApi, LicenseStatus } from "@langwatch/enterprise-licensing-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import type Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryStripeSubscriptionsChannel } from "../channels/memory/memory.stripe-subscriptions.channel.ts";
@@ -18,6 +17,7 @@ import { MemoryBillingWebhookSubscriptionRepository } from "../repositories/memo
 import { MemoryBillingStore } from "../repositories/memory/memory.billing.store.ts";
 import { MemoryPaymentRecoveryRepository } from "../repositories/memory/memory.payment-recovery.repository.ts";
 import { MemoryBillingSubscriptionRepository } from "../repositories/memory/memory.subscription.repository.ts";
+import type { BillingSubscriptionStatus } from "../rules/billing-stripe-shapes.rules.ts";
 import { BillingSubscriptionLifecycleService } from "../services/billing-subscription-lifecycle.service.ts";
 import { SaaSPlanProviderService } from "../services/plan-provider.service.ts";
 
@@ -30,8 +30,20 @@ describe("Failed payment recovery and the plan", () => {
   let recoveries: MemoryPaymentRecoveryRepository;
   let lifecycle: BillingSubscriptionLifecycleService;
 
-  const subscriptionEvent = (status: Stripe.Subscription.Status) =>
-    createApiFixture<Stripe.Subscription>({ id: "sub_stripe_1", status, ended_at: null });
+  let stripeSubscriptions: MemoryStripeSubscriptionsChannel;
+
+  const subscriptionEvent = (status: BillingSubscriptionStatus) => {
+    stripeSubscriptions.seed({
+      subscription: {
+        id: "sub_stripe_1",
+        status,
+        canceledAt: null,
+        billingThreshold: null,
+        items: [],
+      },
+    });
+    return { id: "sub_stripe_1" };
+  };
 
   /** Runs a webhook handler past its Stripe consistency wait. */
   const settled = async (handled: Promise<void>) => {
@@ -79,6 +91,7 @@ describe("Failed payment recovery and the plan", () => {
     const subscriptions = MemoryBillingSubscriptionRepository.create(store);
     plans = SaaSPlanProviderService.create({ subscriptions, isSaas: true });
     recoveries = MemoryPaymentRecoveryRepository.create(store);
+    stripeSubscriptions = MemoryStripeSubscriptionsChannel.create();
     lifecycle = BillingSubscriptionLifecycleService.create({
       subscriptionRepository: MemoryBillingWebhookSubscriptionRepository.create({
         subscriptions,
@@ -88,7 +101,7 @@ describe("Failed payment recovery and the plan", () => {
       licenses: createApiFixture<LicensingApi>({
         getLicenseStatus: async () => ({ hasLicense: false }) as LicenseStatus,
       }),
-      stripeSubscriptions: MemoryStripeSubscriptionsChannel.create(),
+      stripeSubscriptions,
       itemCalculator: { calculateQuantityForPrice: () => 0, prices: {} as never },
       host: {
         sendSlackSubscriptionEvent: async () => {},

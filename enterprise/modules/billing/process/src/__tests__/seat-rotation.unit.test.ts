@@ -7,7 +7,6 @@ import { SeatChangeBusyError, type StripePriceMap } from "@langwatch/enterprise-
 import type { LicensingApi, LicenseStatus } from "@langwatch/enterprise-licensing-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import type Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryStripeCustomersChannel } from "../channels/memory/memory.stripe-customers.channel.ts";
@@ -49,14 +48,6 @@ const NOW = Temporal.Instant.from("2026-11-06T12:00:00Z");
 const PERIOD_END = Temporal.Instant.from("2026-12-01T00:00:00Z");
 const PERIOD_END_SECONDS = PERIOD_END.epochMilliseconds / 1000;
 const SEAT_PRICE_CENTS = 2900;
-
-/** The provider's update event once the line bills 3 seats; only the fields the sync reads. */
-const PROVIDER_AT_THREE = {
-  id: "sub_stripe_1",
-  status: "active",
-  ended_at: null,
-  items: { data: [{ price: { id: prices.GROWTH_SEAT_EUR_MONTHLY }, quantity: 3 }] },
-} as Stripe.Subscription;
 
 describe("Growth seat changes", () => {
   let store: MemoryBillingStore;
@@ -214,7 +205,8 @@ describe("Growth seat changes", () => {
     it("keeps the seats when the provider reports the lower quantity before the period ends", async () => {
       await seats.updateSeatEventItems({ organizationId: "org_1", totalMembers: 3 });
 
-      const synced = lifecycle.handleSubscriptionUpdated({ subscription: PROVIDER_AT_THREE });
+      seedProvider(3);
+      const synced = lifecycle.handleSubscriptionUpdated({ subscription: { id: "sub_stripe_1" } });
       await vi.advanceTimersByTimeAsync(2000);
       await synced;
 
@@ -251,7 +243,8 @@ describe("Growth seat changes", () => {
       await expect(
         failingRecord.updateSeatEventItems({ organizationId: "org_1", totalMembers: 3 }),
       ).rejects.toThrow("database unavailable");
-      const synced = lifecycle.handleSubscriptionUpdated({ subscription: PROVIDER_AT_THREE });
+      seedProvider(3);
+      const synced = lifecycle.handleSubscriptionUpdated({ subscription: { id: "sub_stripe_1" } });
       await vi.advanceTimersByTimeAsync(2000);
       await synced;
 

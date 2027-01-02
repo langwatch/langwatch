@@ -27,6 +27,7 @@ import type {
   SubscriptionWithOrg,
 } from "../repositories/billing-webhook-subscription.repository.ts";
 import type { BillingSubscriptionRecord } from "../repositories/subscription.repository.ts";
+import type { BillingSubscription } from "../rules/billing-stripe-shapes.rules.ts";
 import { BestEffortService } from "./best-effort.service.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
 import type { OverPlanService } from "./over-plan.service.ts";
@@ -160,26 +161,33 @@ export class BillingSubscriptionLifecycleService {
   }
 
   async handleSubscriptionUpdated({
-    subscription,
+    subscription: { id: stripeSubscriptionId },
   }: {
-    subscription: Stripe.Subscription;
+    subscription: Pick<Stripe.Subscription, "id">;
   }): Promise<void> {
     await this.waitForStripeConsistency();
 
-    const existingSubForUpdate = await this.subscriptionRepository.findByStripeId(subscription.id);
+    const existingSubForUpdate =
+      await this.subscriptionRepository.findByStripeId(stripeSubscriptionId);
 
     if (!existingSubForUpdate) {
       logger.warn(
-        { stripeSubscriptionId: subscription.id },
+        { stripeSubscriptionId },
         "[stripeWebhook] No subscription for update event, skipping",
       );
 
       return;
     }
 
+    // Events are independently retried and may carry an older snapshot. A failed read
+    // must fail the delivery rather than applying that snapshot.
+    const subscription = await this.stripeSubscriptions.getSubscription({
+      subscriptionId: stripeSubscriptionId,
+    });
+
     // Past due and unpaid keep the paid plan while payment recovery runs (ADR-002).
     const isInRecovery = subscription.status === "past_due" || subscription.status === "unpaid";
-    if ((subscription.status !== "active" && !isInRecovery) || subscription.ended_at) {
+    if ((subscription.status !== "active" && !isInRecovery) || subscription.endedAt) {
       await this.cancelSubscriptionRecord(existingSubForUpdate);
 
       return;
@@ -206,6 +214,7 @@ export class BillingSubscriptionLifecycleService {
    * leaves the organization's retention policies in place until paid retention ships.
    */
   private async cancelSubscriptionRecord(existing: BillingSubscriptionRecord): Promise<void> {
+    if (existing.status === SubscriptionStatus.CANCELLED) return;
     await this.subscriptionRepository.cancel({ id: existing.id });
     await this.announcer?.subscriptionCancelled({ organizationId: existing.organizationId });
     await this.markIfOverPlan(existing);
@@ -233,7 +242,7 @@ export class BillingSubscriptionLifecycleService {
     subscription,
     existing,
   }: {
-    subscription: Stripe.Subscription;
+    subscription: BillingSubscription;
     existing: BillingSubscriptionRecord;
   }): Promise<void> {
     const shouldNotify = existing.status !== SubscriptionStatus.ACTIVE;
@@ -299,7 +308,7 @@ export class BillingSubscriptionLifecycleService {
     subscription,
     existing,
   }: {
-    subscription: Stripe.Subscription;
+    subscription: BillingSubscription;
     existing: BillingSubscriptionRecord;
   }): {
     usersQuantity: number | null;
@@ -324,25 +333,25 @@ export class BillingSubscriptionLifecycleService {
       prices.ACCELERATE_ANNUAL_TRACES_100K,
     ];
 
-    for (const item of subscription.items.data) {
+    for (const item of subscription.items) {
       // An events price exists on the subscription, but the traces limit comes
       // from the plan limits rather than from the line item.
-      if (isGrowthSeatPrice(item.price.id, prices)) {
+      if (isGrowthSeatPrice(item.priceId, prices)) {
         usersQuantity = item.quantity ?? 0;
         seatPriced = true;
-      } else if (isDeveloperSeatPrice(item.price.id, prices)) {
+      } else if (isDeveloperSeatPrice(item.priceId, prices)) {
         developerLine = item.quantity ?? 0;
-      } else if (isGrowthEventsPrice(item.price.id, prices)) {
+      } else if (isGrowthEventsPrice(item.priceId, prices)) {
         continue;
-      } else if (seatPrices.includes(item.price.id)) {
+      } else if (seatPrices.includes(item.priceId)) {
         usersQuantity = this.itemCalculator.calculateQuantityForPrice({
-          priceId: item.price.id,
+          priceId: item.priceId,
           quantity: item.quantity ?? 0,
           plan: existing.plan,
         });
-      } else if (tracePrices.includes(item.price.id)) {
+      } else if (tracePrices.includes(item.priceId)) {
         tracesQuantity = this.itemCalculator.calculateQuantityForPrice({
-          priceId: item.price.id,
+          priceId: item.priceId,
           quantity: item.quantity ?? 0,
           plan: existing.plan,
         });
