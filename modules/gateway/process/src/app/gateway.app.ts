@@ -903,6 +903,8 @@ type GatewayControlPlanePeers = Readonly<{
   platformProviders: GatewayPlatformProviders;
   /** The stored provider row a judge's model runs on, which one-provider budgets name. */
   providerRows: Pick<ModelProviderApi, "findRowServingModel" | "getExecutionProviders">;
+  /** The decision models a project's judges may run on, for a guardrail's evaluator. */
+  decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** The release flags a read is gated on, asked per organization. */
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   /** The per-virtual-key spend the usage surfaces read. */
@@ -917,6 +919,8 @@ type GatewayControlPlaneOptions = Readonly<{
   peers: GatewayControlPlanePeers;
   /** The HMAC key a virtual key's stored secret is hashed under. */
   virtualKeyPepper: string | undefined;
+  /** The hosted product, where a retired check's judge is chosen another way (ADR-286). */
+  isSaas: boolean;
   /** Where a virtual key's lifecycle is announced, where the deployment composed a ledger. */
   governanceSignals?: GatewayGovernanceSignals | undefined;
   /** The outbound address policy (BLOCK_LOCAL_HTTP_CALLS, ALLOWED_PROXY_HOSTS) for target URLs. */
@@ -987,6 +991,8 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
         evaluators: peers.evaluators,
         projects,
         flags: peers.featureFlags,
+        models: peers.decisionModels,
+        isSaas: options.isSaas,
       }),
       monitors: peers.monitors,
       privacy: peers.dataPrivacy,
@@ -1396,10 +1402,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         dataPrivacy: setup.dependencies.dataPrivacy,
         platformProviders: setup.dependencies.modelProviders,
         providerRows: setup.dependencies.modelProviders,
+        decisionModels: setup.dependencies.modelProviders,
         featureFlags: setup.dependencies.featureFlags,
         traces: setup.dependencies.traces,
       },
       virtualKeyPepper: secrets.virtualKeyPepper,
+      isSaas: setup.config?.isSaas ?? false,
       governanceSignals: governanceEvents,
       destinationPolicy: {
         blockLocal: setup.config?.blockLocalHttpCalls ?? false,
@@ -1497,6 +1505,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         evaluators: setup.dependencies.evaluators,
         projects: setup.dependencies.projects,
         flags: setup.dependencies.featureFlags,
+        models: setup.dependencies.modelProviders,
+        isSaas: setup.config?.isSaas ?? false,
       }),
     });
     const voiceCredentials = {

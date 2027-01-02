@@ -163,6 +163,8 @@ LLM judges, agent judges, deterministic evaluators and built-in evaluators that 
 
 To use an LLM judge on the gateway, set a decision model in **Settings > Model Providers**, under **Default Models**, **Instant Evals**, and choose it in the evaluator.
 
+Built-in checks that are being replaced by judges, such as language detection, can only be chosen when your project's judges run on its own decision model. Guardrails already saved on them keep running.
+
 The version you choose decides: an evaluator whose latest version is an LLM judge can still be picked when one of its labels points to a version that runs here. An evaluator with no labels and such a latest version is listed but cannot be picked.
 
 Decision models do not check streamed chunks, so that combination is not available.

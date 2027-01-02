@@ -29,6 +29,20 @@ Feature: A gateway guardrail runs an evaluator at a label
         | an evaluator type this release does not know     | unknown_engine       |
 
     @unit
+    Scenario: A check the upgrade turns into an LLM judge is refused as one
+      Given the editor flag is on and a retired built-in check, such as language detection
+      And the upgrade has not moved it yet
+      When a guardrail is created on it, or one on another evaluator or label is moved to it
+      Then it is refused with "gateway_guardrail_engine_not_allowed" and the reason "llm_judge"
+      And the evaluator is listed with that reason
+
+    @unit
+    Scenario: A check the upgrade turns into a decision judge is accepted
+      Given a project whose judges run on its own decision model, and a retired built-in check
+      When a guardrail is created on it
+      Then the guardrail is saved
+
+    @unit
     Scenario: A decision model is refused on a streamed chunk
       Given the editor flag is on and a decision judge
       When a guardrail on each streamed chunk is created on it
@@ -93,6 +107,13 @@ Feature: A gateway guardrail runs an evaluator at a label
       Given a guardrail whose evaluator's latest version no longer runs on the gateway
       When its name and failure mode are edited
       Then the edit is saved and its variables stay
+
+    @unit
+    Scenario: A saved guardrail on a check the upgrade moves keeps what it runs
+      Given a guardrail saved on a retired built-in check the upgrade turns into an LLM judge
+      When its name, description or failure mode is edited
+      Then the edit is saved
+      And a change of its variables or direction is refused with the reason "llm_judge"
 
     @unit
     Scenario: A new label or direction checks the saved variables again

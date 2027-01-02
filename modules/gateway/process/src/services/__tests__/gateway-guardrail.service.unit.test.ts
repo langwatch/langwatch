@@ -12,6 +12,7 @@ import type {
   CreateGatewayGuardrailInput,
   UpdateGatewayGuardrailInput,
 } from "@langwatch/gateway-contract";
+import type { DecisionModelResolution } from "@langwatch/model-provider-contract";
 import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -49,6 +50,7 @@ function catalogueWith({
   monitored = [],
   piiAccess = { kind: "available" },
   piiTerms = { kind: "charged", by: "checks_price", since: 0 },
+  judgeModel,
 }: {
   seeds: Record<string, SeededEvaluator>;
   isEditorOn?: boolean;
@@ -56,6 +58,7 @@ function catalogueWith({
   monitored?: string[];
   piiAccess?: PiiEvaluationAccess;
   piiTerms?: PiiCheckTerms["terms"];
+  judgeModel?: DecisionModelResolution;
 }) {
   const evaluators = evaluatorsOf(seeds);
   const flag = { isEditorOn };
@@ -77,7 +80,11 @@ function catalogueWith({
       repository: repositories.guardrails,
       transactions: repositories.transactions,
       evaluators,
-      guardrailEvaluators: guardrailEvaluatorsWith({ evaluators, isEditorOn: flag.isEditorOn }),
+      guardrailEvaluators: guardrailEvaluatorsWith({
+        evaluators,
+        isEditorOn: flag.isEditorOn,
+        judgeModel,
+      }),
       monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors }),
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => plan.access,
@@ -117,6 +124,25 @@ function catalogueWith({
     repositories,
   };
 }
+
+/** The retired checks the gateway still runs under their own name. */
+const MOVED_TO_A_JUDGE = [
+  "lingua/language_detection",
+  "azure/content_safety",
+  "azure/jailbreak",
+  "azure/prompt_injection",
+  "openai/moderation",
+  "langevals/similarity",
+];
+const OWN_DECISION_MODEL: DecisionModelResolution = {
+  kind: "own",
+  model: "acme/decisions",
+  wire: "openai_decisions",
+  providerModel: "decisions",
+  endpoint: "https://decisions.example.com",
+  authHeader: "bearer",
+  apiKey: "test-key",
+};
 
 const text = (identifier: string) => ({ identifier, type: "str" });
 /** An evaluator whose latest version, and "staging", require a variable "production" does not. */
@@ -165,6 +191,46 @@ describe("GatewayGuardrailService", () => {
       await expect(create({ evaluatorId: "slow" })).rejects.toMatchObject({
         code: "gateway_guardrail_engine_not_allowed",
         meta: { reason },
+      });
+    });
+
+    /** @scenario "A check the upgrade turns into an LLM judge is refused as one" */
+    it.each(MOVED_TO_A_JUDGE)("refuses %s as the LLM judge it becomes", async (evaluatorType) => {
+      const { create, edit, service } = catalogueWith({
+        seeds: {
+          check: { versions: [builtIn(evaluatorType)] },
+          judge: { versions: [decisionJudge, builtIn(evaluatorType)], labels: { production: 1 } },
+        },
+      });
+      const refused = {
+        code: "gateway_guardrail_engine_not_allowed",
+        meta: { reason: "llm_judge" },
+      };
+
+      await expect(create({ evaluatorId: "check" })).rejects.toMatchObject(refused);
+      const { id } = await create({ evaluatorId: "judge", evaluatorLabel: "production" });
+      await expect(edit({ id, evaluatorId: "check", evaluatorLabel: null })).rejects.toMatchObject(
+        refused,
+      );
+      await expect(edit({ id, evaluatorLabel: null })).rejects.toMatchObject(refused);
+      await expect(service().listEvaluators(PROJECT_ID)).resolves.toMatchObject([
+        { id: "check", engineKind: "llm_judge", refusal: "llm_judge" },
+        { id: "judge", engineKind: "llm_judge", refusal: "llm_judge" },
+      ]);
+    });
+
+    /** @scenario "A check the upgrade turns into a decision judge is accepted" */
+    it("accepts a check that becomes a judge on the project's decision model", async () => {
+      const { create, service } = catalogueWith({
+        seeds: { check: { versions: [builtIn("lingua/language_detection")] } },
+        judgeModel: OWN_DECISION_MODEL,
+      });
+
+      await expect(service().listEvaluators(PROJECT_ID)).resolves.toMatchObject([
+        { engineKind: "decision", refusal: null },
+      ]);
+      await expect(create({ evaluatorId: "check", direction: "POST" })).resolves.toMatchObject({
+        usesMonitor: false,
       });
     });
 
@@ -344,6 +410,37 @@ describe("GatewayGuardrailService", () => {
         failureMode: "FAIL_OPEN",
         variables: { input: "input" },
       });
+    });
+
+    /** @scenario "A saved guardrail on a check the upgrade moves keeps what it runs" */
+    it("edits only its name and failure mode on a check that becomes an LLM judge", async () => {
+      const { edit, repositories } = catalogueWith({
+        seeds: { check: { versions: [builtIn("lingua/language_detection")] } },
+      });
+      const { id } = await repositories.guardrails.create({
+        projectId: PROJECT_ID,
+        actorUserId: "user-1",
+        name: "Guardrail",
+        evaluatorId: "check",
+        evaluatorLabel: null,
+        variables: { output: "output" },
+        usesMonitor: false,
+        direction: "POST",
+      });
+
+      await expect(edit({ id, name: "Renamed", failureMode: "FAIL_OPEN" })).resolves.toMatchObject({
+        name: "Renamed",
+        failureMode: "FAIL_OPEN",
+      });
+      for (const change of [
+        { variables: { output: "output", input: "input" } },
+        { direction: "PRE" },
+      ] as const) {
+        await expect(edit({ id, ...change })).rejects.toMatchObject({
+          code: "gateway_guardrail_engine_not_allowed",
+          meta: { reason: "llm_judge" },
+        });
+      }
     });
 
     /** @scenario "A new label or direction checks the saved variables again" */

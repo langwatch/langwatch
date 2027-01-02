@@ -66,6 +66,11 @@ export class PrismaGatewayAdapter {
         evaluators: options.evaluators,
         projects: options.projects,
         flags: { isEnabled: async () => false },
+        models: {
+          resolveDecisionModel: async () => ({ kind: "langwatch" }),
+          listDecisionModelsForProject: async () => [],
+        },
+        isSaas: true,
       }),
       monitors: options.monitors,
       // No suite over this adapter runs a guardrail that names PII detection itself.
