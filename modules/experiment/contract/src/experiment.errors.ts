@@ -162,7 +162,10 @@ export class StaleWorkbenchStateError extends HandledError {
     actorLabel?: string;
     runId?: string;
   }) {
-    super("experiment_stale_workbench_state", "This evaluation changed since you loaded it", {
+    const message =
+      "This evaluation changed since you loaded it. Reload the page, then make your change again. " +
+      "In a script, read the board again and save from that copy.";
+    super("experiment_stale_workbench_state", message, {
       httpStatus: 409,
       fault: "customer",
       meta: {

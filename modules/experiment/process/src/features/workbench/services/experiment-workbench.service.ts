@@ -21,6 +21,7 @@ import {
   type CreateEvaluationsV3Input,
   type GetWorkbenchStateInput,
   type ListWorkbenchVersionsInput,
+  type PersistedEvaluationsV3State,
   type RecordWorkbenchRunResultsInput,
   type RestoreWorkbenchVersionInput,
   type SaveWorkbenchStateInput,
@@ -32,12 +33,33 @@ import {
 } from "@langwatch/experiment-contract";
 
 import type { ExperimentRepository } from "../../../repositories/experiment.repository.ts";
+import { acceptedBoard, newBoard } from "../../../rules/experiment-board-acceptance.rules.ts";
+import { rebasedBoard } from "../../../rules/experiment-board-rebase.rules.ts";
 import {
   isPostgresUniqueConflict,
   postgresUniqueConflictTargets,
 } from "../../../rules/postgres-unique-conflict.rules.ts";
 import type { ExperimentSlugService } from "../../../services/experiment-slug.service.ts";
 import type { ExperimentWorkbenchReferencesService } from "./experiment-workbench-references.service.ts";
+
+/** How often a save with no expected version tries over a board that keeps moving. */
+const KEEP_RESULTS_ATTEMPTS = 5;
+
+/** Refuses a save made from another version than the stored one. */
+function assertExpectedVersion({
+  expectedVersion,
+  stored: { version, actorLabel, runId },
+}: {
+  expectedVersion: number | undefined;
+  stored: Readonly<{ version: number; actorLabel?: string; runId?: string }>;
+}): void {
+  if (expectedVersion === undefined || expectedVersion === version) return;
+  throw new StaleWorkbenchStateError({
+    currentVersion: version,
+    ...(actorLabel ? { actorLabel } : {}),
+    ...(runId ? { runId } : {}),
+  });
+}
 
 /**
  * Where a workbench save's freshness notice is published, so an editor tab that
@@ -108,9 +130,30 @@ export class ExperimentWorkbenchService {
     return { ...state, state: normalizeWorkbenchState(state.state) };
   }
 
+  /** Saves the board. An incomplete copy of a stored result never replaces that result. */
   async saveWorkbenchState(input: SaveWorkbenchStateInput): Promise<WorkbenchSaveResult> {
     const command = saveWorkbenchStateInputSchema.parse(input);
     const state = parseWorkbenchState(command.state);
+
+    return this.saveOverStored({ command, state });
+  }
+
+  /**
+   * The stored results are read with the version they belong to and written back only over that
+   * version. With no expected version a moved board is read again: what the save changed since
+   * the first read, `read`, wins, and everything else is what another writer stored meanwhile.
+   */
+  private async saveOverStored({
+    command,
+    state,
+    attemptsLeft = KEEP_RESULTS_ATTEMPTS,
+    read,
+  }: {
+    command: SaveWorkbenchStateInput;
+    state: PersistedEvaluationsV3State;
+    attemptsLeft?: number;
+    read?: WorkbenchStateView["state"];
+  }): Promise<WorkbenchSaveResult> {
     const target = await this.repository.resolveWorkbenchSaveTarget(command);
     if (target.kind === "create") {
       return this.createEvaluationsV3({
@@ -119,13 +162,52 @@ export class ExperimentWorkbenchService {
       });
     }
 
-    const current = target.state;
+    const { experimentId, version, state: stored } = target.state;
+    // A save that clears every result reads nothing off the stored board.
+    if (!state.results) return this.writeBoard({ command, state, experimentId });
+    assertExpectedVersion({ expectedVersion: command.expectedVersion, stored: target.state });
+
+    const sent = read === undefined ? state : rebasedBoard({ sent: state, read, stored });
+    const accepted = acceptedBoard({ sent, stored });
+    // Its last writer is not named: a page would take a run of its own for the cause and retry.
+    if (accepted.kind === "refused") {
+      throw new StaleWorkbenchStateError({ currentVersion: version });
+    }
+
+    try {
+      return await this.writeBoard({
+        command: { ...command, expectedVersion: version },
+        state: accepted.board,
+        experimentId,
+      });
+    } catch (error) {
+      const mayRetry = command.expectedVersion === undefined && attemptsLeft > 1;
+      if (!(error instanceof StaleWorkbenchStateError) || !mayRetry) throw error;
+      return this.saveOverStored({
+        command,
+        state,
+        attemptsLeft: attemptsLeft - 1,
+        read: read === undefined ? stored : read,
+      });
+    }
+  }
+
+  /** Writes a board as it is given: what it may hold was settled by the caller. */
+  private async writeBoard({
+    command,
+    state,
+    experimentId,
+  }: {
+    command: SaveWorkbenchStateInput;
+    state: PersistedEvaluationsV3State;
+    experimentId: string;
+  }): Promise<WorkbenchSaveResult> {
     await this.references.assertAllExist({ projectId: command.projectId, state });
     await this.references.pinDatasetVersions({ projectId: command.projectId, state });
 
     const written = await this.repository.writeWorkbenchState({
       projectId: command.projectId,
-      id: current.experimentId,
+      id: experimentId,
       name:
         state.name || (await this.draftNames.findNextDraftName({ projectId: command.projectId })),
       state,
@@ -149,7 +231,8 @@ export class ExperimentWorkbenchService {
 
   async createEvaluationsV3(input: CreateEvaluationsV3Input): Promise<WorkbenchSaveResult> {
     const command = createEvaluationsV3InputSchema.parse(input);
-    const state = parseWorkbenchState(command.state);
+    // A new board has no stored cell an incomplete one could be a copy of.
+    const state = newBoard(parseWorkbenchState(command.state));
     await this.references.assertAllExist({ projectId: command.projectId, state });
     await this.references.pinDatasetVersions({ projectId: command.projectId, state });
     const id = command.id ?? this.newId();
@@ -252,13 +335,12 @@ export class ExperimentWorkbenchService {
       throw new InvalidExperimentConfigurationError(current.slug);
     }
 
-    return this.saveWorkbenchState({
-      projectId: command.projectId,
-      id: current.experimentId,
-      state: { ...current.state, results: command.results },
-      expectedVersion: command.expectedVersion,
-      actor: command.actor,
-      commitMessage: command.commitMessage,
+    // The run's own results are whole, so they are written as recorded.
+    const state = parseWorkbenchState({ ...current.state, results: command.results });
+    return this.writeBoard({
+      command: { ...command, state },
+      state,
+      experimentId: current.experimentId,
     });
   }
 
