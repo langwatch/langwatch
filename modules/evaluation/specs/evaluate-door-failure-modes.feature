@@ -149,3 +149,9 @@ Feature: The evaluate and guardrail doors fail cleanly
     And a judge that answers after more than 95 seconds
     When the judge answers
     Then the one result event carries the verdict
+
+  @unit
+  Scenario: Contexts that are a number or a boolean are refused by the field's name
+    Given an evaluate call whose contexts or expected contexts are a number, a boolean or a list that holds one
+    When the call's fields are read
+    Then it is refused with "contexts must be a text or a list of texts", or the same for expected contexts

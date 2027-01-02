@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 
 import type { EvaluationExecutionDeps } from "../../features/execution/services/evaluation-execution.service.ts";
 import { draftDataOfVariables } from "../../rules/evaluation-dispatch.rules.ts";
+import { instantEvalJudgeInputsOf } from "../../rules/instant-eval-judge-dispatch.rules.ts";
+import { toLangevalsContexts } from "../../rules/langevals-contexts.rules.ts";
 import { EvaluationDataService } from "../evaluation-data.service.ts";
 
 const TRACE: Trace = {
@@ -41,6 +43,14 @@ function dataFor(input: {
   });
 }
 
+/** The contexts an LLM judge reads, which a decision judge reads alike. */
+function contextsReadFrom(data: Record<string, unknown>): string[] {
+  const { contexts = [] } = instantEvalJudgeInputsOf({ data, prompt: "" });
+  const read = toLangevalsContexts(data.contexts) ?? [];
+  expect(contexts.filter((text) => text.trim() !== "")).toEqual(read);
+  return read;
+}
+
 describe("given a matched run carrying the statement's variables", () => {
   describe("when a selected text variable is an empty string", () => {
     /** @scenario "A matched run skips the in-memory match and reads the carried variables" */
@@ -67,6 +77,65 @@ describe("given a matched run carrying the statement's variables", () => {
 
       expect(live).toMatchObject({ data: { output: "null" }, isNullText: true });
       expect(live).toMatchObject(draftDataOfVariables({ evaluatorType, variables }));
+    });
+  });
+
+  describe("when contexts and expected contexts are selected as the text of a list", () => {
+    const selected = (variables: Record<string, unknown>) =>
+      dataFor({
+        evaluatorType: "langevals/llm_boolean",
+        variables: { output: "answer", ...variables },
+      });
+
+    /** @scenario "A list selected as JSON text is read as a list" */
+    it.each(["contexts", "expected_contexts"])(
+      "reads each item of %s as one context",
+      async (name) => {
+        const list = JSON.stringify([
+          "Refunds take 5 days",
+          { content: "Ships from ACME" },
+          7,
+          null,
+        ]);
+
+        expect(await selected({ [name]: list })).toMatchObject({
+          data: { [name]: ["Refunds take 5 days", { content: "Ships from ACME" }, "7"] },
+        });
+      },
+    );
+
+    /** @scenario "A list selected as JSON text is read as a list" */
+    it.each([
+      ["the text of a list", '["Refunds take 5 days","Ships today"]'],
+      ["a list", ["Refunds take 5 days", "Ships today"]],
+    ])("gives a judge each item of %s on its own", async (_as, contexts) => {
+      const { data } = await selected({ contexts });
+
+      expect(contextsReadFrom(data)).toEqual(["Refunds take 5 days", "Ships today"]);
+    });
+
+    /** @scenario "A list selected as JSON text is read as a list" */
+    it.each(["[]", " [ ] ", ""])("reads %j as no contexts", async (contexts) => {
+      const { data } = await selected({ contexts });
+
+      expect(contextsReadFrom(data)).toEqual([]);
+    });
+
+    /** @scenario "Any other selected text stays one context" */
+    it.each(["Refunds take 5 days", "[1] Refunds take 5 days", '{"policy":"5 days"}'])(
+      "keeps %j as one context",
+      async (contexts) => {
+        const { data } = await selected({ contexts });
+
+        expect(contextsReadFrom(data)).toEqual([contexts]);
+      },
+    );
+
+    /** @scenario "Any other selected text stays one context" */
+    it("reads a selected number as its text", async () => {
+      const { data } = await selected({ contexts: 42 });
+
+      expect(contextsReadFrom(data)).toEqual(["42"]);
     });
   });
 
