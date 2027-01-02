@@ -33,7 +33,10 @@ func (o *Orchestrator) StartWorktreeStack(worktreeDir string) error {
 	if st, ok := o.stackByDir(dir); ok && o.sys.ProcessAlive(st.LauncherPID) {
 		return fmt.Errorf("a stack is already running in %s", filepath.Base(dir))
 	}
-	return o.sys.SpawnDetached(o.cfg.UpArgv, dir, filepath.Join(o.cfg.Home, "up-from-dashboard.log"))
+	// Marked detached: otherwise an up under `go run` takes itself for a
+	// foreground owner and copies the stack's log into this one.
+	argv := append([]string{"/usr/bin/env", domain.DetachedUpMarker + "=1"}, o.cfg.UpArgv...)
+	return o.sys.SpawnDetached(argv, dir, filepath.Join(o.cfg.Home, "up-from-dashboard.log"))
 }
 
 // StartStackService turns one service on in a running stack: `haven service on

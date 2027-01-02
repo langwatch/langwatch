@@ -162,6 +162,25 @@ Feature: haven logs
     Given a service that logs heavily for days
     Then its captured log stays within the per-service size cap
 
+  # The combined <slug>.log is written through descriptors the up and the
+  # keeper inherited, so it is copied to .1 and emptied in place rather than
+  # renamed. Bound by app/stack_logs_test.go.
+  Scenario: The stack's combined log is rotated at its cap without losing its writers
+    Given a stack whose combined log has grown past 2 GB
+    When the daemon's cap tick runs
+    Then the log's content moves to "<slug>.log.1", replacing any older generation
+    And the live log restarts empty
+    And a process already appending to it keeps writing to the live log
+
+  # HAVEN_STACK_LOG_MAX_BYTES lowers the cap so a test need not write 2 GB.
+  # Bound by app/stack_logs_test.go.
+  Scenario: The stack-log cap can be lowered by environment for testing
+    Given HAVEN_STACK_LOG_MAX_BYTES is a positive integer
+    When the daemon starts and its cap tick runs
+    Then a combined log past that many bytes is rotated
+    And an unset variable keeps the 2 GB cap
+    And an invalid or non-positive value keeps the 2 GB cap and logs one warning
+
   # Rotation bounds the file; this bounds the read, and they are not the same
   # thing. One generation of a busy service is still far larger than any view
   # of it, and the default view is the last 200 lines. Bound by cmd/logs_test.go.

@@ -27,6 +27,23 @@ func startOrch(t *testing.T) (*Orchestrator, *fakeSystem) {
 	}, sys
 }
 
+// @scenario "A detached up hands the stack over even when go run leads its session"
+func TestADashboardStartIsMarkedDetached(t *testing.T) {
+	t.Run("given a worktree with no stack running, when the dashboard starts it, then the up carries the detached marker", func(t *testing.T) {
+		o, sys := startOrch(t)
+		if err := o.StartWorktreeStack("/repo/.claude/worktrees/idle"); err != nil {
+			t.Fatalf("StartWorktreeStack: %v", err)
+		}
+		if len(sys.spawned) != 1 {
+			t.Fatalf("spawned %d processes, want 1", len(sys.spawned))
+		}
+		want := "/usr/bin/env " + domain.DetachedUpMarker + "=1 /usr/local/bin/haven up"
+		if got := strings.Join(sys.spawned[0].Argv, " "); got != want {
+			t.Errorf("argv = %q, want %q", got, want)
+		}
+	})
+}
+
 // @scenario "A worktree with nothing running can be started from the dashboard"
 func TestStartWorktreeStack(t *testing.T) {
 	t.Run("given a worktree git lists with no stack running in it", func(t *testing.T) {
@@ -44,8 +61,8 @@ func TestStartWorktreeStack(t *testing.T) {
 			}
 			// The argv is resolved once, in the composition root, against the
 			// trusted checkout — never derived from the directory the child runs in.
-			if got := sys.spawned[0].Argv; len(got) != 2 || got[0] != "/usr/local/bin/haven" || got[1] != "up" {
-				t.Errorf("argv = %v", got)
+			if got := strings.Join(sys.spawned[0].Argv, " "); !strings.HasSuffix(got, " /usr/local/bin/haven up") {
+				t.Errorf("argv = %q, want it to end in the resolved up argv", got)
 			}
 		})
 	})

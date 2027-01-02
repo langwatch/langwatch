@@ -19,6 +19,11 @@ func StackLogPaths(worktreeDir, slug string) (dir, combined string) {
 	return filepath.Join(root, slug), filepath.Join(root, slug+".log")
 }
 
+// StackLogMaxBytes is the most a stack's combined log may grow to before the
+// daemon rotates it, keeping one generation (<slug>.log.1): about 4 GB at most.
+// A detached up that followed its own log filled it to 213 GB.
+const StackLogMaxBytes int64 = 2 << 30
+
 // GatewaySpendSpoolDir is one stack's own gateway spend spool, in the owner-only run
 // dir beside the logs, so two stacks' gateways never drain each other's spend.
 func GatewaySpendSpoolDir(worktreeDir, slug string) string {
