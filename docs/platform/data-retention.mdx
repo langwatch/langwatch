@@ -58,7 +58,9 @@ Periods are whole weeks, because every retention-managed table is partitioned by
 
 The shortest period is 7 days. The longest is 1 year (371 days) on a paid cloud plan below Enterprise, and 65,534 days on Enterprise and on a licensed self-hosted deployment. Deletion runs in the background as the storage layer merges expired data, so data can stay on disk for a while after its period ends.
 
-On the Growth plan the 90 days option (91 stored days) is included. A new Growth subscription starts on it, or on the period picked at checkout. Policies your organization already set are kept, unless you pick a longer period at checkout; one that keeps data forever always stays. A longer period adds the extra storage to your bill, and setting one needs billing access.
+On the Growth plan the 90 days option (91 stored days) is included. LangWatch saves it as a policy on your organization, or saves the period you pick at checkout instead. Policies your organization already set are kept, unless you pick a longer period at checkout; one that keeps data forever always stays. A longer period adds the extra storage to your bill, and setting one needs billing access.
+
+LangWatch may not add this policy for you if you also have another paid plan, if your plan comes from a licence, or if your data is on your own ClickHouse server. Without a policy the platform default of 49 days applies, also on Growth, so check the period on the settings page and add a policy if you need a longer one.
 
 ## Add a policy
 
