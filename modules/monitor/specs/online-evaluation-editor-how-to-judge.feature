@@ -285,6 +285,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     But a score judge saved without a range reads 0 to 1, which it runs on
 
   @unit
+  Scenario: A score judge saved without a range gets one only when the member changes it
+    Given a saved score judge without a range, whose prompt asks for a score from 1 to 10
+    When the member changes its prompt and saves
+    Then no range is written, so the judge is asked on its prompt's scale as before
+    But a range the member changes is written, and so is one that was saved
+
+  @unit
   Scenario: Changing the result type and back keeps the marks and the reasons
     Given a category judge with escalated marked as a fail and the reason wrong_order_status
     When the member picks Score and then Category again

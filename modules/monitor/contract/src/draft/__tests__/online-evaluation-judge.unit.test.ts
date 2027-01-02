@@ -406,6 +406,32 @@ describe("given a saved evaluator", () => {
     ).toBe("read_only");
   });
 
+  /** @scenario "A score judge saved without a range gets one only when the member changes it" */
+  it("writes a score range only when one was saved or the member changed it", () => {
+    const prompt = "Score the answer from 1 to 10.";
+    const settingsAfter = (
+      settings: Record<string, unknown>,
+      change: Partial<JudgeDraft>,
+      evaluatorType = "langevals/llm_score",
+    ) => {
+      const config = { evaluatorType, settings: { model: LLM.llmModel, prompt, ...settings } };
+      const reading = judgeOfEvaluator({ id: "evaluator_1", type: "evaluator", config });
+      if (reading.kind !== "editable") throw new Error(reading.reason);
+      const { base, judge } = reading;
+      return judgeWriteOf({ judge: { ...judge, ...change }, variables: VARIABLES, base }).settings;
+    };
+    const edited = { prompt: `${prompt} Be strict.` };
+
+    const written = settingsAfter({}, edited);
+
+    expect(written).toEqual({ model: LLM.llmModel, ...edited });
+    expect(settingsAfter({}, { scoreMax: 10 })).toMatchObject({ max: 10 });
+    expect(settingsAfter({}, { scoreMax: 10 })).not.toHaveProperty("min");
+    expect(settingsAfter({ min: 0, max: 1 }, edited)).toMatchObject({ min: 0, max: 1 });
+    const scored = { resultType: "score", scoreMin: 0, scoreMax: 1 } as const;
+    expect(settingsAfter({}, scored, "langevals/llm_boolean")).toMatchObject({ min: 0, max: 1 });
+  });
+
   /** @scenario "A saved judge switched to a score starts on 1 to 5" */
   it("gives a saved pass or fail judge the default range, and a score judge without one 0 to 1", () => {
     const rangeOf = (evaluatorType: string) => {
