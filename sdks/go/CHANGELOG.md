@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.4.0](https://github.com/langwatch/langwatch/compare/sdks/go/v1.3.0...sdks/go/v1.4.0) (2027-01-02)
+
+
+### Features
+
+* **evaluation:** put the strict guardrail rules behind a flag of their own ([#11633](https://github.com/langwatch/langwatch/issues/11633)) ([52246d0](https://github.com/langwatch/langwatch/commit/52246d068526e6476fd9311f2fb1d5d74ecc117c))
+* **evaluation:** read online evaluation results over the api, cli and mcp ([#11310](https://github.com/langwatch/langwatch/issues/11310)) ([70dd3ea](https://github.com/langwatch/langwatch/commit/70dd3eaf18bef3ccda42d4171b6147994b792ff4))
+* **gateway:** set the address of a virtual key's own OpenAI credential ([#11398](https://github.com/langwatch/langwatch/issues/11398)) ([d1925ec](https://github.com/langwatch/langwatch/commit/d1925ec853478e5b1ee540e9cfbd911cc09a81ae))
+* **monitor:** exact checks, Langy in the open editor, cost cards and daily judge checks ([#11349](https://github.com/langwatch/langwatch/issues/11349)) ([c248286](https://github.com/langwatch/langwatch/commit/c24828623f4b77c5fbcc2061c4aa3ee651878a35))
+
+
+### Bug Fixes
+
+* **evaluation:** a guardrail call that outlasts the plain JSON wait still answers passed ([#11392](https://github.com/langwatch/langwatch/issues/11392)) ([f6e01c7](https://github.com/langwatch/langwatch/commit/f6e01c71e1f191c3633a450f7e2fb0da778a8f3c))
+
+
+### Miscellaneous
+
+* **billing:** make Stripe webhook handling idempotent and async ([#11480](https://github.com/langwatch/langwatch/issues/11480)) ([9c96d3d](https://github.com/langwatch/langwatch/commit/9c96d3dcf9d26698725970236357645db434c7dc))
+
 ## [1.3.0](https://github.com/langwatch/langwatch/compare/sdks/go/v1.2.0...sdks/go/v1.3.0) (2026-12-27)
 
 
