@@ -26,6 +26,9 @@ function voteGlyph(vote: number | null | undefined): string {
   return "-";
 }
 
+/** A tracked event keeps its details under the full name; a span event may use the short one. */
+const COMMENT_KEYS = new Set(["event.details.feedback", "feedback"]);
+
 export const FeedbacksTable = () => {
   const feedbacks = useAnalyticsFeedbacks();
   const host = useAnalyticsHost();
@@ -70,9 +73,7 @@ export const FeedbacksTable = () => {
 
           {feedbacks.data?.events.map((event, index) => {
             const vote = event.metrics?.find((metric) => metric.key === "vote")?.value;
-            const feedback = event.event_details?.find(
-              (detail) => detail.key === "feedback",
-            )?.value;
+            const feedback = event.event_details?.find(({ key }) => COMMENT_KEYS.has(key))?.value;
 
             return (
               <ListTable.Row

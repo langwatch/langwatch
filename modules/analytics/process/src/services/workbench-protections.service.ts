@@ -18,14 +18,12 @@ import {
 import type { AuthzApi, AuthzScopeRef } from "@langwatch/authz-contract";
 import {
   askViewerRolePermissions,
-  compileAttributePattern,
   isContentVisible,
   isContentVisibleToKey,
   isContentVisibleToPublic,
   needsOwnerFact,
   needsRoleEverywhere,
   ownsEveryGovernedProject,
-  restrictedAttributeRules,
   viewerFactsFrom,
   type ContentCategory,
   type DataPrivacyApi,
@@ -34,8 +32,8 @@ import {
 } from "@langwatch/data-privacy-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
-import { attributePatternsCovered } from "@langwatch/trace-contract";
 
+import { hiddenAttributesOf, restrictionsOf } from "../rules/langwatch-ql-privacy.rules.ts";
 import { LWQL_CATALOG } from "../rules/lwql-view-catalog.rules.ts";
 import {
   LangWatchQLCatalogAccessService,
@@ -49,29 +47,8 @@ function holdsCostView(catalogue: LangWatchQLCatalogueAccess): boolean {
   return catalogue.permissions.includes("cost:view");
 }
 
-/** What the policy may hide from a LangWatchQL caller: its content gates, each attribute rule. */
-function restrictionsOf(policy: ResolvedDataPrivacy): EffectiveRestriction[] {
-  const { input, output, tools } = policy.categories;
-  return [input, output, tools, ...restrictedAttributeRules(policy)];
-}
-
 /** Every attribute, for a caller whose policy could not be read. */
 const EVERY_ATTRIBUTE = ["*"];
-
-/** The custom attributes the policy restricts from a reader, absent when it hides none. */
-function hiddenAttributesOf({
-  policy,
-  canSee,
-}: {
-  policy: ResolvedDataPrivacy;
-  canSee: (restriction: EffectiveRestriction) => boolean;
-}): Pick<LangWatchQLProtections, "hiddenAttributes"> {
-  const hidden = restrictedAttributeRules(policy).filter((rule) => !canSee(rule));
-  const patterns = hidden.flatMap(({ pattern }) =>
-    attributePatternsCovered({ pattern, compile: compileAttributePattern }),
-  );
-  return hidden.length === 0 ? {} : { hiddenAttributes: [...new Set(patterns)] };
-}
 
 const logger: Pick<Logger, "error"> = createLogger("langwatch:analytics:workbench-protections");
 
@@ -112,6 +89,7 @@ export class WorkbenchProtectionsService {
     projectId: string;
     /** The read's proof: the policy is the strictest across it and `projectId` (ADR-177 d9). */
     authorization?: Authorization;
+    permission?: "analytics:view" | "cost:view";
   }): Promise<LangWatchQLProtections> {
     return this.memberProtections({ ...input, loaded: undefined });
   }
@@ -121,14 +99,15 @@ export class WorkbenchProtectionsService {
     userId: string;
     projectId: string;
     authorization?: Authorization;
+    permission?: "analytics:view" | "cost:view";
     loaded: Project | undefined;
     /** False for an access token, whose run records its look and whose catalogue is none. */
     recordsLook?: boolean;
   }): Promise<LangWatchQLProtections> {
     const { authz } = this.dependencies;
-    const { userId, projectId } = input;
+    const { userId, projectId, permission = "analytics:view" } = input;
     const policyProjectIds = input.authorization
-      ? [...new Set([projectId, ...projectIdsReadBy(input.authorization, "analytics:view")])]
+      ? [...new Set([projectId, ...projectIdsReadBy(input.authorization, permission)])]
       : [projectId];
     const scope = await this.projectScope(projectId);
     const askAt = (at: string) =>

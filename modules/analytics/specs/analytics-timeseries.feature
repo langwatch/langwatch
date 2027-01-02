@@ -81,6 +81,44 @@ Feature: Analytics timeseries service
       When the page read is added
       Then the existing query still takes the newest 100 by timestamp and returns only events
 
+  Rule: Feedback is listed as the reader's data-privacy rules allow
+
+    @unit
+    Scenario: Feedback events follow the reader's attribute rules
+      Given a data-privacy rule restricts a detail, a score or the type of an event to a group
+      When a reader outside that group lists the feedback, whole or a page at a time
+      Then the restricted details and scores are left out
+      And the type reads as redacted when the rule is on the type
+      And the other details and scores are listed as before
+
+    @unit
+    Scenario: Feedback follows the reader's content rules
+      Given a data-privacy rule restricts captured input or tool calls to a group
+      When a reader outside that group lists the feedback, whole or a page at a time
+      Then the text of every detail reads as redacted, as it does in the trace
+      And the vote is listed
+
+    @unit
+    Scenario: An aggregate's feedback follows the rules of its member projects
+      Given an aggregate project without a data-privacy rule
+      And one of its member projects restricts a detail of an event to a group
+      When a reader outside that group lists the aggregate's feedback
+      Then the restricted detail is left out
+
+    @unit
+    Scenario: The most used documents follow the reader's data-privacy rules
+      Given a data-privacy rule restricts captured input, tool calls or the retrieved documents
+      When a reader outside its audience opens the most used documents
+      Then the text of each document reads as redacted
+      And its id does too, unless only captured input is restricted
+      And the usage counts are listed as before
+
+    @integration
+    Scenario: The feedback table shows the written comment
+      Given a thumbs down that was sent with a comment
+      When the Users page lists the feedback
+      Then the comment is shown beside the vote
+
   Rule: Refuse a series its metric cannot aggregate, before any read (#8013)
 
     @unit @regression
