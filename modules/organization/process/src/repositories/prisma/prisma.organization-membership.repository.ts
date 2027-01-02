@@ -117,6 +117,7 @@ import type {
   UpdateTeamMemberRoleInput,
   UnfinishedSeatAdmission,
   WaitingMember,
+  FoundersPage,
 } from "../organization-membership.repository.ts";
 import { RoleVersionMovedError } from "../organization-membership.repository.ts";
 import type { OrganizationSettingsCipher } from "../organization.repository.ts";
@@ -1323,6 +1324,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
             signupData: input.signUpData as Prisma.InputJsonValue | undefined,
             primaryIntent: input.primaryIntent ?? null,
             pricingModel: input.pricingModel,
+            foundedByUserId: input.userId,
           },
         });
         const membership = await tx.organizationUser.create({
@@ -1784,16 +1786,77 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     return rows.map((row) => row.userId);
   }
 
-  async findEnabledMemberUserIds({
+  async findFounderUserId({ organizationId }: { organizationId: string }): Promise<string | null> {
+    const recorded = await this.findRecordedFounder({ organizationId });
+    if (recorded !== null) return recorded;
+    await this.recordMissingFounders({ organizationIds: [organizationId] });
+    return this.findRecordedFounder({ organizationId });
+  }
+
+  private async findRecordedFounder({
     organizationId,
   }: {
     organizationId: string;
-  }): Promise<string[]> {
-    const rows = await this.prisma.organizationUser.findMany({
-      where: { organizationId, disabledAt: null },
-      select: { userId: true },
+  }): Promise<string | null> {
+    const row = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { foundedByUserId: true },
     });
-    return rows.map((row) => row.userId);
+    return row?.foundedByUserId ?? null;
+  }
+
+  async recordMissingFounders({
+    organizationIds,
+  }: {
+    organizationIds: readonly string[];
+  }): Promise<number> {
+    if (organizationIds.length === 0) return 0;
+    const ids = Prisma.join([...organizationIds]);
+    // One statement: a founder recorded meanwhile is kept, as the row is re-checked under its lock.
+    return this.prisma.$executeRaw`
+      ${skipTenantCheck({
+        // Organizations are addressed by their own primary keys.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "Organization" AS o
+         SET "foundedByUserId" = first."userId"
+        FROM (
+          SELECT DISTINCT ON ("organizationId") "organizationId", "userId"
+            FROM "OrganizationUser"
+           WHERE "organizationId" IN (${ids})
+           ORDER BY "organizationId", "createdAt", "userId"
+        ) AS first
+       WHERE o."id" = first."organizationId"
+         AND o."foundedByUserId" IS NULL
+    `;
+  }
+
+  async recordFoundersPage({
+    afterOrganizationId,
+    limit,
+    dryRun,
+  }: {
+    afterOrganizationId: string | null;
+    limit: number;
+    dryRun: boolean;
+  }): Promise<FoundersPage> {
+    const page = await this.prisma.organization.findMany({
+      where: afterOrganizationId === null ? {} : { id: { gt: afterOrganizationId } },
+      select: { id: true, foundedByUserId: true },
+      orderBy: { id: "asc" },
+      take: limit,
+    });
+    const missing = page.filter((row) => row.foundedByUserId === null).map((row) => row.id);
+    return {
+      lastOrganizationId: page.at(-1)?.id ?? null,
+      organizations: page.length,
+      recorded: dryRun
+        ? // As the update does: an organization with no member has nobody to record.
+          await this.prisma.organization.count({
+            where: { id: { in: missing }, members: { some: {} } },
+          })
+        : await this.recordMissingFounders({ organizationIds: missing }),
+    };
   }
 
   /** Matched on who accepted, not the address: an address can change afterwards. */
@@ -2277,6 +2340,8 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     }
 
     await this.assertRemovalKeepsAnActiveAdmin({ organizationId, member });
+    // Read from the members left otherwise, so it is recorded while this one still counts.
+    await this.recordMissingFounders({ organizationIds: [organizationId] });
 
     // The seat goes before the grants, so the revocation's epoch bump is the last
     // write and no check can cache access the removal is about to take away. A

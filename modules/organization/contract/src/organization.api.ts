@@ -413,12 +413,18 @@ export interface OrganizationApi {
    */
   findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]>;
   /**
-   * Whether a key with no person behind it is held in this organization: while any member waits on
-   * sign-up review (or, at a `runsCode` door, fails the runner gate), unscreened members screened
-   * first, never in a paying organization. Never throws: a failed read answers as `isUnderReview`.
+   * Whether a key with no person behind it is held in this organization: while its founder, or one
+   * of the people behind the key, waits on sign-up review (at a `runsCode` door, fails the runner
+   * gate), screened first, never in a paying one. A failed read answers as `isUnderReview`.
    */
   isOrganizationUnderReview(
-    input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>,
+    input: Readonly<{
+      organizationId: string;
+      /** Who made the key and who it descends from; called only where a key can be held. */
+      keyPeople?: () => Promise<readonly string[]>;
+      failClosed?: boolean;
+      runsCode?: boolean;
+    }>,
   ): Promise<boolean>;
   /**
    * Whether the sign-up screening's two AI gateway keys are set and accepted by the gateway, for

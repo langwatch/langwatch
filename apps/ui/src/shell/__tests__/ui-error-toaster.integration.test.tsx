@@ -72,9 +72,10 @@ describe("given the application renders its error toaster", () => {
       });
 
       const link = await screen.findByRole("link", { name: "support@langwatch.ai" });
+      expect(screen.getByText("We're checking your account")).not.toBeNull();
       expect(link.getAttribute("href")).toBe("mailto:support@langwatch.ai");
       expect(link.parentElement?.textContent).toBe(
-        "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai.",
+        "This can take up to a day. You can look around and set things up in the meantime. Questions? Email support@langwatch.ai.",
       );
     });
   });

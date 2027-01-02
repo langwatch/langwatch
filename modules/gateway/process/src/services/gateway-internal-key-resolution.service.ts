@@ -181,7 +181,7 @@ export class GatewayInternalKeyResolutionService {
         vk: resolution.key,
         notAfter: resolution.key.expiresAt,
         tokenNotAfter: nowInstant().add({ seconds: LANGWATCH_KEY_TOKEN_SECONDS }),
-        langwatchModelsOnly: true,
+        langwatchApiKeyId: resolution.apiKeyId,
       }),
     );
   }
@@ -278,14 +278,15 @@ export class GatewayInternalKeyResolutionService {
     secretNotAfter,
     tokenNotAfter,
     connectServices,
-    langwatchModelsOnly,
+    langwatchApiKeyId,
   }: {
     vk: GatewayVirtualKeyRecord;
     notAfter: Instant | null;
     secretNotAfter?: Instant | null;
     tokenNotAfter?: Instant;
     connectServices?: string[];
-    langwatchModelsOnly?: boolean;
+    /** The LangWatch API key the managed key was resolved from: the LangWatch models only. */
+    langwatchApiKeyId?: string;
   }) {
     // Null for a key written before the destination was stored, in an organization
     // with no governance project: the gateway then skips span export instead.
@@ -303,7 +304,7 @@ export class GatewayInternalKeyResolutionService {
       ...(secretNotAfter ? { secretNotAfter } : {}),
       ...(tokenNotAfter ? { tokenNotAfter } : {}),
       ...(connectServices ? { connect_services: connectServices } : {}),
-      ...(langwatchModelsOnly ? { langwatch_models_only: true } : {}),
+      ...(langwatchApiKeyId ? { langwatch_models_only: true, api_key_id: langwatchApiKeyId } : {}),
     });
     // Fire-and-forget last-used bump. Failures here must not deny the request.
     void this.protocol.touchVirtualKeyUsage(vk.id).catch(() => void 0);

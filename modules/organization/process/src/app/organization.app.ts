@@ -265,6 +265,7 @@ import { OrganizationAuditLogPrivacyService } from "../services/organization-aud
 import { OrganizationConfirmedMemberService } from "../services/organization-confirmed-member.service.ts";
 import { OrganizationDirectoryService } from "../services/organization-directory.service.ts";
 import type { OrganizationDirectory } from "../services/organization-directory.service.ts";
+import { OrganizationFounderService } from "../services/organization-founder.service.ts";
 import { OrganizationGrantCeilingService } from "../services/organization-grant-ceiling.service.ts";
 import { OrganizationInitializationService } from "../services/organization-initialization.service.ts";
 import { OrganizationJoinRequestsService } from "../services/organization-join-requests.service.ts";
@@ -517,6 +518,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
     application.#infrastructure = infrastructure;
     application.#signUpMemberships = SignUpMembershipService.create(membershipRepository);
+    application.#founders = OrganizationFounderService.create(membershipRepository);
     application.#signUpCards = signUpCards;
     application.#signUpAccounts = setup.dependencies.users;
     application.#licenseLimits = LicenseLimitService.create({
@@ -714,6 +716,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     application.#signUpReviews = signUpReviews;
     const signUpScreening = SignUpScreeningService.create({
       mode: screeningMode,
+      isSaas: setup.config.isSaas,
       modelMode: screeningModelMode,
       facts: signUpPolicy,
       attempts: setup.repositories.signUpAttempts,
@@ -1033,6 +1036,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #seatPeak!: SeatPeakService;
   #seatPeakCorrections!: SeatPeakCorrectionService;
   #signUpMemberships!: SignUpMembershipService;
+  #founders!: OrganizationFounderService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
   /** One screening per sign-up (ADR-223); absent only in a test's app, which screens nobody. */
@@ -1201,7 +1205,12 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   /** Whether the gated doors hold this organization's ownerless keys, as `isUnderReview` asks. */
   async isOrganizationUnderReview(
-    input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>,
+    input: Readonly<{
+      organizationId: string;
+      keyPeople?: () => Promise<readonly string[]>;
+      failClosed?: boolean;
+      runsCode?: boolean;
+    }>,
   ): Promise<boolean> {
     return (await this.#signUpReviewHold?.isOrganizationUnderReview(input)) ?? false;
   }
@@ -2643,6 +2652,15 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   /** The member listing's sender, from the same pipeline. */
   connectMemberListing(senders: OrganizationMemberListingSenders): void {
     this.#memberListing.connect(senders);
+  }
+
+  /** The `organization:record-founders` step's page: each organization's founder, where missing. */
+  recordFoundersPage(input: {
+    afterOrganizationId: string | null;
+    limit: number;
+    dryRun: boolean;
+  }): Promise<{ lastOrganizationId: string | null; organizations: number; recorded: number }> {
+    return this.#founders.recordFoundersPage(input);
   }
 
   /**

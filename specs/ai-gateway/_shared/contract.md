@@ -195,6 +195,7 @@ JWT claims (short, hot-path-verified):
   "revision":      142,                            // bumped on any mutation
   "vk_expires_at": 1734568790,                     // key's own expiry, null when it has none
   "secret_valid_until": 1734568500,                // only for a previous secret in its rotation grace
+  "api_key_id":    "key_01HZ...",                  // only for a LangWatch API key; signed into its models calls
   "iat":           1734567890,
   "exp":           1734568790,                     // TTL 900s, or vk_expires_at / secret_valid_until when sooner
   "iss":           "langwatch-control-plane",

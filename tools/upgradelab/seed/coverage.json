@@ -446,6 +446,11 @@
       "seed": "unplanned",
       "note": "needs organizations with active, disabled and deactivated members, as the old release wrote them; no seed door written yet"
     },
+    "organization:record-founders": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs organizations with members and no recorded founder, as the old release wrote them; no seed door written yet"
+    },
     "organization:record-presence-settings": {
       "status": "pending",
       "seed": "unplanned",

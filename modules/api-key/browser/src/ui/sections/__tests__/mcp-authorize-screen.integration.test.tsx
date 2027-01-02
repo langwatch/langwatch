@@ -88,6 +88,20 @@ describe("given a signed-in reader", () => {
     });
   });
 
+  describe("when their account waits on review", () => {
+    /** @scenario "Every screen a held person can be refused on shows the held message" */
+    it("reports the refusal itself, so the registry words it", async () => {
+      const refusal = { type: "invalid_request_error", code: "account_under_review" };
+      const host = hostWith({ answer: { ok: false, error: "request_failed", refusal } });
+      renderWithAuthorizeHost(<McpAuthorize />, host);
+      await press("Allow");
+      await waitFor(() =>
+        expect(host.failures).toEqual([{ error: refusal, fallbackTitle: "Authorization failed" }]),
+      );
+      expect(host.moves).toEqual([]);
+    });
+  });
+
   describe("when they deny", () => {
     it("returns access_denied and the state to an allowed redirect", async () => {
       const host = hostWith({});

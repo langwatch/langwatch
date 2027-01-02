@@ -80,6 +80,8 @@ export interface MemoryOrganizationRow {
   /** The private route labels the organization was first seen with; absent reads as none. */
   privateClickHouseLabel?: string | null;
   privateS3Label?: string | null;
+  /** Who created the organization; absent reads as not recorded. */
+  foundedByUserId?: string | null;
   createdAt: Instant;
   updatedAt: Instant;
 }

@@ -40,11 +40,11 @@ import {
   type SignUpDecisionModel,
   SignUpScreeningLayersService,
 } from "./sign-up-screening-layers.service.ts";
+import {
+  SIGN_UP_ATTEMPT_RETENTION_MS,
+  SignUpScreeningReuseService,
+} from "./sign-up-screening-reuse.service.ts";
 
-/** A repeat screening of one address, or one founder's company name, returns the first verdict. */
-export const SIGN_UP_SCREENING_REUSE_MS = 30 * 60 * 1000;
-/** How long an attempt's address and name are kept (ADR-223 constants). */
-export const SIGN_UP_ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 /** What a caller keeps beside a new screening before its fact is published. */
 type ScreenHooks = Readonly<{
   beforePublish?: (screening: { screeningId: string; email: string }) => Promise<void>;
@@ -73,21 +73,13 @@ export type ExistingAccountScreening =
   | Readonly<{ kind: "reviewed"; review: SignUpReviewRow }>
   | Readonly<{ kind: "no_address" }>;
 
-/** What a screening is reused by: a sign-up's address, or a founder's company name. */
-type ReuseKey = Readonly<{
-  door: SignUpDoor;
-  email: string;
-  userId: string | null;
-  foldedName: string;
-  now: Instant;
-}>;
-
 /** A verdict, and whether its account was exempt when it was written. */
 /** `reused`: a recent attempt answered, perhaps written in watch (never a hold then). */
 type Screened = Readonly<{ verdict: SignUpScreening; exempt: boolean; reused: boolean }>;
 
 type SignUpScreeningDependencies = Readonly<{
   mode: SignUpScreeningMode;
+  isSaas: boolean;
   /** `SIGN_UP_SCREENING_MODEL`: `watch` asks and records, `enforce` lets the answer decide. */
   modelMode: SignUpScreeningMode;
   facts: Readonly<{
@@ -130,6 +122,7 @@ export class SignUpScreeningService {
     return new SignUpScreeningService(
       dependencies,
       SignUpScreeningLayersService.create(dependencies),
+      SignUpScreeningReuseService.create(dependencies),
     );
   }
 
@@ -140,6 +133,7 @@ export class SignUpScreeningService {
   private constructor(
     private readonly dependencies: SignUpScreeningDependencies,
     private readonly layers: SignUpScreeningLayersService,
+    private readonly reuse: SignUpScreeningReuseService,
   ) {}
 
   /** The sender arrives once the pipeline registers, after construction. */
@@ -167,13 +161,15 @@ export class SignUpScreeningService {
    */
   async link(input: Readonly<{ screeningId: string; userId: string }>): Promise<void> {
     try {
-      await this.dependencies.attempts.linkUser(input);
       const attempt = await this.dependencies.attempts.findById({ screeningId: input.screeningId });
       if (!attempt) return;
       try {
+        // Review first: it outlives the attempt's sweep, so a failed link never ends the hold.
         await this.#recordReview(this.#reviewOf({ userId: input.userId, screening: attempt }));
       } finally {
-        await this.#eraseIfErased({ userId: input.userId, email: attempt.email });
+        await this.dependencies.attempts
+          .linkUser(input)
+          .finally(() => this.#eraseIfErased({ userId: input.userId, email: attempt.email }));
       }
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-screening" } });
@@ -200,6 +196,7 @@ export class SignUpScreeningService {
       // is read again before writing, so the attempt, the fact, the card and the hold all agree.
       const exempt =
         (await this.#wasAccepted({ userId })) || (await this.holdsPaidMembership({ userId }));
+      if (!exempt) await this.#keepMissingAnswerHold({ userId, email: account.email });
       const screened = await this.#screen({
         email: account.email,
         name: account.name,
@@ -229,6 +226,19 @@ export class SignUpScreeningService {
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-company-check" } });
     }
+  }
+
+  /** A founder whose hold was never linked gets its review first, so the company cannot end it. */
+  async #keepMissingAnswerHold({ userId, email }: { userId: string; email: string }) {
+    if (this.dependencies.mode !== "enforce") return;
+    if (await this.dependencies.reviews.find({ userId })) return;
+    const now = this.dependencies.now();
+    const held = await this.reuse.findOpenMissingAnswerHold({
+      email: addressOf(email),
+      userId,
+      now,
+    });
+    if (held) await this.screenExisting({ userId });
   }
 
   /**
@@ -344,7 +354,14 @@ export class SignUpScreeningService {
     const companyName = request.companyName?.trim().slice(0, SIGN_UP_DECISION_INPUT_CAP) || null;
     const foldedName = companyName ? foldedCompanyNameOf({ companyName }) : "";
     const userId = request.userId ?? null;
-    const found = await this.#reuseOrFacts({ door: request.door, email, userId, foldedName, now });
+    const found = await this.reuse.answerOrFacts({
+      door: request.door,
+      email,
+      userId,
+      foldedName,
+      exempt: request.exempt === true,
+      now,
+    });
     if ("recent" in found) {
       return {
         verdict: this.#verdictOf(found.recent),
@@ -397,46 +414,6 @@ export class SignUpScreeningService {
       refusalIsEnforced({ mode, decision: row.decision });
     await this.#sendOrDrop({ sender, row, model: answered.model, switchOff });
     return { verdict: this.#verdictOf(row), exempt, reused: false };
-  }
-
-  /**
-   * The attempt to answer again with, or the facts to screen afresh with: a sign-up refusal whose
-   * address was invited since is screened again, so everything records the invitation's "unsure".
-   */
-  async #reuseOrFacts(
-    input: ReuseKey,
-  ): Promise<{ recent: SignUpAttemptRow } | { facts: SignUpScreeningFacts }> {
-    const recent = await this.#reusable(input);
-    const read = () => this.dependencies.facts.readScreeningFacts({ email: input.email });
-    const recheck = recent?.decision === "refuse" && recent.door !== "company";
-    const facts = !recent || recheck ? await read() : null;
-    if (recent && !facts?.invited) return { recent };
-    return { facts: facts ?? (await read()) };
-  }
-
-  /**
-   * Inside the reuse window a sign-up answers again for its address, and a company for its
-   * founder and folded name, so renaming back and forth adds no attempt, fact or model call.
-   */
-  async #reusable({
-    door,
-    email,
-    userId,
-    foldedName,
-    now,
-  }: ReuseKey): Promise<SignUpAttemptRow | undefined> {
-    const since = now.subtract({ milliseconds: SIGN_UP_SCREENING_REUSE_MS });
-    if (door !== "company") {
-      return (await this.dependencies.attempts.findLatestSince({ email, since })) ?? undefined;
-    }
-    if (!userId || !foldedName) return undefined;
-    const [recent] = await this.dependencies.attempts.findCompanyScreeningsSince({
-      userId,
-      foldedName,
-      since,
-      limit: 1,
-    });
-    return recent;
   }
 
   /** A fact that cannot be sent drops its attempt, so the next sign-up screens anew. */

@@ -50,6 +50,11 @@ type Bundle struct {
 	// LangWatchModelsOnly marks a bundle resolved from a LangWatch key, from
 	// the langwatch_models_only claim: it reaches LangWatch's own models only.
 	LangWatchModelsOnly bool
+
+	// APIKeyID is that LangWatch key's own id, from the api_key_id claim, ""
+	// for every other key. A hosted call names it to the control plane, because
+	// VirtualKeyID is then the project's managed key and not the caller's.
+	APIKeyID string
 }
 
 // ServesUntil is the instant this bundle stops being servable from cache: the

@@ -13,7 +13,11 @@ import type {
 import type { Instant } from "@langwatch/time";
 
 import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
-import { screenByRules, type SignUpScreeningFacts } from "../rules/sign-up-screening.rules.ts";
+import {
+  decisionWithoutAnswer,
+  screenByRules,
+  type SignUpScreeningFacts,
+} from "../rules/sign-up-screening.rules.ts";
 import type {
   SignUpDecisionModelService,
   SignUpModelAnswer,
@@ -33,6 +37,10 @@ type Decided = Readonly<{
 export type SignUpScreeningAnswer = Decided & Readonly<{ signalIds: SignUpSignalId[] }>;
 
 type SignUpScreeningLayersDependencies = Readonly<{
+  /** `SIGN_UP_SCREENING`: a missing answer holds a new account in `enforce` only. */
+  mode: SignUpScreeningMode;
+  /** LangWatch Cloud, the only place a missing answer holds a new account (ADR-223 v26). */
+  isSaas: boolean;
   /** `SIGN_UP_SCREENING_MODEL`: `watch` asks and records, `enforce` lets the answer decide. */
   modelMode: SignUpScreeningMode;
   attempts: Pick<SignUpAttemptRepository, "findCompanySeriesNames">;
@@ -86,6 +94,7 @@ export class SignUpScreeningLayersService {
     }
     const decided = await this.#decide({
       scored: ruled.decision,
+      signalIds: ruled.signalIds,
       question: { screeningId, door, email, name, companyName },
       exempt,
     });
@@ -116,23 +125,33 @@ export class SignUpScreeningLayersService {
 
   /**
    * Past the hard rules: off (or exempt), the score's bands decide; watch asks the model and
-   * records its answer while the bands decide; enforce lets the answer decide, with no answer the
-   * bands do (ADR-223 v18), and its allow over a score refusal is unsure: never less strict.
+   * records its answer while the bands decide; enforce lets the answer decide, and its allow over a
+   * score refusal is unsure. No answer: the bands (ADR-223 v18), or a hold on the cloud (v26).
    */
   async #decide({
     scored,
+    signalIds,
     question,
     exempt,
   }: {
     scored: SignUpScreeningDecision;
+    signalIds: readonly SignUpSignalId[];
     question: Parameters<SignUpDecisionModel["decide"]>[0];
     exempt: boolean;
   }): Promise<Decided> {
-    const { modelMode } = this.dependencies;
+    const { mode, modelMode, isSaas } = this.dependencies;
     if (modelMode === "off" || exempt) return { decision: scored, decidedBy: "score", model: null };
     const model = await this.dependencies.model.decide(question);
-    if (modelMode === "watch" || model.outcome !== "answered") {
-      return { decision: scored, decidedBy: "score", model };
+    if (modelMode === "watch") return { decision: scored, decidedBy: "score", model };
+    if (model.outcome !== "answered") {
+      const decision = decisionWithoutAnswer({
+        scored,
+        reason: model.reason,
+        door: question.door,
+        signalIds,
+        holds: isSaas && mode === "enforce",
+      });
+      return { decision, decidedBy: "score", model };
     }
     const decision = model.answer === "allow" && scored === "refuse" ? "unsure" : model.answer;
     return { decision, decidedBy: "model", model };

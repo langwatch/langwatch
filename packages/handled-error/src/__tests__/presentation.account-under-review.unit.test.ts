@@ -1,6 +1,6 @@
 /**
  * The "account under review" refusal is read by a person as one message: the description and the
- * tips that add to it. It once said "keeps working" twice.
+ * tips that add to it. An API or CLI caller reads the tips alone.
  * @see specs/auth/sign-up-screening.feature
  * @see specs/features/handled-error-presentation.feature
  */
@@ -28,14 +28,14 @@ describe("given an account held for review", () => {
   /** @scenario "In enforce mode an account under review is refused the doors that spend, mint a credential or send to a URL" */
   it("names the support address on LangWatch Cloud", () => {
     expect(explain({})).toBe(
-      "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai.",
+      "This can take up to a day. You can look around and set things up in the meantime. Questions? Email support@langwatch.ai.",
     );
   });
 
   /** @scenario "In enforce mode an account under review is refused the doors that spend, mint a credential or send to a URL" */
   it("names the administrator on a self-hosted install", () => {
     expect(explain({ deployment: "self_hosted" })).toBe(
-      "Your account is being reviewed. This usually doesn't take long. Questions? Ask your administrator.",
+      "This can take up to a day. You can look around and set things up in the meantime. Questions? Ask your administrator.",
     );
   });
 
@@ -48,13 +48,23 @@ describe("given an account held for review", () => {
     });
     const message = [description, ...tips].join(" ");
 
-    expect(message.startsWith("Your account is being reviewed.")).toBe(true);
+    expect(message.startsWith("This can take up to a day.")).toBe(true);
     const clauses = message
       .toLowerCase()
       .split(/[.;]/)
       .map((clause) => clause.trim())
       .filter(Boolean);
     expect(new Set(clauses).size).toBe(clauses.length);
-    expect(message.match(/keeps? working/gi) ?? []).toHaveLength(1);
+    expect(message.match(/set things up|setting up/gi) ?? []).toHaveLength(1);
+    expect(tips).toEqual([
+      "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
+    ]);
+  });
+
+  /** @scenario An account under review reads as one clean message */
+  it("still tells an API or CLI caller what works meanwhile", () => {
+    expect(remediation("account_under_review").tips).toContain(
+      "You can look around and set things up in the meantime",
+    );
   });
 });

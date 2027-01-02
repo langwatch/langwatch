@@ -1345,6 +1345,10 @@ model Organization {
   createdAt                  DateTime             @default(now())
   updatedAt                  DateTime             @default(now()) @updatedAt
   OrganizationInvite         OrganizationInvite[]
+  /// The person who created the organization, kept when they leave it or are removed; null until
+  /// recorded. The sign-up review hold on its project keys follows this person (ADR-223 v27).
+  /// Spec: specs/auth/sign-up-screening.feature.
+  foundedByUserId            String?
   usageSpendingMaxLimit      Int?
   /// The largest file a dataset image or file cell accepts for this
   /// organization, in mebibytes. Null means the default. Set by an operator

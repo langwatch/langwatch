@@ -119,7 +119,13 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 | key refused (401), TypeSafe's own 402       | no model answer (`model_failed`), reported            |
 | route or alias the gateway lacks (404, 400) | no model answer (`model_failed`), reported            |
 
-With no answer the score's bands decide (ADR-223 v18). There is no fallback to
+With no answer the score's bands decide (ADR-223 v18). On LangWatch Cloud with both
+switches on `enforce`, a new account they would allow is held for review instead, and
+its card in #new-signups says the AI check could not answer (v26). Not held: a sign-up
+while no key is set, as the model was not asked, and one with an invitation, an
+established GitHub account or a Google profile's own company domain. The hold does not
+end when the model answers again: staff press Accept on each card, or the person takes
+a seat in a paying organization. There is no fallback to
 `JEV_API_KEY`. A spent budget is quiet by design: watch the key's spend page,
 and raise the budget or wait for its window to reset.
 

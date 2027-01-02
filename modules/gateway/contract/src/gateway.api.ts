@@ -369,6 +369,8 @@ export type GatewayJwtClaimsInput = {
   connect_services?: string[];
   /** A LangWatch API key's managed model key: it may call only the LangWatch models (ruling 2). */
   langwatch_models_only?: boolean;
+  /** That LangWatch API key's own id, which the gateway signs into its models calls. */
+  api_key_id?: string;
 };
 
 export type GatewaySignedJwt = { jwt: string; expiresAt: number };

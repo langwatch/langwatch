@@ -522,6 +522,9 @@ type Claims struct {
 	// LangWatchModelsOnly is the langwatch_models_only claim: the key reaches
 	// LangWatch's own models and nothing else.
 	LangWatchModelsOnly bool
+	// APIKeyID is the api_key_id claim: the LangWatch API key the managed key
+	// was resolved from, "" for every other credential.
+	APIKeyID string
 }
 
 func extractClaims(m map[string]any) *Claims {
@@ -553,6 +556,9 @@ func extractClaims(m map[string]any) *Claims {
 	if v, ok := m["langwatch_models_only"].(bool); ok {
 		c.LangWatchModelsOnly = v
 	}
+	if v, ok := m["api_key_id"].(string); ok {
+		c.APIKeyID = v
+	}
 	return c
 }
 
@@ -579,6 +585,7 @@ func claimsToBundle(c *Claims) *domain.Bundle {
 		ConnectServices: c.ConnectServices,
 
 		LangWatchModelsOnly: c.LangWatchModelsOnly,
+		APIKeyID:            c.APIKeyID,
 	}
 	// A zero claim stays the zero time rather than becoming 1970, which every
 	// clock comparison would read as an expired key.

@@ -6,7 +6,7 @@ import type {
   SignUpAttemptRow,
 } from "../repositories/sign-up-attempt.repository.ts";
 import { addressOf } from "../rules/sign-up-attempt.rules.ts";
-import { SIGN_UP_SCREENING_REUSE_MS } from "./sign-up-screening.service.ts";
+import { SIGN_UP_SCREENING_REUSE_MS } from "./sign-up-screening-reuse.service.ts";
 
 type SignUpAwaitingReviewDependencies = Readonly<{
   attempts: Pick<SignUpAttemptRepository, "findAwaitingCandidates">;

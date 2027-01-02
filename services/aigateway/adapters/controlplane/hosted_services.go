@@ -33,6 +33,7 @@ const (
 // sits outside `payload`, so nothing the caller sends can overwrite it.
 type hostedServiceEnvelope struct {
 	VirtualKeyID   string          `json:"virtual_key_id"`
+	APIKeyID       string          `json:"api_key_id,omitempty"`
 	OrganizationID string          `json:"organization_id"`
 	ProjectID      string          `json:"project_id"`
 	Payload        json.RawMessage `json:"payload"`
@@ -59,6 +60,7 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 	}
 	body, err := json.Marshal(hostedServiceEnvelope{
 		VirtualKeyID:   call.VirtualKeyID,
+		APIKeyID:       call.APIKeyID,
 		OrganizationID: call.OrganizationID,
 		ProjectID:      call.ProjectID,
 		Payload:        payload,

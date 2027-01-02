@@ -119,6 +119,8 @@ export interface GatewayInternalDoorApi {
   answerInternalModelsCall(
     input: GatewayInternalModelsRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalModelsAnswers>>;
+  /** Who is behind the key a signed models call names: its maker and who it descends from. */
+  findSignedKeyPeople(input: Readonly<{ signedBody: string }>): Promise<string[]>;
 }
 
 export const GatewayInternalDoorApi = moduleApi<GatewayInternalDoorApi>()("gateway");
@@ -281,6 +283,7 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
   .withSignedTenant(signedModelsCallTenant)
+  .withSignedKeyPeople(({ app, signedBody }) => app.findSignedKeyPeople({ signedBody }))
   .responds(gatewayInternalModelsAnswers)
   .withDocs({ hide: true })
   .handle(({ app, input, raw }) =>

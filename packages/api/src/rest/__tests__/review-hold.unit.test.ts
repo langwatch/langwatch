@@ -264,8 +264,8 @@ describe("given a caller that is no person", () => {
     expect(ran).toEqual(["run"]);
   });
 
-  /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
-  it("holds a key no person owns while a member of its organization waits on review", async () => {
+  /** @scenario "A key with no person behind it is held while the organization's founder waits on review" */
+  it("holds a key no person owns while its organization is held", async () => {
     const { post, ran, assertReviewSettled } = mounted({
       actor: { type: "api_key", id: "key_unowned" },
       underReview: true,
@@ -278,8 +278,8 @@ describe("given a caller that is no person", () => {
 });
 
 describe("given a project's own key, with no person behind it", () => {
-  describe("when a member of the project's organization waits on review", () => {
-    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+  describe("when the project's organization is held", () => {
+    /** @scenario "A key with no person behind it is held while the organization's founder waits on review" */
     it("refuses routes marked spends, mintsCredential and sendsToUrl, asking for the organization", async () => {
       const { post, ran, assertReviewSettled } = mounted({
         actor: null,
@@ -298,7 +298,7 @@ describe("given a project's own key, with no person behind it", () => {
       expect(assertReviewSettled).toHaveBeenCalledWith({ organizationId: "org_acme" });
     });
 
-    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+    /** @scenario "A key with no person behind it is held while the organization's founder waits on review" */
     it("still answers an unmarked route, as ingestion is", async () => {
       const { server, ran, assertReviewSettled } = mounted({
         actor: null,
@@ -312,8 +312,8 @@ describe("given a project's own key, with no person behind it", () => {
     });
   });
 
-  describe("when no member of its organization waits on review", () => {
-    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+  describe("when its organization is not held", () => {
+    /** @scenario "A key with no person behind it is held while the organization's founder waits on review" */
     it("runs the route", async () => {
       const { post, ran } = mounted({ actor: null, underReview: false, credential: "project" });
 

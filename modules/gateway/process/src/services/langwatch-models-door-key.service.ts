@@ -26,9 +26,9 @@ export type LangwatchModelsManagedKeys = Readonly<{
 
 export const LANGWATCH_MODELS_RELEASE_FLAG = "release_langwatch_models_api";
 
-/** The managed model key a presented key runs under, or the wire code it is refused with. */
+/** The managed model key a presented key runs under, with its own id, or its refusal's code. */
 type LangwatchModelsKeyResolution =
-  | Readonly<{ ok: true; key: GatewayVirtualKeyRecord }>
+  | Readonly<{ ok: true; key: GatewayVirtualKeyRecord; apiKeyId: string }>
   | Readonly<{ ok: false; code: "permission_denied" | "invalid_api_key" | "project_required" }>;
 
 type LangwatchModelsKeyCollaborators = Readonly<{
@@ -72,7 +72,7 @@ export class LangwatchModelsKeyService {
       organizationId: project.organizationId,
       projectId: project.id,
     });
-    return { ok: true, key };
+    return { ok: true, key, apiKeyId: credential.apiKeyId };
   }
 
   /**

@@ -74,6 +74,46 @@ export function holdWorld() {
   const memberships = () =>
     MemoryOrganizationMembershipRepository.create({ memory: world.organizations });
 
+  /** An organization this account created, recorded as its founder, and is a member of. */
+  const founded = ({ userId, organizationId }: { userId: string; organizationId: string }) => {
+    organization({ organizationId, foundedByUserId: userId });
+    member({ userId, organizationId });
+  };
+
+  /** An organization row; with no founder named, as one made before founders were recorded. */
+  const organization = ({
+    organizationId,
+    foundedByUserId = null,
+  }: {
+    organizationId: string;
+    foundedByUserId?: string | null;
+  }) =>
+    world.organizations.organizations.set(organizationId, {
+      id: organizationId,
+      name: organizationId,
+      slug: organizationId,
+      supportContact: null,
+      presenceEnabled: false,
+      traceSharingEnabled: false,
+      primaryIntent: null,
+      s3Endpoint: null,
+      s3AccessKeyId: null,
+      s3SecretAccessKey: null,
+      s3Bucket: null,
+      stripeCustomerId: null,
+      foundedByUserId,
+      createdAt: START,
+      updatedAt: START,
+    });
+
+  const removeMember = ({ userId, organizationId }: { userId: string; organizationId: string }) => {
+    const rows = world.organizations.organizationUsers;
+    rows.splice(
+      rows.findIndex((row) => row.userId === userId && row.organizationId === organizationId),
+      1,
+    );
+  };
+
   const member = ({
     userId,
     organizationId,
@@ -129,6 +169,7 @@ export function holdWorld() {
   }: HoldOptions = {}) {
     const service = SignUpScreeningService.create({
       mode,
+      isSaas: true,
       facts: SignUpPolicyService.create({
         settings: {
           mode: "open",
@@ -233,7 +274,18 @@ export function holdWorld() {
     return result.screening;
   }
 
-  return Object.assign(world, { member, failingReviews, screening, hold, review, accept, signUp });
+  return Object.assign(world, {
+    member,
+    founded,
+    organization,
+    removeMember,
+    failingReviews,
+    screening,
+    hold,
+    review,
+    accept,
+    signUp,
+  });
 }
 
 export type HoldWorld = ReturnType<typeof holdWorld>;

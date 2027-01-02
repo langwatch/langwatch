@@ -299,7 +299,7 @@ describe("given a procedure that reaches the workflow runner", () => {
 });
 
 describe("given a request that carries a key and no session", () => {
-  /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+  /** @scenario "A key with no person behind it is held while the organization's founder waits on review" */
   it("is refused as unauthenticated before any hold or handler, as tRPC has no key door", async () => {
     const { mutate, reviewCheck, ran } = served({ userId: null, underReview: false });
 

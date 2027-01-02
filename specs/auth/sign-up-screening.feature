@@ -22,7 +22,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # off never asks and the score's bands decide; watch asks for every sign-up past the hard rules
   # and records the answer while the bands decide; enforce lets the answer decide, and with no
   # answer (a timeout, a failure, a spent rate, no key, no prompt) the score's bands decide, in
-  # enforce as in watch, and the missing answer is recorded on the fact (ADR-223 v18).
+  # enforce as in watch, and the missing answer is recorded on the fact (ADR-223 v18). On LangWatch
+  # Cloud with both switches on enforce, a new account the bands would allow is held for review
+  # instead when the model was asked and could not answer (ADR-223 v26, scenarios below).
   # Unless a scenario says otherwise, SIGN_UP_SCREENING is "watch" and SIGN_UP_SCREENING_MODEL
   # is "off".
 
@@ -290,6 +292,57 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And instant-eval-judge skips the sign-up as not configured
     When "xkqzvbtw@gmail.com" signs up
     Then the screening records "unsure" decided by "score" with reason "model_unavailable"
+
+  # A model that could not answer (ADR-223 v26): no answer is not a pass. A key or a switch that
+  # turns the model off on purpose is not a missing answer. The "existing" and "company" doors never
+  # start this hold, so an account made before it is not held by it. A hold a sign-up did start
+  # stays with the account at both doors until staff accept it (v27).
+  @unit
+  Scenario: On LangWatch Cloud in enforce, a new account the score allows is held when the decision model could not answer
+    Given SIGN_UP_SCREENING and SIGN_UP_SCREENING_MODEL are "enforce" on LangWatch Cloud
+    And the decision model fails, times out, is rate limited or has no prompt to ask in
+    When "sam.jones@acme.io" signs up
+    Then the sign-up is allowed, so the person gets in
+    And the screening records "unsure" decided by "score" with the missing answer's reason and is under review
+    And the doors that spend or reach the workflow runner refuse the account until staff accept it
+    And creating a company afterwards does not end the hold
+
+  @unit
+  Scenario: Good signs keep a new account out of the hold when the decision model could not answer
+    Given SIGN_UP_SCREENING and SIGN_UP_SCREENING_MODEL are "enforce" on LangWatch Cloud
+    And the decision model fails
+    When an address on the let-in list, an invited address, an address with an established GitHub account or one on the Google profile's own hosted domain signs up
+    Then the screening records "allow" and the account is not under review
+    But an address on a Google hosted domain that is not its own is held
+
+  @unit
+  Scenario: The hold for a missing answer stays off outside LangWatch Cloud, in watch and without a model
+    Given the decision model gives no answer
+    When "sam.jones@acme.io" signs up on a self-hosted installation, or with either switch on "watch", or with the model off or its key missing
+    Then the screening records "allow" decided by "score" and the account is not under review
+
+  @unit
+  Scenario: The hold for a missing answer never reaches an account made before it
+    Given SIGN_UP_SCREENING and SIGN_UP_SCREENING_MODEL are "enforce" on LangWatch Cloud
+    And the decision model fails
+    When an account made before screening existed asks a door that reaches the workflow runner, or an allowed founder renames their company
+    Then the screening records "allow" decided by "score" and the account is not under review
+
+  @unit
+  Scenario: A hold for a missing answer outlives a link to the account that was never written
+    Given "sam.jones@acme.io" signed up and was held because the decision model could not answer
+    And recording which account the sign-up made failed
+    When the account reaches a gated door, or its founder creates a company, a day later and the decision model now answers "allow"
+    Then the account is still held, on its sign-up's own screening, and no second screening of it is recorded
+    And it stays held after its sign-up's attempt is swept
+    And once staff accept it, or once it holds a paid seat, it is not held
+
+  @unit
+  Scenario: An invitation sent after a missing answer lets the same sign-up through
+    Given "sam.jones@acme.io" was held because the decision model could not answer
+    When the address is invited and signs up again within the reuse window
+    Then the sign-up is screened again with the signal "invited" and recorded "allow"
+    But with no invitation the same screening answers again and the decision model is not asked a second time
 
   @unit
   Scenario: The decision model is shown the door, the address, the name and the company name, each capped at 200 characters
@@ -584,7 +637,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given SIGN_UP_SCREENING is "enforce"
     And "xkqzvbtw@gmail.com" signed up and the screening put the account under review
     When the account asks a door that spends, mints a credential or sends to a URL
-    Then the door refuses it with code "account_under_review" and the words "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai."
+    Then the door refuses it with code "account_under_review" and the words "We're checking your account. This can take up to a day. You can look around and set things up in the meantime. Questions? Email support@langwatch.ai."
     And a self-hosted install, which reviews its own accounts, says "Questions? Ask your administrator." instead
     And neither says why the account is held
 
@@ -601,31 +654,91 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And a person's own key is held as that person
     And an unmarked route, a sendsToUrl mark whose condition does not hold, and a system caller ask nothing
 
+  # The hold follows the person, not the team (ADR-223 v27). A key with no person behind it answers
+  # for the organization's founder, kept on the organization when it is created, and for the people
+  # behind the key: whoever made it, and whoever it descends from. A person's own keys and every key
+  # they would make are held as that person.
+
   @unit
-  Scenario: A key with no person behind it is held while a member of its organization waits on review
+  Scenario: A key with no person behind it is held while the organization's founder waits on review
     Given SIGN_UP_SCREENING is "enforce"
-    And a free organization one of whose members waits on review
+    And a free organization whose founder waits on review
     When its project's own key, or another key no person owns, calls a route that spends, mints a credential or sends to a URL
     Then the door refuses it with code "account_under_review"
     And the same key still sends traces, as ingestion is never held
-    And once staff accept the member, or in a paying organization, or outside enforce, the key is not held
+    And once staff accept the founder, or in a paying organization, or outside enforce, the key is not held
     And tRPC answers no key at all: a call with no session is refused as unauthenticated
 
-  @unit @integration
-  Scenario: A key with no person behind it is not held by a disabled member of its organization
+  @unit
+  Scenario: A held person who joins a team does not hold the team's keys
     Given SIGN_UP_SCREENING is "enforce"
-    And a free organization whose only member waiting on review is disabled, or waits for a seat
-    When its project's own key calls a route that spends
-    Then the key is not held, as a disabled member cannot act in the organization
+    And a free organization whose founder was accepted
+    When a person who waits on review joins it without an invitation
+    Then its project's own key and the keys its other members made are not held
+    But the person who joined is still refused every door that spends, mints a credential or sends to a URL
 
   @unit
-  Scenario: A key with no person behind it waits until its organization's unscreened members are screened
+  Scenario: A key made by a person who is held later is held with them
     Given SIGN_UP_SCREENING is "enforce"
-    And a free organization whose member "xkqzvbtw@gmail.com" was made before screening and has no review
+    And a member made a key no person owns in a free organization whose founder was accepted
+    When that member's account waits on review
+    Then that key is held, and the organization's other keys are not
+    And a key made through another person's key is held with either of them
+    And a key whose maker was never recorded answers for the founder alone
+
+  @unit @integration
+  Scenario: A virtual key or a LangWatch API key is held at the LangWatch models with the people behind it
+    Given SIGN_UP_SCREENING is "enforce"
+    And a free organization whose founder was accepted
+    When the person who made a virtual key, or whom it acts for or descends from, waits on review
+    Then a LangWatch models call with that key is refused with code "account_under_review" and no model runs
+    And a call with a LangWatch API key is refused the same way while the person behind that key waits
+    And calls with the organization's other keys are answered
+
+  @unit
+  Scenario: The people behind a key are read only where one of them could be held
+    Given a key with no person behind it
+    When it calls a gated door in a paying organization, or outside enforce
+    Then the key is not held and nothing is read about who is behind it
+
+  @unit @integration
+  Scenario: The organization's keys stay held when its held founder leaves
+    Given SIGN_UP_SCREENING is "enforce"
+    And a free organization whose founder waits on review, with a second member who was accepted
+    When the founder leaves, is removed or is disabled
+    Then its project's own key stays held until staff accept the founder
+
+  @unit @integration
+  Scenario: An organization with no founder recorded keeps its earliest member as its founder
+    Given an organization created before founders were recorded
+    When the background step records founders, or a key with no person behind it is asked about first
+    Then the member who joined first is recorded as the founder, disabled or not
+    And a founder already recorded is never replaced
+    And the step resumes after the last page it saved, and a dry run records nothing
+    And the earliest member is recorded before they are removed, and an organization without members counts for nothing
+
+  @unit
+  Scenario: A key with no person behind it waits until the founder and the maker are screened
+    Given SIGN_UP_SCREENING is "enforce"
+    And a free organization whose founder "xkqzvbtw@gmail.com" was made before screening and has no review
     When its project's own key calls a route that spends, mints a credential or sends to a URL
-    Then the member is screened once on the "existing" door, shared with the member's own gated requests
-    And the key is held while the member waits on review, and let through when the member is allowed
-    And a paying organization's members are not screened for its keys
+    Then the founder is screened once on the "existing" door, shared with the founder's own gated requests
+    And the key is held while the founder waits on review, and let through when the founder is allowed
+    And neither the other members nor anyone in a paying organization is screened for its keys
+
+  @unit
+  Scenario: A key's maker who cannot be read refuses a mint and lets spending through
+    Given SIGN_UP_SCREENING is "enforce"
+    And who made a key with no person behind it cannot be read
+    When the key mints a credential
+    Then the call fails and nothing is minted
+    But a route that spends or sends to a URL answers for the founder alone
+
+  @unit @integration
+  Scenario: Every screen a held person can be refused on shows the held message
+    Given a person whose account waits on review
+    When they generate a scenario, allow an MCP connection, test an HTTP agent in a workflow, or try an evaluation on samples
+    Then the screen says "We're checking your account" with what to do next, never "account_under_review"
 
   @unit
   Scenario: The CLI login mints no key for an account under review
@@ -639,7 +752,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # The runner gate (ADR-223). With SIGN_UP_RUNNER_GATE on, the default, a free account whose
   # screening verdict is refuse or unsure is refused at every door that reaches the per-project
   # workflow runner, in watch as in enforce. The hold's exemptions apply, and where the decision
-  # model gave no answer the score's verdict stands, as it does everywhere else (ADR-223 v18).
+  # model gave no answer the recorded verdict stands: the score's (v18), or "unsure" for a new
+  # account on LangWatch Cloud in enforce (ADR-223 v26).
   # Other doors stay as SIGN_UP_SCREENING says.
   @unit
   Scenario: In watch, an account the screening would refuse is refused at the doors that reach the workflow runner
@@ -690,6 +804,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   @unit
   Scenario: Every door that reaches the workflow runner carries the runsCode mark
     Then scenario runs and agent tests, the HTTP agent test, workflow runs, studio events and optimization, suite and run-plan runs, prompt execution, experiment runs, evaluations and guardrails, and creating, changing, switching or copying a monitor, an experiment saved as one included, are marked runsCode
+    And running an online evaluation over past traces is marked runsCode
     And warming the evaluator runner, creating, changing, restoring or copying an evaluator, and saving a workflow as an evaluator are marked runsCode
     And a route or procedure marked runsCode asks the door about its caller's account for the runner
 
@@ -1052,7 +1167,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # "auth_sign_up_closed" with the words "Sign-ups are closed for now.", and gives no reason.
   # An invited address, or one an organization's own connection vouches for, is let in under
   # review instead. A decision model with no answer leaves the score's bands to decide, so an
-  # outage never refuses anybody the score allows. watch and off refuse nobody, so switching
+  # outage never refuses anybody the score allows; on LangWatch Cloud they get in under review
+  # (ADR-223 v26). watch and off refuse nobody, so switching
   # back to watch stops new refusals; accounts already switched off stay off until staff lift
   # them. A company refused in enforce switches its founder off through ADR-209's suspension
   # only where every organization they belong to is theirs alone; a founder who shares one
@@ -1072,7 +1188,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the decision model gives no answer
     When "xkqzvbt4471@gmail.com", past the score's refuse band, signs up
     Then the screening records "refuse" decided by "score" and the sign-up is not allowed
-    But "sam.jones@acme.io", whose score allows it, is allowed, as an outage never refuses anybody
+    But "sam.jones@acme.io", whose score allows it, gets in, as an outage never refuses anybody
 
   @unit
   Scenario: In enforce mode an invited address the screening would refuse is let in under review

@@ -87,6 +87,16 @@ export function lineageInheritedFrom({
   return { userId: key.lineageUserId ?? key.userId, apiKeyId: key.id };
 }
 
+/** Everyone behind a key: its own person, who made it and who it descends from, each once. */
+export function peopleBehindApiKey({
+  key,
+}: {
+  key: Pick<ApiKey, "userId" | "createdByUserId" | "lineageUserId">;
+}): string[] {
+  const people = [key.userId, key.createdByUserId, key.lineageUserId];
+  return [...new Set(people.filter((userId) => typeof userId === "string"))];
+}
+
 const apiKeyMutationShape = {
   name: z.string().min(1),
   organizationId: z.string().min(1),

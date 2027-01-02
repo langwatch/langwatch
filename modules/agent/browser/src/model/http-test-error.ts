@@ -7,9 +7,12 @@ import { nodeErrorToDomainError } from "@langwatch/workflow-contract";
  * A failure the engine named reads in the registry's words, as on main's test panel
  * ("That address isn't allowed", not `ssrf_blocked`); the raw message stays beneath it.
  */
-export const explainTestError: HttpTestErrorExplanation = ({ errorCode }) => {
+export const explainTestError: HttpTestErrorExplanation = ({ errorCode, errorMeta }) => {
   const coded = errorCode
-    ? explainSerializedError(nodeErrorToDomainError({ errorType: errorCode }))
+    ? explainSerializedError({
+        ...nodeErrorToDomainError({ errorType: errorCode }),
+        ...(errorMeta ? { meta: errorMeta } : {}),
+      })
     : null;
   if (!coded?.isRegistered) return { title: "The test request failed" };
   return { title: coded.title, ...(coded.description ? { description: coded.description } : {}) };
@@ -21,6 +24,6 @@ export const explainTestError: HttpTestErrorExplanation = ({ errorCode }) => {
  */
 export function failedTestResult({ error }: { error: unknown }): HttpTestResult {
   const handled = readHandledError(error);
-  if (handled) return { success: false, errorCode: handled.code };
+  if (handled) return { success: false, errorCode: handled.code, errorMeta: handled.meta };
   return { success: false, error: error instanceof Error ? error.message : "Unknown error" };
 }

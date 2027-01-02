@@ -64,6 +64,7 @@ import type {
   UpdateTeamMemberRoleInput,
   UnfinishedSeatAdmission,
   WaitingMember,
+  FoundersPage,
 } from "../organization-membership.repository.ts";
 import { RoleVersionMovedError } from "../organization-membership.repository.ts";
 import type { SeatHold, SeatTransition } from "../seat-hold.repository.ts";
@@ -181,6 +182,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       stripeCustomerId: null,
       signupData: input.signUpData ?? null,
       pricingModel: input.pricingModel,
+      foundedByUserId: input.userId,
       createdAt: now,
       updatedAt: now,
     });
@@ -450,14 +452,64 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       .map((row) => row.userId);
   }
 
-  async findEnabledMemberUserIds({
-    organizationId,
+  async findFounderUserId({ organizationId }: { organizationId: string }): Promise<string | null> {
+    await this.recordMissingFounders({ organizationIds: [organizationId] });
+    return this.memory.organizations.get(organizationId)?.foundedByUserId ?? null;
+  }
+
+  async recordMissingFounders({
+    organizationIds,
   }: {
-    organizationId: string;
-  }): Promise<string[]> {
-    return this.memory.organizationUsers
-      .filter((row) => row.organizationId === organizationId && row.disabledAt === null)
-      .map((row) => row.userId);
+    organizationIds: readonly string[];
+  }): Promise<number> {
+    let recorded = 0;
+    for (const organizationId of organizationIds) {
+      const organization = this.memory.organizations.get(organizationId);
+      if (!organization || organization.foundedByUserId) continue;
+      const [first] = this.memory.organizationUsers
+        .filter((row) => row.organizationId === organizationId)
+        .toSorted(
+          (a, b) =>
+            a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds ||
+            (a.userId < b.userId ? -1 : 1),
+        );
+      if (!first) continue;
+      this.memory.organizations.set(organizationId, {
+        ...organization,
+        foundedByUserId: first.userId,
+      });
+      recorded++;
+    }
+    return recorded;
+  }
+
+  async recordFoundersPage({
+    afterOrganizationId,
+    limit,
+    dryRun,
+  }: {
+    afterOrganizationId: string | null;
+    limit: number;
+    dryRun: boolean;
+  }): Promise<FoundersPage> {
+    const page = [...this.memory.organizations.values()]
+      .filter((row) => afterOrganizationId === null || row.id > afterOrganizationId)
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+      .slice(0, limit);
+    const missing = page
+      .filter(
+        (row) =>
+          !row.foundedByUserId &&
+          this.memory.organizationUsers.some((member) => member.organizationId === row.id),
+      )
+      .map((row) => row.id);
+    return {
+      lastOrganizationId: page.at(-1)?.id ?? null,
+      organizations: page.length,
+      recorded: dryRun
+        ? missing.length
+        : await this.recordMissingFounders({ organizationIds: missing }),
+    };
   }
 
   /** The memory tier keeps no invitation table, so nobody here arrived on one. */
@@ -828,6 +880,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
     const row = this.membershipRow({ organizationId, userId });
     if (!row) throw new MemberNotFoundError(userId);
     await this.assertRemovalKeepsAnActiveAdmin({ organizationId, member: row });
+    await this.recordMissingFounders({ organizationIds: [organizationId] });
     const heldFullSeat = await this.holdsFullSeat({ organizationId, userId });
     if (input.seatHold) this.putSeatHold(input.seatHold);
 

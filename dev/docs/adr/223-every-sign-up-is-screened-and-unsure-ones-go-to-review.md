@@ -64,7 +64,8 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
       bypass**. Score ≥ refuse band → refuse; ≤ allow band → allow.
    4. Past the hard rules, every sign-up: the **decision model** answers `refuse` or `allow` with a
       probability (v7). With its switch off the score's bands decide as before; in `watch` it is asked and
-      recorded while the bands decide; in `enforce` its answer decides and with no answer the bands do (v18). It never
+      recorded while the bands decide; in `enforce` its answer decides and with no answer the bands do (v18),
+      except that on the cloud a new account they would allow is held (v26). It never
       reverses a hard-rule refusal. The address-tag rule (one account per inbox, ADR-221) is the first
       branch of `checkSignUp`, so a taken inbox is refused at the door before any screening.
       Rejected: rules only (brittle), let-in-then-check-later for everyone (an abuser gets an account first).
@@ -75,8 +76,8 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    a new check in auth's door that asks organization's review state by `userId` through a contract operation
    (`isUnderReview`), cached per request. A person's own key is held as that person. A key with no person
    behind it (a project's own key, made with every project, or a key no person owns) acts for its
-   organization: it is held while any member of that organization waits on review (`isOrganizationUnderReview`,
-   in enforce, never in a paying organization; v10). Such a key keeps sending traces, as ingestion carries
+   organization: it is held while the organization's founder, or the person who made the key, waits on review
+   (`isOrganizationUnderReview`, in enforce, never in a paying organization; v10, v27). Such a key keeps sending traces, as ingestion carries
    no mark, but it mints no credential, spends nothing and sends to no URL. tRPC takes no key at all. It does not depend on PR #10242 (owner, v3): where a door lacks the
    `spends`, `sendsToUrl` or `mintsCredential` mark, this work adds the mark itself. **Existing accounts:** an account with no screening record is screened the first time it
    reaches one of those doors, with the same layers, so old, dormant free accounts are
@@ -117,8 +118,8 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    below 0.40 it is allow, at 0.75 or above refuse, and between them unsure, which in `enforce` lets the
    person in, holds them and posts to Slack for staff to decide. The call goes to the gateway's
    `/v1/systemone` on a LangWatch-owned virtual key, never on `JEV_API_KEY` (v19); with no key, a timeout (2 s, and the classifier is told to stop), a rate limit, a skip or an
-   error, the model gives no answer. Then the score's verdict stands, in `enforce` as in `watch` (v18),
-   and the missing answer is recorded on the fact. Sign-ups
+   error, the model gives no answer. Then the score's verdict stands, in `enforce` as in `watch` (v18; on
+   the cloud v26 holds a new account it would allow), and the missing answer is recorded on the fact. Sign-ups
    and company names each ask on their own gateway key, with its own per-minute limit and budget (v19), so
    a flood spends only that key, never a customer project's share, and never touches the hosted
    classifier's breaker, so it cannot switch off customers' Instant Evals.
@@ -535,3 +536,28 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   through Accept's own path at the first gated door or read of the waiting accounts that sees the
   seat. The release stays when the seat goes. While staff have an account switched off it stays
   held; once they switch it back on, a paid seat releases it like any other. Amends v6 (11).
+- v26 (2026-12-29): no answer is not a pass. On LangWatch Cloud with `SIGN_UP_SCREENING` and
+  `SIGN_UP_SCREENING_MODEL` both on `enforce`, a new account (the social, passkey and email doors)
+  that the score would allow is recorded `unsure` when the model was asked and could not answer: the
+  person gets in, and the gated doors hold them until staff accept or they hold a paid seat. The
+  let-in list, an invitation, an established GitHub account and a Google profile's own hosted domain
+  keep the allow, as does a paying member. A model with no key (`model_unavailable`), or one
+  switched off, was not asked, so nothing changes. The `existing` and `company` doors keep v18: holding
+  accounts that already work would stop free customers in the middle of their work. The hold does not end by
+  itself when the model answers again. The card says "AI check could not answer, so the account is
+  held". Rejected: asking again later and releasing on its own (a second path to an accept). Amends v18.
+- v27 (2026-12-29): the hold follows the person, not the team. A key with no person behind it is
+  held for the organization's founder and for the people behind it: whoever made it and whoever it
+  descends from (`ApiKey.createdByUserId`, `lineageUserId`). They are read only where a key can be
+  held. The gateway signs into a LangWatch models call which key made it, so a virtual key and a
+  LangWatch API key are held there with their people too. A held person who joins somebody else's
+  free organization no longer holds that team's keys. They gain nothing there: they mint no key while
+  held, a key they made earlier is held with them, and their own requests are held as before. The founder is kept in `Organization.foundedByUserId`, so
+  leaving, being removed or being disabled frees nothing; an organization made earlier records its
+  earliest member, on the first read or in the `organization:record-founders` step. An
+  organization created by provisioning has no person at first, so whoever joins it first becomes its
+  founder in the same way. A key with no maker recorded answers for the founder alone. Erasing an account deletes its review, which ends its hold.
+  A hold for a missing answer (v26) also survives the `existing` and `company` checks when its link to
+  the account was never written, and an address invited since is screened again at the next sign-up.
+  The review is written before that link, so a failed link still leaves the hold past the 90-day sweep.
+  Rejected: every member holds the keys (one held person stops a whole team). Amends decision 3, v10 and v26.

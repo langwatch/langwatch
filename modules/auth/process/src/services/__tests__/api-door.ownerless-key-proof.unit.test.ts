@@ -83,6 +83,7 @@ function world({ authorize = refuseEverything }: Partial<Pick<AuthzApi, "authori
     identity: { getOrganizationMfaStanding: refuseEverything },
     apiKeys: {
       getOrgProjects: () => Promise.resolve([]),
+      findById: () => Promise.resolve(null),
       findResolvedToken: ({ token, projectId }: ApiKeyTokenResolutionInput) => {
         const resolved = tokens.get(token) ?? null;
         const elsewhere =

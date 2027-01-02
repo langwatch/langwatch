@@ -30,7 +30,10 @@ const SCOPE_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "mcp:tools": "Use your project's tools and data",
 };
 
-type AllowOutcome = { kind: "handOff"; url: string } | { kind: "refuse"; message: string };
+type AllowOutcome =
+  | { kind: "handOff"; url: string }
+  | { kind: "refuse"; message: string }
+  | { kind: "refused"; refusal: unknown };
 
 function oauthParamsFrom(query: AuthorizeRouteReading["query"]): OAuthParams {
   return {
@@ -60,6 +63,7 @@ function allowOutcomeOf(answer: McpAuthorizeAnswer): AllowOutcome {
       ? { kind: "handOff", url: answer.redirect }
       : { kind: "refuse", message: "The application asked to return to an unusable address" };
   }
+  if (answer.refusal !== undefined) return { kind: "refused", refusal: answer.refusal };
   // RFC 6749 §4.1.2.1 fields: customer copy written where produced, no code to look up.
   if (!answer.ok) {
     return { kind: "refuse", message: answer.error_description ?? answer.error ?? "Unknown error" };
@@ -98,9 +102,9 @@ export default function McpAuthorize() {
   if (status !== "authenticated") return null;
 
   /**
-   * The `error` is deliberately `undefined` here: every sentence is written
-   * at the point it's produced — RFC 6749 §4.1.2.1 fields, or a refusal this
-   * screen made — so there's no code to look up; `description` is the whole message.
+   * The `error` is `undefined` here: RFC 6749 §4.1.2.1 fields and this screen's own refusals
+   * have no code to look up, so `description` is the whole message. A refusal with one of our
+   * codes goes through `showRefusal`.
    */
   const showError = (message: string) => {
     host.failed({
@@ -108,6 +112,11 @@ export default function McpAuthorize() {
       fallbackTitle: "Authorization failed",
       description: message,
     });
+    setIsSubmitting(false);
+  };
+
+  const showRefusal = (refusal: unknown) => {
+    host.failed({ error: refusal, fallbackTitle: "Authorization failed" });
     setIsSubmitting(false);
   };
 
@@ -131,6 +140,7 @@ export default function McpAuthorize() {
       // not attribute have no safe destination and are shown here.
       const outcome = allowOutcomeOf(answer);
       if (outcome.kind === "handOff") host.handOffTo(outcome.url);
+      else if (outcome.kind === "refused") showRefusal(outcome.refusal);
       else showError(outcome.message);
     } catch (err) {
       showError(err instanceof Error ? err.message : "Network error");

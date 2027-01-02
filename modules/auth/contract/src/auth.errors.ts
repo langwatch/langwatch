@@ -50,7 +50,7 @@ export class AccountUnderReviewError extends HandledError {
     const { tips = [] } = remediation("account_under_review");
     super(
       "account_under_review",
-      `Your account is being reviewed. This usually doesn't take long. ${contact}.`,
+      `We're checking your account. This can take up to a day. You can look around and set things up in the meantime. ${contact}.`,
       {
         httpStatus: 403,
         fault: "customer",

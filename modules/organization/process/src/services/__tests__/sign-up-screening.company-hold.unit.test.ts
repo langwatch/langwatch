@@ -258,7 +258,7 @@ describe("SignUpScreeningService for a company created or renamed", () => {
           door: "email",
           decision: "unsure",
           decidedBy: "score",
-          signalIds: [],
+          signalIds: ["random_address"],
           underReview: true,
           userId: null,
           createdAt: START.subtract({ hours: 1 }),

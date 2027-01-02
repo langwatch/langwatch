@@ -203,6 +203,7 @@ describe("the internal door's resolve-key for a LangWatch API key", () => {
       );
       expect(claimsOf((answered.body as { jwt: string }).jwt)).toMatchObject({
         langwatch_models_only: true,
+        api_key_id: "key-1",
       });
     });
   });

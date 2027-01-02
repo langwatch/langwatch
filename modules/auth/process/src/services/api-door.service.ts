@@ -1,6 +1,10 @@
 import { ProjectInvalidCredentialsError } from "@langwatch/api";
-import { LEGACY_PROJECT_KEY_SCOPE_FLAGS } from "@langwatch/api-key-contract";
-import type { Entitlements, ReviewSubject } from "@langwatch/api/access";
+import {
+  LEGACY_PROJECT_KEY_SCOPE_FLAGS,
+  peopleBehindApiKey,
+  type ApiKeyApi,
+} from "@langwatch/api-key-contract";
+import type { Entitlements, KeyPeopleRead, ReviewSubject } from "@langwatch/api/access";
 import type { ApiDoor, RestCaller, RestIdentity } from "@langwatch/api/hosting";
 import {
   ForbiddenError,
@@ -31,6 +35,7 @@ import {
 } from "@langwatch/entitlement-contract";
 import type { IdentityApi } from "@langwatch/identity-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
+import { createLogger } from "@langwatch/observability";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
@@ -46,6 +51,8 @@ import {
 } from "./api-rest-credentials.service.ts";
 import { BrowserSessionVerificationService } from "./browser-session-verification.service.ts";
 
+const logger = createLogger("langwatch:auth:api-door");
+
 /** Main's refusal for a plan without the webhook platform, byte for byte. */
 const WEBHOOK_ENDPOINTS_REFUSAL =
   "The billing events API is an enterprise feature; this organization's plan does not include it.";
@@ -56,7 +63,8 @@ export type ApiDoorPeers = Readonly<{
   twoStep: Pick<AuthApi, "offersTwoStepVerification">;
   /** Where one person stands with one organization's second-factor requirement (Q184). */
   identity: Pick<IdentityApi, "getOrganizationMfaStanding">;
-  apiKeys: ApiRestCredentialPeers["apiKeys"];
+  /** Also who made a key with no person behind it, for the review hold (ADR-223 v27). */
+  apiKeys: ApiRestCredentialPeers["apiKeys"] & Pick<ApiKeyApi, "findById">;
   /** Where a project-bound CLI access token is read back to its person and project. */
   cliProjects: ApiRestCredentialPeers["cliProjects"];
   /** The decisions both transports authorize through, and the key ceilings the key doors ask. */
@@ -187,10 +195,35 @@ export class ApiDoorService {
         ? await organizations.isUnderReview({ userId: subject.userId, failClosed, runsCode })
         : await organizations.isOrganizationUnderReview({
             organizationId: subject.organizationId,
+            keyPeople: () => this.#keyPeople({ ...subject, failClosed }),
             failClosed,
             runsCode,
           });
     if (held) throw new AccountUnderReviewError({ selfHosted: this.#peers.selfHosted });
+  }
+
+  /**
+   * Who made a key no person owns, and who it descends from; organization asks only where one of
+   * them could be held. Unreadable people refuse only a mint.
+   */
+  async #keyPeople({
+    apiKeyId,
+    keyPeople,
+    failClosed,
+  }: {
+    apiKeyId?: string;
+    keyPeople?: KeyPeopleRead;
+    failClosed: boolean;
+  }): Promise<readonly string[]> {
+    try {
+      if (keyPeople) return await keyPeople();
+      const key = apiKeyId ? await this.#peers.apiKeys.findById({ id: apiKeyId }) : null;
+      return key ? peopleBehindApiKey({ key }) : [];
+    } catch (error) {
+      if (failClosed) throw error;
+      logger.error({ apiKeyId, error }, "could not read who is behind a key for the review hold");
+      return [];
+    }
   }
 
   /** A project's kind, read with its scope (ADR-177); an unknown project has none. */
@@ -324,6 +357,7 @@ export class ApiDoorService {
     recordOrganizationCredential(request, credential.resolved);
     const caller = ownedCaller({
       userId: credential.resolved.userId,
+      apiKeyId: credential.resolved.apiKeyId,
       scope: { tier: "organization", id: credential.resolved.organizationId },
       markUsed: credential.markUsed,
     });
@@ -396,7 +430,8 @@ function projectCaller(request: Request, credential: ApiProjectCredential): Rest
   }
 
   return ownedCaller({
-    userId: credential.resolved.type === "legacyProjectKey" ? null : credential.resolved.userId,
+    userId: resolved.type === "legacyProjectKey" ? null : resolved.userId,
+    apiKeyId: "apiKeyId" in resolved ? resolved.apiKeyId : null,
     scope: { tier: "project", id: credential.project.id },
     markUsed: credential.markUsed,
   });
@@ -408,6 +443,7 @@ function keyCaller(request: Request, credential: ApiKeyDoorCredential): RestCall
 
   return ownedCaller({
     userId: principal.kind === "project" ? null : principal.userId,
+    apiKeyId: principal.kind === "apiKey" ? principal.apiKeyId : null,
     scope: { tier: "organization", id: credential.organizationId },
     markUsed: credential.markUsed,
   });
@@ -416,14 +452,18 @@ function keyCaller(request: Request, credential: ApiKeyDoorCredential): RestCall
 /** A key door's caller: its actor is the key's owning user, or none for an unowned key (§8). */
 function ownedCaller({
   userId,
+  apiKeyId,
   scope,
   markUsed,
 }: {
   userId: string | null;
+  /** Null for a project's own key, which has no id. */
+  apiKeyId: string | null;
   scope: RestCaller["scope"];
   markUsed: () => void;
 }): RestCaller {
-  return { actor: userId ? { type: "user", id: userId } : null, scope, markUsed };
+  if (userId) return { actor: { type: "user", id: userId }, scope, markUsed };
+  return { actor: null, scope, markUsed, ...(apiKeyId ? { ownerlessKeyId: apiKeyId } : {}) };
 }
 
 /** Whom a door-minted proof is asked for: the person (impersonated, as decided) or the key. */

@@ -39,6 +39,8 @@ const transactionScript = {
   groupMembership: { deleteMany: groupMembershipDeleteMany },
   teamUser: { deleteMany: teamUserDeleteMany },
   $queryRaw: queryRaw,
+  // The founder is recorded before a member goes; this organization has one already.
+  $executeRaw: async () => 0,
 };
 
 const transactionClient = prismaDouble(transactionScript);

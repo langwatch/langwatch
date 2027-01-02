@@ -63,6 +63,18 @@ describe("explainTestError", () => {
       expect(explanation.description).toContain("Settings > Security");
     });
 
+    /** @scenario "Every screen a held person can be refused on shows the held message" */
+    it.each([
+      [{ deployment: "self_hosted" }, "Ask your administrator."],
+      [{}, "Email support@langwatch.ai."],
+    ])("names who to ask about a held account from what the server sent: %o", (meta, contact) => {
+      const error = { code: "account_under_review", httpStatus: 403, fault: "customer", meta };
+
+      const explanation = explainTestError(failedTestResult({ error: { data: { error } } }));
+
+      expect(explanation.description).toContain(contact);
+    });
+
     it("keeps the message of a failure the registry does not know", () => {
       expect(failedTestResult({ error: new Error("boom") })).toEqual({
         success: false,

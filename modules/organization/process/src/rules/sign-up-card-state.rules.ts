@@ -5,6 +5,7 @@
 import {
   type SignUpCardEventRecordedData,
   signUpCardDoorSchema,
+  signUpModelNoAnswerReasonSchema,
   signUpSignalIdSchema,
 } from "@langwatch/organization-contract";
 import { z } from "zod";
@@ -24,6 +25,8 @@ export const signUpCardDetailsSchema = z.object({
   organizationId: z.string().min(1).optional(),
   /** The screening the event belongs to: the door's link binds its account to it. */
   screeningId: z.string().min(1).optional(),
+  /** Why the model gave no answer: a card held for it says so (ADR-223 v26). */
+  modelReason: signUpModelNoAnswerReasonSchema.optional(),
 });
 export type SignUpCardDetails = z.infer<typeof signUpCardDetailsSchema>;
 

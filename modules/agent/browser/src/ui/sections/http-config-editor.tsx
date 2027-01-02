@@ -4,6 +4,7 @@ import { ContentTabs } from "@langwatch/design-system/content-tabs";
 import { Box, Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { useState } from "react";
 
+import { explainTestError } from "../../model/http-test-error.ts";
 import { AuthConfigSection } from "../elements/http-auth-config-section.tsx";
 import { BodyTemplateEditor } from "../elements/http-body-template-editor.tsx";
 import { HeadersConfigSection } from "../elements/http-headers-config-section.tsx";
@@ -141,6 +142,7 @@ export function HttpConfigEditor({
                   headers={headers}
                   outputPath={outputPath}
                   bodyTemplate={bodyTemplate}
+                  explainError={explainTestError}
                 />
               </Box>
             ),

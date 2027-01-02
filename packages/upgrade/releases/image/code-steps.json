@@ -724,6 +724,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "organization:record-founders",
+    "kind": "data",
+    "mode": "background",
+    "owner": "organization",
+    "description": "Records who created each organization, from its earliest member.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "organization:list-member-facts",
     "kind": "data",
     "mode": "background",

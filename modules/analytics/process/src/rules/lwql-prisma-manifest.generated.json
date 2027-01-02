@@ -4658,6 +4658,15 @@
           }
         },
         {
+          "name": "foundedByUserId",
+          "columnName": "foundedByUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The person who created the organization, kept when they leave it or are removed; null until\nrecorded. The sign-up review hold on its project keys follows this person (ADR-223 v27).\nSpec: specs/auth/sign-up-screening.feature."
+        },
+        {
           "name": "usageSpendingMaxLimit",
           "columnName": "usageSpendingMaxLimit",
           "type": "Int",
