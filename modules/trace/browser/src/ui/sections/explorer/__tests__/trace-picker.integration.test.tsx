@@ -7,7 +7,7 @@
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { PickedTrace } from "@langwatch/trace-client";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -295,6 +295,19 @@ describe("given a page that opens the trace picker", () => {
     expect(after.queryText).toBe("refund");
     expect(after.activeLensId).toBe(before.activeLensId);
     expect([...after.selection.traceIds]).toEqual(["kept"]);
+  });
+
+  /** @scenario "The Trace Explorer is left as the reader had it" */
+  it("leaves the Explorer's filters open when they were closed in the picker", async () => {
+    useUIStore.getState().setSidebarCollapsed(false);
+    const { unmount } = openPicker();
+    await row("first");
+    act(() => useUIStore.getState().toggleSidebar());
+    expect(useUIStore.getState().sidebarCollapsed).toBe(true);
+
+    unmount();
+    expect(useUIStore.getState().sidebarCollapsed).toBe(false);
+    expect(localStorage.getItem("langwatch:traces-v2:ui")).toContain('"sidebarCollapsed":false');
   });
 
   /** @scenario "The picker shows no content the Explorer hides from this reader" */

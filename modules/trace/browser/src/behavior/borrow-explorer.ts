@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from "react";
 
 import { useExplorerStore } from "./explorer.store.ts";
 import { freshSearchState, INITIAL_TIME_RANGE } from "./query.slice.ts";
+import { useUIStore } from "./ui.store.ts";
 import { DEFAULT_SORT, persistDrafts } from "./view.slice.ts";
 
 /** The view a picker opens on: every trace, newest first, whatever the page was left on. */
@@ -25,11 +26,14 @@ export function useBorrowedExplorer({
   useLayoutEffect(() => {
     if (!projectId) return;
     const { allLenses: _lenses, ...before } = useExplorerStore.getState();
+    const { sidebarCollapsed, sidebarWidth, mobileExpandedOverride } = useUIStore.getState();
     openOnAllTraces({ projectId, selectedTraceIds });
     setIsReady(true);
     return () => {
       useExplorerStore.setState(before);
       persistDrafts(before.draftState);
+      useUIStore.setState({ sidebarCollapsed, sidebarWidth, mobileExpandedOverride });
+      useUIStore.getState().persistSidebarLayout();
     };
     // The selection only seeds the table: picking rows must not open it afresh.
     // oxlint-disable-next-line react-hooks/exhaustive-deps

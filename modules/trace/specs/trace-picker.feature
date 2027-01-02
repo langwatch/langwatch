@@ -58,6 +58,7 @@ Feature: Another page borrows the Trace Explorer to pick traces from
     Given a search, a view and a selection in the Trace Explorer
     When a picker opens over another page, is used and closes
     Then the Trace Explorer has that search, view and selection again
+    And its filters are open or closed as they were, whatever the picker did with its own
     And the picker itself opened on every trace, with no search
 
   @integration
