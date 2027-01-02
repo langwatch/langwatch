@@ -24,7 +24,11 @@ function previewLine({
   text: { value: string } | undefined;
 }): string {
   const value = text?.value ? String(text.value) : "N/A";
-  return `- **${label}**: ${value.slice(0, 100)}${value.length > 100 ? "..." : ""}`;
+  // String.slice and String.length count UTF-16 code units, which can cut an
+  // astral character in half; the string iterator yields whole code points.
+  const chars = Array.from(value);
+  const clipped = chars.slice(0, 100).join("");
+  return `- **${label}**: ${clipped}${chars.length > 100 ? "..." : ""}`;
 }
 
 function traceLines(trace: TraceSearchResult): string[] {
