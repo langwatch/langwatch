@@ -59,3 +59,27 @@ Feature: A breaking change belongs to one release component
     And a single incidental file belongs to another release component
     When the scope guard runs
     Then the check fails naming that other component
+
+  # A breaking marker also releases a major, and #10483 showed that one author
+  # adding a `!` (plus a label) was enough to propose langwatch 4.0.0 for a
+  # change that broke nothing. A major now takes a second person.
+
+  @unit
+  Scenario: A major needs a second person's approval
+    Given the pull request has no major-release label
+    When the scope guard runs
+    Then the check fails listing every component that would release a major
+    And it says to drop the marker when the change is not breaking
+
+  @unit
+  Scenario: The author cannot approve their own major
+    Given the pull request author added the major-release label
+    When the scope guard runs
+    Then the check fails saying the author added the label
+
+  @unit
+  Scenario: A major someone else approved passes
+    Given someone other than the author added the major-release label
+    And every changed file belongs to the same release component
+    When the scope guard runs
+    Then the check passes naming who approved the major

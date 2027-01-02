@@ -9,6 +9,8 @@ import {
   bumpedComponents,
   carriesBreakingChange,
   componentPins,
+  majorApproval,
+  parseFlags,
   releaseAsVersions,
   releaseComponents,
   shimPath,
@@ -93,7 +95,13 @@ const checkout = ({
   return root;
 };
 
-const runGuard = (root: string): { status: number; stdout: string; stderr: string } => {
+/** A major someone other than the author approved, so only the scope check is left. */
+const approvedMajor = ["--author", "an-author", "--major-acknowledged-by", "a-reviewer"];
+
+const runGuard = (
+  root: string,
+  flags: string[] = approvedMajor,
+): { status: number; stdout: string; stderr: string } => {
   const result = spawnSync(
     process.execPath,
     [
@@ -102,6 +110,7 @@ const runGuard = (root: string): { status: number; stdout: string; stderr: strin
       root,
       join(root, "changed-files.txt"),
       join(root, "commit-messages.txt"),
+      ...flags,
     ],
     { encoding: "utf8" },
   );
@@ -477,25 +486,137 @@ void describe("breaking-change scope guard", () => {
       assert.ok(result.stdout.includes("breaking change scoped to typescript-sdk"), result.stdout);
     });
 
-    void it("leaves the label override where it lives, ahead of the script", () => {
+    void it("passes a break spanning components once `multi-component-major` is set", () => {
+      const result = runGuard(checkout({ files: threeComponents, messages: [breakingCommit] }), [
+        ...approvedMajor,
+        "--multi-component-acknowledged",
+      ]);
+
+      assert.equal(result.status, 0, result.stderr);
+    });
+
+    void it("hands the guard the author, the labeller and both labels from the workflow", () => {
       const workflow = readFileSync(
         resolve(repoRoot, ".github/workflows/pr-conventions.yml"),
         "utf8",
       );
-      const label = workflow.indexOf(
+      for (const piece of [
         "contains(github.event.pull_request.labels.*.name, 'multi-component-major')",
+        "contains(github.event.pull_request.labels.*.name, 'major-release')",
+        "github.event.pull_request.user.login",
+        '.label.name == "major-release"',
+        "--multi-component-acknowledged",
+        "--major-acknowledged-by",
+        '"${flags[@]}"',
+      ]) {
+        assert.ok(workflow.includes(piece), `the workflow still carries ${piece}`);
+      }
+      assert.equal(
+        workflow.includes(
+          'if [ "$ACKNOWLEDGED" = "true" ]; then\n            echo "multi-component-major',
+        ),
+        false,
+        "no label skips the guard before it runs",
       );
-      const shortCircuit = workflow.indexOf('if [ "$ACKNOWLEDGED" = "true" ]; then');
-      const guardRun = workflow.lastIndexOf(".github/scripts/guard-breaking-change-scope.ts");
+    });
+  });
 
-      assert.ok(label > -1, "the label still reaches the job");
-      assert.ok(
-        shortCircuit > label && shortCircuit < guardRun,
-        "the label still exits before the guard runs at all",
+  void describe("when a breaking marker would release a major", () => {
+    const rootBreak = {
+      files: ["modules/scenario/process/src/services/scenario.service.ts"],
+      messages: ["feat(scenario)!: drop fixtures, parameters take plain or JSON values"],
+    };
+
+    /** @scenario "A major needs a second person's approval" */
+    void it("refuses a single-component break nobody approved", () => {
+      const result = runGuard(checkout(rootBreak), ["--author", "an-author"]);
+
+      assert.equal(result.status, 1);
+      assert.ok(result.stderr.includes("releases"), result.stderr);
+      assert.ok(result.stderr.includes("- langwatch (.)"), result.stderr);
+      assert.ok(result.stderr.includes("no `major-release` label"), result.stderr);
+      assert.ok(result.stderr.includes("drop the `!`"), result.stderr);
+    });
+
+    /** @scenario "The author cannot approve their own major" */
+    void it("refuses a major the author labelled themselves", () => {
+      const result = runGuard(checkout(rootBreak), [
+        "--author",
+        "An-Author",
+        "--major-acknowledged-by",
+        "an-author",
+      ]);
+
+      assert.equal(result.status, 1);
+      assert.ok(result.stderr.includes("added by the author"), result.stderr);
+    });
+
+    void it("refuses a major a bot labelled", () => {
+      const result = runGuard(checkout(rootBreak), [
+        "--author",
+        "an-author",
+        "--major-acknowledged-by",
+        "github-actions[bot]",
+      ]);
+
+      assert.equal(result.status, 1);
+      assert.ok(result.stderr.includes("added by a bot"), result.stderr);
+    });
+
+    /** @scenario "A major someone else approved passes" */
+    void it("passes a major someone other than the author labelled", () => {
+      const result = runGuard(checkout(rootBreak));
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(result.stdout.includes("major release approved by a-reviewer"), result.stdout);
+    });
+
+    void it("does not let `multi-component-major` stand in for the approval", () => {
+      const result = runGuard(checkout({ files: threeComponents, messages: [breakingCommit] }), [
+        "--author",
+        "an-author",
+        "--multi-component-acknowledged",
+      ]);
+
+      assert.equal(result.status, 1);
+      assert.ok(result.stderr.includes("no `major-release` label"), result.stderr);
+    });
+
+    void it("leaves a pull request with no breaking marker alone", () => {
+      const result = runGuard(
+        checkout({ files: rootBreak.files, messages: ["feat(scenario): drop fixtures"] }),
+        [],
       );
-      assert.ok(
-        workflow.indexOf("exit 0", shortCircuit) < guardRun,
-        "the label short circuit still exits 0",
+
+      assert.equal(result.status, 0, result.stderr);
+    });
+
+    void it("reads the approval from the labeller and the author", () => {
+      assert.deepEqual(majorApproval({ acknowledgedBy: "reviewer", author: "author" }), {
+        approved: true,
+      });
+      assert.equal(majorApproval({ author: "author" }).approved, false);
+      assert.equal(majorApproval({ acknowledgedBy: "", author: "author" }).approved, false);
+    });
+
+    void it("parses the flags beside the three positional inputs", () => {
+      assert.deepEqual(
+        parseFlags([
+          ".",
+          "files.txt",
+          "messages.txt",
+          "--author",
+          "a",
+          "--major-acknowledged-by",
+          "b",
+          "--multi-component-acknowledged",
+        ]),
+        {
+          positional: [".", "files.txt", "messages.txt"],
+          author: "a",
+          majorAcknowledgedBy: "b",
+          multiComponentAcknowledged: true,
+        },
       );
     });
   });

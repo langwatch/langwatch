@@ -7,6 +7,7 @@ const defaultRepoRoot = ".";
 const configFile = ".github/release-please-config.json";
 const manifestFile = ".github/.release-please-manifest.json";
 const acknowledgementLabel = "multi-component-major";
+const majorReleaseLabel = "major-release";
 const rootPath = ".";
 
 // A conventional-commit header marks a break with `!` before the colon; a body
@@ -278,12 +279,137 @@ const report = ({
   console.error("See dev/docs/RELEASES.md for the whole procedure.");
 };
 
+export type MajorApproval = { approved: true } | { approved: false; reason: string };
+
+/**
+ * A breaking marker releases a major, so it takes a second person: someone
+ * other than the author adds the `major-release` label. Agents push under
+ * their person's account, so an author's own label proves nothing.
+ */
+export const majorApproval = ({
+  acknowledgedBy,
+  author,
+}: {
+  acknowledgedBy?: string;
+  author?: string;
+}): MajorApproval => {
+  if (!acknowledgedBy) {
+    return { approved: false, reason: `no \`${majorReleaseLabel}\` label` };
+  }
+  if (acknowledgedBy.endsWith("[bot]")) {
+    return {
+      approved: false,
+      reason: `\`${majorReleaseLabel}\` was added by a bot, ${acknowledgedBy}`,
+    };
+  }
+  if (author !== undefined && acknowledgedBy.toLowerCase() === author.toLowerCase()) {
+    return {
+      approved: false,
+      reason: `\`${majorReleaseLabel}\` was added by the author, ${author}`,
+    };
+  }
+  return { approved: true };
+};
+
+const reportUnapprovedMajor = ({
+  bumped,
+  versions,
+  reason,
+}: {
+  bumped: ReleaseComponent[];
+  versions: Record<string, string>;
+  reason: string;
+}): void => {
+  console.error("This pull request carries a breaking-change marker (a `!` before");
+  console.error("the colon, or a `BREAKING CHANGE:` footer), so merging it releases");
+  console.error("a new major version of:");
+  console.error("");
+  for (const component of bumped) {
+    const current = versions[component.path] ?? "unknown";
+    console.error(`- ${component.name} (${component.path}), now ${current}`);
+  }
+  console.error("");
+  console.error(`It is not approved: ${reason}.`);
+  console.error("");
+  console.error("If the change is not breaking for people running this release,");
+  console.error("drop the `!` from the title and every commit, and any");
+  console.error("`BREAKING CHANGE:` footer. Most changes are not breaking.");
+  console.error("");
+  console.error("If a major is really wanted, someone other than the author adds");
+  console.error(`the \`${majorReleaseLabel}\` label. See dev/docs/RELEASES.md.`);
+  console.error("");
+};
+
+type Flags = {
+  positional: string[];
+  majorAcknowledgedBy?: string;
+  author?: string;
+  multiComponentAcknowledged: boolean;
+};
+
+export const parseFlags = (argv: string[]): Flags => {
+  const flags: Flags = { positional: [], multiComponentAcknowledged: false };
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index];
+    if (arg === "--multi-component-acknowledged") {
+      flags.multiComponentAcknowledged = true;
+    } else if (arg === "--major-acknowledged-by") {
+      flags.majorAcknowledgedBy = argv[++index] || undefined;
+    } else if (arg === "--author") {
+      flags.author = argv[++index] || undefined;
+    } else if (arg !== undefined) {
+      flags.positional.push(arg);
+    }
+  }
+  return flags;
+};
+
+/** True when the scope check fails; it is skipped under `multi-component-major`. */
+const scopeFails = ({
+  repoRoot,
+  files,
+  messages,
+  bumped,
+  versions,
+  acknowledged,
+}: {
+  repoRoot: string;
+  files: string[];
+  messages: string[];
+  bumped: ReleaseComponent[];
+  versions: Record<string, string>;
+  acknowledged: boolean;
+}): boolean => {
+  if (bumped.length <= 1) {
+    console.log(`breaking change scoped to ${bumped[0]?.name ?? "no release component"}`);
+    return false;
+  }
+  if (acknowledged) {
+    console.log(
+      `${acknowledgementLabel} label present, a major on every touched component is intended`,
+    );
+    return false;
+  }
+  // Pins are read only to report them: see reportPinsDoNotExempt.
+  const footerVersions = releaseAsVersions(messages);
+  const pins = componentPins({
+    components: bumped,
+    files,
+    footerVersions,
+    readShim: (path) => readShimFile(resolve(repoRoot, path)),
+  });
+  report({ pins, versions, footerVersions });
+  return true;
+};
+
 const main = (): number => {
-  const [repoRootArg, filesArg, messagesArg] = process.argv.slice(2);
+  const flags = parseFlags(process.argv.slice(2));
+  const [repoRootArg, filesArg, messagesArg] = flags.positional;
   const repoRoot = repoRootArg ?? defaultRepoRoot;
   if (!filesArg || !messagesArg) {
     console.error(
-      "usage: guard-breaking-change-scope.ts <repo-root> <changed-files> <commit-messages>",
+      "usage: guard-breaking-change-scope.ts <repo-root> <changed-files> <commit-messages>" +
+        " [--author <login>] [--major-acknowledged-by <login>] [--multi-component-acknowledged]",
     );
     return 2;
   }
@@ -299,28 +425,29 @@ const main = (): number => {
     readJson<ReleasePleaseConfig>(resolve(repoRoot, configFile)),
   );
   const bumped = bumpedComponents(files, components);
+  const versions = readJson<Record<string, string>>(resolve(repoRoot, manifestFile));
 
-  if (bumped.length <= 1) {
-    const scope = bumped[0]?.name ?? "no release component";
-    console.log(`breaking change scoped to ${scope}`);
-    return 0;
+  const approval = majorApproval({
+    acknowledgedBy: flags.majorAcknowledgedBy,
+    author: flags.author,
+  });
+  if (bumped.length > 0 && !approval.approved) {
+    reportUnapprovedMajor({ bumped, versions, reason: approval.reason });
+  }
+  const majorFails = bumped.length > 0 && !approval.approved;
+  if (bumped.length > 0 && approval.approved) {
+    console.log(`major release approved by ${flags.majorAcknowledgedBy}`);
   }
 
-  const footerVersions = releaseAsVersions(messages);
-  const pins = componentPins({
-    components: bumped,
+  const scope = scopeFails({
+    repoRoot,
     files,
-    footerVersions,
-    readShim: (path) => readShimFile(resolve(repoRoot, path)),
+    messages,
+    bumped,
+    versions,
+    acknowledged: flags.multiComponentAcknowledged,
   });
-
-  // Pins are still read, but only to report them. They stopped being an
-  // exemption: see reportPinsDoNotExempt. More than one bumped component with a
-  // breaking marker fails, and the `multi-component-major` label — checked by
-  // the workflow before this script runs — is the only way past it.
-  const versions = readJson<Record<string, string>>(resolve(repoRoot, manifestFile));
-  report({ pins, versions, footerVersions });
-  return 1;
+  return majorFails || scope ? 1 : 0;
 };
 
 const isEntrypoint = (): boolean =>

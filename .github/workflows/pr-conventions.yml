@@ -1,7 +1,7 @@
 name: pr-conventions
 
 # The checks that read a pull request rather than build it, in one job: its
-# title, a breaking change's scope, its deployment impact and the impact map
+# title, a breaking change's approval and scope, its deployment impact and the impact map
 # comment, plus linking the issue its branch names. Each check runs even when
 # one before it failed, so one push shows every finding.
 # Spec: specs/ci/deployment-impact-report.feature, specs/ci/breaking-change-scope.feature,
@@ -132,24 +132,32 @@ jobs:
       # A squash merge puts the title in the subject and the branch's commit messages in
       # the body, so those are where a breaking marker reaches main from. Both reach the
       # guard as JSON strings, one per line, so a crafted title cannot escape into the shell.
-      - name: Check a breaking change stays in one release component
+      # A breaking marker releases a major, so it also needs `major-release` added by
+      # someone other than the author (dev/docs/RELEASES.md).
+      - name: Check a breaking change is approved and stays in one release component
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           REPO: ${{ github.repository }}
-          ACKNOWLEDGED: ${{ contains(github.event.pull_request.labels.*.name, 'multi-component-major') }}
+          MULTI_COMPONENT: ${{ contains(github.event.pull_request.labels.*.name, 'multi-component-major') }}
+          MAJOR_RELEASE: ${{ contains(github.event.pull_request.labels.*.name, 'major-release') }}
         run: |
-          if [ "$ACKNOWLEDGED" = "true" ]; then
-            echo "multi-component-major label present, a major on every touched component is intended"
-            exit 0
-          fi
+          set -euo pipefail
           gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' > "$RUNNER_TEMP/changed-files.txt"
           gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/commits" --jq '.[].commit.message | @json' > "$RUNNER_TEMP/commit-messages.txt"
           jq -Rn 'env.PR_TITLE' >> "$RUNNER_TEMP/commit-messages.txt"
+          flags=(--author "$PR_AUTHOR")
+          if [ "$MULTI_COMPONENT" = "true" ]; then flags+=(--multi-component-acknowledged); fi
+          if [ "$MAJOR_RELEASE" = "true" ]; then
+            labeller="$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/events" \
+              --jq '.[] | select(.event == "labeled" and .label.name == "major-release") | .actor.login' | tail -n1)"
+            flags+=(--major-acknowledged-by "$labeller")
+          fi
           node --experimental-strip-types .github/scripts/guard-breaking-change-scope.ts \
-            . "$RUNNER_TEMP/changed-files.txt" "$RUNNER_TEMP/commit-messages.txt"
+            . "$RUNNER_TEMP/changed-files.txt" "$RUNNER_TEMP/commit-messages.txt" "${flags[@]}"
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: ${{ !cancelled() }}
