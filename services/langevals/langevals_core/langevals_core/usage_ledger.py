@@ -104,8 +104,12 @@ def quantities_of(response: Any) -> Optional[dict[str, int]]:
     cache_read = _int(_field(_field(usage, "prompt_tokens_details"), "cached_tokens")) or _int(
         _field(usage, "cache_read_input_tokens")
     )
-    cache_creation = _int(_field(usage, "cache_creation_input_tokens")) or _int(
-        _field(_field(usage, "prompt_tokens_details"), "cache_write_tokens")
+    prompt_details = _field(usage, "prompt_tokens_details")
+    cache_creation = (
+        _int(_field(usage, "cache_creation_input_tokens"))
+        or _int(_field(prompt_details, "cache_write_tokens"))
+        # The name dspy's history has for it.
+        or _int(_field(prompt_details, "cache_creation_tokens"))
     )
     billable_input = prompt - cache_read - cache_creation
     return {
@@ -117,6 +121,20 @@ def quantities_of(response: Any) -> Optional[dict[str, int]]:
         "reasoning_tokens": _int(
             _field(_field(usage, "completion_tokens_details"), "reasoning_tokens")
         ),
+    }
+
+
+def cost_per_token_arguments(quantities: dict[str, int]) -> dict[str, int]:
+    """The counts of `quantities_of` as litellm's `cost_per_token` takes them:
+    the whole prompt, and the part of it the prompt cache read and wrote, which
+    it prices at the model's cache rates."""
+    cache_read = quantities["cache_read_input_tokens"]
+    cache_creation = quantities["cache_creation_input_tokens"]
+    return {
+        "prompt_tokens": quantities["input_tokens"] + cache_read + cache_creation,
+        "completion_tokens": quantities["output_tokens"],
+        "cache_read_input_tokens": cache_read,
+        "cache_creation_input_tokens": cache_creation,
     }
 
 

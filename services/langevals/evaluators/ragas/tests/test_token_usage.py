@@ -6,8 +6,10 @@ reports usage in, so the counters cannot silently go to zero and price every
 evaluation at nothing.
 """
 
+import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, Generation, LLMResult
+from langchain_openai.chat_models.base import _create_usage_metadata
 
 from langevals_ragas.lib.token_usage import (
     TokenUsageCallbackHandler,
@@ -58,6 +60,46 @@ def test_falls_back_to_the_llm_output_token_usage_block():
     assert handler.prompt_tokens == 7
     assert handler.completion_tokens == 3
     assert handler.total_tokens == 10
+
+
+def test_counts_the_cached_part_of_the_prompt_in_both_shapes():
+    chat = _chat_result(100, 5)
+    chat.generations[0][0].message.usage_metadata["input_token_details"] = {  # type: ignore[union-attr]
+        "cache_read": 60,
+        "cache_creation": 10,
+    }
+    output = _llm_output_result(50, 3)
+    assert output.llm_output is not None
+    output.llm_output["token_usage"]["prompt_tokens_details"] = {"cached_tokens": 20}
+
+    handler = TokenUsageCallbackHandler()
+    handler.on_llm_end(chat)
+    handler.on_llm_end(output)
+
+    assert handler.prompt_tokens == 150
+    assert handler.cache_read_tokens == 80
+    assert handler.cache_creation_tokens == 10
+
+
+# @scenario "A cached prompt on an OpenAI service tier keeps its cached rate"
+@pytest.mark.parametrize("tier", ["default", "priority", "flex"])
+def test_counts_the_cached_part_on_every_openai_service_tier(tier):
+    usage = _create_usage_metadata(
+        {
+            "prompt_tokens": 100,
+            "completion_tokens": 5,
+            "prompt_tokens_details": {"cached_tokens": 60, "cache_write_tokens": 10},
+        },
+        tier,
+    )
+    message = AIMessage(content="hello", usage_metadata=usage)
+
+    handler = TokenUsageCallbackHandler()
+    handler.on_llm_end(LLMResult(generations=[[ChatGeneration(message=message)]]))
+
+    assert handler.prompt_tokens == 100
+    assert handler.cache_read_tokens == 60
+    assert handler.cache_creation_tokens == 10
 
 
 def test_sums_across_every_call_in_the_block():

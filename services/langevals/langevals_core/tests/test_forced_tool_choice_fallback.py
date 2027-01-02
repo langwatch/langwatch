@@ -11,9 +11,11 @@ from typing import Optional
 
 import litellm
 import pytest
+from litellm.cost_calculator import cost_per_token
 
 from langevals_core import litellm_patch
 from langevals_core.litellm_patch import patch_litellm
+from langevals_core.usage_ledger import quantities_of
 from langevals_core.tool_calls import (
     JudgeAnswerError,
     read_boolean,
@@ -240,6 +242,45 @@ async def test_call_with_the_verdict_inside_reasoning_is_asked_once_more_when_aw
 
     assert len(provider.requests) == 2
     assert read_tool_call_arguments(response, "evaluation", ["result"])["result"] is False
+
+
+# @scenario "A judge asked twice is priced with the cache of both answers"
+@pytest.mark.parametrize(
+    "model, cache, expected",
+    [
+        (
+            "vertex_ai/gemini-2.5-flash",
+            {"prompt_tokens_details": {"cached_tokens": 8000, "text_tokens": 2000}},
+            2 * (2000 * 0.30 + 8000 * 0.03 + 500 * 2.50) / 1e6,
+        ),
+        (
+            "vertex_ai/claude-sonnet-4-5",
+            {"cache_read_input_tokens": 8000, "cache_creation_input_tokens": 1000},
+            2 * (1000 * 3 + 8000 * 0.30 + 1000 * 3.75 + 500 * 15) / 1e6,
+        ),
+    ],
+)
+def test_the_cached_tokens_of_both_answers_are_counted(model, cache, expected):
+    first, second = (
+        litellm.ModelResponse(
+            model=model,
+            usage=litellm.Usage(
+                prompt_tokens=10000, completion_tokens=500, total_tokens=10500, **cache
+            ),
+        )
+        for _ in range(2)
+    )
+
+    combined = litellm_patch.with_usage_of(second, [first])
+
+    quantities = quantities_of(combined)
+    assert quantities is not None
+    assert quantities["cache_read_input_tokens"] == 16000
+    assert sum(cost_per_token(model=model, usage_object=combined.usage)) == pytest.approx(
+        expected
+    )
+    assert litellm.completion_cost(combined, model=model) == pytest.approx(expected)
+    assert quantities_of(first)["cache_read_input_tokens"] == 8000  # type: ignore[index]
 
 
 # @scenario "A judge that writes its verdict inside another field is asked once more"

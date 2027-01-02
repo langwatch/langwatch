@@ -14,6 +14,7 @@ from langevals_core.base_evaluator import (
 )
 from litellm.cost_calculator import cost_per_token
 from langevals_core.token_budget import fit_judge_content
+from langevals_core.usage_ledger import cost_per_token_arguments, quantities_of
 from langevals_langevals.dspy_judge import ask_judge, judge_lm
 
 # DSPy's own framing around the three fields and the two answers, counted
@@ -94,18 +95,13 @@ class LLMAnswerMatchEvaluator(
             predicted_answer=fitted.output,
         )
 
-        last_response = lm.history[-1]
+        quantities = quantities_of(lm.history[-1])
         cost = None
-        if last_response:
+        if quantities:
             try:
                 input_cost, output_cost = cost_per_token(
                     model=self.settings.model,
-                    prompt_tokens=last_response.get("usage", {}).get(
-                        "prompt_tokens", 0
-                    ),
-                    completion_tokens=last_response.get("usage", {}).get(
-                        "completion_tokens", 0
-                    ),
+                    **cost_per_token_arguments(quantities),
                 )
                 cost = input_cost + output_cost
             except Exception as e:

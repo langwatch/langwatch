@@ -255,7 +255,50 @@ def auto_tool_choice_attempts(kwargs: dict):
         yield with_reminder(relaxed)
 
 
-USAGE_FIELDS = ("prompt_tokens", "completion_tokens", "total_tokens")
+USAGE_FIELDS = (
+    "prompt_tokens",
+    "completion_tokens",
+    "total_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+)
+# The parts of a prompt or an answer that have a price of their own.
+USAGE_DETAIL_FIELDS = {
+    "prompt_tokens_details": (
+        "cached_tokens",
+        "cache_write_tokens",
+        "audio_tokens",
+        "image_tokens",
+        "video_tokens",
+    ),
+    "completion_tokens_details": (
+        "reasoning_tokens",
+        "audio_tokens",
+        "image_tokens",
+        "video_tokens",
+    ),
+}
+
+
+def _add_token_counts(target, source, fields: tuple) -> None:
+    for field in fields:
+        added = getattr(source, field, None)
+        if isinstance(added, int):
+            setattr(target, field, (getattr(target, field, None) or 0) + added)
+
+
+def _summed_details(details: list, fields: tuple):
+    """One details object with the counts of every attempt that had one. The
+    text count is cleared, so litellm prices as text whatever the other counts
+    of the summed usage leave over."""
+    present = [detail for detail in details if detail is not None]
+    if not present:
+        return None
+    summed = copy.copy(present[0])
+    for detail in present[1:]:
+        _add_token_counts(summed, detail, fields)
+    summed.text_tokens = None
+    return summed
 
 
 def with_usage_of(response, earlier: list):
@@ -266,12 +309,14 @@ def with_usage_of(response, earlier: list):
     if usage is None or not earlier:
         return response
     combined = copy.copy(usage)
-    for previous in earlier:
-        previous_usage = getattr(previous, "usage", None)
-        for field in USAGE_FIELDS:
-            added = getattr(previous_usage, field, None)
-            if isinstance(added, int):
-                setattr(combined, field, (getattr(combined, field, None) or 0) + added)
+    previous_usages = [getattr(previous, "usage", None) for previous in earlier]
+    for previous_usage in previous_usages:
+        _add_token_counts(combined, previous_usage, USAGE_FIELDS)
+    for name, fields in USAGE_DETAIL_FIELDS.items():
+        details = [getattr(each, name, None) for each in (usage, *previous_usages)]
+        summed_details = _summed_details(details, fields)
+        if summed_details is not None:
+            setattr(combined, name, summed_details)
     summed = copy.copy(response)
     summed.usage = combined
     return summed
