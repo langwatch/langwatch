@@ -7,6 +7,7 @@ import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type {
   GatewayGuardrailDirection,
+  GatewayGuardrailVariables,
   GuardrailWireDirection,
 } from "@langwatch/gateway-contract";
 import { monitorSchema } from "@langwatch/monitor-contract";
@@ -30,12 +31,16 @@ const of = { projectId: PROJECT_ID, caller: { type: "user", id: "user_ada" } } a
 
 export type CheckedSide = Exclude<GuardrailWireDirection, "stream_chunk">;
 export type FailureMode = "FAIL_CLOSED" | "FAIL_OPEN";
+type JudgeConfig = { evaluatorType: string; settings: Record<string, unknown> };
+type SavedJudge = JudgeConfig & { failOn?: readonly string[] | undefined };
 
 const idOf = ({ side, failureMode }: { side: CheckedSide; failureMode: FailureMode }) =>
   `gr-${side}-${failureMode}`;
 
-/** One guardrail for each side and failure mode, all on the one monitor. */
-function guardrailsOnMonitor(): MemoryGatewayGuardrailRepository {
+/** One guardrail for each side and failure mode, on the one monitor or naming its evaluator. */
+function guardrailsWith(
+  variables: GatewayGuardrailVariables | null,
+): MemoryGatewayGuardrailRepository {
   const store = MemoryGatewayStore.create();
   for (const side of ["request", "response"] as const) {
     const direction: GatewayGuardrailDirection = GUARDRAIL_STORED_DIRECTION[side];
@@ -48,8 +53,8 @@ function guardrailsOnMonitor(): MemoryGatewayGuardrailRepository {
         description: null,
         evaluatorId: EVALUATOR_ID,
         evaluatorLabel: null,
-        variables: null,
-        usesMonitor: true,
+        variables,
+        usesMonitor: variables === null,
         direction,
         failureMode,
         createdById: null,
@@ -67,8 +72,11 @@ export async function guardrailOnMonitor({
   checkType,
   evaluators,
   checkGuardrail,
+  variables = null,
 }: {
   checkType: string;
+  /** What a guardrail that names its evaluator maps; null for one made on the monitor. */
+  variables?: GatewayGuardrailVariables | null;
   evaluators: EvaluatorApi;
   checkGuardrail: EvaluationApi["checkGuardrail"];
 }) {
@@ -105,7 +113,7 @@ export async function guardrailOnMonitor({
   });
   const monitors = monitorsOverMemory({ evaluators, seed: [{ ...monitor, evaluator: null }] });
   const service = GatewayGuardrailEvaluationService.create({
-    repository: guardrailsOnMonitor(),
+    repository: guardrailsWith(variables),
     guardrailEvaluators: guardrailEvaluatorsWith({ evaluators }),
     monitors,
     evaluations: createApiFixture<EvaluationApi>({
@@ -120,7 +128,9 @@ export async function guardrailOnMonitor({
     failureMode = "FAIL_CLOSED",
   }: { side?: CheckedSide; failureMode?: FailureMode } = {}): Promise<GuardrailCheckVerdict> => {
     const content: GuardrailCheckContent =
-      side === "request" ? { messages: "hello" } : { output: "Good morning." };
+      side === "request"
+        ? { messages: "hello" }
+        : { output: "Good morning.", ...(variables ? { messages: "" } : {}) };
     const answer = await service.check({
       projectId: PROJECT_ID,
       guardrailIds: [idOf({ side, failureMode })],
@@ -131,22 +141,29 @@ export async function guardrailOnMonitor({
     return answer.verdict;
   };
   const upgrade = () => monitors.moveTenantRetiredEvaluators({ tenantId: "organization-1" });
-  /** What the evaluator runs now: its type and the question of a judge. */
-  const saved = async () => {
+  /** What the evaluator runs now: its type, the question of a judge and the answers that fail. */
+  const saved = async (): Promise<SavedJudge> => {
     const evaluator = await evaluators.findById({ id: EVALUATOR_ID, projectId: PROJECT_ID });
     if (!evaluator) throw new Error("the evaluator was not saved");
-    const { evaluatorType, settings } = evaluator.config as {
-      evaluatorType: string;
-      settings: Record<string, unknown>;
-    };
-    return { evaluatorType, settings };
+    const { evaluatorType, settings } = evaluator.config as JudgeConfig;
+    const { engine } = evaluator;
+    const isJudge = engine?.kind === "llm_judge" || engine?.kind === "decision";
+    return { evaluatorType, settings, failOn: isJudge ? engine.failOn : undefined };
+  };
+  /** A member saves other settings, such as another question. */
+  const change = async ({ failOn, ...config }: SavedJudge) => {
+    await evaluators.update({
+      ...of,
+      id: EVALUATOR_ID,
+      data: { config },
+      ...(failOn ? { failOn } : {}),
+    });
   };
   /** A member rewords the judge's question, which still reads the same fields. */
-  const rewordQuestion = async () => {
+  const rewordQuestion = async (others: Record<string, unknown> = {}) => {
     const { evaluatorType, settings } = await saved();
     const prompt = `${String(settings.prompt)}\nBe strict.`;
-    const reworded = { evaluatorType, settings: { ...settings, prompt } };
-    await evaluators.update({ ...of, id: EVALUATOR_ID, data: { config: reworded } });
+    await change({ evaluatorType, settings: { ...settings, prompt, ...others } });
   };
-  return { check, upgrade, saved, rewordQuestion };
+  return { check, upgrade, saved, change, rewordQuestion };
 }

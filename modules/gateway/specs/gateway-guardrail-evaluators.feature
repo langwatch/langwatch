@@ -290,10 +290,11 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then a call without a field the check requires goes through, as it did with the editor on
 
     @unit
-    Scenario: A gateway guardrail whose reworded question lacks its field lets the call through
-      Given a fail-closed guardrail made on a monitor of a moved check, whose question a member reworded
-      When the gateway checks a side of the call that never has a field the check requires
-      Then no model is asked, and the call goes through
+    Scenario: A gateway guardrail with a reworded question is judged on the texts it gets
+      Given a guardrail on a moved check whose question a member reworded, made on a monitor or naming its evaluator
+      When the gateway checks a side of the call that lacks a field the check required
+      Then the judge is asked with that field empty, and its verdict allows or blocks the call
+      And the answer is the one a judge a member wrote with the same question gives, with the new online evaluation editor on or off
 
     @unit
     Scenario: A gateway guardrail that blocks for a missing field names it

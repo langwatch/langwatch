@@ -62,17 +62,22 @@ function movedFrom(
     });
     return { asked, result };
   };
-  const skipsOf = (run: Partial<RunEvaluationParams> & { prompt?: string } = {}) => {
-    const { prompt = PROMPT, ...rest } = run;
-    return service.findSkips({
-      projectId: "project-1",
-      evaluatorId: "evaluator-1",
-      evaluatorVersion: 2,
-      evaluatorType: "langevals/llm_boolean",
-      settings: { prompt },
-      data: { type: "default", data: ONLY_OUTPUT },
-      ...rest,
-    });
+  const skipsOf = (
+    run: Partial<RunEvaluationParams> & { prompt?: string; isAsWritten?: boolean } = {},
+  ) => {
+    const { prompt = PROMPT, isAsWritten = false, ...rest } = run;
+    return service.findSkips(
+      {
+        projectId: "project-1",
+        evaluatorId: "evaluator-1",
+        evaluatorVersion: 2,
+        evaluatorType: "langevals/llm_boolean",
+        settings: { prompt },
+        data: { type: "default", data: ONLY_OUTPUT },
+        ...rest,
+      },
+      { writtenFor: isAsWritten ? types : [] },
+    );
   };
   return { skipsOf, settingsAskedOf, findRetiredTypes };
 }
@@ -176,30 +181,18 @@ describe("EvaluationMovedJudgeService", () => {
     });
   });
 
-  /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
-  it("judges a guardrail of both doors with the editor off", async () => {
-    const off = movedFrom(["langevals/llm_answer_match"], { isEditorOn: false });
+  /** @scenario "A guardrail whose question was reworded is judged on the texts it gets" */
+  it.each([true, false])(
+    "judges a reworded guardrail of both doors without a field, editor and flag on %s",
+    async (isEditorOn) => {
+      const moved = movedFrom(["langevals/llm_answer_match"], { isEditorOn });
 
-    expect(await off.skipsOf({ isGuardrail: true })).toEqual([]);
-    expect(await off.skipsOf({ guardrailDirection: "request" })).toEqual([]);
-    await expect(off.skipsOf()).rejects.toMatchObject({ code: "evaluator_missing_field" });
-  });
-
-  /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
-  it("refuses a guardrail of the API with the editor on, and skips one of the gateway", async () => {
-    const { skipsOf } = movedFrom(["langevals/llm_answer_match"]);
-
-    await expect(skipsOf({ isGuardrail: true })).rejects.toMatchObject({
-      code: "evaluator_missing_field",
-    });
-    expect(await skipsOf({ guardrailDirection: "request" })).toEqual([
-      {
-        status: "skipped",
-        details:
-          "Skipped: LLM Answer Match needs the expected output, which this call does not have.",
-      },
-    ]);
-  });
+      expect(await moved.skipsOf({ isGuardrail: true })).toEqual([]);
+      expect(await moved.skipsOf({ guardrailDirection: "request" })).toEqual([]);
+      expect(moved.findRetiredTypes).not.toHaveBeenCalled();
+      await expect(moved.skipsOf()).rejects.toMatchObject({ code: "evaluator_missing_field" });
+    },
+  );
 
   /** @scenario "A moved check online with the new editor off is judged as before" */
   it("judges an online run with the editor off, and reads no versions", async () => {
@@ -216,11 +209,13 @@ describe("EvaluationMovedJudgeService", () => {
     const editorOnly = movedFrom(types, { isEditorOn: true, isBlocking: false });
     const blockingOnly = movedFrom(types, { isEditorOn: false, isBlocking: true });
 
-    expect(await editorOnly.skipsOf({ isGuardrail: true })).toEqual([]);
-    await expect(blockingOnly.skipsOf({ isGuardrail: true })).rejects.toMatchObject({
+    const api = { isGuardrail: true, isAsWritten: true };
+    const gateway = { guardrailDirection: "request", isAsWritten: true } as const;
+    expect(await editorOnly.skipsOf(api)).toEqual([]);
+    await expect(blockingOnly.skipsOf(api)).rejects.toMatchObject({
       code: "evaluator_missing_field",
     });
-    expect(await blockingOnly.skipsOf({ guardrailDirection: "request" })).toEqual([]);
+    expect(await blockingOnly.skipsOf(gateway)).toEqual([]);
   });
 
   /** @scenario "Every question the upgrade writes reads the fields its check required" */
@@ -268,10 +263,10 @@ describe("EvaluationMovedJudgeService", () => {
     const prompt = "Were the questions in {{conversation}} answered?";
     const { skipsOf } = movedFrom(["langevals/query_resolution"]);
     const conversation = [{ input: "Can I return it?", output: "Yes." }];
-    const skipsWith = (sent: Record<string, unknown>, model: string) => {
+    const skipsWith = (sent: Record<string, unknown>, model: string, isAsWritten = true) => {
       const settings = { prompt, model };
       const data = guardrailDataOf({ checkType: "langevals/llm_boolean", sent, settings });
-      return skipsOf({ ...guardrail, prompt, data });
+      return skipsOf({ ...guardrail, prompt, data, isAsWritten });
     };
 
     for (const model of ["openai/gpt-6-luna", INSTANT_EVAL_JUDGE_MODEL_ID]) {
@@ -280,6 +275,7 @@ describe("EvaluationMovedJudgeService", () => {
         expect(await skipsWith(sent, model)).toEqual([
           { status: "skipped", details: "Skipped: the conversation is empty." },
         ]);
+        expect(await skipsWith(sent, model, false)).toEqual([]);
       }
     }
   });

@@ -269,7 +269,7 @@ describe("a run that lacks a field, with the new editor off", () => {
     expect(withEditor.asked).toHaveLength(on === judged ? 1 : 0);
   });
 
-  /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
+  /** @scenario "A guardrail whose question was reworded is judged on the texts it gets" */
   it("judges at the gateway without the input once a member changed the question", async () => {
     const { after } = savedOf(LANGUAGE_DETECTION, {});
     const lack = { fields: ["input"], how: "missing" } as const;

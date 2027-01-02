@@ -131,13 +131,19 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And with it on an empty conversation and an empty list skip the run, and the word null on a trace is judged as text
 
   @integration
-  Scenario: With the new editor off a guardrail on a moved check answers without the field
-    Given a project with release_online_evaluations_editor off and a moved check whose question a member changed
-    When a guardrail call over the API or the gateway leaves out a field the check required
-    Then the judge reads what was sent, and the guardrail passes or blocks on its answer
-    And a guardrail with no text at all is skipped and passes on a self-hosted install
-    And with the editor on a guardrail over the API does not pass, and names the field
-    And with the editor on a gateway guardrail skips the check, and the reason names the field
+  Scenario: A guardrail whose question was reworded is judged on the texts it gets
+    Given a guardrail on a moved check whose question a member reworded, with release_online_evaluations_editor on or off
+    When a call over the API or the gateway leaves out a field the check required
+    Then the judge reads what was sent with that field empty, and the guardrail passes or blocks on its answer
+    And it answers as a judge a member wrote with the same question does
+    And it is skipped with "No content to evaluate" only when the call has no text to judge
+
+  @unit
+  Scenario: Only another question makes a moved check a reworded one
+    Given a check the upgrade moved
+    When a member changes its name, its model or its threshold and leaves the question
+    Then a guardrail on it keeps the rules of the check it was moved from
+    And once the question has other words, the guardrail is judged as a judge a member wrote
 
   @unit
   Scenario: A moved check on an Azure model misses a field before any judge is asked
@@ -174,7 +180,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Given a project with the new editor on and a moved query resolution on an ordinary model
     When a guardrail call sends a conversation with a turn
     Then its judge is asked, and the call is not answered as an empty conversation
-    And a call without a conversation, or with one that has no turn, is still skipped
+    And a call without a conversation, or with one that has no turn, is skipped while its question is the one the upgrade wrote
 
   @unit
   Scenario: A moved check judges an output that is the word null

@@ -180,7 +180,7 @@ describe("a moved check on an Azure model, with the new editor off", () => {
     expect(langevals).toHaveLength(1);
   });
 
-  /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
+  /** @scenario "A guardrail whose question was reworded is judged on the texts it gets" */
   it("still guards without the field once a member changed its question", async () => {
     const { run, langevals } = movedOffTopic({ isEdited: true });
 

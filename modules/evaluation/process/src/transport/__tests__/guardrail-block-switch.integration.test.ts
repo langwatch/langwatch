@@ -33,7 +33,7 @@ type Body = Record<string, unknown>;
 type Way = "type name" | "saved evaluator" | "online evaluation";
 type Flags = Readonly<{ isEditorOn: boolean; isBlocking: boolean }>;
 /** What a caller names: an older check, moved by the upgrade or not, or any other evaluator. */
-type Check = Readonly<{ evaluator: Saved; movedFrom?: string }>;
+type Check = Readonly<{ evaluator: Saved; movedFrom?: string; isReworded?: boolean }>;
 
 const WAYS: Way[] = ["type name", "saved evaluator", "online evaluation"];
 const OFF: Flags = { isEditorOn: false, isBlocking: false };
@@ -48,7 +48,7 @@ const SLUGS: Record<Way, (evaluatorType: string) => string> = {
 
 /** The route of a project with these flags, and what each model call was sent. */
 function door({
-  check: { evaluator, movedFrom },
+  check: { evaluator, movedFrom, isReworded = false },
   way,
   flags: { isEditorOn, isBlocking },
   judgeError,
@@ -63,14 +63,18 @@ function door({
   hasLangevals?: boolean;
   monitor?: Partial<EvaluationMonitorSummary>;
 }) {
-  const writtenFor = movedFrom && way !== "type name" ? [movedFrom] : [];
-  const { service, sent, switches } = setup({ writtenFor, isEditorOn });
+  const movedTypes = movedFrom && way !== "type name" ? [movedFrom] : [];
+  const evaluators = createApiFixture<EvaluatorApi>({
+    augmentResult: ({ result }) => result,
+    findRetiredTypes: async ({ question }) => (isReworded && question ? [] : movedTypes),
+  });
+  const { service, sent, switches } = setup({ evaluators, isEditorOn });
   Object.assign(switches, { isBlocking, judgeError, hasLangevals });
   const runner = EvaluationVerdictRunService.create({ execution: service });
   const calls = EvaluationGuardrailCallService.create({
     blockFlag: { isOn: async () => isBlocking },
     editorFlag: { isOn: async () => isEditorOn },
-    evaluators: createApiFixture<EvaluatorApi>({ findRetiredTypes: async () => writtenFor }),
+    evaluators,
     traces: createApiFixture<TraceApi>(),
   });
   const { evaluatorType: checkType, settings, engine: verdictEngine = null } = evaluator;
@@ -141,6 +145,16 @@ function olderCheck({ type, settings = {} }: { type: string; settings?: Body }) 
   const unmoved: Check = { evaluator: before };
   const moved: Check = { evaluator: after, movedFrom: type };
   return { unmoved, moved };
+}
+
+/** A moved check whose question a member reworded, and a new judge that asks the same question. */
+function rewordedCheck(older: { type: string; settings?: Body }) {
+  const { evaluator, ...moved } = olderCheck(older).moved;
+  const prompt = `${String(evaluator.settings.prompt)}\nBe strict.`;
+  const asked = { ...evaluator, settings: { ...evaluator.settings, prompt } };
+  const reworded: Check = { ...moved, evaluator: asked, isReworded: true };
+  const written: Check = { evaluator: asked };
+  return { reworded, written };
 }
 
 /** A call by the type name still sends the old id; a saved check has been moved. */
@@ -238,6 +252,53 @@ const AZURE_CHECKS: { title: string; data: Body; checkOf: (way: Way) => Check[] 
     },
   },
 ];
+
+describe("given a guardrail on a moved check whose question a member reworded", () => {
+  const cases = (["saved evaluator", "online evaluation"] as const).flatMap((way) =>
+    OLDER_CHECKS.map((older) => ({ ...older, way })),
+  );
+
+  /** @scenario "A guardrail whose question was reworded is judged on the texts it gets" */
+  it.each(cases)(
+    "answers $type by $way as a judge a member wrote, with either flag on or off",
+    async ({ way, fields, ...older }) => {
+      const { reworded, written } = rewordedCheck(older);
+      for (const { data, judgeError } of callsOf(fields)) {
+        const answerOf = async (check: Check, flags: Flags) => {
+          const { call, sent } = door({ check, way, flags, judgeError });
+          return { answer: await call({ data }), sent };
+        };
+        const before = await answerOf(reworded, OFF);
+
+        expect(await answerOf(reworded, EDITOR_ON), JSON.stringify(data)).toEqual(before);
+        for (const flags of [OFF, EDITOR_ON, BLOCKING]) {
+          const expected = await answerOf(written, flags);
+          expect(await answerOf(reworded, flags), JSON.stringify(data)).toEqual(expected);
+        }
+      }
+    },
+  );
+
+  /** @scenario "A guardrail whose question was reworded is judged on the texts it gets" */
+  it.each(cases.filter(({ fields }) => fields.length > 1))(
+    "judges $type by $way without one of its texts",
+    async ({ way, fields, ...older }) => {
+      const { reworded } = rewordedCheck(older);
+      for (const lacks of fields) {
+        const data = Object.fromEntries(
+          fields.flatMap((field) => (field === lacks ? [] : [[field, ALL_TEXTS[field]]])),
+        );
+        const { call, sent } = door({ check: reworded, way, flags: EDITOR_ON });
+
+        expect(await call({ data }), lacks).toMatchObject({ http: 200, status: "processed" });
+        expect(sent, lacks).toHaveLength(1);
+      }
+      const { call, sent } = door({ check: reworded, way, flags: EDITOR_ON });
+      expect(await call({ data: {} })).toMatchObject({ status: "skipped", passed: true });
+      expect(sent).toEqual([]);
+    },
+  );
+});
 
 describe("given release_guardrails_block_unjudged is off", () => {
   describe.each(WAYS)("when a guardrail is called by %s", (way) => {
