@@ -182,6 +182,16 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
         | classifier_not_configured  | error   |
         | classifier_rate_limited    | error   |
         | classifier_failed          | error   |
+        | classifier_refused         | error   |
+
+    @unit
+    Scenario: A refused text asks for another model, never a retry
+      Given the model refused to judge the text
+      When the result is mapped
+      Then it is an error of type "classifier_refused"
+      And its details say the model gave no answer for this text and to pick another model
+      And they never ask to retry
+      And it is filed under the cause "evaluator_content_filtered", apart from a provider that is down
 
     @unit
     Scenario: A judge with no content to judge is skipped

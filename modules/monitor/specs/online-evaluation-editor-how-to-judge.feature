@@ -1346,6 +1346,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A skip reason reads in plain words
     Given a skipped verdict whose details name the reason nothing_to_judge
     Then the hover reads that the judge had nothing to read
+    And one naming classifier_refused reads that the model gave no answer, and to try another model
     And details naming no known reason read as they are
 
   @unit

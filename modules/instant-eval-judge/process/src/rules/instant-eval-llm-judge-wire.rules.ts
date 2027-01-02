@@ -270,7 +270,7 @@ const labelSchema = z.object({ label: z.string() });
 
 type Reading =
   | Readonly<{ outcome: "value"; value: InstantEvalLlmJudgeValue }>
-  | Readonly<{ outcome: "none"; stoppedBy?: string }>;
+  | Readonly<{ outcome: "none"; stoppedBy?: string; isRefused?: true }>;
 
 /**
  * What one LLM answer said: a value, or none, and the tokens it billed either way. An OpenAI
@@ -294,12 +294,12 @@ export function readInstantEvalLlmJudgeAnswer({
   const { inputTokens, outputTokens } = reading;
   const input = reading.outcome === "called" ? reading.input : undefined;
   const value = valueOf({ input, question });
-  const stoppedBy =
-    value.outcome === "none" && reading.outcome === "none" ? reading.stoppedBy : undefined;
+  const unread = value.outcome === "none" && reading.outcome === "none" ? reading : undefined;
   const statedPercent = findInstantEvalLlmStatedPercent(input);
   return {
     ...value,
-    ...(stoppedBy ? { stoppedBy } : {}),
+    ...(unread?.stoppedBy ? { stoppedBy: unread.stoppedBy } : {}),
+    ...(unread?.isRefused ? { isRefused: true } : {}),
     ...(statedPercent === undefined ? {} : { statedPercent }),
     inputTokens,
     outputTokens,

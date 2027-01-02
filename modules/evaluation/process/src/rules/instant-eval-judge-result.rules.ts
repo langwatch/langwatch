@@ -181,6 +181,12 @@ function routedLine({ escalated }: InstantEvalJudgeRouting): string {
   return `LangWatch Judge${escalation}`;
 }
 
+/** Why the answer held no verdict: the model refused the question, or wrote nothing readable. */
+function noVerdictReasonOf(judgement: InstantEvalJudgement): InstantEvalJudgeSkipReason {
+  const isRefused = judgement.refusedQuestionIds?.includes(INSTANT_EVAL_JUDGE_QUESTION_ID);
+  return isRefused ? "classifier_refused" : "classifier_failed";
+}
+
 function verdictResultOf({
   judge,
   judgement,
@@ -195,7 +201,7 @@ function verdictResultOf({
   const verdict = judgement.verdicts.find(
     ({ questionId }) => questionId === INSTANT_EVAL_JUDGE_QUESTION_ID,
   );
-  if (!verdict) return instantEvalSkipResultOf("classifier_failed");
+  if (!verdict) return instantEvalSkipResultOf(noVerdictReasonOf(judgement));
   const cost = priceUsd === undefined ? {} : { cost: { currency: "USD", amount: priceUsd } };
 
   switch (judge.evaluatorType) {
@@ -269,9 +275,11 @@ const NEXT_STEPS: Partial<Record<InstantEvalJudgeSkipReason, string>> = {
   classifier_hosted_limit_reached:
     "LangWatch reached its own spending limit for this model. This is on LangWatch's side: nothing in this project needs to change. Retry later.",
   classifier_provider_unavailable: "The decision model's provider is unavailable. Retry later.",
+  classifier_refused:
+    "The model gave no answer for this text: it refused to judge it. Another try with the same model gives the same answer, so pick another model for this judge.",
   classifier_timed_out: "No model answered this guardrail check in time. Retry.",
   classifier_failed:
-    "The classifier refused or could not read this text. Retry; if it keeps failing, pick another decision model in Settings > Model Providers.",
+    "The classifier could not read this text. Retry; if it keeps failing, pick another decision model in Settings > Model Providers.",
 };
 
 /** What a paying organization at the $1 limit reads: never an upgrade (ADR-174 decision 19). */

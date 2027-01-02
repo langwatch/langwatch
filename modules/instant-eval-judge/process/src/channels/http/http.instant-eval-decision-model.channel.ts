@@ -8,7 +8,6 @@ import {
   INSTANT_EVAL_CLASSIFIER_LIMITS,
   instantEvalSkipped,
   instantEvalTextBudget,
-  readClassifierVerdicts,
   type InstantEvalDecisionWire,
   type InstantEvalJudgement,
   type InstantEvalSkipReason,
@@ -32,6 +31,11 @@ import {
   readDecisionUsage,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import { instantEvalUsageFromSizeOf } from "../../rules/instant-eval-llm-tool-call-wire.rules.ts";
+import {
+  INSTANT_EVAL_REFUSAL_LOG,
+  instantEvalAnsweredFieldsOf,
+  isContentFilterRefusal,
+} from "../../rules/instant-eval-model-refusal.rules.ts";
 import { instantEvalRetryAfterMsOf } from "../../rules/instant-eval-retry-after.rules.ts";
 import type {
   InstantEvalDecisionModelAnswer,
@@ -128,6 +132,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
           reason: sent.failure.reason,
           model: decisionModel.model,
           status: sent.status,
+          asked: questions.length,
         });
       }
       isUnreachable = sent.kind === "unreachable";
@@ -167,8 +172,14 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       const { model } = decisionModel;
       return { ...this.skip({ reason: "classifier_provider_unavailable", model }), ...billed };
     }
+    const answered = instantEvalAnsweredFieldsOf({ questions, response });
+    this.logRefusal({
+      model: decisionModel.model,
+      refused: answered.refusedQuestionIds?.length ?? 0,
+      asked: questions.length,
+    });
     return {
-      verdicts: readClassifierVerdicts({ questions, response }),
+      ...answered,
       ...billed,
       ...ownKeyUsageOf({ isBilledToLangWatch, response }),
       isTextTruncated,
@@ -224,32 +235,26 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         });
         return { kind: "answered", body: parsed };
       }
+      const { status } = response;
+      const errorBody = await readErrorBody(response);
       const isBudgetExceeded =
-        isGatewayMetered &&
-        response.status === 402 &&
-        isGatewayBudgetRefusal(await response.json().catch(() => undefined));
+        isGatewayMetered && status === 402 && isGatewayBudgetRefusal(errorBody);
       const isKeyInvalidBody =
-        isOwnModel &&
-        !isGatewayMetered &&
-        response.status === 400 &&
-        isProviderKeyInvalidBody(await response.json().catch(() => undefined));
-      await response.body?.cancel().catch(() => undefined);
-      if (isOperatorGatewayKey && isKeyRefusal(response.status)) {
-        this.settings.logger.error(
-          { status: response.status },
-          operatorKeyRefusalLogOf({ isBudgetExceeded }),
-        );
+        isOwnModel && !isGatewayMetered && status === 400 && isProviderKeyInvalidBody(errorBody);
+      if (isOperatorGatewayKey && isKeyRefusal(status)) {
+        this.settings.logger.error({ status }, operatorKeyRefusalLogOf({ isBudgetExceeded }));
       }
       return {
         kind: "failed",
-        status: response.status,
+        status,
         // A dead key a provider answers with a 400 (Gemini) is read as the 401 it means.
         failure: decisionFailureOf({
-          status: isKeyInvalidBody ? 401 : response.status,
+          status: isKeyInvalidBody ? 401 : status,
           isOwnModel,
           isGatewayMetered,
           isBudgetExceeded,
           isOperatorGatewayKey,
+          isContentFiltered: isContentFilterRefusal({ status, body: errorBody }),
         }),
         retryAfter: response.headers.get("retry-after"),
       };
@@ -316,14 +321,44 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     reason,
     model,
     status,
+    asked = 0,
   }: {
     reason: InstantEvalSkipReason;
     model: string;
     status?: number;
+    /** How many questions the call carried. */
+    asked?: number;
   }): InstantEvalJudgement {
-    this.settings.logger.warn({ model, reason, status }, "Own decision model call did not answer");
+    if (reason === "classifier_refused") {
+      this.logRefusal({ model, status, refused: asked, asked });
+    } else {
+      this.settings.logger.warn(
+        { model, reason, status },
+        "Own decision model call did not answer",
+      );
+    }
     return instantEvalSkipped(reason);
   }
+
+  /** Counts a refusal by model; the text and the model's own words are never in it. */
+  private logRefusal(call: {
+    model: string;
+    status?: number | undefined;
+    refused: number;
+    asked: number;
+  }): void {
+    if (call.refused === 0) return;
+    this.settings.logger.warn({ reason: "classifier_refused", ...call }, INSTANT_EVAL_REFUSAL_LOG);
+  }
+}
+
+/** The body of the two statuses whose machine code says more than the status does. */
+async function readErrorBody(response: Response): Promise<unknown> {
+  const { status } = response;
+  const body: unknown =
+    status === 400 || status === 402 ? await response.json().catch(() => undefined) : undefined;
+  await response.body?.cancel().catch(() => undefined);
+  return body;
 }
 
 /** LangWatch's own gateway key: the gateway meters the call and LangWatch, not a customer, pays. */

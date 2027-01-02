@@ -353,6 +353,20 @@ Feature: Instant Evals decision model column in Default models
     Then the text is skipped as "classifier_failed" after one attempt
 
   @unit
+  Scenario: A model that refuses a text is told apart from one that is down
+    Given a text the model answers with a refusal, or its provider's content filter refuses with a 400
+    When the text is judged
+    Then it is skipped as "classifier_refused" after one attempt
+    And one log line counts it with the model and the reason, never the text or the model's words
+
+  @unit
+  Scenario: A question the model refused leaves the other answers in place
+    Given a model that answers one question of a call and refuses the other
+    When the text is judged
+    Then the answered question keeps its verdict
+    And the judgement names the refused question
+
+  @unit
   Scenario: A model or deployment the account does not hold is skipped as not configured
     When the provider answers 404
     Then the text is skipped as "classifier_not_configured" after one attempt

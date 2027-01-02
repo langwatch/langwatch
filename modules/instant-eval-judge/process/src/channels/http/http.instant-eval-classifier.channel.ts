@@ -11,7 +11,6 @@ import {
   instantEvalQuestionTokens,
   instantEvalSkipped,
   instantEvalTextBudget,
-  readClassifierVerdicts,
   toClassifierQuestions,
   type InstantEvalClassifierLimits,
   type InstantEvalJudgement,
@@ -32,6 +31,10 @@ import {
   instantEvalTextFittingOf,
   prepareInstantEvalText,
 } from "../../rules/instant-eval-classifier-text.rules.ts";
+import {
+  INSTANT_EVAL_REFUSAL_LOG,
+  instantEvalAnsweredFieldsOf,
+} from "../../rules/instant-eval-model-refusal.rules.ts";
 import { instantEvalRetryAfterMsOf } from "../../rules/instant-eval-retry-after.rules.ts";
 import type {
   InstantEvalClassifierChannel,
@@ -371,10 +374,19 @@ function readAnswer({
   }
   // Carried for a routed leg's output price; the unrouted price reads input tokens alone.
   const outputTokens = parsed.data.usage?.output_tokens;
+  const { questions } = request;
+  const answered = instantEvalAnsweredFieldsOf({ questions, response: parsed.data });
+  const refused = answered.refusedQuestionIds?.length ?? 0;
+  if (refused > 0) {
+    logger.warn(
+      { reason: "classifier_refused", refused, asked: questions.length },
+      INSTANT_EVAL_REFUSAL_LOG,
+    );
+  }
   return {
     kind: "answered",
     judgement: {
-      verdicts: readClassifierVerdicts({ questions: request.questions, response: parsed.data }),
+      ...answered,
       inputTokens: parsed.data.usage?.input_tokens ?? 0,
       ...(outputTokens === undefined ? {} : { outputTokens }),
       isTextTruncated: isTruncated,

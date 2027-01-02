@@ -269,7 +269,7 @@ const CAUSE_RULES: readonly CauseRule[] = [
     kind: "evaluator_content_filtered",
     pattern:
       "content filter|content_filter|content management policy|flagged as potentially violating",
-    hint: "The evaluator's model provider refused the content with its content filter. Pick another model, or map a different field.",
+    hint: "The evaluator's model, or its provider's content filter, refused the text. Pick another model, or map a different field.",
   },
   {
     cause: "evaluator_rate_limited",
@@ -448,6 +448,7 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["classifier_rate_limited", "evaluator_rate_limited"],
   ["classifier_hosted_limit_reached", "evaluator_internal_error"],
   ["classifier_provider_unavailable", "evaluator_provider_unavailable"],
+  ["classifier_refused", "evaluator_content_filtered"],
   ["classifier_timed_out", "evaluator_timeout"],
   ["classifier_input_too_large", "evaluator_input_too_large"],
   ["classifier_failed", "evaluator_error"],

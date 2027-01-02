@@ -29,6 +29,7 @@ const REASON_OF_CODE = [
   ["classifier_hosted_limit_reached", "evaluator_internal_error"],
   ["classifier_rate_limited", "evaluator_rate_limited"],
   ["classifier_provider_unavailable", "evaluator_provider_unavailable"],
+  ["classifier_refused", "evaluator_content_filtered"],
   ["classifier_timed_out", "evaluator_timeout"],
   ["classifier_input_too_large", "classifier_input_too_large"],
   ["classifier_failed", "evaluator_error"],

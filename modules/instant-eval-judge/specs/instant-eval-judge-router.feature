@@ -578,6 +578,43 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the judgement is skipped with the platform's skip reason, never a provider's text
 
   @unit
+  Scenario: A refusal goes on to the next model like any failed answer
+    Given a route whose first model refuses to judge a text
+    When the call is judged
+    Then the next model is asked the same questions, and its answer stands
+    And the model that refused is asked once, even where the table lets it retry
+    And the tokens the refusal used are billed, as the provider charges them
+
+  @unit
+  Scenario: Only the questions a model refused go on to the next one
+    Given a model that answers one question of a call and refuses the other
+    When the call is judged
+    Then the next model is asked the refused question alone
+    And this holds for a send that several kinds of question share too
+
+  @unit
+  Scenario: A refusal is counted by model, apart from an outage
+    Given a route where one model refuses a text and another is down
+    When the call is judged
+    Then the routing counts the refused questions under the model that refused them
+    And its flag names "classifier_refused", and the outage's names "classifier_provider_unavailable"
+    And the model that was down counts no refusal
+
+  @unit
+  Scenario: When every model refuses, the judgement says the text was refused
+    Given a route whose models all refuse the text
+    When the call is judged
+    Then it is skipped as "classifier_refused" and names each question without a verdict
+    But when the last model asked is down, it is skipped as "classifier_provider_unavailable"
+
+  @unit
+  Scenario: An LLM that refuses a text says so, and its tokens are billed
+    Given an LLM whose answer is a refusal, or one its provider's content filter stopped
+    When it is asked one question
+    Then the question is skipped as "classifier_refused" with the tokens the answer reports
+    And one log line counts it with the model and the reason, never the text
+
+  @unit
   Scenario: The LLM legs send one forced yes-or-no tool call and read it back
     Given an Anthropic Messages backend and an OpenAI Responses backend
     When each is asked one yes-or-no question
@@ -834,6 +871,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a guardrail on a route of three steps where no step answers
     When 12 seconds pass
     Then the check is skipped as timed out, never passed
+
+  @unit
+  Scenario: A guardrail goes on past a model that refuses the text
+    Given a guardrail on a route whose first model refuses the text
+    When the check runs
+    Then the next model is asked in the time that is left, and its answer stands
+    And when every model refuses, the check is skipped as "classifier_refused", never passed
 
   @unit
   Scenario: A model that runs out of its time says so, and a slow refusal does not

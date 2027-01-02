@@ -108,6 +108,14 @@ export const BALANCE_UNREAD: PublicRefusal = {
     "LangWatch models could not read this organization's credit balance; nothing was charged, retry soon",
 };
 
+/** A model read the text and declined it: a retry gives the same, so 422 and no "retry". */
+const MODEL_REFUSED: PublicRefusal = {
+  status: 422,
+  code: "model_call_incomplete",
+  message:
+    "LangWatch models gave no answer for this text: the model refused it. Nothing was charged; try another model",
+};
+
 /**
  * A skip that charged nothing so far: a call that may still be charged says that first, a busy or
  * oversized one says so, anything else may be retried.
@@ -126,6 +134,7 @@ export function unchargedSkipRefusal({
   if (reason === "classifier_input_too_large") {
     return { status: 413, code: "payload_too_large", message: "the text is too long" };
   }
+  if (reason === "classifier_refused") return MODEL_REFUSED;
   return NOT_ANSWERED;
 }
 
@@ -133,14 +142,20 @@ export function unchargedSkipRefusal({
 export function incompleteAnswer({
   usage,
   mayStillBeCharged,
+  isRefused = false,
 }: {
   usage: SystemOneUsage;
   mayStillBeCharged?: boolean | undefined;
+  /** The model answered that it will not judge this text. */
+  isRefused?: boolean;
 }): LangwatchModelsDoorAnswer {
   const code = "model_call_incomplete";
+  const why = isRefused
+    ? "LangWatch models gave no answer for this text: the model refused it, so try another model"
+    : "LangWatch models could not finish this call";
   const message = mayStillBeCharged
-    ? "LangWatch models could not finish this call; usage shows what it was charged so far, and a model that did not answer in time may still be charged"
-    : "LangWatch models could not finish this call; usage shows what it was charged";
+    ? `${why}; usage shows what it was charged so far, and a model that did not answer in time may still be charged`
+    : `${why}; usage shows what it was charged`;
   return { status: 422, body: { error: { type: code, code, message }, usage } };
 }
 

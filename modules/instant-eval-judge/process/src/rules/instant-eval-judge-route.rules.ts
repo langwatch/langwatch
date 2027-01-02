@@ -384,15 +384,44 @@ export type InstantEvalJudgeLeg =
       limiterWaitMs: number;
       /** It answered some questions and ran out of time on the rest. */
       isTimedOut?: true;
+      /** The questions it refused to judge. */
+      refusedIds?: readonly string[];
     }>
   | Readonly<{
       outcome: "failed";
       reason: InstantEvalSkipReason;
       error?: unknown;
       isTimedOut?: true;
+      /** The questions it refused to judge, when it did not refuse them all. */
+      refusedIds?: readonly string[];
     }>;
 
 export type InstantEvalJudgeAnsweredLeg = Extract<InstantEvalJudgeLeg, { outcome: "answered" }>;
+
+/**
+ * The questions an answer leaves to the next fallback: with `isRestLeft` (an LLM's answer, or an
+ * escalation) every one it has no verdict on, otherwise only those it refused, and only on the
+ * last step, since a later step asks them itself.
+ */
+export function instantEvalJudgePendingAfter({
+  pending,
+  asked,
+  leg,
+  isRestLeft,
+  isLastStep,
+}: {
+  pending: readonly InstantEvalQuestion[];
+  asked: readonly InstantEvalQuestion[];
+  leg: InstantEvalJudgeAnsweredLeg;
+  isRestLeft: boolean;
+  isLastStep: boolean;
+}): readonly InstantEvalQuestion[] {
+  const refusedIds = isLastStep ? (leg.refusedIds ?? []) : [];
+  return pending.filter((question) => {
+    if (leg.answers.has(question.id)) return false;
+    return isRestLeft || !asked.includes(question) || refusedIds.includes(question.id);
+  });
+}
 
 /** How many models a run has asked in turn so far; two asked side by side count as one. */
 export type InstantEvalJudgeTriesState = number;
@@ -462,9 +491,11 @@ export function instantEvalJudgeLegsJoined({
   for (const [questionId, answer] of next.answers) {
     answers.set(questionId, { ...answer, backend: answer.backend ?? next.backend });
   }
+  const refusedIds = [...(first.refusedIds ?? []), ...(next.refusedIds ?? [])];
   return {
     ...first,
     answers,
+    ...(refusedIds.length > 0 ? { refusedIds } : {}),
     isTextTruncated: first.isTextTruncated || next.isTextTruncated,
     ...instantEvalTextFittingFieldOf([first.textFitting, next.textFitting]),
     limiterWaitMs: first.limiterWaitMs + next.limiterWaitMs,

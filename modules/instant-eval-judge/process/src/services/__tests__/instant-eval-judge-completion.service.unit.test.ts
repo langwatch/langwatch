@@ -393,6 +393,58 @@ describe("a completion in the caller's JSON schema", () => {
     expect(recorded).toHaveLength(1);
   });
 
+  /** @scenario "A completion the model refused to judge says so" */
+  it("answers a fitted schema incomplete as refused, with its price", async () => {
+    const { service, recorded } = harness({
+      decisionRefuses: true,
+      table: completionRouteTable({ withLlm: false }),
+    });
+
+    const answer = await service.complete(completion());
+
+    expect(answer).toMatchObject({ outcome: "incomplete", reason: "model_refused" });
+    expect(answer.outcome === "incomplete" && answer.priceUsd).toBeGreaterThan(0);
+    expect(recorded).toHaveLength(1);
+  });
+
+  const refusedCall = {
+    outcome: "skipped",
+    reason: "classifier_refused",
+    inputTokens: 700,
+    outputTokens: 10,
+  } as const;
+
+  /** @scenario "A completion the model refused to judge says so" */
+  it("answers a written schema incomplete as refused when its writer refuses", async () => {
+    const { service, recorded } = harness({ toolCall: () => refusedCall });
+
+    const answer = await service.complete(
+      completion({ schema: { name: "verdict", schema: REASONING } }),
+    );
+
+    expect(answer).toMatchObject({ outcome: "incomplete", reason: "model_refused" });
+    expect(recorded).toHaveLength(1);
+  });
+
+  /** @scenario "A completion the model refused to judge says so" */
+  it("completes when the next writer answers the text the first refused", async () => {
+    let sends = 0;
+    const { service, llmJudge } = harness({
+      table: completionRouteTable({ llmFallsBack: true }),
+      toolCall: () =>
+        sends++ === 0
+          ? refusedCall
+          : written({ verdict: "fail", reasoning: "The policy says 30 days." }),
+    });
+
+    const answer = await service.complete(
+      completion({ schema: { name: "verdict", schema: REASONING } }),
+    );
+
+    expect(answer).toMatchObject({ outcome: "completed", route: "llm" });
+    expect(llmJudge.calls.map((call) => call.model)).toEqual(["llm-model-a", "llm-model-b"]);
+  });
+
   /** @scenario "One LLM-written completion is one spend row under the public model, billed as a model call" */
   it("records one priced fact per paid send under the public id, one retry key or not", async () => {
     const { service, recorded } = harness();

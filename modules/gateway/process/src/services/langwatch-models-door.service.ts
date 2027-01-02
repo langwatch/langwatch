@@ -466,7 +466,11 @@ export class LangwatchModelsDoorService {
       if (priceUsd > 0) {
         return {
           outcome: "refused",
-          answer: incompleteAnswer({ usage, mayStillBeCharged }),
+          answer: incompleteAnswer({
+            usage,
+            mayStillBeCharged,
+            isRefused: reason === "classifier_refused",
+          }),
           ...timing,
         };
       }

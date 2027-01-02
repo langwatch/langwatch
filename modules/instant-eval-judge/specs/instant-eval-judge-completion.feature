@@ -108,6 +108,13 @@ Feature: A completion is answered in the caller's JSON schema
     And no LLM call is sent
 
   @unit
+  Scenario: A completion the model refused to judge says so
+    Given a call whose last model refused the text, on a fitted schema or a written one
+    When the completion is asked
+    Then the answer is incomplete as "model_refused" with the price it was charged
+    But a refusal before another model answers leaves no trace in the answer
+
+  @unit
   Scenario: One LLM-written completion is one spend row under the public model, billed as a model call
     Given a paid call with a request key
     When a schema that does not fit is answered on Judge

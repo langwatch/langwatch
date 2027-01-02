@@ -193,13 +193,14 @@ export class InstantEvalJudgeBackendSendService {
       paid: (spend) => paid({ backend, ...spend }),
       ...(onLateUsage ? { onLateUsage: (usage) => onLateUsage({ backend, ...usage }) } : {}),
     });
-    const { answers, reason, isTimedOut, textFitting } = await leg.ask({
+    const { answers, reason, isTimedOut, textFitting, refusedIds } = await leg.ask({
       call,
       questions,
       comparedIds,
     });
+    const refused = refusedIds ? { refusedIds } : {};
     if (answers.size === 0) {
-      return { outcome: "failed", reason, ...(isTimedOut ? { isTimedOut } : {}) };
+      return { outcome: "failed", reason, ...(isTimedOut ? { isTimedOut } : {}), ...refused };
     }
     if (answers.size < questions.length) this.input.flag(`${backend}_partial:${reason}`);
     return {
@@ -210,6 +211,7 @@ export class InstantEvalJudgeBackendSendService {
       ...(textFitting ? { textFitting } : {}),
       limiterWaitMs: 0,
       ...(isTimedOut ? { isTimedOut } : {}),
+      ...refused,
     };
   }
 

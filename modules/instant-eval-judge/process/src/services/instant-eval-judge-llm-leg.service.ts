@@ -42,6 +42,8 @@ type InstantEvalJudgeLlmLegAnswers = Readonly<{
   /** What cutting the text cost, when any question's send had it cut. */
   textFitting?: InstantEvalTextFitting;
   isTimedOut?: true;
+  /** The questions the model refused to judge. */
+  refusedIds?: readonly string[];
 }>;
 
 type InstantEvalJudgeLlmLegInput = Readonly<{
@@ -101,10 +103,12 @@ export class InstantEvalJudgeLlmLegService {
     const answers = new Map<string, InstantEvalJudgeRoutedAnswer>();
     const fittings: (InstantEvalTextFitting | undefined)[] = [];
     let reason: InstantEvalSkipReason = "classifier_provider_unavailable";
+    const refusedIds: string[] = [];
     const isTimedOut = sent.some((answer) => answer.outcome === "skipped" && answer.isTimedOut);
     sent.forEach((answer, at) => {
       if (answer.outcome !== "answered") {
         reason = answer.reason;
+        if (reason === "classifier_refused") refusedIds.push(questions[at]!.id);
         return;
       }
       fittings.push(answer.textFitting);
@@ -123,6 +127,7 @@ export class InstantEvalJudgeLlmLegService {
       reason,
       ...instantEvalTextFittingFieldOf(fittings),
       ...(isTimedOut ? { isTimedOut } : {}),
+      ...(refusedIds.length > 0 ? { refusedIds } : {}),
     };
   }
 

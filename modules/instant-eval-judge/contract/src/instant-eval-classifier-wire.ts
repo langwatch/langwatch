@@ -151,6 +151,17 @@ export function readClassifierVerdicts({
   return verdicts;
 }
 
+/** The questions the model answered with a refusal: it read the text and judged nothing. */
+export function readClassifierRefusals({
+  questions,
+  response,
+}: {
+  questions: readonly InstantEvalQuestion[];
+  response: ClassifierResponse;
+}): string[] {
+  return questions.map(({ id }) => id).filter((id) => response.answers[id]?.type === "refusal");
+}
+
 /** The verdict this answer carries, or none when it carries nothing readable. */
 function findVerdict({
   question,

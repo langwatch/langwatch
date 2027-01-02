@@ -105,6 +105,7 @@ const SKIP_WORDS: Readonly<Record<string, string>> = {
   classifier_timed_out: "The model did not answer in time. Try again in a moment.",
   classifier_failed: "The model did not answer. Try again in a moment.",
   classifier_provider_unavailable: "The model's provider did not answer. Try again later.",
+  classifier_refused: "The model gave no answer for this text. Try another model.",
   classifier_key_invalid: "The model's key is missing or was refused. Check Model providers.",
   query_cost_ceiling: "The cost limit had no room left for this call, so nothing was sent.",
 };

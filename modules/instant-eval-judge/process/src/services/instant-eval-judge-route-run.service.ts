@@ -40,6 +40,7 @@ import {
 } from "../rules/instant-eval-judge-route-cost.rules.ts";
 import {
   instantEvalJudgeLegsJoined,
+  instantEvalJudgePendingAfter,
   instantEvalRoutedVerdictsOf,
   isInstantEvalJudgeLegAnswered,
   type InstantEvalJudgeAnsweredLeg,
@@ -51,6 +52,7 @@ import { InstantEvalJudgeBackendSendService } from "./instant-eval-judge-backend
 import { InstantEvalJudgeCeilingSendService } from "./instant-eval-judge-ceiling-send.service.ts";
 import { InstantEvalJudgeGatedLegsService } from "./instant-eval-judge-gated-legs.service.ts";
 import { InstantEvalJudgeGuardrailTriesService } from "./instant-eval-judge-guardrail-tries.service.ts";
+import { InstantEvalJudgeLegRecordService } from "./instant-eval-judge-leg-record.service.ts";
 import { InstantEvalJudgeRouteSpendService } from "./instant-eval-judge-route-spend.service.ts";
 import {
   InstantEvalJudgeStepLegsService,
@@ -113,8 +115,7 @@ export class InstantEvalJudgeRouteRunService {
   private readonly spend: InstantEvalJudgeRouteSpendService;
   private readonly tries: InstantEvalJudgeGuardrailTriesService;
   private readonly flags: string[] = [];
-  private readonly legMs: Record<string, number> = {};
-  private readonly timedOut = new Set<string>();
+  private readonly record = InstantEvalJudgeLegRecordService.create();
   private isTimedOut = false;
 
   private constructor(input: InstantEvalJudgeRouteRunInput) {
@@ -167,6 +168,7 @@ export class InstantEvalJudgeRouteRunService {
       if (gate && escalateTo) return await this.judgeGated({ questions, gate, escalateTo });
       const compared = instantEvalJudgeComparedOf({ plan: this.plan, questions });
       const firstSend = await (first ?? this.firstLeg({ questions, compared }));
+      if (first) this.record.noteShared({ questions, first: firstSend });
       return await this.judgeLegs({ questions, firstSend });
     } catch (error) {
       if (this.signal?.aborted && (this.isPaid() || this.spent().mayStillBeCharged)) {
@@ -266,7 +268,9 @@ export class InstantEvalJudgeRouteRunService {
   }): Promise<Leg> {
     if (first.outcome === "failed" || questions.some((q) => first.answers.has(q.id))) return first;
     const { primary } = this.plan;
-    this.flags.push(`${primary}_failed:classifier_provider_unavailable`);
+    const isRefused = questions.some((question) => this.record.isRefused(question));
+    const reason = isRefused ? "classifier_refused" : "classifier_provider_unavailable";
+    this.flags.push(`${primary}_failed:${reason}`);
     const compared = instantEvalJudgeComparedOf({ plan: this.plan, questions });
     const next = this.secondStep;
     return this.ask({ backend: primary, questions, compared, skip: [primary], next });
@@ -296,8 +300,7 @@ export class InstantEvalJudgeRouteRunService {
 
   /**
    * A backend, then its enabled fallbacks, leaving out those in `skip`; the last failure otherwise.
-   * An LLM that answered only some questions leaves the rest to the next fallback, and so does any
-   * backend of an ask with `isRestPassedOn`, such as an escalation.
+   * `instantEvalJudgePendingAfter` names the questions an answer leaves to the next fallback.
    */
   private async ask({
     questions,
@@ -333,9 +336,8 @@ export class InstantEvalJudgeRouteRunService {
       if (candidate !== backend) this.flags.push(`fallback:${backend}->${candidate}`);
       answered = instantEvalJudgeLegsJoined({ first: answered, next: leg });
       const isRestLeft = ask.isRestPassedOn === true || this.isLlm(candidate);
-      pending = pending.filter(
-        (question) => !leg.answers.has(question.id) && (isRestLeft || !asked.includes(question)),
-      );
+      const isLastStep = ask.next === undefined;
+      pending = instantEvalJudgePendingAfter({ pending, asked, leg, isRestLeft, isLastStep });
       if (pending.length === 0) return answered;
     }
     return answered ?? last;
@@ -345,18 +347,10 @@ export class InstantEvalJudgeRouteRunService {
     return isInstantEvalJudgeLlmKind(this.deps.table.backends[backend]?.kind);
   }
 
-  /** One backend's answer, timed: its wall time and any time limit it hit go in the routing. */
-  private async askOne(input: AskOneInput): Promise<Leg> {
-    const startedAt = performance.now();
-    try {
-      const leg = await this.sendOne(input);
-      // A leg that answered some questions and ran out of time on the rest counts too.
-      if (leg.isTimedOut === true) this.timedOut.add(input.backend);
-      return leg;
-    } finally {
-      const ms = Math.round(performance.now() - startedAt);
-      this.legMs[input.backend] = (this.legMs[input.backend] ?? 0) + ms;
-    }
+  /** One backend's answer, kept in the run's record: its time, any time limit, its refusals. */
+  private askOne(input: AskOneInput): Promise<Leg> {
+    const { backend, questions } = input;
+    return this.record.keep({ backend, questions, send: () => this.sendOne(input) });
   }
 
   /**
@@ -425,6 +419,7 @@ export class InstantEvalJudgeRouteRunService {
       ...instantEvalSkipped(leg.reason),
       ...this.spent(),
       ...(this.isTimedOut ? { isTimedOut: true } : {}),
+      ...this.record.refusedFieldOf({ answered: [] }),
       routing: this.routing({}),
     };
   }
@@ -456,6 +451,7 @@ export class InstantEvalJudgeRouteRunService {
       waitMs ?? (pick ? Math.max(0, ...waits) : waits.reduce((sum, ms) => sum + ms, 0));
     return {
       verdicts,
+      ...this.record.refusedFieldOf({ answered: verdicts.map((one) => one.questionId) }),
       isTextTruncated: legs.some((leg) => leg.isTextTruncated),
       // Only a leg whose verdict is returned tells what its text lost.
       ...instantEvalTextFittingFieldOf(supplyingLegs.map((leg) => leg.textFitting)),
@@ -491,8 +487,7 @@ export class InstantEvalJudgeRouteRunService {
       isLlmAnswered: Object.keys(answeredBy).some((backend) =>
         isInstantEvalJudgeLlmBackend({ backend, table: this.deps.table }),
       ),
-      legMs: { ...this.legMs },
-      ...(this.timedOut.size > 0 ? { timedOut: [...this.timedOut] } : {}),
+      ...this.record.fields(),
     };
   }
 }

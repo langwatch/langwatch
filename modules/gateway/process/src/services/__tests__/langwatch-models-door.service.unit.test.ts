@@ -301,6 +301,42 @@ describe("the LangWatch models door", () => {
     });
   });
 
+  describe("when the model refused the text", () => {
+    /** @scenario "A System One call the model refused asks for another model" */
+    it.each([
+      ["was charged", 900, 0.0009, "usage shows what it was charged"],
+      ["charged nothing", 0, 0, "Nothing was charged"],
+    ])(
+      "answers 422 and asks for another model when it %s",
+      async (_n, inputTokens, priceUsd, paid) => {
+        const judge = judgeDouble(() => ({
+          outcome: "judged",
+          judgement: {
+            verdicts: [],
+            inputTokens,
+            isTextTruncated: false,
+            skippedReason: "classifier_refused",
+          },
+          priceUsd,
+        }));
+        const { call } = doorOver({ judge });
+
+        const answered = await call(
+          "systemone",
+          envelope({ payload: systemOne("langwatch/evals-preview") }),
+        );
+
+        expect(answered?.status).toBe(422);
+        expect(answered?.body).toMatchObject({ error: { code: "model_call_incomplete" } });
+        const said = JSON.stringify(answered?.body);
+        expect(said).toContain("the model refused it");
+        expect(said).toContain("try another model");
+        expect(said).toContain(paid);
+        expect(said).not.toMatch(/retry/i);
+      },
+    );
+  });
+
   describe("when the judge is stopped at the door's deadline after paying for some legs", () => {
     /** @scenario "A System One call stopped at the door's time limit names what it was charged" */
     it("gives the judge a deadline and answers 422 with what the paid legs were charged", async () => {
