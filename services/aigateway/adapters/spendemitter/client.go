@@ -31,10 +31,15 @@ func NewIngestClient(baseURL string, signer *controlplane.Signer) (*IngestClient
 	if err != nil {
 		return nil, fmt.Errorf("spendemitter: ingest url: %w", err)
 	}
+	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
+	if shared, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = shared.Clone()
+	}
+	transport.IdleConnTimeout = controlplane.IdleConnTimeout
 	return &IngestClient{
 		endpoint: endpoint,
 		signer:   signer,
-		client:   &http.Client{Timeout: 10 * time.Second},
+		client:   &http.Client{Timeout: 10 * time.Second, Transport: transport},
 	}, nil
 }
 

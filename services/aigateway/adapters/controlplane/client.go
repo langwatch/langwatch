@@ -64,12 +64,8 @@ type Client struct {
 func NewClient(opts ClientOptions) *Client {
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{
-			Timeout: 10 * time.Second,
-			Transport: &http.Transport{
-				MaxIdleConnsPerHost: 100,
-				IdleConnTimeout:     90 * time.Second,
-				ForceAttemptHTTP2:   true,
-			},
+			Timeout:   10 * time.Second,
+			Transport: NewTransport(),
 		}
 	}
 	if opts.Logger == nil {
@@ -154,16 +150,7 @@ func (c *Client) ResolveKey(ctx context.Context, key domain.PresentedKey) (*doma
 		body["instance_id"] = key.InstanceID
 	}
 	payload, _ := json.Marshal(body)
-	endpoint, _ := url.JoinPath(c.baseURL, "/api/internal/gateway/resolve-key")
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
-	if err != nil {
-		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, err).WithRetryable(true)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	c.setCommonHeaders(req)
-	c.sign(req, payload)
-
-	resp, err := c.client.Do(req)
+	resp, err := c.signedReadVia(ctx, c.client, signedRequest{path: "/api/internal/gateway/resolve-key", body: payload})
 	if err != nil {
 		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, err).WithRetryable(true)
 	}
