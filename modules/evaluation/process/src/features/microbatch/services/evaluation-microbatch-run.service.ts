@@ -5,6 +5,7 @@ import type {
 } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import { HandledError } from "@langwatch/handled-error";
 import {
   readsConversationsView,
   runsAtConversationLevel,
@@ -280,6 +281,7 @@ export class EvaluationMicrobatchRunService {
           ...key,
           traces: traces.length,
           error: failure,
+          ...(HandledError.isHandled(failure) ? { code: failure.code } : {}),
         },
         "An online evaluation's micro-batch pass failed; its traces count one tick",
       );

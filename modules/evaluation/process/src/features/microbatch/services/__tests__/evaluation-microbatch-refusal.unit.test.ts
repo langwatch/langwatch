@@ -13,7 +13,7 @@ import { MONITOR_MOVED_CONVERSATION_QUERY, type MonitorApi } from "@langwatch/mo
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "../../../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
@@ -25,6 +25,15 @@ import {
   queuedTraceOf,
 } from "../../../../rules/evaluation-microbatch.rules.ts";
 import { EvaluationMicrobatchRunService } from "../evaluation-microbatch-run.service.ts";
+
+const loggerWarn = vi.hoisted(() => vi.fn());
+
+vi.mock("@langwatch/observability", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: loggerWarn, error: vi.fn() }),
+}));
+
+beforeEach(() => loggerWarn.mockClear());
 
 const KEY = { projectId: "project-refused", monitorId: "monitor-refused" };
 const SAVED_AT = new Date("2026-12-24T09:00:00.000Z");
@@ -343,6 +352,10 @@ describe("a micro-batch whose query is refused for its own shape", () => {
     await tick();
 
     expect(reported).toEqual([]);
+    expect(loggerWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ ...KEY, code: "lwql_not_permitted" }),
+      "An online evaluation's micro-batch pass failed; its traces count one tick",
+    );
   });
 });
 
@@ -394,6 +407,10 @@ describe("a conversation's end check that reads hidden output", () => {
     await tick();
 
     expect(reported.map(({ gates }) => gates)).toEqual([["output"]]);
+    expect(loggerWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ ...KEY, code: "lwql_not_permitted" }),
+      "A conversation micro-batch pass failed; its entries count one tick",
+    );
   });
 });
 

@@ -12,6 +12,7 @@ import {
   type TriggerQuerySubject,
   type TriggerSummary,
 } from "@langwatch/automation-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -265,6 +266,7 @@ export class AutomationMicrobatchRunService {
         triggerId: input.microbatch.trigger.id,
         ids: entries.length,
         error: failure,
+        ...(HandledError.isHandled(failure) ? { code: failure.code } : {}),
       },
       isPolicyUnreadable
         ? "The privacy policy a trigger's query needs could not be read; its ids stay due"
