@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
 import type { RecordSubscriptionStartedCommandData } from "../../eventing/billing-lifecycle.events.ts";
-import { type BillingWebhookHost, type SubscriptionWithOrg } from "../../index.ts";
+import type { BillingWebhookHost, SubscriptionWithOrg } from "../../index.ts";
 import { type BillingWebhookOrganizationRepository } from "../../repositories/billing-webhook-organization.repository.ts";
 import { type BillingWebhookSubscriptionRepository } from "../../repositories/billing-webhook-subscription.repository.ts";
 import { type BillingSubscriptionRecord } from "../../repositories/subscription.repository.ts";
@@ -1276,9 +1276,7 @@ describe("EEWebhookService", () => {
       it("skips without error", async () => {
         subRepo.findByStripeId.mockResolvedValue(null);
 
-        const promise = service.handleSubscriptionUpdated({
-          subscription: { id: "sub_missing", items: { data: [] } } as any,
-        });
+        const promise = service.handleSubscriptionUpdated({ subscription: { id: "sub_missing" } });
 
         await vi.advanceTimersByTimeAsync(2000);
         await promise;
@@ -1295,14 +1293,10 @@ describe("EEWebhookService", () => {
           makeSubscription({ status: SubscriptionStatus.ACTIVE }),
         );
 
-        const promise = service.handleSubscriptionUpdated({
-          subscription: {
-            id: "sub_stripe_1",
-            status: "canceled",
-            canceled_at: 1234567890,
-            items: { data: [] },
-          } as any,
+        stripeSubscriptions.seed({
+          subscription: stripeSubscription({ status: "canceled", canceledAt: 1234567890 }),
         });
+        const promise = service.handleSubscriptionUpdated({ subscription: { id: "sub_stripe_1" } });
 
         await vi.advanceTimersByTimeAsync(2000);
         await promise;
@@ -1318,14 +1312,8 @@ describe("EEWebhookService", () => {
           makeSubscription({ status: SubscriptionStatus.ACTIVE }),
         );
 
-        const promise = service.handleSubscriptionUpdated({
-          subscription: {
-            id: "sub_stripe_1",
-            status: "active",
-            ended_at: 1234567890,
-            items: { data: [] },
-          } as any,
-        });
+        stripeSubscriptions.seed({ subscription: stripeSubscription({ endedAt: 1234567890 }) });
+        const promise = service.handleSubscriptionUpdated({ subscription: { id: "sub_stripe_1" } });
 
         await vi.advanceTimersByTimeAsync(2000);
         await promise;
@@ -1345,15 +1333,8 @@ describe("EEWebhookService", () => {
           subscription: makeSubscriptionWithOrg({ status: SubscriptionStatus.ACTIVE }),
         });
 
-        const promise = service.handleSubscriptionUpdated({
-          subscription: {
-            id: "sub_stripe_1",
-            status: "active",
-            canceled_at: 1234567890,
-            ended_at: null,
-            items: { data: [] },
-          } as any,
-        });
+        stripeSubscriptions.seed({ subscription: stripeSubscription({ canceledAt: 1234567890 }) });
+        const promise = service.handleSubscriptionUpdated({ subscription: { id: "sub_stripe_1" } });
 
         await vi.advanceTimersByTimeAsync(2000);
         await promise;
@@ -1386,20 +1367,15 @@ describe("EEWebhookService", () => {
           }),
         });
 
-        const promise = service.handleSubscriptionUpdated({
-          subscription: {
-            id: "sub_stripe_1",
-            status: "active",
-            canceled_at: null,
-            ended_at: null,
-            items: {
-              data: [
-                { price: { id: "price_launch_users" }, quantity: 2 },
-                { price: { id: "price_launch_traces" }, quantity: 1 },
-              ],
-            },
-          } as any,
+        stripeSubscriptions.seed({
+          subscription: stripeSubscription({
+            items: [
+              { ...itemFor("price_launch_users"), quantity: 2 },
+              { ...itemFor("price_launch_traces"), quantity: 1 },
+            ],
+          }),
         });
+        const promise = service.handleSubscriptionUpdated({ subscription: { id: "sub_stripe_1" } });
 
         await vi.advanceTimersByTimeAsync(2000);
         await promise;
@@ -1423,14 +1399,13 @@ describe("EEWebhookService", () => {
             outcome: "updated",
             subscription: makeSubscriptionWithOrg({ status: SubscriptionStatus.ACTIVE }),
           });
+          stripeSubscriptions.seed({
+            subscription: stripeSubscription({
+              items: items.map(({ price, quantity }) => ({ ...itemFor(price.id), quantity })),
+            }),
+          });
           const promise = service.handleSubscriptionUpdated({
-            subscription: {
-              id: "sub_stripe_1",
-              status: "active",
-              canceled_at: null,
-              ended_at: null,
-              items: { data: items },
-            } as any,
+            subscription: { id: "sub_stripe_1" },
           });
           await vi.advanceTimersByTimeAsync(2000);
           await promise;
@@ -1468,15 +1443,12 @@ describe("EEWebhookService", () => {
           subscription: makeSubscriptionWithOrg({ status: SubscriptionStatus.ACTIVE }),
         });
 
-        const promise = service.handleSubscriptionUpdated({
-          subscription: {
-            id: "sub_stripe_1",
-            status: "active",
-            canceled_at: null,
-            ended_at: null,
-            items: { data: [{ price: { id: "price_launch_users" }, quantity: 2 }] },
-          } as any,
+        stripeSubscriptions.seed({
+          subscription: stripeSubscription({
+            items: [{ ...itemFor("price_launch_users"), quantity: 2 }],
+          }),
         });
+        const promise = service.handleSubscriptionUpdated({ subscription: { id: "sub_stripe_1" } });
         await vi.advanceTimersByTimeAsync(2000);
         await promise;
 
@@ -1498,15 +1470,7 @@ describe("EEWebhookService", () => {
           subscription: makeSubscriptionWithOrg({ status: SubscriptionStatus.ACTIVE }),
         });
 
-        const promise = service.handleSubscriptionUpdated({
-          subscription: {
-            id: "sub_stripe_1",
-            status: "active",
-            canceled_at: null,
-            ended_at: null,
-            items: { data: [] },
-          } as any,
-        });
+        const promise = service.handleSubscriptionUpdated({ subscription: { id: "sub_stripe_1" } });
 
         await vi.advanceTimersByTimeAsync(2000);
         await promise;
@@ -1532,15 +1496,7 @@ describe("EEWebhookService", () => {
           subscription: makeSubscriptionWithOrg({ status: SubscriptionStatus.ACTIVE }),
         });
 
-        const promise = service.handleSubscriptionUpdated({
-          subscription: {
-            id: "sub_stripe_1",
-            status: "active",
-            canceled_at: null,
-            ended_at: null,
-            items: { data: [] },
-          } as any,
-        });
+        const promise = service.handleSubscriptionUpdated({ subscription: { id: "sub_stripe_1" } });
 
         await vi.advanceTimersByTimeAsync(2000);
         await promise;
@@ -1563,14 +1519,10 @@ describe("EEWebhookService", () => {
         );
         subRepo.findLastNonCancelled.mockResolvedValue(null);
 
-        const promise = service.handleSubscriptionUpdated({
-          subscription: {
-            id: "sub_stripe_1",
-            status: "canceled",
-            ended_at: 1234567890,
-            items: { data: [] },
-          } as any,
+        stripeSubscriptions.seed({
+          subscription: stripeSubscription({ status: "canceled", endedAt: 1234567890 }),
         });
+        const promise = service.handleSubscriptionUpdated({ subscription: { id: "sub_stripe_1" } });
 
         await vi.advanceTimersByTimeAsync(2000);
         await promise;

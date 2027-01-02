@@ -68,7 +68,9 @@ type WebhookService = {
 
   handleSubscriptionDeleted(params: { stripeSubscriptionId: string }): Promise<void>;
 
-  handleSubscriptionUpdated(params: { subscription: Stripe.Subscription }): Promise<void>;
+  handleSubscriptionUpdated(params: {
+    subscription: Pick<Stripe.Subscription, "id">;
+  }): Promise<void>;
 };
 
 /** Failed payment recovery's reactions to invoice events (ADR-002). */
@@ -413,7 +415,7 @@ export class EEWebhookService implements WebhookService {
         stripeSubscriptionId: subscription.id,
       });
     } else {
-      await this.handleSubscriptionUpdated({ subscription });
+      await this.handleSubscriptionUpdated({ subscription: { id: subscription.id } });
     }
 
     return { status: "ok" };
@@ -461,7 +463,9 @@ export class EEWebhookService implements WebhookService {
     await this.lifecycle.handleSubscriptionDeleted(params);
   }
 
-  async handleSubscriptionUpdated(params: { subscription: Stripe.Subscription }): Promise<void> {
+  async handleSubscriptionUpdated(params: {
+    subscription: Pick<Stripe.Subscription, "id">;
+  }): Promise<void> {
     await this.lifecycle.handleSubscriptionUpdated(params);
   }
 }

@@ -36,6 +36,32 @@ const stripeEventShapeSchema = z.looseObject({
   data: z.looseObject({ object: z.looseObject({}) }),
 });
 
+const stripeObjectIdSchema = z.object({ id: z.string().min(1) });
+const stripeSubscriptionReferenceSchema = z.object({
+  subscription: z.union([z.string().min(1), stripeObjectIdSchema]),
+});
+
+function stripeEventGroupKey(event: Stripe.Event): string {
+  switch (event.type) {
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted": {
+      const result = stripeObjectIdSchema.safeParse(event.data.object);
+      return result.success ? result.data.id : event.id;
+    }
+    case "checkout.session.completed":
+    case "invoice.payment_succeeded":
+    case "invoice.payment_failed":
+    case "invoice.paid": {
+      const result = stripeSubscriptionReferenceSchema.safeParse(event.data.object);
+      if (!result.success) return event.id;
+      const { subscription } = result.data;
+      return typeof subscription === "string" ? subscription : subscription.id;
+    }
+    default:
+      return event.id;
+  }
+}
+
 const processStripeEventCommandDataSchema = z.object({
   tenantId: z.string().min(1),
   stripeEventId: z.string().min(1),
@@ -64,9 +90,14 @@ export class ProcessStripeEventCommandHandler implements CommandHandler<
     private readonly deps: { process: (event: Stripe.Event) => Promise<HandleEventResult> },
   ) {}
 
-  /** One group per Stripe event: an event that keeps failing holds up no other. */
+  /** Keep each event's aggregate identity even when it shares a queue group. */
   static getAggregateId(payload: ProcessStripeEventCommandData): string {
     return payload.event.id;
+  }
+
+  /** Lifecycle events share a worker queue group so the Stripe read and write cannot overlap. */
+  static getGroupKey({ event }: ProcessStripeEventCommandData): string {
+    return stripeEventGroupKey(event);
   }
 
   async handle(command: Command<ProcessStripeEventCommandData>): Promise<never[]> {
@@ -93,7 +124,7 @@ function buildStripeWebhookPipeline(deps: {
     .withCommandInstance({
       name: "processStripeEvent",
       handlerClass: ProcessStripeEventCommandHandler,
-      // Spent retries block the event's own group (ARCHITECTURE.md §9): the job is the only copy.
+      // Spent retries block the subscription or event group (ARCHITECTURE.md §9): the job is the only copy.
       instance: ProcessStripeEventCommandHandler.create(deps),
     })
     .build();

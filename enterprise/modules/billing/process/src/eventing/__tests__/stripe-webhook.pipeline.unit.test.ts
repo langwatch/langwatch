@@ -34,6 +34,30 @@ function command(data: ProcessStripeEventCommandData) {
   };
 }
 
+function routingOf(eventId: string, type: string, object: object) {
+  const pipeline = stripeWebhookEventing.build(
+    createApiFixture<EventingSetup<BillingRepositories, BillingModule>>({
+      app: createApiFixture<BillingModule>({}),
+    }),
+  );
+  const [registration] = pipeline.commands;
+  if (!registration) throw new Error("Missing Stripe event command");
+  return registration.open(({ handlerClass, options }) => {
+    const parsed = handlerClass.schema.validate({
+      tenantId: PLATFORM_TENANT_ID,
+      stripeEventId: eventId,
+      event: { ...EVENT, id: eventId, type, data: { object } },
+    });
+    if (!parsed.success) throw new Error("Invalid test event");
+    const aggregate = handlerClass.getAggregateId(parsed.data);
+    const groupKey = options?.getGroupKey ?? handlerClass.getGroupKey;
+    return {
+      aggregate,
+      group: options?.serializeByAggregate ? aggregate : (groupKey?.(parsed.data) ?? aggregate),
+    };
+  });
+}
+
 describe("given a queued Stripe event", () => {
   describe("when the queued command runs", () => {
     /** @scenario "A signed delivery is answered once it is queued, and handled by the worker afterwards" */
@@ -54,17 +78,49 @@ describe("given a queued Stripe event", () => {
       expect(handled.map((event) => event.id)).toEqual(["evt_1"]);
     });
 
-    /** @scenario "Each queued Stripe event is retried on its own" */
-    it("groups each Stripe event on its own, so one stuck event holds up no other", () => {
-      const groups = ["evt_8", "evt_9"].map((stripeEventId) =>
-        ProcessStripeEventCommandHandler.getAggregateId({
-          tenantId: PLATFORM_TENANT_ID,
-          stripeEventId,
-          event: createApiFixture<Stripe.Event>({ id: stripeEventId }),
-        }),
-      );
+    /** @scenario "Unrelated Stripe events are retried independently" */
+    it("keeps different subscriptions and events without subscriptions in distinct groups", () => {
+      const groups = [
+        routingOf("evt_1", "customer.subscription.updated", { id: "sub_a" }),
+        routingOf("evt_2", "customer.subscription.deleted", { id: "sub_b" }),
+        routingOf("evt_3", "invoice.payment_succeeded", { subscription: null }),
+        routingOf("evt_4", "checkout.session.completed", { subscription: null }),
+        routingOf("evt_5", "customer.subscription.updated", {}),
+        routingOf("evt_6", "invoice.payment_succeeded", { subscription: { id: "" } }),
+      ];
 
-      expect(groups).toEqual(["evt_8", "evt_9"]);
+      expect(groups.map(({ group }) => group)).toEqual([
+        "sub_a",
+        "sub_b",
+        "evt_3",
+        "evt_4",
+        "evt_5",
+        "evt_6",
+      ]);
+    });
+
+    /** @scenario "Concurrent lifecycle deliveries for one Stripe subscription are serialized" */
+    it("routes distinct events that can change the same subscription to one queue group", () => {
+      const events = [
+        routingOf("evt_1", "customer.subscription.updated", { id: "sub_a" }),
+        routingOf("evt_2", "customer.subscription.deleted", { id: "sub_a" }),
+        routingOf("evt_3", "customer.subscription.updated", { id: "sub_a" }),
+        routingOf("evt_4", "checkout.session.completed", { subscription: "sub_a" }),
+        routingOf("evt_5", "invoice.payment_succeeded", { subscription: { id: "sub_a" } }),
+        routingOf("evt_6", "invoice.payment_failed", { subscription: "sub_a" }),
+        routingOf("evt_7", "invoice.paid", { subscription: "sub_a" }),
+      ];
+
+      expect(events.map(({ group }) => group)).toEqual(events.map(() => "sub_a"));
+      expect(events.map(({ aggregate }) => aggregate)).toEqual([
+        "evt_1",
+        "evt_2",
+        "evt_3",
+        "evt_4",
+        "evt_5",
+        "evt_6",
+        "evt_7",
+      ]);
     });
   });
 

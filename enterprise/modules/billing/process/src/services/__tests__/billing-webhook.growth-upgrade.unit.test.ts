@@ -5,6 +5,7 @@
  * messages arrive in, and a later Growth payment heals an organization billed for both.
  * @see ../../../../specs/stripe-webhook.feature
  */
+import type { StripePriceMap } from "@langwatch/enterprise-billing-contract";
 import type { LicensingApi, LicenseStatus } from "@langwatch/enterprise-licensing-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
@@ -26,6 +27,7 @@ const GROWTH_ROW = "row_growth";
 const TIERED_ROW = "row_tiered";
 const GROWTH_STRIPE = "sub_growth";
 const TIERED_STRIPE = "sub_tiered";
+const SEAT_PRICE = "price_growth_seat";
 
 const row = (overrides: Partial<BillingSubscriptionRecord>): BillingSubscriptionRecord => ({
   id: GROWTH_ROW,
@@ -124,7 +126,10 @@ function harness({
     }),
     organizationRepository: MemoryBillingWebhookOrganizationRepository.create(store),
     stripeSubscriptions: stripe,
-    itemCalculator: { calculateQuantityForPrice: () => 0, prices: {} as never },
+    itemCalculator: {
+      calculateQuantityForPrice: () => 0,
+      prices: { GROWTH_SEAT_EUR_MONTHLY: SEAT_PRICE } as StripePriceMap,
+    },
     licenses: createApiFixture<LicensingApi>({
       getLicenseStatus: licenseRead,
     }),
@@ -223,6 +228,112 @@ async function deliverTogether({ webhook }: Harness, events: Stripe.Event[]) {
 
 const rowOf = ({ store }: Harness, id: string) =>
   store.subscriptions.find((subscription) => subscription.id === id);
+
+describe("given out-of-order subscription updates", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const paid = () =>
+    harness({
+      growth: { status: "ACTIVE", stripeSubscriptionId: GROWTH_STRIPE, maxMembers: 2 },
+      tiered: null,
+      pricingModel: "SEAT_EVENT",
+    });
+
+  function updateAt(quantity: number, created: number) {
+    return createApiFixture<Stripe.CustomerSubscriptionUpdatedEvent>({
+      id: `evt_${created}`,
+      created,
+      type: "customer.subscription.updated",
+      data: {
+        object: createApiFixture<Stripe.Subscription>({
+          id: GROWTH_STRIPE,
+          status: "active",
+          ended_at: null,
+          items: createApiFixture<Stripe.ApiList<Stripe.SubscriptionItem>>({
+            data: [
+              createApiFixture<Stripe.SubscriptionItem>({
+                price: createApiFixture<Stripe.Price>({ id: SEAT_PRICE }),
+                quantity,
+              }),
+            ],
+          }),
+        }),
+      },
+    });
+  }
+
+  function seedSeats({ stripe }: Harness, quantity: number) {
+    stripe.seed({
+      subscription: {
+        ...atStripe(GROWTH_STRIPE).subscription,
+        items: [
+          {
+            id: "si_seats",
+            priceId: SEAT_PRICE,
+            quantity,
+            createdAt: 1,
+            unitAmount: null,
+            interval: "month",
+          },
+        ],
+      },
+    });
+  }
+
+  /** @scenario An older subscription update cannot overwrite newer seat quantities */
+  it("keeps the current eight seats after a stale three-seat update", async () => {
+    const account = paid();
+    seedSeats(account, 8);
+    expect(await deliverTogether(account, [updateAt(8, 2)])).toEqual([{ status: "ok" }]);
+    expect(rowOf(account, GROWTH_ROW)?.maxMembers).toBe(8);
+
+    expect(await deliverTogether(account, [updateAt(3, 1)])).toEqual([{ status: "ok" }]);
+    expect(rowOf(account, GROWTH_ROW)?.maxMembers).toBe(8);
+  });
+
+  /** @scenario An older active update cannot reactivate a cancelled subscription */
+  it("keeps a cancelled subscription cancelled after a stale active update", async () => {
+    const account = paid();
+    account.stripe.seed(atStripe(GROWTH_STRIPE, "canceled"));
+    const deleted = createApiFixture<Stripe.CustomerSubscriptionDeletedEvent>({
+      id: "evt_deleted",
+      created: 2,
+      type: "customer.subscription.deleted",
+      data: { object: createApiFixture<Stripe.Subscription>({ id: GROWTH_STRIPE }) },
+    });
+    expect(await deliverTogether(account, [deleted])).toEqual([{ status: "ok" }]);
+    expect(rowOf(account, GROWTH_ROW)?.status).toBe("CANCELLED");
+
+    expect(await deliverTogether(account, [updateAt(3, 1)])).toEqual([{ status: "ok" }]);
+    expect(rowOf(account, GROWTH_ROW)?.status).toBe("CANCELLED");
+    expect(account.activations).toEqual([]);
+  });
+
+  /** @scenario A provider read failure retries the subscription update */
+  it("leaves the row unchanged on a failed current-state read and reconciles on retry", async () => {
+    const account = paid();
+    seedSeats(account, 8);
+    account.stripe.refuse({
+      operation: "getSubscription",
+      error: new Error("Stripe unavailable"),
+      times: 1,
+    });
+    const event = updateAt(3, 1);
+
+    expect(await deliverTogether(account, [event])).toEqual([
+      expect.objectContaining({ status: "error", httpStatus: 500 }),
+    ]);
+    expect(rowOf(account, GROWTH_ROW)?.maxMembers).toBe(2);
+
+    expect(await deliverTogether(account, [event])).toEqual([{ status: "ok" }]);
+    expect(rowOf(account, GROWTH_ROW)?.maxMembers).toBe(8);
+  });
+});
 
 describe("given a tiered organization upgrading to Growth seats", () => {
   beforeEach(() => {

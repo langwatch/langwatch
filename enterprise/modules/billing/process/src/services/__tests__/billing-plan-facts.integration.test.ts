@@ -13,7 +13,6 @@ import type { LicenseStatus, LicensingApi } from "@langwatch/enterprise-licensin
 import type { EventingCommandSender } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { type Instant, Temporal } from "@langwatch/time";
-import type Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
@@ -153,7 +152,7 @@ function billingOver(held: readonly Held[], now: () => Instant = () => AT) {
     announcer,
   });
   const statusOf = (id: string) => store.subscriptions.find((row) => row.id === id)?.status;
-  return { lifecycle, announcer, organizations, changed, statusOf };
+  return { lifecycle, announcer, organizations, changed, statusOf, stripeSubscriptions };
 }
 
 /** Lets a webhook handler past its wait for Stripe's own consistency. */
@@ -253,16 +252,28 @@ describe("billing's subscription_changed fact, as nurturing's linked tests deliv
 
     /** @scenario "A renewal or a seat change tells Customer.io nothing" */
     it("records no fact when Stripe reports a seat quantity change", async () => {
-      const { lifecycle, changed } = billingOver(held);
-      // Only the fields the sync reads, as seat-rotation.unit.test.ts builds the provider's update.
-      const update = {
-        id: stripeIdOf("sub-1"),
-        status: "active",
-        ended_at: null,
-        items: { data: [{ price: { id: "price_launch_users" }, quantity: 3 }] },
-      } as Stripe.Subscription;
+      const { lifecycle, changed, stripeSubscriptions } = billingOver(held);
+      const id = stripeIdOf("sub-1");
+      stripeSubscriptions.seed({
+        subscription: {
+          id,
+          status: "active",
+          canceledAt: null,
+          billingThreshold: null,
+          items: [
+            {
+              id: "si_users",
+              priceId: "price_launch_users",
+              quantity: 3,
+              createdAt: 1,
+              unitAmount: null,
+              interval: "month",
+            },
+          ],
+        },
+      });
 
-      await settled(lifecycle.handleSubscriptionUpdated({ subscription: update }));
+      await settled(lifecycle.handleSubscriptionUpdated({ subscription: { id } }));
 
       expect(changed).toEqual([]);
     });
