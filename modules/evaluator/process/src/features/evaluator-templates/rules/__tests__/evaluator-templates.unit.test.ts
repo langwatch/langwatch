@@ -337,6 +337,18 @@ describe("the no-code tool templates", () => {
     });
   });
 
+  /** @scenario "A template never passes a picked trace without the tool it is about" */
+  it("asks for the tool outside the conditions a picked trace is read without", () => {
+    const query = filledQuery({ id: "refund-issued", span: "issue_refund" });
+    const [selected = ""] = query.split("FROM traces\nWHERE");
+    expect(selected).toMatch(/TraceId IN \(\s*SELECT TraceId FROM spans[^)]*\) AS matched/);
+    expect(selected).toContain("SpanName = 'issue_refund'");
+
+    const { judge } = templateOf("confirmation-code-matches");
+    if (judge.engine !== "code") throw new Error("the template runs code");
+    expect(judge.code).toMatch(/if not tool_result:\s+return \{"label": "no tool result"/);
+  });
+
   /** @scenario "The token template fails a trace far above the project's average" */
   it("compares a trace's tokens with 3 times the average of the days a live check reads", () => {
     const { query, question, judge } = templateOf("token-spike");

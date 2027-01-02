@@ -151,7 +151,15 @@ Feature: Evaluator templates
   Scenario: The refund template matches every trace that gave a refund
     When "Refund issued" is filled with the span "issue_refund"
     Then its query reads only traces that hold a tool span named "issue_refund"
+    And its query sets matched for trace ids that hold that span, not for every trace it reads
     And each one is Matched and passes, so its matches a day are the traces that gave a refund
+
+  @unit
+  Scenario: A template never passes a picked trace without the tool it is about
+    Given a trace with no call of the tool, picked for a test, which reads it without the query's conditions
+    When "Refund issued" or "Confirmation code matches" is tested on it
+    Then the refund template reads No match
+    And the confirmation code template says the trace has no result of the tool, and neither passes nor fails it
 
   @unit
   Scenario: The token template fails a trace far above the project's average

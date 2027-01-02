@@ -28,7 +28,7 @@ WHERE ${TRACE_SCOPE}`;
 
 export const confirmationCodeMatchesTemplate: EvaluatorTemplate = {
   id: "confirmation-code-matches",
-  version: 2,
+  version: 3,
   name: "Confirmation code matches",
   question: "Is the code the agent said the same as the one the booking tool returned?",
   level: "trace",
@@ -49,6 +49,8 @@ WHERE ${TRACE_SCOPE}
 
 class Code:
     def __call__(self, output: str = None, tool_result: str = None):
+        if not tool_result:
+            return {"label": "no tool result", "details": "The trace has no result of the tool"}
         # A confirmation code: 4 to 12 capitals and digits, with at least one digit.
         codes = [
             code
@@ -343,10 +345,13 @@ WHERE ${TRACE_SCOPE}`,
   judge: { engine: "query", resultType: "matched", column: "matched", failOnMatch: true },
 };
 
-/** Matches every trace it reads, so its count a day is the traces the tool ran in. */
+/**
+ * Judges the traces the tool ran in, so its matches a day are their count. The column asks again,
+ * as a trace picked for a test is read without the query's conditions.
+ */
 export const refundIssuedTemplate: EvaluatorTemplate = {
   id: "refund-issued",
-  version: 1,
+  version: 2,
   name: "Refund issued",
   question: "Which traces gave a refund, and how many a day?",
   level: "trace",
@@ -354,7 +359,11 @@ export const refundIssuedTemplate: EvaluatorTemplate = {
   security: false,
   searchWords: ["refunds per day", "money back", "count tool calls", "tool usage", "payout"],
   query: `SELECT TraceId,
-  1 AS matched
+  TraceId IN (
+    SELECT TraceId FROM spans
+    WHERE SpanAttributes['langwatch.span.type'] = 'tool'
+      AND SpanName = '${EVALUATOR_TEMPLATE_SPAN_SLOT}'
+  ) AS matched
 FROM traces
 WHERE ${TRACE_SCOPE}
   AND TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = '${EVALUATOR_TEMPLATE_SPAN_SLOT}')`,
