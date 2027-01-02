@@ -46,6 +46,7 @@ export function toInstantEvalEstimateWire(estimate: {
   priceUsd: number;
   isPriceMaximum?: true;
   freeBudgetRemainingUsd?: number;
+  isFreeBudgetMonthly?: true;
 }): InstantEvalEstimateWire {
   return {
     rows: estimate.rows,
@@ -58,6 +59,7 @@ export function toInstantEvalEstimateWire(estimate: {
     ...(estimate.freeBudgetRemainingUsd === undefined
       ? {}
       : { freeBudgetRemainingUsd: estimate.freeBudgetRemainingUsd }),
+    ...(estimate.isFreeBudgetMonthly ? { isFreeBudgetMonthly: true as const } : {}),
   };
 }
 

@@ -1,6 +1,6 @@
 /**
- * What an organization without a paid plan may have of Instant Evals: the judge's spend total,
- * counted beside the holds taken for work it has not recorded yet (ADR-174 decision 8).
+ * What an organization without a paid plan, or with a monthly maximum, may have of Instant Evals:
+ * the judge's spend beside the holds for work it has not recorded yet (ADR-174 decision 8).
  * @see modules/instant-eval/specs/instant-eval-billing.feature
  */
 
@@ -36,18 +36,31 @@ export interface InstantEvalBudgetPeers {
    * The judge's spend total, in integer nano-USD. Its row lands before the gateway ledger's and
    * releases the hold that stood for it, so the ledger would miss a charge in between.
    */
-  getSpendTotal(input: { organizationId: string }): Promise<{ spendNanoUsd: number }>;
+  getSpendTotal(input: {
+    organizationId: string;
+  }): Promise<{ spendNanoUsd: number; monthlyMaximumUsd?: number }>;
+  /** The judge's monthly maximum for the organization, which binds a paid plan too. */
+  getMonthlyMaximum(input: {
+    organizationId: string;
+  }): Promise<{ monthlyMaximumUsd: number | null }>;
   /** Whether the project runs on its own decision model, which the budget never binds (ADR-182). */
   isOwnDecisionModel?(input: { projectId: string }): Promise<boolean>;
 }
 
-interface CachedSpend {
-  readonly nanoUsd: number;
+/** What is spent, against which budget: this month's under a monthly maximum. */
+interface BudgetUse {
+  readonly spentNanoUsd: number;
+  readonly budgetUsd: number;
+  readonly isMonthly: boolean;
+}
+
+interface CachedUse {
+  readonly use: BudgetUse;
   readonly expiresAt: number;
 }
 
 export class InstantEvalFreeBudgetService {
-  readonly #spent = new Map<string, CachedSpend>();
+  readonly #spent = new Map<string, CachedUse>();
 
   private readonly peers: InstantEvalBudgetPeers;
   private readonly reservations: InstantEvalBudgetReservationsRepository;
@@ -95,13 +108,13 @@ export class InstantEvalFreeBudgetService {
     const organizationId = await this.#boundOrganizationOf(projectId);
     if (organizationId === undefined) return paidInstantEvalStanding();
 
-    return freeInstantEvalStanding({ spentNanoUsd: await this.#spentNanoUsd(organizationId) });
+    return freeInstantEvalStanding(await this.#use(organizationId));
   }
 
   /**
-   * What an organization has left of the free budget; no allowance where nothing bounds it: a
-   * paid plan, or a deployment that does not bill Instant Evals. Open holds count as spent and
-   * nothing is cached, as at admission, so it never shows money a call would be refused for.
+   * What an organization has left of its budget; no allowance on a paid plan with no monthly
+   * maximum, or where Instant Evals are not billed. Open holds count as spent and nothing is
+   * cached, as at admission, so it never shows money a call would be refused for.
    */
   async standingOfOrganization({
     organizationId,
@@ -109,20 +122,26 @@ export class InstantEvalFreeBudgetService {
     organizationId: string;
   }): Promise<InstantEvalFreeAllowance> {
     if (!this.isBounded) return { allowance: null };
-    if (!(await this.peers.isFreePlan({ organizationId }))) return { allowance: null };
+    if (!(await this.#isBound(organizationId))) return { allowance: null };
 
     // Holds before the spend: a charge's row lands before its hold goes, so one read sees it.
     const heldNanoUsd = await this.reservations.heldNanoUsd({ organizationId });
+    const use = await this.#readUse(organizationId);
     const standing = freeInstantEvalStanding({
-      spentNanoUsd: (await this.#readSpentNanoUsd(organizationId)) + heldNanoUsd,
+      ...use,
+      spentNanoUsd: use.spentNanoUsd + heldNanoUsd,
     });
     return {
-      allowance: { budgetUsd: standing.budgetUsd, remainingUsd: standing.remainingUsd ?? 0 },
+      allowance: {
+        budgetUsd: standing.budgetUsd,
+        remainingUsd: standing.remainingUsd ?? 0,
+        ...(standing.isMonthly ? { isMonthly: true } : {}),
+      },
     };
   }
 
   /**
-   * Refuses when the organization is free and the budget is spent.
+   * Refuses when a budget bounds the organization and is spent.
    * `inFlightUsd` is what the caller has judged since its own hold was taken,
    * and `reservationId` names that hold, which is therefore left out.
    */
@@ -143,17 +162,11 @@ export class InstantEvalFreeBudgetService {
       organizationId,
       ...(reservationId === undefined ? {} : { except: reservationId }),
     });
-    const committedUsd = instantEvalCommittedUsd({
-      spentNanoUsd: await this.#readSpentNanoUsd(organizationId),
-      heldNanoUsd,
-      inFlightUsd,
-    });
-    if (isWithinInstantEvalBudget({ committedUsd })) return;
+    const { spentNanoUsd, budgetUsd, isMonthly } = await this.#readUse(organizationId);
+    const committedUsd = instantEvalCommittedUsd({ spentNanoUsd, heldNanoUsd, inFlightUsd });
+    if (isWithinInstantEvalBudget({ committedUsd, budgetUsd })) return;
 
-    throw new InstantEvalFreeBudgetExhaustedError({
-      spentUsd: committedUsd,
-      budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD,
-    });
+    throw new InstantEvalFreeBudgetExhaustedError({ spentUsd: committedUsd, budgetUsd, isMonthly });
   }
 
   /**
@@ -174,37 +187,35 @@ export class InstantEvalFreeBudgetService {
     if (organizationId === undefined) return;
 
     const nanoUsd = Math.round(priceUsd * NANO_USD_PER_USD);
-    const spentNanoUsd = await this.#readSpentNanoUsd(organizationId);
+    const { spentNanoUsd, budgetUsd, isMonthly } = await this.#readUse(organizationId);
     const outcome = await this.reservations.reserve({
       organizationId,
       reservationId,
       nanoUsd,
-      limitNanoUsd: instantEvalBudgetRoomNanoUsd({ spentNanoUsd }),
+      limitNanoUsd: instantEvalBudgetRoomNanoUsd({ spentNanoUsd, budgetUsd }),
       ttlMs: INSTANT_EVAL_RESERVATION_TTL_MS,
     });
     if (!outcome.isReserved) {
       throw new InstantEvalFreeBudgetExhaustedError({
         spentUsd: (spentNanoUsd + outcome.heldNanoUsd) / NANO_USD_PER_USD,
-        budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD,
+        budgetUsd,
+        isMonthly,
       });
     }
 
     // A row that landed after the first read released its hold before ours counted the holds:
     // read the spend again, after the hold, so it counts here (ADR-174 decision 8).
-    const settledNanoUsd = await this.#readSpentNanoUsd(organizationId).catch(
-      async (error: unknown) => {
-        await this.#releaseWithin({ organizationId, reservationId });
-        throw error;
-      },
-    );
-    const othersNanoUsd = outcome.heldNanoUsd - nanoUsd;
-    if (nanoUsd <= instantEvalBudgetRoomNanoUsd({ spentNanoUsd: settledNanoUsd + othersNanoUsd })) {
-      return;
-    }
+    const settled = await this.#readUse(organizationId).catch(async (error: unknown) => {
+      await this.#releaseWithin({ organizationId, reservationId });
+      throw error;
+    });
+    const usedNanoUsd = settled.spentNanoUsd + outcome.heldNanoUsd - nanoUsd;
+    if (nanoUsd <= instantEvalBudgetRoomNanoUsd({ ...settled, spentNanoUsd: usedNanoUsd })) return;
     await this.#releaseWithin({ organizationId, reservationId });
     throw new InstantEvalFreeBudgetExhaustedError({
-      spentUsd: (settledNanoUsd + othersNanoUsd) / NANO_USD_PER_USD,
-      budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD,
+      spentUsd: usedNanoUsd / NANO_USD_PER_USD,
+      budgetUsd: settled.budgetUsd,
+      isMonthly: settled.isMonthly,
     });
   }
 
@@ -264,7 +275,7 @@ export class InstantEvalFreeBudgetService {
   }
 
   /**
-   * The project's organization when the free budget bounds it. A project with
+   * The project's organization when a budget bounds it. A project with
    * no organization is treated as paid rather than as free at zero: the budget
    * bounds an organization that has not paid, and there is none here.
    */
@@ -275,22 +286,33 @@ export class InstantEvalFreeBudgetService {
     const organizationId = await this.peers.findOrganizationId({ projectId });
     if (organizationId === undefined) return undefined;
 
-    return (await this.peers.isFreePlan({ organizationId })) ? organizationId : undefined;
+    return (await this.#isBound(organizationId)) ? organizationId : undefined;
   }
 
-  async #spentNanoUsd(organizationId: string): Promise<number> {
+  async #isBound(organizationId: string): Promise<boolean> {
+    if (await this.peers.isFreePlan({ organizationId })) return true;
+    const maximum = await this.peers.getMonthlyMaximum({ organizationId });
+    return maximum.monthlyMaximumUsd !== null;
+  }
+
+  async #use(organizationId: string): Promise<BudgetUse> {
     const nowMs = this.now().epochMilliseconds;
     const cached = this.#spent.get(organizationId);
-    if (cached && cached.expiresAt > nowMs) return cached.nanoUsd;
+    if (cached && cached.expiresAt > nowMs) return cached.use;
 
-    return this.#readSpentNanoUsd(organizationId);
+    return this.#readUse(organizationId);
   }
 
-  async #readSpentNanoUsd(organizationId: string): Promise<number> {
+  async #readUse(organizationId: string): Promise<BudgetUse> {
     const nowMs = this.now().epochMilliseconds;
-    const { spendNanoUsd: nanoUsd } = await this.peers.getSpendTotal({ organizationId });
-    this.#spent.set(organizationId, { nanoUsd, expiresAt: nowMs + CACHE_TTL_MS });
+    const { spendNanoUsd, monthlyMaximumUsd } = await this.peers.getSpendTotal({ organizationId });
+    const use = {
+      spentNanoUsd: spendNanoUsd,
+      budgetUsd: monthlyMaximumUsd ?? INSTANT_EVAL_FREE_BUDGET_USD,
+      isMonthly: monthlyMaximumUsd !== undefined,
+    };
+    this.#spent.set(organizationId, { use, expiresAt: nowMs + CACHE_TTL_MS });
 
-    return nanoUsd;
+    return use;
   }
 }

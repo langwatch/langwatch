@@ -25,20 +25,31 @@ export class InstantEvalClassifierUnavailableError extends HandledError {
 }
 
 /**
- * The organization has spent its free Instant Evals allowance. Refused before
- * anything is judged, so the budget is a ceiling rather than a later bill.
+ * The organization has spent its free Instant Evals allowance, or the monthly maximum set for it.
+ * Refused before anything is judged, so the budget is a ceiling rather than a later bill.
  */
 export class InstantEvalFreeBudgetExhaustedError extends HandledError {
   declare readonly code: "instant_eval_free_budget_exhausted";
 
-  constructor({ spentUsd, budgetUsd }: { readonly spentUsd: number; readonly budgetUsd: number }) {
+  constructor({
+    spentUsd,
+    budgetUsd,
+    isMonthly = false,
+  }: {
+    readonly spentUsd: number;
+    readonly budgetUsd: number;
+    /** The budget is a monthly maximum, which starts again on the 1st. */
+    readonly isMonthly?: boolean;
+  }) {
     super(
       "instant_eval_free_budget_exhausted",
-      `This organization has used its $${budgetUsd} of free Instant Evals. To keep judging, pick another model for this judge or contact us to turn on usage billing.`,
+      isMonthly
+        ? `This organization has used its maximum of $${budgetUsd} of Instant Evals this month. It resets on the 1st of next month (UTC). To keep judging until then, pick another model for this judge or contact us.`
+        : `This organization has used its $${budgetUsd} of free Instant Evals. To keep judging, pick another model for this judge or contact us to turn on usage billing.`,
       {
         httpStatus: 402,
         fault: "customer",
-        meta: { spentUsd, budgetUsd },
+        meta: { spentUsd, budgetUsd, ...(isMonthly ? { isMonthly } : {}) },
       },
     );
     this.name = "InstantEvalFreeBudgetExhaustedError";

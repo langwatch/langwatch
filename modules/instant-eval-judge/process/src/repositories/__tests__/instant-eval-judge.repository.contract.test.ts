@@ -114,6 +114,34 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("the monthly maximum", () => {
+    /** @scenario "The monthly maximum is kept apart from the usage-billing fact" */
+    it("keeps staff's maximum beside billing's fact, and clears it alone", async () => {
+      const service = facts();
+      const named = { organizationId: organizationId() };
+      const old = { ...named, requestId: "last-month", spendNanoUsd: 1n, occurredAtMs: 10 };
+      await service.recordSpend(old);
+      await service.recordSpend({ ...old, requestId: "now", occurredAtMs: Date.now() });
+
+      await expect(
+        service.setMonthlyMaximum({ ...named, monthlyMaximumUsd: 12.5 }),
+      ).resolves.toEqual({ monthlyMaximumUsd: 12.5, spendNanoUsd: 1, isUsageBilled: false });
+      await service.usageBillingChanged({
+        ...named,
+        usageBilled: true,
+        occurredAt: 1,
+        fromCatchUp: true,
+      });
+
+      await expect(
+        service.setMonthlyMaximum({ ...named, monthlyMaximumUsd: 12.5 }),
+      ).resolves.toMatchObject({ monthlyMaximumUsd: 12.5, isUsageBilled: true });
+      await expect(
+        service.setMonthlyMaximum({ ...named, monthlyMaximumUsd: null }),
+      ).resolves.toEqual({ monthlyMaximumUsd: null, spendNanoUsd: 2, isUsageBilled: true });
+    });
+  });
+
   describe("the spend rows", () => {
     it("sums nothing for an organization with no rows", async () => {
       await expect(facts().getSpendTotal({ organizationId: organizationId() })).resolves.toEqual({

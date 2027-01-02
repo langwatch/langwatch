@@ -44,7 +44,7 @@ Input tokens are the text the judge reads, the questions asked about it and a sm
 
 `POST /api/v1/instant-evals/estimate` returns the price of a run before it starts, from the rows the statement matches and a sample of their size. See [Running an Instant Eval](/api-reference/instant-evals/running-an-instant-eval).
 
-Organizations without a paid plan have a **$1 free budget** for Instant Evals in total, across all their projects. Past it, a new run or a judged query is refused until the organization upgrades. Paid plans have no such limit on runs and judged queries.
+Organizations without a paid plan have a **$1 free budget** for Instant Evals in total, across all their projects. Past it, a new run or a judged query is refused until the organization upgrades. Paid plans have no such limit on runs and judged queries. Where LangWatch set a [monthly maximum](/features/instant-evals/limits-and-cost#the-free-budget) for the organization, that applies instead and starts again on the 1st (UTC).
 
 Whether Instant Evals are charged on your invoice depends on your LangWatch Cloud plan:
 

@@ -34,7 +34,7 @@ import {
   CREDITS_REFUSALS,
   handledAnswer,
   incompleteAnswer,
-  JUDGE_REFUSALS,
+  judgeRefusalOf,
   type LangwatchModelsDoorAnswer,
   publicRefusal,
   refusal,
@@ -448,7 +448,7 @@ export class LangwatchModelsDoorService {
       return { outcome: "refused", answer: stoppedAnswer(error) };
     }
     if (answered.outcome === "refused") {
-      return { outcome: "refused", answer: publicRefusal(JUDGE_REFUSALS[answered.code]) };
+      return { outcome: "refused", answer: publicRefusal(judgeRefusalOf(answered)) };
     }
     const { judgement, priceUsd } = answered;
     const timing = {

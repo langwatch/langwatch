@@ -111,6 +111,23 @@ describe("given the organization has spent its free budget", () => {
   });
 });
 
+describe("given the organization has used its monthly maximum", () => {
+  it("opens the budget popover with the maximum the refusal carries", () => {
+    const { result } = renderHook(() => useInstantEvalRoute({ isInstantEvalAvailable: true }));
+    act(() => result.current.onInstantEvalRoute(payload));
+    act(() =>
+      estimateCallbacks().onError?.(
+        handledError({
+          code: "instant_eval_free_budget_exhausted",
+          meta: { spentUsd: 50.01, budgetUsd: 50, isMonthly: true },
+        }),
+      ),
+    );
+
+    expect(result.current.refusal).toEqual({ kind: "budget", monthlyMaximumUsd: 50 });
+  });
+});
+
 describe("given the deployment has no classifier", () => {
   /** @scenario "A missing classifier opens the model popover and keeps the eval chip" */
   it.each([

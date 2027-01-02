@@ -377,6 +377,32 @@ describe("the LangWatch models door", () => {
     });
   });
 
+  describe("when the organization used its monthly maximum", () => {
+    /** @scenario "The LangWatch models door names the monthly maximum" */
+    it("refuses with 402 budget_exceeded naming the amount and the reset", async () => {
+      const judge = judgeDouble(() => ({
+        outcome: "refused",
+        code: "instant_eval_free_budget_exhausted",
+        message: "the monthly maximum is used up",
+        monthlyMaximumUsd: 50,
+      }));
+      const { call } = doorOver({ judge });
+
+      const answered = await call(
+        "systemone",
+        envelope({ payload: systemOne("langwatch/instant-preview") }),
+      );
+
+      expect(answered?.status).toBe(402);
+      expect(answered?.body).toMatchObject({
+        error: {
+          code: "budget_exceeded",
+          message: expect.stringMatching(/\$50 of LangWatch models.*1st of next month/),
+        },
+      });
+    });
+  });
+
   describe("when the organization used its free Instant Evals budget", () => {
     /** @scenario "A System One call counts toward Instant Evals usage like any judgement" */
     it("refuses with 402 budget_exceeded in LangWatch models' words and charges nothing", async () => {

@@ -332,6 +332,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
         isFreePlan: async ({ organizationId }) =>
           (await plans.getActivePlan({ organizationId })).free,
         getSpendTotal: (input) => setup.channels.judges.getSpendTotal(input),
+        getMonthlyMaximum: (input) => setup.channels.judges.getMonthlyMaximum(input),
         isOwnDecisionModel: (input) => judge.isOwnDecisionModel(input),
       },
       reservations: repositories.budgetReservations,

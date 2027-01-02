@@ -217,6 +217,21 @@ describe("the LangWatch models card on the usage page", () => {
     await waitFor(() => expect(screen.queryByTestId("usage-models-card")).toBeNull());
   });
 
+  /** @scenario "The Usage page shows a monthly maximum as one that starts again" */
+  it("shows a monthly maximum as one that starts again, and names no free allowance", async () => {
+    open({
+      allowance: () => ({ allowance: { budgetUsd: 50, remainingUsd: 20, isMonthly: true } }),
+    });
+
+    expect(await screen.findByText("Monthly maximum")).toBeVisible();
+    expect(screen.getByTestId("usage-models-allowance")).toHaveTextContent(
+      "20.00 of 50.00 USD left",
+    );
+    expect(screen.getByText(/Starts again on the 1st of next month \(UTC\)/)).toBeVisible();
+    expect(screen.getByText(/Includes what the monthly maximum covered/)).toBeVisible();
+    expect(screen.getByTestId("usage-models-card")).not.toHaveTextContent(/free|one-off/i);
+  });
+
   /** @scenario "The free allowance is a one-off and the spend includes what it covered" */
   it("calls the allowance one-off and says the spend includes what it covered", async () => {
     open();

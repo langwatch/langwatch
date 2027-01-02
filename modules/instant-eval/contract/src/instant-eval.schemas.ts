@@ -455,7 +455,13 @@ const instantEvalEstimateSchemaDefinition = z.object({
     .number()
     .optional()
     .describe(
-      "What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.",
+      "What is left of the Instant Evals budget, in United States dollars: the free budget, or the monthly maximum when isFreeBudgetMonthly is true. Only present for an organization one of them bounds.",
+    ),
+  isFreeBudgetMonthly: z
+    .boolean()
+    .optional()
+    .describe(
+      "True when freeBudgetRemainingUsd is what is left of a monthly maximum, which starts again on the 1st of each month (UTC); left out otherwise.",
     ),
 });
 export interface InstantEvalEstimateSchema extends Named<
@@ -469,9 +475,13 @@ const instantEvalFreeAllowanceSchemaDefinition = z.object({
     .object({
       budgetUsd: z.number().describe("The whole free allowance, in United States dollars."),
       remainingUsd: z.number().describe("What is left of it, in United States dollars."),
+      isMonthly: z
+        .boolean()
+        .optional()
+        .describe("True for a monthly maximum, which starts again on the 1st (UTC)."),
     })
     .nullable()
-    .describe("Null where no free allowance bounds the organization: a paid plan or no billing."),
+    .describe("Null where no allowance bounds the organization: a paid plan or no billing."),
 });
 export interface InstantEvalFreeAllowanceSchema extends Named<
   typeof instantEvalFreeAllowanceSchemaDefinition

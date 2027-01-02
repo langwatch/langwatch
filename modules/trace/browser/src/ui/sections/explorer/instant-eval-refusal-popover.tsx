@@ -26,7 +26,7 @@ import { DecisionModelPicker } from "./decision-model-picker.tsx";
  * told its own reason, one kind per remedy: license, admin switch, connection or operator.
  */
 export type InstantEvalRefusal =
-  | { kind: "budget" }
+  | { kind: "budget"; monthlyMaximumUsd?: number }
   | { kind: "model" }
   | { kind: "opt_in" }
   | { kind: "ask_admin" }
@@ -194,6 +194,16 @@ function refusalCopyFor(
   const what =
     "An Instant Eval reads every result in this view and keeps the ones that answer your question, which no filter can do.";
   const skip = "Skip searches your words without the eval.";
+  if (refusal.kind === "budget" && refusal.monthlyMaximumUsd !== undefined) {
+    const maximum = `$${refusal.monthlyMaximumUsd.toFixed(2)}`;
+    return {
+      title: "Your Instant Evals maximum for this month is used up",
+      body: `${what} Your organization can use up to ${maximum} a month, and the amount starts again on the 1st (UTC). ${skip}`,
+      action: { label: "Contact us", href: CONTACT_US_HREF },
+      ownModel: OWN_MODEL_LINK,
+      dismiss: "Skip",
+    };
+  }
   if (refusal.kind === "budget") {
     return {
       title: "Your free Instant Evals quota is used up",

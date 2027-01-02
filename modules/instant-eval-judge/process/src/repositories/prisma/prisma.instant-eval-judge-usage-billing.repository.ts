@@ -64,4 +64,38 @@ export class PrismaInstantEvalJudgeUsageBillingRepository
       data: fact,
     });
   }
+
+  async getMonthlyMaximum({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<{ monthlyMaximumNanoUsd: bigint | undefined }> {
+    const row = await this.prisma.instantEvalJudgeUsageBilling.findUnique({
+      where: { organizationId },
+      select: { monthlyMaximumNanoUsd: true },
+    });
+    return { monthlyMaximumNanoUsd: row?.monthlyMaximumNanoUsd ?? undefined };
+  }
+
+  /** A row made here holds the oldest possible catch-up fact, so any billing fact replaces it. */
+  async setMonthlyMaximum({
+    organizationId,
+    monthlyMaximumNanoUsd,
+  }: {
+    organizationId: string;
+    monthlyMaximumNanoUsd: bigint | null;
+  }): Promise<void> {
+    const occurredAt = toDate(Temporal.Instant.fromEpochMilliseconds(0));
+    await this.prisma.instantEvalJudgeUsageBilling.upsert({
+      where: { organizationId },
+      create: {
+        organizationId,
+        usageBilled: false,
+        occurredAt,
+        fromCatchUp: true,
+        monthlyMaximumNanoUsd,
+      },
+      update: { monthlyMaximumNanoUsd },
+    });
+  }
 }

@@ -40,7 +40,11 @@ const INSTANT_EVAL_AUTO_RUN_USD = 0.5;
 function refusalOf({ error }: { error: unknown }): InstantEvalRefusal | null {
   const handled = readHandledError(error);
   if (!handled) return null;
-  if (handled.code === "instant_eval_free_budget_exhausted") return { kind: "budget" };
+  if (handled.code === "instant_eval_free_budget_exhausted") {
+    const { isMonthly, budgetUsd } = handled.meta;
+    const isMaximum = isMonthly === true && typeof budgetUsd === "number";
+    return { kind: "budget", ...(isMaximum ? { monthlyMaximumUsd: budgetUsd } : {}) };
+  }
   if (
     handled.code === "instant_eval_not_enabled" ||
     handled.code === "instant_eval_classifier_not_configured" ||
@@ -192,6 +196,7 @@ function confirmationOf({
     priceUsd: number;
     isPriceMaximum?: boolean;
     freeBudgetRemainingUsd?: number;
+    isFreeBudgetMonthly?: boolean;
   };
 }): InstantEvalConfirmation {
   return {
@@ -204,6 +209,7 @@ function confirmationOf({
     ...(estimate.freeBudgetRemainingUsd === undefined
       ? {}
       : { freeBudgetRemainingUsd: estimate.freeBudgetRemainingUsd }),
+    ...(estimate.isFreeBudgetMonthly ? { isFreeBudgetMonthly: true } : {}),
   };
 }
 

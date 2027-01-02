@@ -4,7 +4,11 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { FREE_ALLOWANCE_LABEL, freeAllowanceText } from "../free-allowance-text.ts";
+import {
+  allowanceLabelOf,
+  FREE_ALLOWANCE_LABEL,
+  freeAllowanceText,
+} from "../free-allowance-text.ts";
 
 const text = (remainingUsd: number) => freeAllowanceText({ budgetUsd: 1, remainingUsd });
 
@@ -29,5 +33,11 @@ describe("given what is left of the free allowance", () => {
   /** @scenario "The allowance names the three models it covers" */
   it("names the judged models and not the PII model", () => {
     expect(FREE_ALLOWANCE_LABEL).toBe("Free for Instant, Evals and Judge");
+  });
+
+  /** @scenario "What is left is labelled as this month's, not as free" */
+  it("labels a monthly maximum as this month's and never as free", () => {
+    expect(allowanceLabelOf({ isMonthly: true })).toBe("This month for Instant, Evals and Judge");
+    expect(allowanceLabelOf({})).toBe(FREE_ALLOWANCE_LABEL);
   });
 });

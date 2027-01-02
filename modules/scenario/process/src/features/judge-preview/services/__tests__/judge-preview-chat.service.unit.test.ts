@@ -140,6 +140,23 @@ describe("JudgePreviewChatService", () => {
       });
     });
 
+    /** @scenario "A scenario run refused at the monthly maximum is not told to upgrade" */
+    it("says on the budget error that the maximum was a monthly one", async () => {
+      const { complete } = chat({
+        answer: {
+          outcome: "refused",
+          code: "instant_eval_free_budget_exhausted",
+          message: "This organization has used its maximum of $50 of Instant Evals this month.",
+          monthlyMaximumUsd: 50,
+        },
+      });
+
+      await expect(complete()).rejects.toMatchObject({
+        httpStatus: 402,
+        meta: { isMonthly: true },
+      });
+    });
+
     /** @scenario "A project the judge has not learned is refused at the endpoint" */
     it("throws not available, in its own words, for a project the leaf has not learned", async () => {
       const { complete } = chat({

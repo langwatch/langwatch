@@ -1,4 +1,7 @@
-import type { EvaluatorFailureCause } from "@langwatch/evaluation-contract";
+import {
+  isInstantEvalMonthlyMaximumError,
+  type EvaluatorFailureCause,
+} from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
@@ -147,6 +150,8 @@ export class MonitorErrorRateService {
   private async count(run: ObservedMonitorRun): Promise<void> {
     const { outcome } = run;
     if (outcome === "skipped") return;
+    // Judging starts again by itself on the 1st, so the maximum's refusals never pause a monitor.
+    if (outcome === "error" && isInstantEvalMonthlyMaximumError(run.error)) return;
     if (!isCountedMonitorRun({ executionMode: run.executionMode, isGuardrail: run.isGuardrail })) {
       return;
     }

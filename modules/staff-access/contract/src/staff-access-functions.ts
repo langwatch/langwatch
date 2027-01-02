@@ -336,6 +336,31 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
 
+/** What staff set on one organization's Instant Evals budget. */
+export const STAFF_ACCESS_INSTANT_EVAL_FUNCTIONS = {
+  "instant_eval.set_monthly_maximum": entry({
+    title: "Set what an organization without usage billing may use of Instant Evals in a month",
+    scope: "org",
+    writes: true,
+    answers:
+      "Replaces the 1 USD the organization has in total with a fixed maximum per UTC month, for " +
+      "runs, judged queries, online evaluations and guardrails together. API calls to LangWatch " +
+      "models count too, except calls paid from prepaid credits or a monthly bill. At the " +
+      "maximum they are refused until the 1st. Nothing is billed for it. Leave the amount out to " +
+      "bring the 1 USD in total back. An organization billed by usage stays without a maximum: " +
+      "isApplied is then false.",
+    input: z.object({ monthlyMaximumUsd: z.number().min(0.01).max(10_000).optional() }).strict(),
+    output: z
+      .object({
+        monthlyMaximumUsd: z.number().nullable(),
+        isApplied: z.boolean(),
+        /** This UTC month's use under a maximum, all use so far without one. */
+        usedNanoUsd: nanoUsd,
+      })
+      .strict(),
+  }),
+} as const satisfies Record<string, StaffAccessFunctionEntry>;
+
 const STAFF_ACCESS_CORE_FUNCTIONS = {
   "orgs.find": entry({
     title: "Find organizations by name, slug or id",
@@ -523,6 +548,7 @@ export const STAFF_ACCESS_FUNCTIONS = {
   ...STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS,
   ...STAFF_ACCESS_DIGEST_FUNCTIONS,
   ...STAFF_ACCESS_PRIVACY_FUNCTIONS,
+  ...STAFF_ACCESS_INSTANT_EVAL_FUNCTIONS,
   ...STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS,
   ...STAFF_ACCESS_STORED_ERROR_FUNCTIONS,
   ...STAFF_ACCESS_STORED_RETENTION_FUNCTIONS,

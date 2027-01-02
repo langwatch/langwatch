@@ -33,6 +33,7 @@ export function callHold({
     holds,
     organizationId: ORGANIZATION_ID,
     spentNanoUsd: ONE_DOLLAR - roomNanoUsd,
+    monthlyMaximumNanoUsd: undefined,
     posted,
     pricing: PRICING,
     logger,

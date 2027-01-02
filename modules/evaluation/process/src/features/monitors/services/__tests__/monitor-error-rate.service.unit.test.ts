@@ -259,6 +259,37 @@ describe("MonitorErrorRateService", () => {
     });
   });
 
+  describe("when the organization's monthly Instant Evals maximum refuses every run", () => {
+    const refusal =
+      "Instant Evals could not judge this trace: instant_eval_limit_reached. This organization has used its maximum of $50 of Instant Evals this month. It resets on the 1st of next month (UTC).";
+    const MONTHLY_MAXIMUM: EvaluationExecutionResult = {
+      status: "error",
+      error: refusal,
+      details: refusal,
+    };
+
+    /** @scenario "A monthly maximum's refusals never pause an online evaluation" */
+    it("records nothing, and judges on once the month is over", async () => {
+      const { settle, reported } = harness();
+
+      await settle(MONTHLY_MAXIMUM, 200);
+      await settle(PROCESSED, 1);
+
+      expect(reported).toEqual([]);
+    });
+
+    /** @scenario "A monthly maximum's refusals never pause an online evaluation" */
+    it("still records a refused key beside them, at ten runs", async () => {
+      const { settle, reported } = harness();
+      const error = "Error code: 401 - Incorrect API key provided: sk-bogus******7890";
+
+      await settle(MONTHLY_MAXIMUM, 50);
+      await settle({ status: "error", error, details: error }, 10);
+
+      expect(reported).toEqual([expect.objectContaining({ runs: 10, errors: 10 })]);
+    });
+  });
+
   describe("when 49 runs all errored", () => {
     /** @scenario "A monitor below the minimum volume is not reported" */
     it("records nothing", async () => {

@@ -7,7 +7,6 @@
 import { randomUUID } from "node:crypto";
 
 import {
-  INSTANT_EVAL_FREE_BUDGET_USD,
   INSTANT_EVAL_PRICING,
   InstantEvalFreeBudgetExhaustedError,
   type InstantEvalClassification,
@@ -15,6 +14,7 @@ import {
   type InstantEvalPricing,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
+import { nowInstant, type Instant } from "@langwatch/time";
 
 import type {
   InstantEvalJudgeHoldOutcome,
@@ -22,7 +22,12 @@ import type {
   InstantEvalJudgePosted,
 } from "../repositories/instant-eval-judge-hold.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
-import { instantEvalJudgeBudgetOf } from "../rules/instant-eval-judge-budget.rules.ts";
+import {
+  instantEvalJudgeBudgetOf,
+  instantEvalJudgeLimitNanoUsdOf,
+  instantEvalJudgeMonthStartMsOf,
+  instantEvalJudgeUsdOf,
+} from "../rules/instant-eval-judge-budget.rules.ts";
 import {
   INSTANT_EVAL_JUDGE_HOLD_RENEW_MS,
   INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS,
@@ -43,8 +48,10 @@ type InstantEvalJudgeCallHoldDeps = Readonly<{
   holds: InstantEvalJudgeHoldRepository;
   organizationId: string;
   holdId: string;
-  /** The dollar less what the organization had spent when the call was admitted. */
+  /** Its budget less what the organization had spent when the call was admitted. */
   limitNanoUsd: number;
+  /** The monthly maximum staff set, in place of the dollar an organization has in total. */
+  monthlyMaximumNanoUsd: bigint | undefined;
   /** The posted total read before that spend: every row landing after it counts in each reserve. */
   postedSince: InstantEvalJudgePosted | undefined;
   /** A worst-case cost of ours is held at the price it may be charged, at this markup. */
@@ -70,9 +77,11 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     posted,
     mintHoldId = randomUUID,
     pricing,
+    monthlyMaximumNanoUsd,
     ...deps
-  }: Omit<InstantEvalJudgeCallHoldDeps, "holdId" | "limitNanoUsd" | "pricing" | "postedSince"> & {
+  }: Pick<InstantEvalJudgeCallHoldDeps, "holds" | "organizationId" | "logger"> & {
     spentNanoUsd: bigint;
+    monthlyMaximumNanoUsd: bigint | undefined;
     /** The posted total read before `spentNanoUsd`; absent counts no row landing later. */
     posted?: InstantEvalJudgePosted | undefined;
     /** Its own id source, so a hold never takes a spend request id. */
@@ -82,7 +91,8 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     return new InstantEvalJudgeCallHoldService({
       ...deps,
       holdId: instantEvalJudgeHoldIdOf({ mintedId: mintHoldId() }),
-      limitNanoUsd: instantEvalJudgeHoldLimitNanoUsd({ spentNanoUsd }),
+      limitNanoUsd: instantEvalJudgeHoldLimitNanoUsd({ spentNanoUsd, monthlyMaximumNanoUsd }),
+      monthlyMaximumNanoUsd,
       postedSince: posted,
       pricing,
     });
@@ -96,13 +106,16 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
   static async budgetOf({
     repositories: { usageBilling, spend, holds },
     organizationId,
+    now = nowInstant(),
   }: {
     repositories: Pick<InstantEvalJudgeRepositories, "usageBilling" | "spend" | "holds">;
     organizationId: string;
+    now?: Instant | undefined;
   }): Promise<{
     budget: ReturnType<typeof instantEvalJudgeBudgetOf>;
     spentNanoUsd: bigint;
     posted: InstantEvalJudgePosted | undefined;
+    monthlyMaximumNanoUsd?: bigint | undefined;
   }> {
     const billing = await usageBilling.getUsageBilling({ organizationId });
     const usageBilled = billing.outcome === "folded" && billing.fact.usageBilled;
@@ -114,13 +127,36 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     const reading = await withinStoreWait(holds.getPosted({ organizationId }))
       .then((posted) => ({ isRead: true as const, posted }))
       .catch((error: unknown) => ({ isRead: false as const, error }));
-    const total = await spend.getTotal({ organizationId });
-    const budget = instantEvalJudgeBudgetOf({ usageBilled, spentNanoUsd: total.spendNanoUsd });
+    const { monthlyMaximumNanoUsd } = await usageBilling.getMonthlyMaximum({ organizationId });
+    const total = await InstantEvalJudgeCallHoldService.spentOf({
+      spend,
+      organizationId,
+      isMonthly: monthlyMaximumNanoUsd !== undefined,
+      now,
+    });
+    const spentNanoUsd = total.spendNanoUsd;
+    const budget = instantEvalJudgeBudgetOf({ usageBilled, spentNanoUsd, monthlyMaximumNanoUsd });
     if (budget.outcome === "within" && !reading.isRead) {
       throw new Error("Instant Evals could not hold the free budget", { cause: reading.error });
     }
     const posted = reading.isRead ? reading.posted : undefined;
-    return { budget, spentNanoUsd: total.spendNanoUsd, posted };
+    return { budget, spentNanoUsd, posted, monthlyMaximumNanoUsd };
+  }
+
+  /** What a budget counts as spent: this UTC month under a monthly maximum, else everything. */
+  static spentOf({
+    spend,
+    organizationId,
+    isMonthly,
+    now,
+  }: {
+    spend: InstantEvalJudgeRepositories["spend"];
+    organizationId: string;
+    isMonthly: boolean;
+    now: Instant;
+  }): Promise<{ spendNanoUsd: bigint }> {
+    if (!isMonthly) return spend.getTotal({ organizationId });
+    return spend.getTotal({ organizationId, sinceMs: instantEvalJudgeMonthStartMsOf({ now }) });
   }
 
   /** A landed spend row posted and its hold dropped, or a rejection once the store is late. */
@@ -157,16 +193,29 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
    */
   refusal({ spentNanoUsd }: { spentNanoUsd: bigint }): InstantEvalJudgeRefusal {
     if (this.#isUnavailable) throw new Error("Instant Evals could not hold the free budget");
-    return InstantEvalJudgeCallHoldService.exhausted({ spentNanoUsd });
+    const { monthlyMaximumNanoUsd } = this.deps;
+    return InstantEvalJudgeCallHoldService.exhausted({ spentNanoUsd, monthlyMaximumNanoUsd });
   }
 
-  /** The free budget refusal, naming what the organization has spent. */
-  static exhausted({ spentNanoUsd }: { spentNanoUsd: bigint }): InstantEvalJudgeRefusal {
-    const { message } = new InstantEvalFreeBudgetExhaustedError({
-      spentUsd: Number(spentNanoUsd) / 1_000_000_000,
-      budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD,
+  /** The spent budget's refusal, naming the free budget or the monthly maximum. */
+  static exhausted({
+    spentNanoUsd,
+    monthlyMaximumNanoUsd,
+  }: {
+    spentNanoUsd: bigint;
+    monthlyMaximumNanoUsd?: bigint | undefined;
+  }): InstantEvalJudgeRefusal {
+    const isMonthly = monthlyMaximumNanoUsd !== undefined;
+    const budgetUsd = instantEvalJudgeUsdOf({
+      nanoUsd: instantEvalJudgeLimitNanoUsdOf({ monthlyMaximumNanoUsd }),
     });
-    return instantEvalJudgeRefusalOf({ code: "instant_eval_free_budget_exhausted", message });
+    const spentUsd = instantEvalJudgeUsdOf({ nanoUsd: spentNanoUsd });
+    const { message } = new InstantEvalFreeBudgetExhaustedError({ spentUsd, budgetUsd, isMonthly });
+    return instantEvalJudgeRefusalOf({
+      code: "instant_eval_free_budget_exhausted",
+      message,
+      monthlyMaximumUsd: isMonthly ? budgetUsd : undefined,
+    });
   }
 
   /** What the organization's other live holds came to when a send was last refused. */

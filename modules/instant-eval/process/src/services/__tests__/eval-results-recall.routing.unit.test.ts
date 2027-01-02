@@ -165,6 +165,7 @@ function routedProject() {
     budget: InstantEvalFreeBudgetService.create({
       peers: {
         findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
+        getMonthlyMaximum: async () => ({ monthlyMaximumUsd: null }),
         isFreePlan: async () => true,
         getSpendTotal: (input) => judges.getSpendTotal(input),
         isOwnDecisionModel: (input) => judge.isOwnDecisionModel(input),

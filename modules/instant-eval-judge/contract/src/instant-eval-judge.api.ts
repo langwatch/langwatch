@@ -95,6 +95,17 @@ export interface InstantEvalJudgeApi {
    * releases the hold that stood for it (ADR-174 decision 8).
    */
   getSpendTotal(input: { organizationId: string }): Promise<InstantEvalJudgeSpendTotal>;
+  /** The monthly maximum staff set; null when none is, or the organization is billed by usage. */
+  getMonthlyMaximum(input: {
+    organizationId: string;
+  }): Promise<{ monthlyMaximumUsd: number | null }>;
+  /**
+   * Staff's fixed monthly maximum, in place of the free budget an organization has in total; null
+   * brings the free budget back. An organization billed by usage stays without a maximum.
+   */
+  setMonthlyMaximum(
+    input: InstantEvalJudgeMonthlyMaximumWrite,
+  ): Promise<InstantEvalJudgeMonthlyMaximum>;
 }
 
 export const InstantEvalJudgeApi = moduleApi<InstantEvalJudgeApi>()("instant-eval-judge");
@@ -386,8 +397,26 @@ export interface InstantEvalJudgeLedgerSpend {
 /** Whether the row was copied, or the judge already held that request. */
 export type InstantEvalJudgeLedgerSpendCopy = Readonly<{ outcome: "copied" | "already_held" }>;
 
-/** An organization's Instant Evals spend so far, in integer nano USD. */
-export type InstantEvalJudgeSpendTotal = Readonly<{ spendNanoUsd: number }>;
+/**
+ * An organization's Instant Evals spend so far, in integer nano USD: this UTC month's where a
+ * monthly maximum bounds it, all of it otherwise.
+ */
+export type InstantEvalJudgeSpendTotal = Readonly<{
+  spendNanoUsd: number;
+  monthlyMaximumUsd?: number;
+}>;
+
+export type InstantEvalJudgeMonthlyMaximumWrite = Readonly<{
+  organizationId: string;
+  monthlyMaximumUsd: number | null;
+}>;
+
+/** What staff set, what it bounds so far, and whether usage billing keeps it from applying. */
+export type InstantEvalJudgeMonthlyMaximum = Readonly<{
+  monthlyMaximumUsd: number | null;
+  spendNanoUsd: number;
+  isUsageBilled: boolean;
+}>;
 
 /** Why a judge call was refused before the classifier was called (ADR-174 decision 7). */
 export const INSTANT_EVAL_JUDGE_REFUSAL_CODES = [
@@ -421,7 +450,11 @@ export type InstantEvalJudgeAnswer =
       /** True when a routed call was answered unrouted: callers must not keep it as routed. */
       isRouteDropped?: true;
     }>
-  | Readonly<{ outcome: "refused"; code: InstantEvalJudgeRefusalCode; message: string }>;
+  | (Readonly<{ outcome: "refused"; code: InstantEvalJudgeRefusalCode; message: string }> &
+      InstantEvalJudgeRefusedMaximum);
+
+/** Present when the refusal is a monthly maximum's, not the free budget's. */
+export type InstantEvalJudgeRefusedMaximum = Readonly<{ monthlyMaximumUsd?: number }>;
 
 /** What a question asks for, which decides how its answer is read. */
 export const INSTANT_EVAL_QUESTION_KINDS = ["boolean", "score", "category"] as const;
@@ -662,6 +695,7 @@ export type InstantEvalJudgeCompletionAnswer =
       LateCharge &
       Readonly<{ outcome: "incomplete"; reason: InstantEvalCompletionIncompleteReason }>)
   | (LateCharge &
+      InstantEvalJudgeRefusedMaximum &
       Readonly<{ outcome: "refused"; code: InstantEvalCompletionRefusalCode; message: string }>)
   /** The judge gave no answer and charged nothing so far, for a System One call's reasons. */
   | (LateCharge & Readonly<{ outcome: "skipped"; reason: InstantEvalSkipReason }>);

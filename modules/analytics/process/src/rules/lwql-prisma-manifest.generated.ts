@@ -1829,6 +1829,7 @@ export interface LwqlPrismaRows {
     readonly usageBilled: "Boolean";
     readonly occurredAt: "DateTime";
     readonly fromCatchUp: "Boolean";
+    readonly monthlyMaximumNanoUsd: "BigInt?";
   };
   readonly InstantEvalJudgeSpend: {
     readonly organizationId: "String";

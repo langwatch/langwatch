@@ -18644,6 +18644,15 @@
           "isList": false,
           "isOptional": false,
           "documentation": ""
+        },
+        {
+          "name": "monthlyMaximumNanoUsd",
+          "columnName": "monthlyMaximumNanoUsd",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Staff's fixed maximum per UTC month in nano-USD, in place of the free budget; null is none."
         }
       ]
     },

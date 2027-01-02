@@ -34,18 +34,23 @@ export class EvaluationJudgeRefusalService {
    * (ADR-174 decision 19). A plan that cannot be read counts as paying for the same reason.
    */
   async resultOf({
-    answer: { code, message },
+    answer: { code, message, monthlyMaximumUsd },
     projectId,
     organizationOf,
   }: {
-    answer: Readonly<{ code: InstantEvalJudgeRefusalCode; message: string }>;
+    answer: Readonly<{
+      code: InstantEvalJudgeRefusalCode;
+      message: string;
+      monthlyMaximumUsd?: number;
+    }>;
     projectId: string;
     organizationOf: () => Promise<string | undefined>;
   }): Promise<SingleEvaluationResult> {
     const isPaying =
       code === "instant_eval_free_budget_exhausted" &&
+      monthlyMaximumUsd === undefined &&
       (await this.isPaying({ projectId, organizationOf }));
-    return instantEvalRefusalResultOf({ code, message, isPaying });
+    return instantEvalRefusalResultOf({ code, message, isPaying, monthlyMaximumUsd });
   }
 
   private async isPaying({

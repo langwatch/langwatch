@@ -23,15 +23,18 @@ function serviceWith({
   isFree = true,
   isBounded = true,
   isOwnDecisionModel = false,
+  monthlyMaximumUsd,
 }: {
   spentNanoUsd?: number;
   isFree?: boolean;
   isBounded?: boolean;
   isOwnDecisionModel?: boolean;
+  monthlyMaximumUsd?: number;
 } = {}) {
   const clock = { now: 0 };
   const getSpendTotal = vi.fn(async (_input: { organizationId: string }) => ({
     spendNanoUsd: spentNanoUsd,
+    ...(monthlyMaximumUsd === undefined ? {} : { monthlyMaximumUsd }),
   }));
   const isFreePlan = vi.fn(async () => isFree);
   const reservations = MemoryInstantEvalBudgetReservationsRepository.create({
@@ -42,6 +45,7 @@ function serviceWith({
       findOrganizationId: async () => "org_1",
       isFreePlan,
       getSpendTotal,
+      getMonthlyMaximum: async () => ({ monthlyMaximumUsd: monthlyMaximumUsd ?? null }),
       isOwnDecisionModel: async () => isOwnDecisionModel,
     },
     reservations,
@@ -130,6 +134,7 @@ describe("given an organization with no paid plan", () => {
         spentUsd: 0.4,
         budgetUsd: 1,
         remainingUsd: 0.6,
+        isMonthly: false,
       });
     });
   });
@@ -290,6 +295,7 @@ describe("given an api and a worker that share the holds but each cache the spen
         InstantEvalFreeBudgetService.create({
           peers: {
             findOrganizationId: async () => "org_1",
+            getMonthlyMaximum: async () => ({ monthlyMaximumUsd: null }),
             isFreePlan: async () => true,
             getSpendTotal: async () => ({ spendNanoUsd: spend.nanoUsd }),
           },
@@ -506,6 +512,7 @@ describe("given a single judge call's charge the judge's spend counts and the ga
     const service = InstantEvalFreeBudgetService.create({
       peers: {
         findOrganizationId: async () => "org_1",
+        getMonthlyMaximum: async () => ({ monthlyMaximumUsd: null }),
         isFreePlan: async () => true,
         getSpendTotal: async () => ({ spendNanoUsd: 0.99 * NANO }),
       },
@@ -677,6 +684,35 @@ describe("given a free organization whose spend lands between the hold and the s
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+});
+
+describe("given an organization at $49 of a $50 monthly maximum", () => {
+  const spent = { spentNanoUsd: 49 * NANO, monthlyMaximumUsd: 50 };
+  const run = { projectId: "proj_1", reservationId: "run_1" };
+
+  /** @scenario "Runs and judged queries are held to the judge's monthly maximum" */
+  it("refuses a run past the maximum, naming it and the reset, and starts one that fits", async () => {
+    const { service } = serviceWith(spent);
+
+    await expect(service.reserve({ ...run, priceUsd: 2 })).rejects.toMatchObject({
+      code: "instant_eval_free_budget_exhausted",
+      message: expect.stringMatching(/\$50 .*resets on the 1st of next month \(UTC\)/),
+      meta: { spentUsd: 49, budgetUsd: 50, isMonthly: true },
+    });
+    await expect(service.reserve({ ...run, priceUsd: 0.5 })).resolves.toBeUndefined();
+    await expect(service.standingOfOrganization({ organizationId: "org_1" })).resolves.toEqual({
+      allowance: { budgetUsd: 50, remainingUsd: 0.5, isMonthly: true },
+    });
+  });
+
+  /** @scenario "The monthly maximum binds a paid plan that is not billed by usage" */
+  it("binds a paid plan too", async () => {
+    const { service } = serviceWith({ ...spent, spentNanoUsd: 50 * NANO, isFree: false });
+
+    await expect(service.assertWithinBudget({ projectId: "proj_1" })).rejects.toMatchObject({
+      meta: { budgetUsd: 50, isMonthly: true },
     });
   });
 });

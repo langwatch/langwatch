@@ -24,8 +24,11 @@ class EstimateInstantEvalRunResponse200:
         is_price_maximum (bool | Unset): True when priceUsd is the most the run can cost rather than a typical price,
             for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold
             the run to it when the data may change in between.
-        free_budget_remaining_usd (float | Unset): What is left of the free Instant Evals budget, in United States
-            dollars. Only present for an organization without a paid plan.
+        free_budget_remaining_usd (float | Unset): What is left of the Instant Evals budget, in United States dollars:
+            the free budget, or the monthly maximum when isFreeBudgetMonthly is true. Only present for an organization one
+            of them bounds.
+        is_free_budget_monthly (bool | Unset): True when freeBudgetRemainingUsd is what is left of a monthly maximum,
+            which starts again on the 1st of each month (UTC); left out otherwise.
     """
 
     rows: int
@@ -36,6 +39,7 @@ class EstimateInstantEvalRunResponse200:
     price_usd: float
     is_price_maximum: bool | Unset = UNSET
     free_budget_remaining_usd: float | Unset = UNSET
+    is_free_budget_monthly: bool | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         rows = self.rows
@@ -54,6 +58,8 @@ class EstimateInstantEvalRunResponse200:
 
         free_budget_remaining_usd = self.free_budget_remaining_usd
 
+        is_free_budget_monthly = self.is_free_budget_monthly
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -70,6 +76,8 @@ class EstimateInstantEvalRunResponse200:
             field_dict["isPriceMaximum"] = is_price_maximum
         if free_budget_remaining_usd is not UNSET:
             field_dict["freeBudgetRemainingUsd"] = free_budget_remaining_usd
+        if is_free_budget_monthly is not UNSET:
+            field_dict["isFreeBudgetMonthly"] = is_free_budget_monthly
 
         return field_dict
 
@@ -92,6 +100,8 @@ class EstimateInstantEvalRunResponse200:
 
         free_budget_remaining_usd = d.pop("freeBudgetRemainingUsd", UNSET)
 
+        is_free_budget_monthly = d.pop("isFreeBudgetMonthly", UNSET)
+
         estimate_instant_eval_run_response_200 = cls(
             rows=rows,
             is_rows_capped=is_rows_capped,
@@ -101,6 +111,7 @@ class EstimateInstantEvalRunResponse200:
             price_usd=price_usd,
             is_price_maximum=is_price_maximum,
             free_budget_remaining_usd=free_budget_remaining_usd,
+            is_free_budget_monthly=is_free_budget_monthly,
         )
 
         return estimate_instant_eval_run_response_200

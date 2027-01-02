@@ -65,6 +65,7 @@ describe.skipIf(!redisUrl)("the free budget's holds on a real Redis", () => {
     const service = InstantEvalFreeBudgetService.create({
       peers: {
         findOrganizationId: async () => organizationId,
+        getMonthlyMaximum: async () => ({ monthlyMaximumUsd: null }),
         isFreePlan: async () => true,
         getSpendTotal: async () => ({ spendNanoUsd: await landRow() }),
       },

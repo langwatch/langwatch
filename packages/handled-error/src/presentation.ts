@@ -2941,8 +2941,14 @@ const presentations = {
   },
   judge_preview_budget_exhausted: {
     title: "Your free LangWatch Judge budget is used up",
-    describe: () =>
-      "This run was not judged. Upgrade your plan under Settings, Plan & billing, or pick another judge model.",
+    titleFor: (error) =>
+      error.meta.isMonthly === true
+        ? "Your Instant Evals maximum for this month is used up"
+        : undefined,
+    describe: (error) =>
+      error.meta.isMonthly === true
+        ? "This run was not judged. The maximum starts again on the 1st of next month (UTC). Pick another judge model until then."
+        : "This run was not judged. Upgrade your plan under Settings, Plan & billing, or pick another judge model.",
   },
   judge_preview_not_available: {
     title: "LangWatch Judge (preview) isn't available for this project",
@@ -5075,12 +5081,19 @@ const presentations = {
   },
   instant_eval_free_budget_exhausted: {
     title: "Your free Instant Evals budget is used up",
+    titleFor: (error) =>
+      error.meta.isMonthly === true
+        ? "Your Instant Evals maximum for this month is used up"
+        : undefined,
     // Both numbers are on the error, and the reader is deciding whether to
     // upgrade, so the sentence says what the free allowance was and where
     // upgrading is done rather than leaving them to find the plan page.
     describe: (error) => {
       const budget = error.meta.budgetUsd;
       const allowance = typeof budget === "number" ? `$${budget.toFixed(2)}` : "the free";
+      if (error.meta.isMonthly === true) {
+        return `Your organization can use up to ${allowance} of Instant Evals a month. It starts again on the 1st of next month (UTC).`;
+      }
       return `Organizations without a paid plan can judge up to ${allowance} of text in total. Upgrade your plan under Settings, Plan & billing to keep running Instant Evals.`;
     },
   },

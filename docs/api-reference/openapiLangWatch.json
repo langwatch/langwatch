@@ -115054,8 +115054,12 @@
                       "type": "boolean"
                     },
                     "freeBudgetRemainingUsd": {
-                      "description": "What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.",
+                      "description": "What is left of the Instant Evals budget, in United States dollars: the free budget, or the monthly maximum when isFreeBudgetMonthly is true. Only present for an organization one of them bounds.",
                       "type": "number"
+                    },
+                    "isFreeBudgetMonthly": {
+                      "description": "True when freeBudgetRemainingUsd is what is left of a monthly maximum, which starts again on the 1st of each month (UTC); left out otherwise.",
+                      "type": "boolean"
                     }
                   },
                   "required": [

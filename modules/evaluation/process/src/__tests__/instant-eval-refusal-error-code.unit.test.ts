@@ -3,12 +3,19 @@
  * when the taxonomy names it (ADR-174 decision 7).
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
-import { type EvaluationProcessingEvent, evaluatorFailureOf } from "@langwatch/evaluation-contract";
+import {
+  type EvaluationProcessingEvent,
+  evaluatorErrorTextOf,
+  evaluatorFailureOf,
+  INSTANT_EVAL_LIMIT_REACHED_CODE,
+} from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { InstantEvalFreeBudgetExhaustedError } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { executionResultOf } from "../rules/evaluation-execution-result.rules.ts";
+import { instantEvalRefusalResultOf } from "../rules/instant-eval-judge-result.rules.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -51,6 +58,31 @@ describe("Instant Evals refusal error code", () => {
         expect(reported.error).toContain(code);
       },
     );
+
+    /** @scenario "A judge refused at its monthly maximum is not told to upgrade" */
+    it("reports a monthly maximum refusal as the limit reached, with the amount and the reset", async () => {
+      const { code, message } = new InstantEvalFreeBudgetExhaustedError({
+        spentUsd: 50,
+        budgetUsd: 50,
+        isMonthly: true,
+      });
+      const result = instantEvalRefusalResultOf({ code, message, monthlyMaximumUsd: 50 });
+      expect(result).toMatchObject({ error_type: INSTANT_EVAL_LIMIT_REACHED_CODE });
+
+      const events = await EvaluationExecutionIntentService.create(
+        buildExecutionDeps({
+          executionResult: executionResultOf({ result, evaluationThreadId: undefined, inputs: {} }),
+        }),
+      ).handle(buildExecuteCommand({ evaluatorType: "langevals/llm_boolean" }));
+
+      const { error } = reportedError(events);
+      expect(error).toContain("maximum of $50 of Instant Evals this month");
+      expect(error).toContain("resets on the 1st of next month (UTC)");
+      expect(error).not.toMatch(/upgrade/i);
+      // Stored text is read again by every surface: a second reading keeps its words and cause.
+      expect(evaluatorErrorTextOf(error)).toBe(error);
+      expect(evaluatorFailureOf(error).cause).toBe("evaluator_instant_evals_limit_reached");
+    });
 
     /** @scenario "A free budget refusal is reported as its own cause with the way to upgrade" */
     it("reports a free budget refusal as the free evals used up cause", async () => {

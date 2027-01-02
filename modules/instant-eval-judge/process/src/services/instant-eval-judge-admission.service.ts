@@ -9,6 +9,7 @@ import {
   INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
+import type { Instant } from "@langwatch/time";
 
 import type { InstantEvalClassifierChannel } from "../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
@@ -36,6 +37,7 @@ type InstantEvalJudgeAdmissionDeps = Readonly<{
   hostedSwitch: InstantEvalJudgeHostedSwitchService;
   isCloud: boolean;
   logger: Pick<Logger, "warn">;
+  now?: () => Instant;
 }>;
 
 export class InstantEvalJudgeAdmissionService {
@@ -63,14 +65,13 @@ export class InstantEvalJudgeAdmissionService {
     const placed = await this.placed({ projectId, isRouted, needsLlm });
     if (placed.outcome === "refused" || !checksFreeBudget) return placed;
     const { organizationId } = placed;
-    const { budget, spentNanoUsd, posted } = await InstantEvalJudgeCallHoldService.budgetOf({
+    const { budget, ...capped } = await InstantEvalJudgeCallHoldService.budgetOf({
       repositories: this.deps.repositories,
       organizationId,
+      now: this.deps.now?.(),
     });
-    if (budget.outcome === "exhausted") {
-      return InstantEvalJudgeCallHoldService.exhausted({ spentNanoUsd });
-    }
-    return budget.outcome === "uncapped" ? placed : { ...placed, spentNanoUsd, posted };
+    if (budget.outcome === "exhausted") return InstantEvalJudgeCallHoldService.exhausted(capped);
+    return budget.outcome === "uncapped" ? placed : { ...placed, ...capped };
   }
 
   /**

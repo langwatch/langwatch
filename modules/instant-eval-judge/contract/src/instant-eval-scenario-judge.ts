@@ -6,6 +6,7 @@
 
 import type {
   InstantEvalJudgeRefusalCode,
+  InstantEvalJudgeRefusedMaximum,
   InstantEvalTextFitting,
 } from "./instant-eval-judge.api.ts";
 
@@ -71,6 +72,7 @@ export type InstantEvalScenarioJudgeAnswer =
       inputTokens: number;
       priceUsd: number;
     }>
-  | Readonly<{ outcome: "refused"; code: InstantEvalJudgeRefusalCode; message: string }>
+  | (Readonly<{ outcome: "refused"; code: InstantEvalJudgeRefusalCode; message: string }> &
+      InstantEvalJudgeRefusedMaximum)
   /** No leg answered anything; the caller reports an error, never a verdict. */
   | Readonly<{ outcome: "unavailable" }>;

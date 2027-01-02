@@ -210,7 +210,7 @@ const CAUSE_RULES: readonly CauseRule[] = [
     // The $1 limit on an organization that pays: nothing tells it to upgrade (ADR-174 d. 19).
     cause: "evaluator_instant_evals_limit_reached",
     kind: "evaluator_error",
-    pattern: `${INSTANT_EVAL_LIMIT_REACHED_CODE}|reached its instant evals limit`,
+    pattern: `${INSTANT_EVAL_LIMIT_REACHED_CODE}|reached its instant evals limit|used its maximum of \\$[\\d.]+ of instant evals this month`,
     hint: "Your organization reached its Instant Evals limit. Pick another model for this evaluator, or contact LangWatch to keep judging.",
   },
   {
@@ -323,6 +323,22 @@ function missingFieldHintOf({ message, hint }: { message: string; hint: string }
   if (!field) return hint;
   const where = isOnline ? " in the online evaluation" : "";
   return `The evaluator needs "${field}", which is empty or not mapped. Map it${where}, or leave it out of the evaluator.`;
+}
+
+/** The sentences naming a monthly maximum and its reset, as the judge's refusal writes them. */
+const MONTHLY_MAXIMUM =
+  /used its maximum of (\$\d+(?:\.\d+)?) of Instant Evals this month\. It resets on the 1st of next month \(UTC\)\./;
+
+/** Whether a stored error is a monthly maximum's refusal, which ends by itself on the 1st. */
+export function isInstantEvalMonthlyMaximumError(message: string | null | undefined): boolean {
+  return !!message && MONTHLY_MAXIMUM.test(message);
+}
+
+/** The limit's hint, with the amount and the reset where the refusal was a monthly maximum's. */
+function limitReachedHintOf({ message, hint }: { message: string; hint: string }): string {
+  const amount = MONTHLY_MAXIMUM.exec(message)?.[1];
+  if (!amount) return hint;
+  return `Your organization has used its maximum of ${amount} of Instant Evals this month. It resets on the 1st of next month (UTC). New traces are judged again from then on, with nothing to turn on. Pick another model for this evaluator, or contact LangWatch, to keep judging until then.`;
 }
 
 /** Each rule matches its own hint first, so a stored hint reads back as its cause. */
@@ -552,6 +568,13 @@ function deriveRuleOfCause({
   );
 }
 
+/** The rule's hint, or the one its message fills in with a field or an amount. */
+function hintOf(rule: { cause: EvaluatorFailureCause; message: string; hint: string }): string {
+  if (rule.cause === "evaluator_missing_field") return missingFieldHintOf(rule);
+  if (rule.cause === "evaluator_instant_evals_limit_reached") return limitReachedHintOf(rule);
+  return rule.hint;
+}
+
 /** The named failure of an error message, with its message made safe. */
 export function evaluatorFailureOf(
   details: string | null | undefined,
@@ -572,8 +595,7 @@ export function evaluatorFailureOf(
   }
 
   const { cause, kind } = rule;
-  const hint =
-    cause === "evaluator_missing_field" ? missingFieldHintOf({ message, ...rule }) : rule.hint;
+  const hint = hintOf({ message, ...rule });
   return { cause, kind, hint, message: message || hint };
 }
 

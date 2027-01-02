@@ -55,6 +55,12 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     Then the score is 2.26
 
   @unit
+  Scenario: A category option without a description is sent with its name as the description
+    Given a category question with an option that has no description
+    When the question is put on the wire
+    Then the option's name stands in for the description, so no host refuses the question
+
+  @unit
   Scenario: A category verdict is the most likely option and its probability
     Given a classifier answering a distribution over three options
     When the verdict is read

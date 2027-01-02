@@ -1,6 +1,10 @@
 import { Button, Grid, HStack, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { StatTile, StatTileFigure } from "@langwatch/design-system/stat-tile";
-import { FREE_ALLOWANCE_LABEL, freeAllowanceText } from "@langwatch/instant-eval-client";
+import {
+  allowanceLabelOf,
+  FREE_ALLOWANCE_LABEL,
+  freeAllowanceText,
+} from "@langwatch/instant-eval-client";
 
 import { refusedPermissionOf } from "../../../../model/permission-refusal.ts";
 import { PermissionRefusedNotice } from "../../../../ui/elements/permission-required-notice.tsx";
@@ -20,7 +24,12 @@ export type StripFigure<Value> =
 /** The month's spend, and whether it covers only the projects the reader may see. */
 export type SpentFigure = Readonly<{ totalUsd: string; isPartial: boolean }>;
 
-export type FreeAllowanceFigure = Readonly<{ budgetUsd: number; remainingUsd: number }>;
+export type FreeAllowanceFigure = Readonly<{
+  budgetUsd: number;
+  remainingUsd: number;
+  /** A monthly maximum, which starts again on the 1st (UTC). */
+  isMonthly?: boolean;
+}>;
 
 /** The line that says a figure is missing, with the way to ask for it again. */
 function UnavailableLine({
@@ -85,7 +94,7 @@ export function ModelsSummaryStrip({
         )}
         {allowance.state === "loading" && <FigureSkeleton label={FREE_ALLOWANCE_LABEL} />}
         {allowance.state === "read" && (
-          <StatTile variant="showcase" label={FREE_ALLOWANCE_LABEL}>
+          <StatTile variant="showcase" label={allowanceLabelOf(allowance.value)}>
             <StatTileFigure>{freeAllowanceText(allowance.value)}</StatTileFigure>
           </StatTile>
         )}

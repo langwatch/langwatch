@@ -48,6 +48,8 @@ export class MemoryInstantEvalJudgeProjectRepository extends InstantEvalJudgePro
 
 /** In-memory twin of the judge's usage-billing copy; it keeps a fact by the shared rule. */
 export class MemoryInstantEvalJudgeUsageBillingRepository extends InstantEvalJudgeUsageBillingRepository {
+  readonly #monthlyMaximums = new Map<string, bigint>();
+
   private constructor(private readonly rows: Map<string, InstantEvalJudgeUsageBillingFact>) {
     super();
   }
@@ -77,6 +79,25 @@ export class MemoryInstantEvalJudgeUsageBillingRepository extends InstantEvalJud
     const held = this.rows.get(organizationId) ?? null;
     if (usageBillingFactWins({ held, incoming })) this.rows.set(organizationId, incoming);
   }
+
+  async getMonthlyMaximum({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<{ monthlyMaximumNanoUsd: bigint | undefined }> {
+    return { monthlyMaximumNanoUsd: this.#monthlyMaximums.get(organizationId) };
+  }
+
+  async setMonthlyMaximum({
+    organizationId,
+    monthlyMaximumNanoUsd,
+  }: {
+    organizationId: string;
+    monthlyMaximumNanoUsd: bigint | null;
+  }): Promise<void> {
+    if (monthlyMaximumNanoUsd === null) this.#monthlyMaximums.delete(organizationId);
+    else this.#monthlyMaximums.set(organizationId, monthlyMaximumNanoUsd);
+  }
 }
 
 /** In-memory twin of the judge's spend rows, keyed by organization and request. */
@@ -103,12 +124,15 @@ export class MemoryInstantEvalJudgeSpendRepository extends InstantEvalJudgeSpend
 
   async getTotal({
     organizationId,
+    sinceMs = 0,
   }: {
     organizationId: string;
+    sinceMs?: number | undefined;
   }): Promise<{ spendNanoUsd: bigint }> {
     let spendNanoUsd = 0n;
     for (const row of this.rows.values()) {
-      if (row.organizationId === organizationId) spendNanoUsd += row.spendNanoUsd;
+      const isCounted = row.organizationId === organizationId && row.occurredAtMs >= sinceMs;
+      if (isCounted) spendNanoUsd += row.spendNanoUsd;
     }
     return { spendNanoUsd };
   }

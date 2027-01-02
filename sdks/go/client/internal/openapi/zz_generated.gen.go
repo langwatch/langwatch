@@ -216543,8 +216543,11 @@ type EstimateInstantEvalRunResponse struct {
 		// AvgTokens Input tokens one judged row sends, measured from a sample.
 		AvgTokens int `json:"avgTokens"`
 
-		// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
+		// FreeBudgetRemainingUsd What is left of the Instant Evals budget, in United States dollars: the free budget, or the monthly maximum when isFreeBudgetMonthly is true. Only present for an organization one of them bounds.
 		FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
+
+		// IsFreeBudgetMonthly True when freeBudgetRemainingUsd is what is left of a monthly maximum, which starts again on the 1st of each month (UTC); left out otherwise.
+		IsFreeBudgetMonthly *bool `json:"isFreeBudgetMonthly,omitempty"`
 
 		// IsPriceMaximum True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between.
 		IsPriceMaximum *bool `json:"isPriceMaximum,omitempty"`
@@ -259149,8 +259152,11 @@ func ParseEstimateInstantEvalRunResponse(rsp *http.Response) (*EstimateInstantEv
 			// AvgTokens Input tokens one judged row sends, measured from a sample.
 			AvgTokens int `json:"avgTokens"`
 
-			// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
+			// FreeBudgetRemainingUsd What is left of the Instant Evals budget, in United States dollars: the free budget, or the monthly maximum when isFreeBudgetMonthly is true. Only present for an organization one of them bounds.
 			FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
+
+			// IsFreeBudgetMonthly True when freeBudgetRemainingUsd is what is left of a monthly maximum, which starts again on the 1st of each month (UTC); left out otherwise.
+			IsFreeBudgetMonthly *bool `json:"isFreeBudgetMonthly,omitempty"`
 
 			// IsPriceMaximum True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between.
 			IsPriceMaximum *bool `json:"isPriceMaximum,omitempty"`

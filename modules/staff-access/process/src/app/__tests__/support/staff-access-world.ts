@@ -31,6 +31,7 @@ import type {
   FeatureFlagTarget,
 } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import {
   type LangyApi,
   LangyConversationNotFoundError,
@@ -243,6 +244,10 @@ export function staffAccessWorld({
     digestTests: [] as (DigestMemberTestsInput & { auditRowsBefore: number })[],
     /** What data privacy was asked about each project's PII model scope. */
     privacy: privacyPeerState(),
+    /** Every monthly maximum the judge was asked to set, with the audit rows before it. */
+    judgeMaximums: [] as (Parameters<InstantEvalJudgeApi["setMonthlyMaximum"]>[0] & {
+      auditRowsBefore: number;
+    })[],
     /** The event log's runs per tenant as ops counts them, and every count and replay asked. */
     replay: {
       runsByTenant: new Map<string, number>(),
@@ -654,6 +659,13 @@ export function staffAccessWorld({
         ...privacyPeer({ state: state.privacy, audit: state.audit }),
       }),
       instantEvals: activityPeers.instantEvals(state.activityAsks),
+      instantEvalJudge: createApiFixture<InstantEvalJudgeApi>({
+        setMonthlyMaximum: async (input) => {
+          state.judgeMaximums.push({ ...input, auditRowsBefore: state.audit.length });
+          const { monthlyMaximumUsd } = input;
+          return { monthlyMaximumUsd, spendNanoUsd: 2_000_000_000, isUsageBilled: false };
+        },
+      }),
       scenarios: activityPeers.scenarios({
         asks: state.activityAsks,
         ranIn: [ACME.id],
