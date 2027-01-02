@@ -447,11 +447,16 @@ This runs three steps (see `internal/openapi/generate.go`):
 1. `pnpm --filter @langwatch/platform-api openapi:generate` writes the OpenAPI
    **3.1** document to `specs/api-reference/openapi-document.json`.
 2. `downconvert.py` rewrites it to a **3.0.3**-compatible temporary file
-   (oapi-codegen does not parse 3.1).
+   (oapi-codegen does not parse 3.1). Unformatted numeric schemas use
+   `format: double` so the generated Go client uses `float64` for values such
+   as currency amounts; explicitly declared formats are preserved.
 3. `oapi-codegen` (pinned to `v2.7.1` in the directive, configured by
    `oapi-codegen.yaml`) emits the generated Go.
 
 The generation is deterministic: re-running it produces an identical file.
+When constructing public model aliases (such as `TraceMetrics`), callers
+that previously supplied typed `float32` values for unformatted number fields
+must use `float64` instead.
 
 ## Module layout
 

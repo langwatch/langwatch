@@ -50880,7 +50880,7 @@ type DatasetAttachment struct {
 	Name string `json:"name"`
 
 	// SizeBytes The size of the stored file, in bytes.
-	SizeBytes float32 `json:"sizeBytes"`
+	SizeBytes float64 `json:"sizeBytes"`
 
 	// Url The value to write into the cell, and the address the file is served from.
 	Url string `json:"url"`
@@ -50923,8 +50923,8 @@ type Evaluation struct {
 	LastAttemptError   *string                 `json:"last_attempt_error,omitempty"`
 	Name               string                  `json:"name"`
 	Passed             *bool                   `json:"passed,omitempty"`
-	Retries            *float32                `json:"retries,omitempty"`
-	Score              *float32                `json:"score,omitempty"`
+	Retries            *float64                `json:"retries,omitempty"`
+	Score              *float64                `json:"score,omitempty"`
 	SpanId             *string                 `json:"span_id,omitempty"`
 	Status             Evaluation_Status       `json:"status"`
 	Timestamps         EvaluationTimestamps    `json:"timestamps"`
@@ -50956,13 +50956,13 @@ type Evaluation_Status struct {
 
 // EvaluationTimestamps defines model for EvaluationTimestamps.
 type EvaluationTimestamps struct {
-	FinishedAt              *float32 `json:"finished_at,omitempty"`
+	FinishedAt              *float64 `json:"finished_at,omitempty"`
 	IgnoreTimestampsOnWrite *bool    `json:"ignore_timestamps_on_write,omitempty"`
-	InsertedAt              *float32 `json:"inserted_at,omitempty"`
+	InsertedAt              *float64 `json:"inserted_at,omitempty"`
 	LastAttemptAt           *int     `json:"last_attempt_at,omitempty"`
 	NextAttemptAt           *int     `json:"next_attempt_at,omitempty"`
-	StartedAt               *float32 `json:"started_at,omitempty"`
-	UpdatedAt               *float32 `json:"updated_at,omitempty"`
+	StartedAt               *float64 `json:"started_at,omitempty"`
+	UpdatedAt               *float64 `json:"updated_at,omitempty"`
 }
 
 // Input defines model for Input.
@@ -50979,7 +50979,7 @@ type JsonValue struct {
 type JsonValue0 = string
 
 // JsonValue1 defines model for .
-type JsonValue1 = float32
+type JsonValue1 = float64
 
 // JsonValue2 defines model for .
 type JsonValue2 = bool
@@ -51018,7 +51018,7 @@ type Metadata0 struct {
 type Metadata00 = string
 
 // Metadata01 defines model for .
-type Metadata01 = float32
+type Metadata01 = float64
 
 // Metadata02 defines model for .
 type Metadata02 = bool
@@ -51033,7 +51033,7 @@ type Metadata1 = []*Metadata_1_Item
 type Metadata10 = string
 
 // Metadata11 defines model for .
-type Metadata11 = float32
+type Metadata11 = float64
 
 // Metadata12 defines model for .
 type Metadata12 = bool
@@ -51053,7 +51053,7 @@ type Metadata2 map[string]*Metadata_2_AdditionalProperties
 type Metadata20 = string
 
 // Metadata21 defines model for .
-type Metadata21 = float32
+type Metadata21 = float64
 
 // Metadata22 defines model for .
 type Metadata22 = bool
@@ -51073,7 +51073,7 @@ type Metadata3 map[string]map[string]*Metadata_3_AdditionalProperties
 type Metadata30 = string
 
 // Metadata31 defines model for .
-type Metadata31 = float32
+type Metadata31 = float64
 
 // Metadata32 defines model for .
 type Metadata32 = bool
@@ -51093,18 +51093,18 @@ type Metadata_AdditionalProperties struct {
 
 // Metrics defines model for Metrics.
 type Metrics struct {
-	CacheCreation1hInputTokens *float32 `json:"cache_creation_1h_input_tokens,omitempty"`
-	CacheCreation5mInputTokens *float32 `json:"cache_creation_5m_input_tokens,omitempty"`
-	CacheCreationInputTokens   *float32 `json:"cache_creation_input_tokens,omitempty"`
-	CacheReadInputTokens       *float32 `json:"cache_read_input_tokens,omitempty"`
-	CompletionTokens           *float32 `json:"completion_tokens,omitempty"`
-	ContextSizeTokens          *float32 `json:"context_size_tokens,omitempty"`
-	FirstTokenMs               *float32 `json:"first_token_ms,omitempty"`
-	PromptTokens               *float32 `json:"prompt_tokens,omitempty"`
-	ReasoningTokens            *float32 `json:"reasoning_tokens,omitempty"`
+	CacheCreation1hInputTokens *float64 `json:"cache_creation_1h_input_tokens,omitempty"`
+	CacheCreation5mInputTokens *float64 `json:"cache_creation_5m_input_tokens,omitempty"`
+	CacheCreationInputTokens   *float64 `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens       *float64 `json:"cache_read_input_tokens,omitempty"`
+	CompletionTokens           *float64 `json:"completion_tokens,omitempty"`
+	ContextSizeTokens          *float64 `json:"context_size_tokens,omitempty"`
+	FirstTokenMs               *float64 `json:"first_token_ms,omitempty"`
+	PromptTokens               *float64 `json:"prompt_tokens,omitempty"`
+	ReasoningTokens            *float64 `json:"reasoning_tokens,omitempty"`
 	TokensEstimated            *bool    `json:"tokens_estimated,omitempty"`
-	TotalCost                  *float32 `json:"total_cost,omitempty"`
-	TotalTimeMs                *float32 `json:"total_time_ms,omitempty"`
+	TotalCost                  *float64 `json:"total_cost,omitempty"`
+	TotalTimeMs                *float64 `json:"total_time_ms,omitempty"`
 }
 
 // Output defines model for Output.
@@ -51146,7 +51146,7 @@ type SearchRequest struct {
 	NegateFilters  *bool                  `json:"negateFilters,omitempty"`
 
 	// PageOffset Removed. Offset pagination is no longer supported and any value other than 0 is rejected. Page with the scrollId returned by the previous response instead. The field remains on the schema so that sending it produces an explanatory error rather than being silently discarded.
-	PageOffset    *float32                `json:"pageOffset,omitempty"`
+	PageOffset    *float64                `json:"pageOffset,omitempty"`
 	PageSize      *int                    `json:"pageSize,omitempty"`
 	Query         *string                 `json:"query,omitempty"`
 	ScrollId      *string                 `json:"scrollId,omitempty"`
@@ -51154,11 +51154,11 @@ type SearchRequest struct {
 	SortDirection *string                 `json:"sortDirection,omitempty"`
 	StartDate     SearchRequest_StartDate `json:"startDate"`
 	TraceIds      *[]string               `json:"traceIds,omitempty"`
-	UpdatedAt     *float32                `json:"updatedAt,omitempty"`
+	UpdatedAt     *float64                `json:"updatedAt,omitempty"`
 }
 
 // SearchRequestEndDate0 defines model for .
-type SearchRequestEndDate0 = float32
+type SearchRequestEndDate0 = float64
 
 // SearchRequestEndDate1 defines model for .
 type SearchRequestEndDate1 = string
@@ -51611,7 +51611,7 @@ type SearchRequest_Filters struct {
 type SearchRequestFormat string
 
 // SearchRequestStartDate0 defines model for .
-type SearchRequestStartDate0 = float32
+type SearchRequestStartDate0 = float64
 
 // SearchRequestStartDate1 defines model for .
 type SearchRequestStartDate1 = string
@@ -51625,7 +51625,7 @@ type SearchRequest_StartDate struct {
 type SearchResponse struct {
 	Pagination struct {
 		ScrollId  *string `json:"scrollId,omitempty"`
-		TotalHits float32 `json:"totalHits"`
+		TotalHits float64 `json:"totalHits"`
 	} `json:"pagination"`
 	Traces []Trace `json:"traces"`
 }
@@ -52068,13 +52068,13 @@ type SpanInputOutput2 struct {
 	Type  SpanInputOutput2Type `json:"type"`
 	Value struct {
 		Cost *struct {
-			Amount   float32 `json:"amount"`
+			Amount   float64 `json:"amount"`
 			Currency string  `json:"currency"`
 		} `json:"cost,omitempty"`
 		Details *string                        `json:"details,omitempty"`
 		Label   *string                        `json:"label,omitempty"`
 		Passed  *bool                          `json:"passed,omitempty"`
-		Score   *float32                       `json:"score,omitempty"`
+		Score   *float64                       `json:"score,omitempty"`
 		Status  SpanInputOutput_2_Value_Status `json:"status"`
 	} `json:"value"`
 }
@@ -52101,13 +52101,13 @@ type SpanInputOutput3 struct {
 	Type  SpanInputOutput3Type `json:"type"`
 	Value struct {
 		Cost *struct {
-			Amount   float32 `json:"amount"`
+			Amount   float64 `json:"amount"`
 			Currency string  `json:"currency"`
 		} `json:"cost,omitempty"`
 		Details *string                        `json:"details,omitempty"`
 		Label   *string                        `json:"label,omitempty"`
 		Passed  *bool                          `json:"passed,omitempty"`
-		Score   *float32                       `json:"score,omitempty"`
+		Score   *float64                       `json:"score,omitempty"`
 		Status  SpanInputOutput_3_Value_Status `json:"status"`
 	} `json:"value"`
 }
@@ -52142,7 +52142,7 @@ type SpanInputOutput4Type string
 type SpanInputOutput4Value0 = string
 
 // SpanInputOutput4Value1 defines model for .
-type SpanInputOutput4Value1 = float32
+type SpanInputOutput4Value1 = float64
 
 // SpanInputOutput4Value2 defines model for .
 type SpanInputOutput4Value2 = bool
@@ -52178,9 +52178,9 @@ type SpanInputOutput6Type string
 
 // Timestamps defines model for Timestamps.
 type Timestamps struct {
-	InsertedAt float32 `json:"inserted_at"`
-	StartedAt  float32 `json:"started_at"`
-	UpdatedAt  float32 `json:"updated_at"`
+	InsertedAt float64 `json:"inserted_at"`
+	StartedAt  float64 `json:"started_at"`
+	UpdatedAt  float64 `json:"updated_at"`
 }
 
 // Trace defines model for Trace.
@@ -52200,12 +52200,12 @@ type Trace struct {
 		EventDetails map[string]string  `json:"event_details"`
 		EventId      string             `json:"event_id"`
 		EventType    string             `json:"event_type"`
-		Metrics      map[string]float32 `json:"metrics"`
+		Metrics      map[string]float64 `json:"metrics"`
 		ProjectId    string             `json:"project_id"`
 		Timestamps   struct {
-			InsertedAt float32 `json:"inserted_at"`
-			StartedAt  float32 `json:"started_at"`
-			UpdatedAt  float32 `json:"updated_at"`
+			InsertedAt float64 `json:"inserted_at"`
+			StartedAt  float64 `json:"started_at"`
+			UpdatedAt  float64 `json:"updated_at"`
 		} `json:"timestamps"`
 		TraceId string `json:"trace_id"`
 	} `json:"events,omitempty"`
@@ -52253,12 +52253,12 @@ type TraceSpans0 struct {
 	} `json:"error,omitempty"`
 	Input   *Trace_Spans_0_Input `json:"input,omitempty"`
 	Metrics *struct {
-		CacheCreationInputTokens *float32 `json:"cache_creation_input_tokens,omitempty"`
-		CacheReadInputTokens     *float32 `json:"cache_read_input_tokens,omitempty"`
-		CompletionTokens         *float32 `json:"completion_tokens,omitempty"`
-		Cost                     *float32 `json:"cost,omitempty"`
-		PromptTokens             *float32 `json:"prompt_tokens,omitempty"`
-		ReasoningTokens          *float32 `json:"reasoning_tokens,omitempty"`
+		CacheCreationInputTokens *float64 `json:"cache_creation_input_tokens,omitempty"`
+		CacheReadInputTokens     *float64 `json:"cache_read_input_tokens,omitempty"`
+		CompletionTokens         *float64 `json:"completion_tokens,omitempty"`
+		Cost                     *float64 `json:"cost,omitempty"`
+		PromptTokens             *float64 `json:"prompt_tokens,omitempty"`
+		ReasoningTokens          *float64 `json:"reasoning_tokens,omitempty"`
 		TokensEstimated          *bool    `json:"tokens_estimated,omitempty"`
 	} `json:"metrics,omitempty"`
 	Model      *string               `json:"model,omitempty"`
@@ -52268,10 +52268,10 @@ type TraceSpans0 struct {
 	ParentId   *string               `json:"parent_id,omitempty"`
 	SpanId     string                `json:"span_id"`
 	Timestamps struct {
-		FinishedAt              float32  `json:"finished_at"`
-		FirstTokenAt            *float32 `json:"first_token_at,omitempty"`
+		FinishedAt              float64  `json:"finished_at"`
+		FirstTokenAt            *float64 `json:"first_token_at,omitempty"`
 		IgnoreTimestampsOnWrite *bool    `json:"ignore_timestamps_on_write,omitempty"`
-		StartedAt               float32  `json:"started_at"`
+		StartedAt               float64  `json:"started_at"`
 	} `json:"timestamps"`
 	TraceId string          `json:"trace_id"`
 	Type    TraceSpans0Type `json:"type"`
@@ -52302,7 +52302,7 @@ type Trace_Spans_0_Input_1_Type struct {
 type TraceSpans0Input1Value0 = string
 
 // TraceSpans0Input1Value1 defines model for .
-type TraceSpans0Input1Value1 = float32
+type TraceSpans0Input1Value1 = float64
 
 // TraceSpans0Input1Value2 defines model for .
 type TraceSpans0Input1Value2 = bool
@@ -52344,7 +52344,7 @@ type Trace_Spans_0_Output_1_Type struct {
 type TraceSpans0Output1Value0 = string
 
 // TraceSpans0Output1Value1 defines model for .
-type TraceSpans0Output1Value1 = float32
+type TraceSpans0Output1Value1 = float64
 
 // TraceSpans0Output1Value2 defines model for .
 type TraceSpans0Output1Value2 = bool
@@ -52366,7 +52366,7 @@ type Trace_Spans_0_Output struct {
 }
 
 // TraceSpans0ParamsFrequencyPenalty0 defines model for .
-type TraceSpans0ParamsFrequencyPenalty0 = float32
+type TraceSpans0ParamsFrequencyPenalty0 = float64
 
 // TraceSpans0ParamsFrequencyPenalty1 defines model for .
 type TraceSpans0ParamsFrequencyPenalty1 = interface{}
@@ -52388,7 +52388,7 @@ type Trace_Spans_0_Params_Functions struct {
 }
 
 // TraceSpans0ParamsLogitBias0 defines model for .
-type TraceSpans0ParamsLogitBias0 map[string]float32
+type TraceSpans0ParamsLogitBias0 map[string]float64
 
 // TraceSpans0ParamsLogitBias1 defines model for .
 type TraceSpans0ParamsLogitBias1 = interface{}
@@ -52410,7 +52410,7 @@ type Trace_Spans_0_Params_Logprobs struct {
 }
 
 // TraceSpans0ParamsMaxTokens0 defines model for .
-type TraceSpans0ParamsMaxTokens0 = float32
+type TraceSpans0ParamsMaxTokens0 = float64
 
 // TraceSpans0ParamsMaxTokens1 defines model for .
 type TraceSpans0ParamsMaxTokens1 = interface{}
@@ -52421,7 +52421,7 @@ type Trace_Spans_0_Params_MaxTokens struct {
 }
 
 // TraceSpans0ParamsN0 defines model for .
-type TraceSpans0ParamsN0 = float32
+type TraceSpans0ParamsN0 = float64
 
 // TraceSpans0ParamsN1 defines model for .
 type TraceSpans0ParamsN1 = interface{}
@@ -52443,7 +52443,7 @@ type Trace_Spans_0_Params_ParallelToolCalls struct {
 }
 
 // TraceSpans0ParamsPresencePenalty0 defines model for .
-type TraceSpans0ParamsPresencePenalty0 = float32
+type TraceSpans0ParamsPresencePenalty0 = float64
 
 // TraceSpans0ParamsPresencePenalty1 defines model for .
 type TraceSpans0ParamsPresencePenalty1 = interface{}
@@ -52465,7 +52465,7 @@ type Trace_Spans_0_Params_ReasoningEffort struct {
 }
 
 // TraceSpans0ParamsSeed0 defines model for .
-type TraceSpans0ParamsSeed0 = float32
+type TraceSpans0ParamsSeed0 = float64
 
 // TraceSpans0ParamsSeed1 defines model for .
 type TraceSpans0ParamsSeed1 = interface{}
@@ -52506,7 +52506,7 @@ type Trace_Spans_0_Params_Stream struct {
 }
 
 // TraceSpans0ParamsTemperature0 defines model for .
-type TraceSpans0ParamsTemperature0 = float32
+type TraceSpans0ParamsTemperature0 = float64
 
 // TraceSpans0ParamsTemperature1 defines model for .
 type TraceSpans0ParamsTemperature1 = interface{}
@@ -52547,7 +52547,7 @@ type Trace_Spans_0_Params_Tools struct {
 }
 
 // TraceSpans0ParamsTopLogprobs0 defines model for .
-type TraceSpans0ParamsTopLogprobs0 = float32
+type TraceSpans0ParamsTopLogprobs0 = float64
 
 // TraceSpans0ParamsTopLogprobs1 defines model for .
 type TraceSpans0ParamsTopLogprobs1 = interface{}
@@ -52558,7 +52558,7 @@ type Trace_Spans_0_Params_TopLogprobs struct {
 }
 
 // TraceSpans0ParamsTopP0 defines model for .
-type TraceSpans0ParamsTopP0 = float32
+type TraceSpans0ParamsTopP0 = float64
 
 // TraceSpans0ParamsTopP1 defines model for .
 type TraceSpans0ParamsTopP1 = interface{}
@@ -52619,12 +52619,12 @@ type TraceSpans1 struct {
 	} `json:"error,omitempty"`
 	Input   *Trace_Spans_1_Input `json:"input,omitempty"`
 	Metrics *struct {
-		CacheCreationInputTokens *float32 `json:"cache_creation_input_tokens,omitempty"`
-		CacheReadInputTokens     *float32 `json:"cache_read_input_tokens,omitempty"`
-		CompletionTokens         *float32 `json:"completion_tokens,omitempty"`
-		Cost                     *float32 `json:"cost,omitempty"`
-		PromptTokens             *float32 `json:"prompt_tokens,omitempty"`
-		ReasoningTokens          *float32 `json:"reasoning_tokens,omitempty"`
+		CacheCreationInputTokens *float64 `json:"cache_creation_input_tokens,omitempty"`
+		CacheReadInputTokens     *float64 `json:"cache_read_input_tokens,omitempty"`
+		CompletionTokens         *float64 `json:"completion_tokens,omitempty"`
+		Cost                     *float64 `json:"cost,omitempty"`
+		PromptTokens             *float64 `json:"prompt_tokens,omitempty"`
+		ReasoningTokens          *float64 `json:"reasoning_tokens,omitempty"`
 		TokensEstimated          *bool    `json:"tokens_estimated,omitempty"`
 	} `json:"metrics,omitempty"`
 	Name       *string               `json:"name,omitempty"`
@@ -52633,10 +52633,10 @@ type TraceSpans1 struct {
 	ParentId   *string               `json:"parent_id,omitempty"`
 	SpanId     string                `json:"span_id"`
 	Timestamps struct {
-		FinishedAt              float32  `json:"finished_at"`
-		FirstTokenAt            *float32 `json:"first_token_at,omitempty"`
+		FinishedAt              float64  `json:"finished_at"`
+		FirstTokenAt            *float64 `json:"first_token_at,omitempty"`
 		IgnoreTimestampsOnWrite *bool    `json:"ignore_timestamps_on_write,omitempty"`
-		StartedAt               float32  `json:"started_at"`
+		StartedAt               float64  `json:"started_at"`
 	} `json:"timestamps"`
 	TraceId string          `json:"trace_id"`
 	Type    TraceSpans1Type `json:"type"`
@@ -52680,7 +52680,7 @@ type Trace_Spans_1_Input_1_Type struct {
 type TraceSpans1Input1Value0 = string
 
 // TraceSpans1Input1Value1 defines model for .
-type TraceSpans1Input1Value1 = float32
+type TraceSpans1Input1Value1 = float64
 
 // TraceSpans1Input1Value2 defines model for .
 type TraceSpans1Input1Value2 = bool
@@ -52722,7 +52722,7 @@ type Trace_Spans_1_Output_1_Type struct {
 type TraceSpans1Output1Value0 = string
 
 // TraceSpans1Output1Value1 defines model for .
-type TraceSpans1Output1Value1 = float32
+type TraceSpans1Output1Value1 = float64
 
 // TraceSpans1Output1Value2 defines model for .
 type TraceSpans1Output1Value2 = bool
@@ -52744,7 +52744,7 @@ type Trace_Spans_1_Output struct {
 }
 
 // TraceSpans1ParamsFrequencyPenalty0 defines model for .
-type TraceSpans1ParamsFrequencyPenalty0 = float32
+type TraceSpans1ParamsFrequencyPenalty0 = float64
 
 // TraceSpans1ParamsFrequencyPenalty1 defines model for .
 type TraceSpans1ParamsFrequencyPenalty1 = interface{}
@@ -52766,7 +52766,7 @@ type Trace_Spans_1_Params_Functions struct {
 }
 
 // TraceSpans1ParamsLogitBias0 defines model for .
-type TraceSpans1ParamsLogitBias0 map[string]float32
+type TraceSpans1ParamsLogitBias0 map[string]float64
 
 // TraceSpans1ParamsLogitBias1 defines model for .
 type TraceSpans1ParamsLogitBias1 = interface{}
@@ -52788,7 +52788,7 @@ type Trace_Spans_1_Params_Logprobs struct {
 }
 
 // TraceSpans1ParamsMaxTokens0 defines model for .
-type TraceSpans1ParamsMaxTokens0 = float32
+type TraceSpans1ParamsMaxTokens0 = float64
 
 // TraceSpans1ParamsMaxTokens1 defines model for .
 type TraceSpans1ParamsMaxTokens1 = interface{}
@@ -52799,7 +52799,7 @@ type Trace_Spans_1_Params_MaxTokens struct {
 }
 
 // TraceSpans1ParamsN0 defines model for .
-type TraceSpans1ParamsN0 = float32
+type TraceSpans1ParamsN0 = float64
 
 // TraceSpans1ParamsN1 defines model for .
 type TraceSpans1ParamsN1 = interface{}
@@ -52821,7 +52821,7 @@ type Trace_Spans_1_Params_ParallelToolCalls struct {
 }
 
 // TraceSpans1ParamsPresencePenalty0 defines model for .
-type TraceSpans1ParamsPresencePenalty0 = float32
+type TraceSpans1ParamsPresencePenalty0 = float64
 
 // TraceSpans1ParamsPresencePenalty1 defines model for .
 type TraceSpans1ParamsPresencePenalty1 = interface{}
@@ -52843,7 +52843,7 @@ type Trace_Spans_1_Params_ReasoningEffort struct {
 }
 
 // TraceSpans1ParamsSeed0 defines model for .
-type TraceSpans1ParamsSeed0 = float32
+type TraceSpans1ParamsSeed0 = float64
 
 // TraceSpans1ParamsSeed1 defines model for .
 type TraceSpans1ParamsSeed1 = interface{}
@@ -52884,7 +52884,7 @@ type Trace_Spans_1_Params_Stream struct {
 }
 
 // TraceSpans1ParamsTemperature0 defines model for .
-type TraceSpans1ParamsTemperature0 = float32
+type TraceSpans1ParamsTemperature0 = float64
 
 // TraceSpans1ParamsTemperature1 defines model for .
 type TraceSpans1ParamsTemperature1 = interface{}
@@ -52925,7 +52925,7 @@ type Trace_Spans_1_Params_Tools struct {
 }
 
 // TraceSpans1ParamsTopLogprobs0 defines model for .
-type TraceSpans1ParamsTopLogprobs0 = float32
+type TraceSpans1ParamsTopLogprobs0 = float64
 
 // TraceSpans1ParamsTopLogprobs1 defines model for .
 type TraceSpans1ParamsTopLogprobs1 = interface{}
@@ -52936,7 +52936,7 @@ type Trace_Spans_1_Params_TopLogprobs struct {
 }
 
 // TraceSpans1ParamsTopP0 defines model for .
-type TraceSpans1ParamsTopP0 = float32
+type TraceSpans1ParamsTopP0 = float64
 
 // TraceSpans1ParamsTopP1 defines model for .
 type TraceSpans1ParamsTopP1 = interface{}
@@ -52992,12 +52992,12 @@ type TraceSpans2 struct {
 	} `json:"error,omitempty"`
 	Input   *Trace_Spans_2_Input `json:"input,omitempty"`
 	Metrics *struct {
-		CacheCreationInputTokens *float32 `json:"cache_creation_input_tokens,omitempty"`
-		CacheReadInputTokens     *float32 `json:"cache_read_input_tokens,omitempty"`
-		CompletionTokens         *float32 `json:"completion_tokens,omitempty"`
-		Cost                     *float32 `json:"cost,omitempty"`
-		PromptTokens             *float32 `json:"prompt_tokens,omitempty"`
-		ReasoningTokens          *float32 `json:"reasoning_tokens,omitempty"`
+		CacheCreationInputTokens *float64 `json:"cache_creation_input_tokens,omitempty"`
+		CacheReadInputTokens     *float64 `json:"cache_read_input_tokens,omitempty"`
+		CompletionTokens         *float64 `json:"completion_tokens,omitempty"`
+		Cost                     *float64 `json:"cost,omitempty"`
+		PromptTokens             *float64 `json:"prompt_tokens,omitempty"`
+		ReasoningTokens          *float64 `json:"reasoning_tokens,omitempty"`
 		TokensEstimated          *bool    `json:"tokens_estimated,omitempty"`
 	} `json:"metrics,omitempty"`
 	Name       *string               `json:"name,omitempty"`
@@ -53006,10 +53006,10 @@ type TraceSpans2 struct {
 	ParentId   *string               `json:"parent_id,omitempty"`
 	SpanId     string                `json:"span_id"`
 	Timestamps struct {
-		FinishedAt              float32  `json:"finished_at"`
-		FirstTokenAt            *float32 `json:"first_token_at,omitempty"`
+		FinishedAt              float64  `json:"finished_at"`
+		FirstTokenAt            *float64 `json:"first_token_at,omitempty"`
 		IgnoreTimestampsOnWrite *bool    `json:"ignore_timestamps_on_write,omitempty"`
-		StartedAt               float32  `json:"started_at"`
+		StartedAt               float64  `json:"started_at"`
 	} `json:"timestamps"`
 	TraceId string             `json:"trace_id"`
 	Type    Trace_Spans_2_Type `json:"type"`
@@ -53039,7 +53039,7 @@ type Trace_Spans_2_Input_1_Type struct {
 type TraceSpans2Input1Value0 = string
 
 // TraceSpans2Input1Value1 defines model for .
-type TraceSpans2Input1Value1 = float32
+type TraceSpans2Input1Value1 = float64
 
 // TraceSpans2Input1Value2 defines model for .
 type TraceSpans2Input1Value2 = bool
@@ -53081,7 +53081,7 @@ type Trace_Spans_2_Output_1_Type struct {
 type TraceSpans2Output1Value0 = string
 
 // TraceSpans2Output1Value1 defines model for .
-type TraceSpans2Output1Value1 = float32
+type TraceSpans2Output1Value1 = float64
 
 // TraceSpans2Output1Value2 defines model for .
 type TraceSpans2Output1Value2 = bool
@@ -53103,7 +53103,7 @@ type Trace_Spans_2_Output struct {
 }
 
 // TraceSpans2ParamsFrequencyPenalty0 defines model for .
-type TraceSpans2ParamsFrequencyPenalty0 = float32
+type TraceSpans2ParamsFrequencyPenalty0 = float64
 
 // TraceSpans2ParamsFrequencyPenalty1 defines model for .
 type TraceSpans2ParamsFrequencyPenalty1 = interface{}
@@ -53125,7 +53125,7 @@ type Trace_Spans_2_Params_Functions struct {
 }
 
 // TraceSpans2ParamsLogitBias0 defines model for .
-type TraceSpans2ParamsLogitBias0 map[string]float32
+type TraceSpans2ParamsLogitBias0 map[string]float64
 
 // TraceSpans2ParamsLogitBias1 defines model for .
 type TraceSpans2ParamsLogitBias1 = interface{}
@@ -53147,7 +53147,7 @@ type Trace_Spans_2_Params_Logprobs struct {
 }
 
 // TraceSpans2ParamsMaxTokens0 defines model for .
-type TraceSpans2ParamsMaxTokens0 = float32
+type TraceSpans2ParamsMaxTokens0 = float64
 
 // TraceSpans2ParamsMaxTokens1 defines model for .
 type TraceSpans2ParamsMaxTokens1 = interface{}
@@ -53158,7 +53158,7 @@ type Trace_Spans_2_Params_MaxTokens struct {
 }
 
 // TraceSpans2ParamsN0 defines model for .
-type TraceSpans2ParamsN0 = float32
+type TraceSpans2ParamsN0 = float64
 
 // TraceSpans2ParamsN1 defines model for .
 type TraceSpans2ParamsN1 = interface{}
@@ -53180,7 +53180,7 @@ type Trace_Spans_2_Params_ParallelToolCalls struct {
 }
 
 // TraceSpans2ParamsPresencePenalty0 defines model for .
-type TraceSpans2ParamsPresencePenalty0 = float32
+type TraceSpans2ParamsPresencePenalty0 = float64
 
 // TraceSpans2ParamsPresencePenalty1 defines model for .
 type TraceSpans2ParamsPresencePenalty1 = interface{}
@@ -53202,7 +53202,7 @@ type Trace_Spans_2_Params_ReasoningEffort struct {
 }
 
 // TraceSpans2ParamsSeed0 defines model for .
-type TraceSpans2ParamsSeed0 = float32
+type TraceSpans2ParamsSeed0 = float64
 
 // TraceSpans2ParamsSeed1 defines model for .
 type TraceSpans2ParamsSeed1 = interface{}
@@ -53243,7 +53243,7 @@ type Trace_Spans_2_Params_Stream struct {
 }
 
 // TraceSpans2ParamsTemperature0 defines model for .
-type TraceSpans2ParamsTemperature0 = float32
+type TraceSpans2ParamsTemperature0 = float64
 
 // TraceSpans2ParamsTemperature1 defines model for .
 type TraceSpans2ParamsTemperature1 = interface{}
@@ -53284,7 +53284,7 @@ type Trace_Spans_2_Params_Tools struct {
 }
 
 // TraceSpans2ParamsTopLogprobs0 defines model for .
-type TraceSpans2ParamsTopLogprobs0 = float32
+type TraceSpans2ParamsTopLogprobs0 = float64
 
 // TraceSpans2ParamsTopLogprobs1 defines model for .
 type TraceSpans2ParamsTopLogprobs1 = interface{}
@@ -53295,7 +53295,7 @@ type Trace_Spans_2_Params_TopLogprobs struct {
 }
 
 // TraceSpans2ParamsTopP0 defines model for .
-type TraceSpans2ParamsTopP0 = float32
+type TraceSpans2ParamsTopP0 = float64
 
 // TraceSpans2ParamsTopP1 defines model for .
 type TraceSpans2ParamsTopP1 = interface{}
@@ -53489,7 +53489,7 @@ type PostApiGatewayV1BudgetsParams struct {
 }
 
 // PostApiGatewayV1BudgetsJSONBodyLimitUsd0 defines parameters for PostApiGatewayV1Budgets.
-type PostApiGatewayV1BudgetsJSONBodyLimitUsd0 = float32
+type PostApiGatewayV1BudgetsJSONBodyLimitUsd0 = float64
 
 // PostApiGatewayV1BudgetsJSONBodyLimitUsd1 defines parameters for PostApiGatewayV1Budgets.
 type PostApiGatewayV1BudgetsJSONBodyLimitUsd1 = string
@@ -53661,7 +53661,7 @@ type PatchApiGatewayV1BudgetsByIdJSONBody struct {
 }
 
 // PatchApiGatewayV1BudgetsByIdJSONBodyLimitUsd0 defines parameters for PatchApiGatewayV1BudgetsById.
-type PatchApiGatewayV1BudgetsByIdJSONBodyLimitUsd0 = float32
+type PatchApiGatewayV1BudgetsByIdJSONBodyLimitUsd0 = float64
 
 // PatchApiGatewayV1BudgetsByIdJSONBodyLimitUsd1 defines parameters for PatchApiGatewayV1BudgetsById.
 type PatchApiGatewayV1BudgetsByIdJSONBodyLimitUsd1 = string
@@ -53912,7 +53912,7 @@ type GetApiGatewayV1EndUsersByIdSpend403JSONResponseBodyFault string
 type GetApiGatewayV1EndUsersByIdSpend500JSONResponseBodyFault string
 
 // GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreated defines parameters for GetApiGatewayV1LangwatchModels.
-type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreated float32
+type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreated float64
 
 // GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObject defines parameters for GetApiGatewayV1LangwatchModels.
 type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObject string
@@ -53922,14 +53922,14 @@ type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataOwnedBy string
 
 // GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0 defines parameters for GetApiGatewayV1LangwatchModels.
 type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0 struct {
-	InputPer1mTokensUsd  float32 `json:"input_per_1m_tokens_usd"`
+	InputPer1mTokensUsd  float64 `json:"input_per_1m_tokens_usd"`
 	IsAverage            bool    `json:"is_average"`
-	OutputPer1mTokensUsd float32 `json:"output_per_1m_tokens_usd"`
+	OutputPer1mTokensUsd float64 `json:"output_per_1m_tokens_usd"`
 	PricingVersion       *string `json:"pricing_version,omitempty"`
 	Tiers                *[]struct {
-		BelowInputTokens    *float32 `json:"below_input_tokens,omitempty"`
+		BelowInputTokens    *float64 `json:"below_input_tokens,omitempty"`
 		ChargedFrom         *string  `json:"charged_from,omitempty"`
-		InputPer1mTokensUsd float32  `json:"input_per_1m_tokens_usd"`
+		InputPer1mTokensUsd float64  `json:"input_per_1m_tokens_usd"`
 		PricingVersion      *string  `json:"pricing_version,omitempty"`
 	} `json:"tiers,omitempty"`
 }
@@ -53937,7 +53937,7 @@ type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0 struct {
 // GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1 defines parameters for GetApiGatewayV1LangwatchModels.
 type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1 struct {
 	IsAverage          GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1IsAverage `json:"is_average"`
-	Per1mCharactersUsd float32                                                                `json:"per_1m_characters_usd"`
+	Per1mCharactersUsd float64                                                                `json:"per_1m_characters_usd"`
 }
 
 // GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1IsAverage defines parameters for GetApiGatewayV1LangwatchModels.
@@ -54458,7 +54458,7 @@ type PostApiGatewayV1VirtualKeysParams struct {
 }
 
 // PostApiGatewayV1VirtualKeysJSONBodyBudgetLimitUsd0 defines parameters for PostApiGatewayV1VirtualKeys.
-type PostApiGatewayV1VirtualKeysJSONBodyBudgetLimitUsd0 = float32
+type PostApiGatewayV1VirtualKeysJSONBodyBudgetLimitUsd0 = float64
 
 // PostApiGatewayV1VirtualKeysJSONBodyBudgetLimitUsd1 defines parameters for PostApiGatewayV1VirtualKeys.
 type PostApiGatewayV1VirtualKeysJSONBodyBudgetLimitUsd1 = string
@@ -54764,7 +54764,7 @@ type PatchApiGatewayV1VirtualKeysByIdJSONBody struct {
 }
 
 // PatchApiGatewayV1VirtualKeysByIdJSONBodyBudgetLimitUsd0 defines parameters for PatchApiGatewayV1VirtualKeysById.
-type PatchApiGatewayV1VirtualKeysByIdJSONBodyBudgetLimitUsd0 = float32
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyBudgetLimitUsd0 = float64
 
 // PatchApiGatewayV1VirtualKeysByIdJSONBodyBudgetLimitUsd1 defines parameters for PatchApiGatewayV1VirtualKeysById.
 type PatchApiGatewayV1VirtualKeysByIdJSONBodyBudgetLimitUsd1 = string
@@ -55556,12 +55556,12 @@ type GetApiTraceId200JSONResponseBodySpans0 struct {
 	} `json:"error,omitempty"`
 	Input   *GetApiTraceId200JSONResponseBody_Spans_0_Input `json:"input,omitempty"`
 	Metrics *struct {
-		CacheCreationInputTokens *float32 `json:"cache_creation_input_tokens,omitempty"`
-		CacheReadInputTokens     *float32 `json:"cache_read_input_tokens,omitempty"`
-		CompletionTokens         *float32 `json:"completion_tokens,omitempty"`
-		Cost                     *float32 `json:"cost,omitempty"`
-		PromptTokens             *float32 `json:"prompt_tokens,omitempty"`
-		ReasoningTokens          *float32 `json:"reasoning_tokens,omitempty"`
+		CacheCreationInputTokens *float64 `json:"cache_creation_input_tokens,omitempty"`
+		CacheReadInputTokens     *float64 `json:"cache_read_input_tokens,omitempty"`
+		CompletionTokens         *float64 `json:"completion_tokens,omitempty"`
+		Cost                     *float64 `json:"cost,omitempty"`
+		PromptTokens             *float64 `json:"prompt_tokens,omitempty"`
+		ReasoningTokens          *float64 `json:"reasoning_tokens,omitempty"`
 		TokensEstimated          *bool    `json:"tokens_estimated,omitempty"`
 	} `json:"metrics,omitempty"`
 	Model      *string                                          `json:"model,omitempty"`
@@ -55571,10 +55571,10 @@ type GetApiTraceId200JSONResponseBodySpans0 struct {
 	ParentId   *string                                          `json:"parent_id,omitempty"`
 	SpanId     string                                           `json:"span_id"`
 	Timestamps struct {
-		FinishedAt              float32  `json:"finished_at"`
-		FirstTokenAt            *float32 `json:"first_token_at,omitempty"`
+		FinishedAt              float64  `json:"finished_at"`
+		FirstTokenAt            *float64 `json:"first_token_at,omitempty"`
 		IgnoreTimestampsOnWrite *bool    `json:"ignore_timestamps_on_write,omitempty"`
-		StartedAt               float32  `json:"started_at"`
+		StartedAt               float64  `json:"started_at"`
 	} `json:"timestamps"`
 	TraceId string                                     `json:"trace_id"`
 	Type    GetApiTraceId200JSONResponseBodySpans0Type `json:"type"`
@@ -55605,7 +55605,7 @@ type GetApiTraceId200JSONResponseBody_Spans_0_Input_1_Type struct {
 type GetApiTraceId200JSONResponseBodySpans0Input1Value0 = string
 
 // GetApiTraceId200JSONResponseBodySpans0Input1Value1 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans0Input1Value1 = float32
+type GetApiTraceId200JSONResponseBodySpans0Input1Value1 = float64
 
 // GetApiTraceId200JSONResponseBodySpans0Input1Value2 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans0Input1Value2 = bool
@@ -55647,7 +55647,7 @@ type GetApiTraceId200JSONResponseBody_Spans_0_Output_1_Type struct {
 type GetApiTraceId200JSONResponseBodySpans0Output1Value0 = string
 
 // GetApiTraceId200JSONResponseBodySpans0Output1Value1 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans0Output1Value1 = float32
+type GetApiTraceId200JSONResponseBodySpans0Output1Value1 = float64
 
 // GetApiTraceId200JSONResponseBodySpans0Output1Value2 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans0Output1Value2 = bool
@@ -55669,7 +55669,7 @@ type GetApiTraceId200JSONResponseBody_Spans_0_Output struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsFrequencyPenalty0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans0ParamsFrequencyPenalty0 = float32
+type GetApiTraceId200JSONResponseBodySpans0ParamsFrequencyPenalty0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsFrequencyPenalty1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans0ParamsFrequencyPenalty1 = interface{}
@@ -55691,7 +55691,7 @@ type GetApiTraceId200JSONResponseBody_Spans_0_Params_Functions struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsLogitBias0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans0ParamsLogitBias0 map[string]float32
+type GetApiTraceId200JSONResponseBodySpans0ParamsLogitBias0 map[string]float64
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsLogitBias1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans0ParamsLogitBias1 = interface{}
@@ -55713,7 +55713,7 @@ type GetApiTraceId200JSONResponseBody_Spans_0_Params_Logprobs struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsMaxTokens0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans0ParamsMaxTokens0 = float32
+type GetApiTraceId200JSONResponseBodySpans0ParamsMaxTokens0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsMaxTokens1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans0ParamsMaxTokens1 = interface{}
@@ -55724,7 +55724,7 @@ type GetApiTraceId200JSONResponseBody_Spans_0_Params_MaxTokens struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsN0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans0ParamsN0 = float32
+type GetApiTraceId200JSONResponseBodySpans0ParamsN0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsN1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans0ParamsN1 = interface{}
@@ -55746,7 +55746,7 @@ type GetApiTraceId200JSONResponseBody_Spans_0_Params_ParallelToolCalls struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsPresencePenalty0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans0ParamsPresencePenalty0 = float32
+type GetApiTraceId200JSONResponseBodySpans0ParamsPresencePenalty0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsPresencePenalty1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans0ParamsPresencePenalty1 = interface{}
@@ -55768,7 +55768,7 @@ type GetApiTraceId200JSONResponseBody_Spans_0_Params_ReasoningEffort struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsSeed0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans0ParamsSeed0 = float32
+type GetApiTraceId200JSONResponseBodySpans0ParamsSeed0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsSeed1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans0ParamsSeed1 = interface{}
@@ -55809,7 +55809,7 @@ type GetApiTraceId200JSONResponseBody_Spans_0_Params_Stream struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsTemperature0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans0ParamsTemperature0 = float32
+type GetApiTraceId200JSONResponseBodySpans0ParamsTemperature0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsTemperature1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans0ParamsTemperature1 = interface{}
@@ -55850,7 +55850,7 @@ type GetApiTraceId200JSONResponseBody_Spans_0_Params_Tools struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsTopLogprobs0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans0ParamsTopLogprobs0 = float32
+type GetApiTraceId200JSONResponseBodySpans0ParamsTopLogprobs0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsTopLogprobs1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans0ParamsTopLogprobs1 = interface{}
@@ -55861,7 +55861,7 @@ type GetApiTraceId200JSONResponseBody_Spans_0_Params_TopLogprobs struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsTopP0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans0ParamsTopP0 = float32
+type GetApiTraceId200JSONResponseBodySpans0ParamsTopP0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans0ParamsTopP1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans0ParamsTopP1 = interface{}
@@ -55922,12 +55922,12 @@ type GetApiTraceId200JSONResponseBodySpans1 struct {
 	} `json:"error,omitempty"`
 	Input   *GetApiTraceId200JSONResponseBody_Spans_1_Input `json:"input,omitempty"`
 	Metrics *struct {
-		CacheCreationInputTokens *float32 `json:"cache_creation_input_tokens,omitempty"`
-		CacheReadInputTokens     *float32 `json:"cache_read_input_tokens,omitempty"`
-		CompletionTokens         *float32 `json:"completion_tokens,omitempty"`
-		Cost                     *float32 `json:"cost,omitempty"`
-		PromptTokens             *float32 `json:"prompt_tokens,omitempty"`
-		ReasoningTokens          *float32 `json:"reasoning_tokens,omitempty"`
+		CacheCreationInputTokens *float64 `json:"cache_creation_input_tokens,omitempty"`
+		CacheReadInputTokens     *float64 `json:"cache_read_input_tokens,omitempty"`
+		CompletionTokens         *float64 `json:"completion_tokens,omitempty"`
+		Cost                     *float64 `json:"cost,omitempty"`
+		PromptTokens             *float64 `json:"prompt_tokens,omitempty"`
+		ReasoningTokens          *float64 `json:"reasoning_tokens,omitempty"`
 		TokensEstimated          *bool    `json:"tokens_estimated,omitempty"`
 	} `json:"metrics,omitempty"`
 	Name       *string                                          `json:"name,omitempty"`
@@ -55936,10 +55936,10 @@ type GetApiTraceId200JSONResponseBodySpans1 struct {
 	ParentId   *string                                          `json:"parent_id,omitempty"`
 	SpanId     string                                           `json:"span_id"`
 	Timestamps struct {
-		FinishedAt              float32  `json:"finished_at"`
-		FirstTokenAt            *float32 `json:"first_token_at,omitempty"`
+		FinishedAt              float64  `json:"finished_at"`
+		FirstTokenAt            *float64 `json:"first_token_at,omitempty"`
 		IgnoreTimestampsOnWrite *bool    `json:"ignore_timestamps_on_write,omitempty"`
-		StartedAt               float32  `json:"started_at"`
+		StartedAt               float64  `json:"started_at"`
 	} `json:"timestamps"`
 	TraceId string                                     `json:"trace_id"`
 	Type    GetApiTraceId200JSONResponseBodySpans1Type `json:"type"`
@@ -55983,7 +55983,7 @@ type GetApiTraceId200JSONResponseBody_Spans_1_Input_1_Type struct {
 type GetApiTraceId200JSONResponseBodySpans1Input1Value0 = string
 
 // GetApiTraceId200JSONResponseBodySpans1Input1Value1 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans1Input1Value1 = float32
+type GetApiTraceId200JSONResponseBodySpans1Input1Value1 = float64
 
 // GetApiTraceId200JSONResponseBodySpans1Input1Value2 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans1Input1Value2 = bool
@@ -56025,7 +56025,7 @@ type GetApiTraceId200JSONResponseBody_Spans_1_Output_1_Type struct {
 type GetApiTraceId200JSONResponseBodySpans1Output1Value0 = string
 
 // GetApiTraceId200JSONResponseBodySpans1Output1Value1 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans1Output1Value1 = float32
+type GetApiTraceId200JSONResponseBodySpans1Output1Value1 = float64
 
 // GetApiTraceId200JSONResponseBodySpans1Output1Value2 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans1Output1Value2 = bool
@@ -56047,7 +56047,7 @@ type GetApiTraceId200JSONResponseBody_Spans_1_Output struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsFrequencyPenalty0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans1ParamsFrequencyPenalty0 = float32
+type GetApiTraceId200JSONResponseBodySpans1ParamsFrequencyPenalty0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsFrequencyPenalty1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans1ParamsFrequencyPenalty1 = interface{}
@@ -56069,7 +56069,7 @@ type GetApiTraceId200JSONResponseBody_Spans_1_Params_Functions struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsLogitBias0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans1ParamsLogitBias0 map[string]float32
+type GetApiTraceId200JSONResponseBodySpans1ParamsLogitBias0 map[string]float64
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsLogitBias1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans1ParamsLogitBias1 = interface{}
@@ -56091,7 +56091,7 @@ type GetApiTraceId200JSONResponseBody_Spans_1_Params_Logprobs struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsMaxTokens0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans1ParamsMaxTokens0 = float32
+type GetApiTraceId200JSONResponseBodySpans1ParamsMaxTokens0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsMaxTokens1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans1ParamsMaxTokens1 = interface{}
@@ -56102,7 +56102,7 @@ type GetApiTraceId200JSONResponseBody_Spans_1_Params_MaxTokens struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsN0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans1ParamsN0 = float32
+type GetApiTraceId200JSONResponseBodySpans1ParamsN0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsN1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans1ParamsN1 = interface{}
@@ -56124,7 +56124,7 @@ type GetApiTraceId200JSONResponseBody_Spans_1_Params_ParallelToolCalls struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsPresencePenalty0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans1ParamsPresencePenalty0 = float32
+type GetApiTraceId200JSONResponseBodySpans1ParamsPresencePenalty0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsPresencePenalty1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans1ParamsPresencePenalty1 = interface{}
@@ -56146,7 +56146,7 @@ type GetApiTraceId200JSONResponseBody_Spans_1_Params_ReasoningEffort struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsSeed0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans1ParamsSeed0 = float32
+type GetApiTraceId200JSONResponseBodySpans1ParamsSeed0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsSeed1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans1ParamsSeed1 = interface{}
@@ -56187,7 +56187,7 @@ type GetApiTraceId200JSONResponseBody_Spans_1_Params_Stream struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsTemperature0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans1ParamsTemperature0 = float32
+type GetApiTraceId200JSONResponseBodySpans1ParamsTemperature0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsTemperature1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans1ParamsTemperature1 = interface{}
@@ -56228,7 +56228,7 @@ type GetApiTraceId200JSONResponseBody_Spans_1_Params_Tools struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsTopLogprobs0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans1ParamsTopLogprobs0 = float32
+type GetApiTraceId200JSONResponseBodySpans1ParamsTopLogprobs0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsTopLogprobs1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans1ParamsTopLogprobs1 = interface{}
@@ -56239,7 +56239,7 @@ type GetApiTraceId200JSONResponseBody_Spans_1_Params_TopLogprobs struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsTopP0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans1ParamsTopP0 = float32
+type GetApiTraceId200JSONResponseBodySpans1ParamsTopP0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans1ParamsTopP1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans1ParamsTopP1 = interface{}
@@ -56295,12 +56295,12 @@ type GetApiTraceId200JSONResponseBodySpans2 struct {
 	} `json:"error,omitempty"`
 	Input   *GetApiTraceId200JSONResponseBody_Spans_2_Input `json:"input,omitempty"`
 	Metrics *struct {
-		CacheCreationInputTokens *float32 `json:"cache_creation_input_tokens,omitempty"`
-		CacheReadInputTokens     *float32 `json:"cache_read_input_tokens,omitempty"`
-		CompletionTokens         *float32 `json:"completion_tokens,omitempty"`
-		Cost                     *float32 `json:"cost,omitempty"`
-		PromptTokens             *float32 `json:"prompt_tokens,omitempty"`
-		ReasoningTokens          *float32 `json:"reasoning_tokens,omitempty"`
+		CacheCreationInputTokens *float64 `json:"cache_creation_input_tokens,omitempty"`
+		CacheReadInputTokens     *float64 `json:"cache_read_input_tokens,omitempty"`
+		CompletionTokens         *float64 `json:"completion_tokens,omitempty"`
+		Cost                     *float64 `json:"cost,omitempty"`
+		PromptTokens             *float64 `json:"prompt_tokens,omitempty"`
+		ReasoningTokens          *float64 `json:"reasoning_tokens,omitempty"`
 		TokensEstimated          *bool    `json:"tokens_estimated,omitempty"`
 	} `json:"metrics,omitempty"`
 	Name       *string                                          `json:"name,omitempty"`
@@ -56309,10 +56309,10 @@ type GetApiTraceId200JSONResponseBodySpans2 struct {
 	ParentId   *string                                          `json:"parent_id,omitempty"`
 	SpanId     string                                           `json:"span_id"`
 	Timestamps struct {
-		FinishedAt              float32  `json:"finished_at"`
-		FirstTokenAt            *float32 `json:"first_token_at,omitempty"`
+		FinishedAt              float64  `json:"finished_at"`
+		FirstTokenAt            *float64 `json:"first_token_at,omitempty"`
 		IgnoreTimestampsOnWrite *bool    `json:"ignore_timestamps_on_write,omitempty"`
-		StartedAt               float32  `json:"started_at"`
+		StartedAt               float64  `json:"started_at"`
 	} `json:"timestamps"`
 	TraceId string                                        `json:"trace_id"`
 	Type    GetApiTraceId200JSONResponseBody_Spans_2_Type `json:"type"`
@@ -56342,7 +56342,7 @@ type GetApiTraceId200JSONResponseBody_Spans_2_Input_1_Type struct {
 type GetApiTraceId200JSONResponseBodySpans2Input1Value0 = string
 
 // GetApiTraceId200JSONResponseBodySpans2Input1Value1 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans2Input1Value1 = float32
+type GetApiTraceId200JSONResponseBodySpans2Input1Value1 = float64
 
 // GetApiTraceId200JSONResponseBodySpans2Input1Value2 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans2Input1Value2 = bool
@@ -56384,7 +56384,7 @@ type GetApiTraceId200JSONResponseBody_Spans_2_Output_1_Type struct {
 type GetApiTraceId200JSONResponseBodySpans2Output1Value0 = string
 
 // GetApiTraceId200JSONResponseBodySpans2Output1Value1 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans2Output1Value1 = float32
+type GetApiTraceId200JSONResponseBodySpans2Output1Value1 = float64
 
 // GetApiTraceId200JSONResponseBodySpans2Output1Value2 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans2Output1Value2 = bool
@@ -56406,7 +56406,7 @@ type GetApiTraceId200JSONResponseBody_Spans_2_Output struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsFrequencyPenalty0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans2ParamsFrequencyPenalty0 = float32
+type GetApiTraceId200JSONResponseBodySpans2ParamsFrequencyPenalty0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsFrequencyPenalty1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans2ParamsFrequencyPenalty1 = interface{}
@@ -56428,7 +56428,7 @@ type GetApiTraceId200JSONResponseBody_Spans_2_Params_Functions struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsLogitBias0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans2ParamsLogitBias0 map[string]float32
+type GetApiTraceId200JSONResponseBodySpans2ParamsLogitBias0 map[string]float64
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsLogitBias1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans2ParamsLogitBias1 = interface{}
@@ -56450,7 +56450,7 @@ type GetApiTraceId200JSONResponseBody_Spans_2_Params_Logprobs struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsMaxTokens0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans2ParamsMaxTokens0 = float32
+type GetApiTraceId200JSONResponseBodySpans2ParamsMaxTokens0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsMaxTokens1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans2ParamsMaxTokens1 = interface{}
@@ -56461,7 +56461,7 @@ type GetApiTraceId200JSONResponseBody_Spans_2_Params_MaxTokens struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsN0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans2ParamsN0 = float32
+type GetApiTraceId200JSONResponseBodySpans2ParamsN0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsN1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans2ParamsN1 = interface{}
@@ -56483,7 +56483,7 @@ type GetApiTraceId200JSONResponseBody_Spans_2_Params_ParallelToolCalls struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsPresencePenalty0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans2ParamsPresencePenalty0 = float32
+type GetApiTraceId200JSONResponseBodySpans2ParamsPresencePenalty0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsPresencePenalty1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans2ParamsPresencePenalty1 = interface{}
@@ -56505,7 +56505,7 @@ type GetApiTraceId200JSONResponseBody_Spans_2_Params_ReasoningEffort struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsSeed0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans2ParamsSeed0 = float32
+type GetApiTraceId200JSONResponseBodySpans2ParamsSeed0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsSeed1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans2ParamsSeed1 = interface{}
@@ -56546,7 +56546,7 @@ type GetApiTraceId200JSONResponseBody_Spans_2_Params_Stream struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsTemperature0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans2ParamsTemperature0 = float32
+type GetApiTraceId200JSONResponseBodySpans2ParamsTemperature0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsTemperature1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans2ParamsTemperature1 = interface{}
@@ -56587,7 +56587,7 @@ type GetApiTraceId200JSONResponseBody_Spans_2_Params_Tools struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsTopLogprobs0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans2ParamsTopLogprobs0 = float32
+type GetApiTraceId200JSONResponseBodySpans2ParamsTopLogprobs0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsTopLogprobs1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans2ParamsTopLogprobs1 = interface{}
@@ -56598,7 +56598,7 @@ type GetApiTraceId200JSONResponseBody_Spans_2_Params_TopLogprobs struct {
 }
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsTopP0 defines parameters for GetApiTraceId.
-type GetApiTraceId200JSONResponseBodySpans2ParamsTopP0 = float32
+type GetApiTraceId200JSONResponseBodySpans2ParamsTopP0 = float64
 
 // GetApiTraceId200JSONResponseBodySpans2ParamsTopP1 defines parameters for GetApiTraceId.
 type GetApiTraceId200JSONResponseBodySpans2ParamsTopP1 = interface{}
@@ -56714,8 +56714,8 @@ type PostApiTrackEventJSONBody struct {
 	EventDetails *map[string]*string `json:"event_details,omitempty"`
 	EventId      *string             `json:"event_id,omitempty"`
 	EventType    string              `json:"event_type"`
-	Metrics      map[string]float32  `json:"metrics"`
-	Timestamp    *float32            `json:"timestamp,omitempty"`
+	Metrics      map[string]float64  `json:"metrics"`
+	Timestamp    *float64            `json:"timestamp,omitempty"`
 	TraceId      string              `json:"trace_id"`
 }
 
@@ -56747,7 +56747,7 @@ type RunAdminOperationJSONBodyMethod string
 type RunAdminOperationJSONBodyParamsId0 = string
 
 // RunAdminOperationJSONBodyParamsId1 defines parameters for RunAdminOperation.
-type RunAdminOperationJSONBodyParamsId1 = float32
+type RunAdminOperationJSONBodyParamsId1 = float64
 
 // RunAdminOperationJSONBody_Params_Id defines parameters for RunAdminOperation.
 type RunAdminOperationJSONBody_Params_Id struct {
@@ -56882,7 +56882,7 @@ type ListAgents200JSONResponseBody_Data_Owner struct {
 type ListAgents200JSONResponseBodyDataParametersDefaultValue0 = string
 
 // ListAgents200JSONResponseBodyDataParametersDefaultValue1 defines parameters for ListAgents.
-type ListAgents200JSONResponseBodyDataParametersDefaultValue1 = float32
+type ListAgents200JSONResponseBodyDataParametersDefaultValue1 = float64
 
 // ListAgents200JSONResponseBodyDataParametersDefaultValue2 defines parameters for ListAgents.
 type ListAgents200JSONResponseBodyDataParametersDefaultValue2 = bool
@@ -56907,7 +56907,7 @@ type ListAgents200JSONResponseBody_Data_Parameters_DefaultValue struct {
 type ListAgents200JSONResponseBodyDataParametersOptions0 = string
 
 // ListAgents200JSONResponseBodyDataParametersOptions1 defines parameters for ListAgents.
-type ListAgents200JSONResponseBodyDataParametersOptions1 = float32
+type ListAgents200JSONResponseBodyDataParametersOptions1 = float64
 
 // ListAgents200JSONResponseBodyDataParametersOptions2 defines parameters for ListAgents.
 type ListAgents200JSONResponseBodyDataParametersOptions2 = bool
@@ -56974,20 +56974,20 @@ type CreateAgentJSONBody0 struct {
 		IsCustom *bool `json:"isCustom,omitempty"`
 		Llm      *struct {
 			Effort            *string            `json:"effort,omitempty"`
-			FrequencyPenalty  *float32           `json:"frequency_penalty,omitempty"`
+			FrequencyPenalty  *float64           `json:"frequency_penalty,omitempty"`
 			LitellmParams     *map[string]string `json:"litellm_params,omitempty"`
-			MaxTokens         *float32           `json:"max_tokens,omitempty"`
-			MinP              *float32           `json:"min_p,omitempty"`
+			MaxTokens         *float64           `json:"max_tokens,omitempty"`
+			MinP              *float64           `json:"min_p,omitempty"`
 			Model             string             `json:"model"`
-			PresencePenalty   *float32           `json:"presence_penalty,omitempty"`
+			PresencePenalty   *float64           `json:"presence_penalty,omitempty"`
 			Reasoning         *string            `json:"reasoning,omitempty"`
 			ReasoningEffort   *string            `json:"reasoning_effort,omitempty"`
-			RepetitionPenalty *float32           `json:"repetition_penalty,omitempty"`
-			Seed              *float32           `json:"seed,omitempty"`
-			Temperature       *float32           `json:"temperature,omitempty"`
+			RepetitionPenalty *float64           `json:"repetition_penalty,omitempty"`
+			Seed              *float64           `json:"seed,omitempty"`
+			Temperature       *float64           `json:"temperature,omitempty"`
 			ThinkingLevel     *string            `json:"thinkingLevel,omitempty"`
-			TopK              *float32           `json:"top_k,omitempty"`
-			TopP              *float32           `json:"top_p,omitempty"`
+			TopK              *float64           `json:"top_k,omitempty"`
+			TopP              *float64           `json:"top_p,omitempty"`
 			Verbosity         *string            `json:"verbosity,omitempty"`
 		} `json:"llm,omitempty"`
 		Messages *[]struct {
@@ -57030,7 +57030,7 @@ type CreateAgentJSONBody0 struct {
 		VersionMetadata *struct {
 			VersionCreatedAt string  `json:"versionCreatedAt"`
 			VersionId        string  `json:"versionId"`
-			VersionNumber    float32 `json:"versionNumber"`
+			VersionNumber    float64 `json:"versionNumber"`
 		} `json:"versionMetadata,omitempty"`
 	} `json:"config"`
 	CopiedFromAgentId *string                  `json:"copiedFromAgentId,omitempty"`
@@ -57063,7 +57063,7 @@ type CreateAgentJSONBody0ConfigRunParametersDefaultValue0 struct {
 type CreateAgentJSONBody0ConfigRunParametersDefaultValue00 = string
 
 // CreateAgentJSONBody0ConfigRunParametersDefaultValue01 defines parameters for CreateAgent.
-type CreateAgentJSONBody0ConfigRunParametersDefaultValue01 = float32
+type CreateAgentJSONBody0ConfigRunParametersDefaultValue01 = float64
 
 // CreateAgentJSONBody0ConfigRunParametersDefaultValue02 defines parameters for CreateAgent.
 type CreateAgentJSONBody0ConfigRunParametersDefaultValue02 = bool
@@ -57088,7 +57088,7 @@ type CreateAgentJSONBody_0_Config_RunParameters_DefaultValue struct {
 type CreateAgentJSONBody0ConfigRunParametersOptions0 = string
 
 // CreateAgentJSONBody0ConfigRunParametersOptions1 defines parameters for CreateAgent.
-type CreateAgentJSONBody0ConfigRunParametersOptions1 = float32
+type CreateAgentJSONBody0ConfigRunParametersOptions1 = float64
 
 // CreateAgentJSONBody0ConfigRunParametersOptions2 defines parameters for CreateAgent.
 type CreateAgentJSONBody0ConfigRunParametersOptions2 = bool
@@ -57211,7 +57211,7 @@ type CreateAgentJSONBody1ConfigRunParametersDefaultValue0 struct {
 type CreateAgentJSONBody1ConfigRunParametersDefaultValue00 = string
 
 // CreateAgentJSONBody1ConfigRunParametersDefaultValue01 defines parameters for CreateAgent.
-type CreateAgentJSONBody1ConfigRunParametersDefaultValue01 = float32
+type CreateAgentJSONBody1ConfigRunParametersDefaultValue01 = float64
 
 // CreateAgentJSONBody1ConfigRunParametersDefaultValue02 defines parameters for CreateAgent.
 type CreateAgentJSONBody1ConfigRunParametersDefaultValue02 = bool
@@ -57236,7 +57236,7 @@ type CreateAgentJSONBody_1_Config_RunParameters_DefaultValue struct {
 type CreateAgentJSONBody1ConfigRunParametersOptions0 = string
 
 // CreateAgentJSONBody1ConfigRunParametersOptions1 defines parameters for CreateAgent.
-type CreateAgentJSONBody1ConfigRunParametersOptions1 = float32
+type CreateAgentJSONBody1ConfigRunParametersOptions1 = float64
 
 // CreateAgentJSONBody1ConfigRunParametersOptions2 defines parameters for CreateAgent.
 type CreateAgentJSONBody1ConfigRunParametersOptions2 = bool
@@ -57385,7 +57385,7 @@ type CreateAgentJSONBody2ConfigRunParametersDefaultValue0 struct {
 type CreateAgentJSONBody2ConfigRunParametersDefaultValue00 = string
 
 // CreateAgentJSONBody2ConfigRunParametersDefaultValue01 defines parameters for CreateAgent.
-type CreateAgentJSONBody2ConfigRunParametersDefaultValue01 = float32
+type CreateAgentJSONBody2ConfigRunParametersDefaultValue01 = float64
 
 // CreateAgentJSONBody2ConfigRunParametersDefaultValue02 defines parameters for CreateAgent.
 type CreateAgentJSONBody2ConfigRunParametersDefaultValue02 = bool
@@ -57410,7 +57410,7 @@ type CreateAgentJSONBody_2_Config_RunParameters_DefaultValue struct {
 type CreateAgentJSONBody2ConfigRunParametersOptions0 = string
 
 // CreateAgentJSONBody2ConfigRunParametersOptions1 defines parameters for CreateAgent.
-type CreateAgentJSONBody2ConfigRunParametersOptions1 = float32
+type CreateAgentJSONBody2ConfigRunParametersOptions1 = float64
 
 // CreateAgentJSONBody2ConfigRunParametersOptions2 defines parameters for CreateAgent.
 type CreateAgentJSONBody2ConfigRunParametersOptions2 = bool
@@ -57522,7 +57522,7 @@ type CreateAgentJSONBody3 struct {
 		} `json:"runParameters,omitempty"`
 		ScenarioMappings *map[string]CreateAgentJSONBody_3_Config_ScenarioMappings_AdditionalProperties `json:"scenarioMappings,omitempty"`
 		SessionPath      *string                                                                        `json:"sessionPath,omitempty"`
-		TimeoutMs        *float32                                                                       `json:"timeoutMs,omitempty"`
+		TimeoutMs        *float64                                                                       `json:"timeoutMs,omitempty"`
 		Url              string                                                                         `json:"url"`
 	} `json:"config"`
 	CopiedFromAgentId *string                  `json:"copiedFromAgentId,omitempty"`
@@ -57597,7 +57597,7 @@ type CreateAgentJSONBody3ConfigRunParametersDefaultValue0 struct {
 type CreateAgentJSONBody3ConfigRunParametersDefaultValue00 = string
 
 // CreateAgentJSONBody3ConfigRunParametersDefaultValue01 defines parameters for CreateAgent.
-type CreateAgentJSONBody3ConfigRunParametersDefaultValue01 = float32
+type CreateAgentJSONBody3ConfigRunParametersDefaultValue01 = float64
 
 // CreateAgentJSONBody3ConfigRunParametersDefaultValue02 defines parameters for CreateAgent.
 type CreateAgentJSONBody3ConfigRunParametersDefaultValue02 = bool
@@ -57622,7 +57622,7 @@ type CreateAgentJSONBody_3_Config_RunParameters_DefaultValue struct {
 type CreateAgentJSONBody3ConfigRunParametersOptions0 = string
 
 // CreateAgentJSONBody3ConfigRunParametersOptions1 defines parameters for CreateAgent.
-type CreateAgentJSONBody3ConfigRunParametersOptions1 = float32
+type CreateAgentJSONBody3ConfigRunParametersOptions1 = float64
 
 // CreateAgentJSONBody3ConfigRunParametersOptions2 defines parameters for CreateAgent.
 type CreateAgentJSONBody3ConfigRunParametersOptions2 = bool
@@ -57813,7 +57813,7 @@ type CreateAgentJSONBody6ConfigRunParametersDefaultValue0 struct {
 type CreateAgentJSONBody6ConfigRunParametersDefaultValue00 = string
 
 // CreateAgentJSONBody6ConfigRunParametersDefaultValue01 defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersDefaultValue01 = float32
+type CreateAgentJSONBody6ConfigRunParametersDefaultValue01 = float64
 
 // CreateAgentJSONBody6ConfigRunParametersDefaultValue02 defines parameters for CreateAgent.
 type CreateAgentJSONBody6ConfigRunParametersDefaultValue02 = bool
@@ -57838,7 +57838,7 @@ type CreateAgentJSONBody_6_Config_RunParameters_DefaultValue struct {
 type CreateAgentJSONBody6ConfigRunParametersOptions0 = string
 
 // CreateAgentJSONBody6ConfigRunParametersOptions1 defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersOptions1 = float32
+type CreateAgentJSONBody6ConfigRunParametersOptions1 = float64
 
 // CreateAgentJSONBody6ConfigRunParametersOptions2 defines parameters for CreateAgent.
 type CreateAgentJSONBody6ConfigRunParametersOptions2 = bool
@@ -57902,7 +57902,7 @@ type CreateAgent201JSONResponseBody_Owner struct {
 type CreateAgent201JSONResponseBodyParametersDefaultValue0 = string
 
 // CreateAgent201JSONResponseBodyParametersDefaultValue1 defines parameters for CreateAgent.
-type CreateAgent201JSONResponseBodyParametersDefaultValue1 = float32
+type CreateAgent201JSONResponseBodyParametersDefaultValue1 = float64
 
 // CreateAgent201JSONResponseBodyParametersDefaultValue2 defines parameters for CreateAgent.
 type CreateAgent201JSONResponseBodyParametersDefaultValue2 = bool
@@ -57927,7 +57927,7 @@ type CreateAgent201JSONResponseBody_Parameters_DefaultValue struct {
 type CreateAgent201JSONResponseBodyParametersOptions0 = string
 
 // CreateAgent201JSONResponseBodyParametersOptions1 defines parameters for CreateAgent.
-type CreateAgent201JSONResponseBodyParametersOptions1 = float32
+type CreateAgent201JSONResponseBodyParametersOptions1 = float64
 
 // CreateAgent201JSONResponseBodyParametersOptions2 defines parameters for CreateAgent.
 type CreateAgent201JSONResponseBodyParametersOptions2 = bool
@@ -57978,7 +57978,7 @@ type PostConnectedAgentFramesJSONBodyFrames0 struct {
 }
 
 // PostConnectedAgentFramesJSONBodyFrames0Protocol defines parameters for PostConnectedAgentFrames.
-type PostConnectedAgentFramesJSONBodyFrames0Protocol float32
+type PostConnectedAgentFramesJSONBodyFrames0Protocol float64
 
 // PostConnectedAgentFramesJSONBodyFrames0Type defines parameters for PostConnectedAgentFrames.
 type PostConnectedAgentFramesJSONBodyFrames0Type string
@@ -58022,7 +58022,7 @@ type PostConnectedAgentFramesJSONBody_Frames_1_Output struct {
 }
 
 // PostConnectedAgentFramesJSONBodyFrames1Protocol defines parameters for PostConnectedAgentFrames.
-type PostConnectedAgentFramesJSONBodyFrames1Protocol float32
+type PostConnectedAgentFramesJSONBodyFrames1Protocol float64
 
 // PostConnectedAgentFramesJSONBodyFrames1Type defines parameters for PostConnectedAgentFrames.
 type PostConnectedAgentFramesJSONBodyFrames1Type string
@@ -58034,7 +58034,7 @@ type PostConnectedAgentFramesJSONBodyFrames2 struct {
 }
 
 // PostConnectedAgentFramesJSONBodyFrames2Protocol defines parameters for PostConnectedAgentFrames.
-type PostConnectedAgentFramesJSONBodyFrames2Protocol float32
+type PostConnectedAgentFramesJSONBodyFrames2Protocol float64
 
 // PostConnectedAgentFramesJSONBodyFrames2Type defines parameters for PostConnectedAgentFrames.
 type PostConnectedAgentFramesJSONBodyFrames2Type string
@@ -58090,7 +58090,7 @@ type PollConnectedAgentInstance200JSONResponseBody_Frames_0_NewMessages_Item str
 type PollConnectedAgentInstance200JSONResponseBodyFrames0Params0 = string
 
 // PollConnectedAgentInstance200JSONResponseBodyFrames0Params1 defines parameters for PollConnectedAgentInstance.
-type PollConnectedAgentInstance200JSONResponseBodyFrames0Params1 = float32
+type PollConnectedAgentInstance200JSONResponseBodyFrames0Params1 = float64
 
 // PollConnectedAgentInstance200JSONResponseBodyFrames0Params2 defines parameters for PollConnectedAgentInstance.
 type PollConnectedAgentInstance200JSONResponseBodyFrames0Params2 = bool
@@ -58112,7 +58112,7 @@ type PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalPro
 }
 
 // PollConnectedAgentInstance200JSONResponseBodyFrames0Protocol defines parameters for PollConnectedAgentInstance.
-type PollConnectedAgentInstance200JSONResponseBodyFrames0Protocol float32
+type PollConnectedAgentInstance200JSONResponseBodyFrames0Protocol float64
 
 // PollConnectedAgentInstance200JSONResponseBodyFrames0Type defines parameters for PollConnectedAgentInstance.
 type PollConnectedAgentInstance200JSONResponseBodyFrames0Type string
@@ -58125,7 +58125,7 @@ type PollConnectedAgentInstance200JSONResponseBodyFrames1 struct {
 }
 
 // PollConnectedAgentInstance200JSONResponseBodyFrames1Protocol defines parameters for PollConnectedAgentInstance.
-type PollConnectedAgentInstance200JSONResponseBodyFrames1Protocol float32
+type PollConnectedAgentInstance200JSONResponseBodyFrames1Protocol float64
 
 // PollConnectedAgentInstance200JSONResponseBodyFrames1Type defines parameters for PollConnectedAgentInstance.
 type PollConnectedAgentInstance200JSONResponseBodyFrames1Type string
@@ -58171,7 +58171,7 @@ type RegisterConnectedAgentInstanceJSONBody struct {
 }
 
 // RegisterConnectedAgentInstanceJSONBodyProtocol defines parameters for RegisterConnectedAgentInstance.
-type RegisterConnectedAgentInstanceJSONBodyProtocol float32
+type RegisterConnectedAgentInstanceJSONBodyProtocol float64
 
 // RegisterConnectedAgentInstanceJSONBodyType defines parameters for RegisterConnectedAgentInstance.
 type RegisterConnectedAgentInstanceJSONBodyType string
@@ -58223,7 +58223,7 @@ type RegisterConnectedAgentInstance200JSONResponseBody_Frame_0_Agents_Scope stru
 }
 
 // RegisterConnectedAgentInstance200JSONResponseBodyFrame0Protocol defines parameters for RegisterConnectedAgentInstance.
-type RegisterConnectedAgentInstance200JSONResponseBodyFrame0Protocol float32
+type RegisterConnectedAgentInstance200JSONResponseBodyFrame0Protocol float64
 
 // RegisterConnectedAgentInstance200JSONResponseBodyFrame0Type defines parameters for RegisterConnectedAgentInstance.
 type RegisterConnectedAgentInstance200JSONResponseBodyFrame0Type string
@@ -58241,7 +58241,7 @@ type RegisterConnectedAgentInstance200JSONResponseBodyFrame1 struct {
 type RegisterConnectedAgentInstance200JSONResponseBodyFrame1Code string
 
 // RegisterConnectedAgentInstance200JSONResponseBodyFrame1Protocol defines parameters for RegisterConnectedAgentInstance.
-type RegisterConnectedAgentInstance200JSONResponseBodyFrame1Protocol float32
+type RegisterConnectedAgentInstance200JSONResponseBodyFrame1Protocol float64
 
 // RegisterConnectedAgentInstance200JSONResponseBodyFrame1Type defines parameters for RegisterConnectedAgentInstance.
 type RegisterConnectedAgentInstance200JSONResponseBodyFrame1Type string
@@ -58320,7 +58320,7 @@ type GetAgent200JSONResponseBody_Owner struct {
 type GetAgent200JSONResponseBodyParametersDefaultValue0 = string
 
 // GetAgent200JSONResponseBodyParametersDefaultValue1 defines parameters for GetAgent.
-type GetAgent200JSONResponseBodyParametersDefaultValue1 = float32
+type GetAgent200JSONResponseBodyParametersDefaultValue1 = float64
 
 // GetAgent200JSONResponseBodyParametersDefaultValue2 defines parameters for GetAgent.
 type GetAgent200JSONResponseBodyParametersDefaultValue2 = bool
@@ -58345,7 +58345,7 @@ type GetAgent200JSONResponseBody_Parameters_DefaultValue struct {
 type GetAgent200JSONResponseBodyParametersOptions0 = string
 
 // GetAgent200JSONResponseBodyParametersOptions1 defines parameters for GetAgent.
-type GetAgent200JSONResponseBodyParametersOptions1 = float32
+type GetAgent200JSONResponseBodyParametersOptions1 = float64
 
 // GetAgent200JSONResponseBodyParametersOptions2 defines parameters for GetAgent.
 type GetAgent200JSONResponseBodyParametersOptions2 = bool
@@ -58438,7 +58438,7 @@ type UpdateAgent200JSONResponseBody_Owner struct {
 type UpdateAgent200JSONResponseBodyParametersDefaultValue0 = string
 
 // UpdateAgent200JSONResponseBodyParametersDefaultValue1 defines parameters for UpdateAgent.
-type UpdateAgent200JSONResponseBodyParametersDefaultValue1 = float32
+type UpdateAgent200JSONResponseBodyParametersDefaultValue1 = float64
 
 // UpdateAgent200JSONResponseBodyParametersDefaultValue2 defines parameters for UpdateAgent.
 type UpdateAgent200JSONResponseBodyParametersDefaultValue2 = bool
@@ -58463,7 +58463,7 @@ type UpdateAgent200JSONResponseBody_Parameters_DefaultValue struct {
 type UpdateAgent200JSONResponseBodyParametersOptions0 = string
 
 // UpdateAgent200JSONResponseBodyParametersOptions1 defines parameters for UpdateAgent.
-type UpdateAgent200JSONResponseBodyParametersOptions1 = float32
+type UpdateAgent200JSONResponseBodyParametersOptions1 = float64
 
 // UpdateAgent200JSONResponseBodyParametersOptions2 defines parameters for UpdateAgent.
 type UpdateAgent200JSONResponseBodyParametersOptions2 = bool
@@ -58556,7 +58556,7 @@ type ReplaceAgent200JSONResponseBody_Owner struct {
 type ReplaceAgent200JSONResponseBodyParametersDefaultValue0 = string
 
 // ReplaceAgent200JSONResponseBodyParametersDefaultValue1 defines parameters for ReplaceAgent.
-type ReplaceAgent200JSONResponseBodyParametersDefaultValue1 = float32
+type ReplaceAgent200JSONResponseBodyParametersDefaultValue1 = float64
 
 // ReplaceAgent200JSONResponseBodyParametersDefaultValue2 defines parameters for ReplaceAgent.
 type ReplaceAgent200JSONResponseBodyParametersDefaultValue2 = bool
@@ -58581,7 +58581,7 @@ type ReplaceAgent200JSONResponseBody_Parameters_DefaultValue struct {
 type ReplaceAgent200JSONResponseBodyParametersOptions0 = string
 
 // ReplaceAgent200JSONResponseBodyParametersOptions1 defines parameters for ReplaceAgent.
-type ReplaceAgent200JSONResponseBodyParametersOptions1 = float32
+type ReplaceAgent200JSONResponseBodyParametersOptions1 = float64
 
 // ReplaceAgent200JSONResponseBodyParametersOptions2 defines parameters for ReplaceAgent.
 type ReplaceAgent200JSONResponseBodyParametersOptions2 = bool
@@ -58675,7 +58675,7 @@ type CallConnectedAgentJSONBody_NewMessages_Item struct {
 type CallConnectedAgentJSONBodyParams0 = string
 
 // CallConnectedAgentJSONBodyParams1 defines parameters for CallConnectedAgent.
-type CallConnectedAgentJSONBodyParams1 = float32
+type CallConnectedAgentJSONBodyParams1 = float64
 
 // CallConnectedAgentJSONBodyParams2 defines parameters for CallConnectedAgent.
 type CallConnectedAgentJSONBodyParams2 = bool
@@ -58769,7 +58769,7 @@ type PostApiAnalyticsJSONBody struct {
 }
 
 // PostApiAnalyticsJSONBodyEndDate0 defines parameters for PostApiAnalytics.
-type PostApiAnalyticsJSONBodyEndDate0 = float32
+type PostApiAnalyticsJSONBodyEndDate0 = float64
 
 // PostApiAnalyticsJSONBodyEndDate1 defines parameters for PostApiAnalytics.
 type PostApiAnalyticsJSONBodyEndDate1 = string
@@ -59667,7 +59667,7 @@ type PostApiAnalyticsJSONBodySeriesPipelineAggregation string
 type PostApiAnalyticsJSONBodySeriesPipelineField string
 
 // PostApiAnalyticsJSONBodyStartDate0 defines parameters for PostApiAnalytics.
-type PostApiAnalyticsJSONBodyStartDate0 = float32
+type PostApiAnalyticsJSONBodyStartDate0 = float64
 
 // PostApiAnalyticsJSONBodyStartDate1 defines parameters for PostApiAnalytics.
 type PostApiAnalyticsJSONBodyStartDate1 = string
@@ -59740,7 +59740,7 @@ type PostApiAnalyticsTimeseriesJSONBody struct {
 }
 
 // PostApiAnalyticsTimeseriesJSONBodyEndDate0 defines parameters for PostApiAnalyticsTimeseries.
-type PostApiAnalyticsTimeseriesJSONBodyEndDate0 = float32
+type PostApiAnalyticsTimeseriesJSONBodyEndDate0 = float64
 
 // PostApiAnalyticsTimeseriesJSONBodyEndDate1 defines parameters for PostApiAnalyticsTimeseries.
 type PostApiAnalyticsTimeseriesJSONBodyEndDate1 = string
@@ -60638,7 +60638,7 @@ type PostApiAnalyticsTimeseriesJSONBodySeriesPipelineAggregation string
 type PostApiAnalyticsTimeseriesJSONBodySeriesPipelineField string
 
 // PostApiAnalyticsTimeseriesJSONBodyStartDate0 defines parameters for PostApiAnalyticsTimeseries.
-type PostApiAnalyticsTimeseriesJSONBodyStartDate0 = float32
+type PostApiAnalyticsTimeseriesJSONBodyStartDate0 = float64
 
 // PostApiAnalyticsTimeseriesJSONBodyStartDate1 defines parameters for PostApiAnalyticsTimeseries.
 type PostApiAnalyticsTimeseriesJSONBodyStartDate1 = string
@@ -60969,7 +60969,7 @@ type SubmitBugReportJSONBodyKind string
 type SubmitBugReportJSONBodyMetadata0 = string
 
 // SubmitBugReportJSONBodyMetadata1 defines parameters for SubmitBugReport.
-type SubmitBugReportJSONBodyMetadata1 = float32
+type SubmitBugReportJSONBodyMetadata1 = float64
 
 // SubmitBugReportJSONBodyMetadata2 defines parameters for SubmitBugReport.
 type SubmitBugReportJSONBodyMetadata2 = bool
@@ -61105,10 +61105,10 @@ type GetApiCodingAgentSessionsBySessionIdEventsParams struct {
 	Kinds *string `form:"kinds,omitempty" json:"kinds,omitempty"`
 
 	// From Epoch ms lower bound on event time; with `to`, prunes storage partitions for faster reads.
-	From *float32 `form:"from,omitempty" json:"from,omitempty"`
+	From *float64 `form:"from,omitempty" json:"from,omitempty"`
 
 	// To Epoch ms upper bound on event time.
-	To *float32 `form:"to,omitempty" json:"to,omitempty"`
+	To *float64 `form:"to,omitempty" json:"to,omitempty"`
 
 	// Cursor Opaque keyset cursor from the previous response's nextCursor.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
@@ -61228,7 +61228,7 @@ type PatchApiDashboardsByDashboardId500JSONResponseBodyFault string
 type GetApiDashboardsByDashboardIdWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault0 = string
 
 // GetApiDashboardsByDashboardIdWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault1 defines parameters for GetApiDashboardsByDashboardIdWidgets.
-type GetApiDashboardsByDashboardIdWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault1 = float32
+type GetApiDashboardsByDashboardIdWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault1 = float64
 
 // GetApiDashboardsByDashboardIdWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault2 defines parameters for GetApiDashboardsByDashboardIdWidgets.
 type GetApiDashboardsByDashboardIdWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault2 = bool
@@ -61321,7 +61321,7 @@ type PostApiDashboardsByDashboardIdWidgetsJSONBody struct {
 type PostApiDashboardsByDashboardIdWidgetsJSONBodyQueriesParametersDefault0 = string
 
 // PostApiDashboardsByDashboardIdWidgetsJSONBodyQueriesParametersDefault1 defines parameters for PostApiDashboardsByDashboardIdWidgets.
-type PostApiDashboardsByDashboardIdWidgetsJSONBodyQueriesParametersDefault1 = float32
+type PostApiDashboardsByDashboardIdWidgetsJSONBodyQueriesParametersDefault1 = float64
 
 // PostApiDashboardsByDashboardIdWidgetsJSONBodyQueriesParametersDefault2 defines parameters for PostApiDashboardsByDashboardIdWidgets.
 type PostApiDashboardsByDashboardIdWidgetsJSONBodyQueriesParametersDefault2 = bool
@@ -61379,7 +61379,7 @@ type PostApiDashboardsByDashboardIdWidgetsJSONBody_Source struct {
 type PostApiDashboardsByDashboardIdWidgets201JSONResponseBodyDefinitionQueriesParametersDefault0 = string
 
 // PostApiDashboardsByDashboardIdWidgets201JSONResponseBodyDefinitionQueriesParametersDefault1 defines parameters for PostApiDashboardsByDashboardIdWidgets.
-type PostApiDashboardsByDashboardIdWidgets201JSONResponseBodyDefinitionQueriesParametersDefault1 = float32
+type PostApiDashboardsByDashboardIdWidgets201JSONResponseBodyDefinitionQueriesParametersDefault1 = float64
 
 // PostApiDashboardsByDashboardIdWidgets201JSONResponseBodyDefinitionQueriesParametersDefault2 defines parameters for PostApiDashboardsByDashboardIdWidgets.
 type PostApiDashboardsByDashboardIdWidgets201JSONResponseBodyDefinitionQueriesParametersDefault2 = bool
@@ -61467,7 +61467,7 @@ type DeleteApiDashboardsByDashboardIdWidgetsByWidgetId500JSONResponseBodyFault s
 type GetApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault0 = string
 
 // GetApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 defines parameters for GetApiDashboardsByDashboardIdWidgetsByWidgetId.
-type GetApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 = float32
+type GetApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 = float64
 
 // GetApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault2 defines parameters for GetApiDashboardsByDashboardIdWidgetsByWidgetId.
 type GetApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault2 = bool
@@ -61559,7 +61559,7 @@ type PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONBody struct {
 type PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONBodyQueriesParametersDefault0 = string
 
 // PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONBodyQueriesParametersDefault1 defines parameters for PatchApiDashboardsByDashboardIdWidgetsByWidgetId.
-type PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONBodyQueriesParametersDefault1 = float32
+type PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONBodyQueriesParametersDefault1 = float64
 
 // PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONBodyQueriesParametersDefault2 defines parameters for PatchApiDashboardsByDashboardIdWidgetsByWidgetId.
 type PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONBodyQueriesParametersDefault2 = bool
@@ -61617,7 +61617,7 @@ type PatchApiDashboardsByDashboardIdWidgetsByWidgetIdJSONBody_Source struct {
 type PatchApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault0 = string
 
 // PatchApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 defines parameters for PatchApiDashboardsByDashboardIdWidgetsByWidgetId.
-type PatchApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 = float32
+type PatchApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 = float64
 
 // PatchApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault2 defines parameters for PatchApiDashboardsByDashboardIdWidgetsByWidgetId.
 type PatchApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault2 = bool
@@ -62157,7 +62157,7 @@ type PostApiDatasetEvaluateJSONBody_Settings struct {
 type PostApiDatasetEvaluate200JSONResponseBody0 struct {
 	// Cost What running the evaluator cost
 	Cost *struct {
-		Amount   float32 `json:"amount"`
+		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
 	} `json:"cost,omitempty"`
 	Details *string `json:"details,omitempty"`
@@ -62166,7 +62166,7 @@ type PostApiDatasetEvaluate200JSONResponseBody0 struct {
 
 	// RawResponse The evaluator's own output, unprocessed
 	RawResponse interface{}                                      `json:"raw_response,omitempty"`
-	Score       *float32                                         `json:"score,omitempty"`
+	Score       *float64                                         `json:"score,omitempty"`
 	Status      PostApiDatasetEvaluate200JSONResponseBody0Status `json:"status"`
 }
 
@@ -62180,7 +62180,7 @@ type PostApiDatasetEvaluate200JSONResponseBody1 struct {
 
 	// Cost What the attempt cost, when the evaluator spent money before declining to score
 	Cost *struct {
-		Amount   float32 `json:"amount"`
+		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
 	} `json:"cost,omitempty"`
 
@@ -62368,7 +62368,7 @@ type PostApiDspyLogStepsJSONBody = []struct {
 	Examples []struct {
 		Example PostApiDspyLogStepsJSONBody_Examples_Example `json:"example"`
 		Pred    PostApiDspyLogStepsJSONBody_Examples_Pred    `json:"pred"`
-		Score   float32                                      `json:"score"`
+		Score   float64                                      `json:"score"`
 		Trace   *[]struct {
 			Input PostApiDspyLogStepsJSONBody_Examples_Trace_Input `json:"input"`
 			Pred  PostApiDspyLogStepsJSONBody_Examples_Trace_Pred  `json:"pred"`
@@ -62380,10 +62380,10 @@ type PostApiDspyLogStepsJSONBody = []struct {
 	Label          string  `json:"label"`
 	LlmCalls       []struct {
 		UnderscoreUnderscoreClass string                                        `json:"__class__"`
-		CompletionTokens          *float32                                      `json:"completion_tokens,omitempty"`
-		Cost                      *float32                                      `json:"cost,omitempty"`
+		CompletionTokens          *float64                                      `json:"completion_tokens,omitempty"`
+		Cost                      *float64                                      `json:"cost,omitempty"`
 		Model                     *string                                       `json:"model,omitempty"`
-		PromptTokens              *float32                                      `json:"prompt_tokens,omitempty"`
+		PromptTokens              *float64                                      `json:"prompt_tokens,omitempty"`
 		Response                  PostApiDspyLogStepsJSONBody_LlmCalls_Response `json:"response"`
 	} `json:"llm_calls"`
 	Optimizer struct {
@@ -62395,9 +62395,9 @@ type PostApiDspyLogStepsJSONBody = []struct {
 		Predictor PostApiDspyLogStepsJSONBody_Predictors_Predictor `json:"predictor"`
 	} `json:"predictors"`
 	RunId      string  `json:"run_id"`
-	Score      float32 `json:"score"`
+	Score      float64 `json:"score"`
 	Timestamps struct {
-		CreatedAt float32 `json:"created_at"`
+		CreatedAt float64 `json:"created_at"`
 	} `json:"timestamps"`
 	WorkflowVersionId *string `json:"workflow_version_id,omitempty"`
 }
@@ -62444,26 +62444,26 @@ type ReceiveElevenLabsWebhookTextBody interface{}
 // PostApiEvaluationsBatchLogResultsJSONBody defines parameters for PostApiEvaluationsBatchLogResults.
 type PostApiEvaluationsBatchLogResultsJSONBody struct {
 	Dataset *[]struct {
-		Cost      *float32                `json:"cost,omitempty"`
-		Duration  *float32                `json:"duration,omitempty"`
+		Cost      *float64                `json:"cost,omitempty"`
+		Duration  *float64                `json:"duration,omitempty"`
 		Entry     map[string]interface{}  `json:"entry"`
 		Error     *string                 `json:"error,omitempty"`
-		Index     float32                 `json:"index"`
+		Index     float64                 `json:"index"`
 		Predicted *map[string]interface{} `json:"predicted,omitempty"`
 		TargetId  *string                 `json:"target_id,omitempty"`
 		TraceId   *string                 `json:"trace_id,omitempty"`
 	} `json:"dataset,omitempty"`
 	Evaluations *[]struct {
-		Cost      *float32                                                     `json:"cost,omitempty"`
+		Cost      *float64                                                     `json:"cost,omitempty"`
 		Details   *string                                                      `json:"details,omitempty"`
-		Duration  *float32                                                     `json:"duration,omitempty"`
+		Duration  *float64                                                     `json:"duration,omitempty"`
 		Evaluator string                                                       `json:"evaluator"`
-		Index     float32                                                      `json:"index"`
+		Index     float64                                                      `json:"index"`
 		Inputs    *map[string]interface{}                                      `json:"inputs,omitempty"`
 		Label     *string                                                      `json:"label,omitempty"`
 		Name      *string                                                      `json:"name,omitempty"`
 		Passed    *bool                                                        `json:"passed,omitempty"`
-		Score     *float32                                                     `json:"score,omitempty"`
+		Score     *float64                                                     `json:"score,omitempty"`
 		Status    PostApiEvaluationsBatchLogResultsJSONBody_Evaluations_Status `json:"status"`
 		TargetId  *string                                                      `json:"target_id,omitempty"`
 		TraceId   *string                                                      `json:"trace_id,omitempty"`
@@ -62475,7 +62475,7 @@ type PostApiEvaluationsBatchLogResultsJSONBody struct {
 	ExperimentId   *string  `json:"experiment_id,omitempty"`
 	ExperimentSlug *string  `json:"experiment_slug,omitempty"`
 	Name           *string  `json:"name,omitempty"`
-	Progress       *float32 `json:"progress,omitempty"`
+	Progress       *float64 `json:"progress,omitempty"`
 	RunId          string   `json:"run_id"`
 	Targets        *[]struct {
 		AgentId       *string                                                                                     `json:"agent_id,omitempty"`
@@ -62485,15 +62485,15 @@ type PostApiEvaluationsBatchLogResultsJSONBody struct {
 		Model         *string                                                                                     `json:"model,omitempty"`
 		Name          string                                                                                      `json:"name"`
 		PromptId      *string                                                                                     `json:"prompt_id,omitempty"`
-		PromptVersion *float32                                                                                    `json:"prompt_version,omitempty"`
+		PromptVersion *float64                                                                                    `json:"prompt_version,omitempty"`
 		Type          *PostApiEvaluationsBatchLogResultsJSONBody_Targets_Type                                     `json:"type,omitempty"`
 	} `json:"targets,omitempty"`
 	Timestamps *struct {
-		CreatedAt  *float32 `json:"created_at,omitempty"`
-		FinishedAt *float32 `json:"finished_at,omitempty"`
-		StoppedAt  *float32 `json:"stopped_at,omitempty"`
+		CreatedAt  *float64 `json:"created_at,omitempty"`
+		FinishedAt *float64 `json:"finished_at,omitempty"`
+		StoppedAt  *float64 `json:"stopped_at,omitempty"`
 	} `json:"timestamps,omitempty"`
-	Total             *float32 `json:"total,omitempty"`
+	Total             *float64 `json:"total,omitempty"`
 	WorkflowId        *string  `json:"workflow_id,omitempty"`
 	WorkflowVersionId *string  `json:"workflow_version_id,omitempty"`
 }
@@ -62516,7 +62516,7 @@ type PostApiEvaluationsBatchLogResultsJSONBody_Evaluations_Status struct {
 type PostApiEvaluationsBatchLogResultsJSONBodyTargetsMetadata0 = string
 
 // PostApiEvaluationsBatchLogResultsJSONBodyTargetsMetadata1 defines parameters for PostApiEvaluationsBatchLogResults.
-type PostApiEvaluationsBatchLogResultsJSONBodyTargetsMetadata1 = float32
+type PostApiEvaluationsBatchLogResultsJSONBodyTargetsMetadata1 = float64
 
 // PostApiEvaluationsBatchLogResultsJSONBodyTargetsMetadata2 defines parameters for PostApiEvaluationsBatchLogResults.
 type PostApiEvaluationsBatchLogResultsJSONBodyTargetsMetadata2 = bool
@@ -62583,7 +62583,7 @@ type PostApiEvaluationsByEvaluatorEvaluateJSONBody_Settings struct {
 type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody0 struct {
 	// Cost What running the evaluator cost
 	Cost *struct {
-		Amount   float32 `json:"amount"`
+		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
 	} `json:"cost,omitempty"`
 	Details *string `json:"details,omitempty"`
@@ -62592,7 +62592,7 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody0 struct {
 
 	// RawResponse The evaluator's own output, unprocessed
 	RawResponse interface{}                                                     `json:"raw_response,omitempty"`
-	Score       *float32                                                        `json:"score,omitempty"`
+	Score       *float64                                                        `json:"score,omitempty"`
 	Status      PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody0Status `json:"status"`
 }
 
@@ -62606,7 +62606,7 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1 struct {
 
 	// Cost What the attempt cost, when the evaluator spent money before declining to score
 	Cost *struct {
-		Amount   float32 `json:"amount"`
+		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
 	} `json:"cost,omitempty"`
 
@@ -62703,7 +62703,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody_Settings struct {
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0 struct {
 	// Cost What running the evaluator cost
 	Cost *struct {
-		Amount   float32 `json:"amount"`
+		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
 	} `json:"cost,omitempty"`
 	Details *string `json:"details,omitempty"`
@@ -62712,7 +62712,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0 struct {
 
 	// RawResponse The evaluator's own output, unprocessed
 	RawResponse interface{}                                                              `json:"raw_response,omitempty"`
-	Score       *float32                                                                 `json:"score,omitempty"`
+	Score       *float64                                                                 `json:"score,omitempty"`
 	Status      PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status `json:"status"`
 }
 
@@ -62726,7 +62726,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
 
 	// Cost What the attempt cost, when the evaluator spent money before declining to score
 	Cost *struct {
-		Amount   float32 `json:"amount"`
+		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
 	} `json:"cost,omitempty"`
 
@@ -63576,8 +63576,8 @@ type PostApiEventsTrackJSONBody struct {
 	EventDetails *map[string]*string `json:"event_details,omitempty"`
 	EventId      *string             `json:"event_id,omitempty"`
 	EventType    string              `json:"event_type"`
-	Metrics      map[string]float32  `json:"metrics"`
-	Timestamp    *float32            `json:"timestamp,omitempty"`
+	Metrics      map[string]float64  `json:"metrics"`
+	Timestamp    *float64            `json:"timestamp,omitempty"`
 	TraceId      string              `json:"trace_id"`
 }
 
@@ -63685,7 +63685,7 @@ type GetApiExperimentsRunsByRunIdResults200JSONResponseBodyTargets0 = []struct {
 	Model         *string                                                                                                    `json:"model,omitempty"`
 	Name          string                                                                                                     `json:"name"`
 	PromptId      *string                                                                                                    `json:"promptId,omitempty"`
-	PromptVersion *float32                                                                                                   `json:"promptVersion,omitempty"`
+	PromptVersion *float64                                                                                                   `json:"promptVersion,omitempty"`
 	Type          string                                                                                                     `json:"type"`
 }
 
@@ -63701,7 +63701,7 @@ type GetApiExperimentsRunsByRunIdResults200JSONResponseBody_Targets_0_AgentVersi
 type GetApiExperimentsRunsByRunIdResults200JSONResponseBodyTargets0Metadata0 = string
 
 // GetApiExperimentsRunsByRunIdResults200JSONResponseBodyTargets0Metadata1 defines parameters for GetApiExperimentsRunsByRunIdResults.
-type GetApiExperimentsRunsByRunIdResults200JSONResponseBodyTargets0Metadata1 = float32
+type GetApiExperimentsRunsByRunIdResults200JSONResponseBodyTargets0Metadata1 = float64
 
 // GetApiExperimentsRunsByRunIdResults200JSONResponseBodyTargets0Metadata2 defines parameters for GetApiExperimentsRunsByRunIdResults.
 type GetApiExperimentsRunsByRunIdResults200JSONResponseBodyTargets0Metadata2 = bool
@@ -63734,7 +63734,7 @@ type PostApiExperimentsBySlugRunJSONBody struct {
 type PostApiExperimentsBySlugRunJSONBodyParameters0 = string
 
 // PostApiExperimentsBySlugRunJSONBodyParameters1 defines parameters for PostApiExperimentsBySlugRun.
-type PostApiExperimentsBySlugRunJSONBodyParameters1 = float32
+type PostApiExperimentsBySlugRunJSONBodyParameters1 = float64
 
 // PostApiExperimentsBySlugRunJSONBodyParameters2 defines parameters for PostApiExperimentsBySlugRun.
 type PostApiExperimentsBySlugRunJSONBodyParameters2 = bool
@@ -64634,7 +64634,7 @@ type GetApiGovernanceRegistryAgents200JSONResponseBodyDataManagement string
 type GetApiGovernanceRegistryAgents200JSONResponseBodyDataModelParameters0 = string
 
 // GetApiGovernanceRegistryAgents200JSONResponseBodyDataModelParameters1 defines parameters for GetApiGovernanceRegistryAgents.
-type GetApiGovernanceRegistryAgents200JSONResponseBodyDataModelParameters1 = float32
+type GetApiGovernanceRegistryAgents200JSONResponseBodyDataModelParameters1 = float64
 
 // GetApiGovernanceRegistryAgents200JSONResponseBodyDataModelParameters2 defines parameters for GetApiGovernanceRegistryAgents.
 type GetApiGovernanceRegistryAgents200JSONResponseBodyDataModelParameters2 = bool
@@ -64681,7 +64681,7 @@ type GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataManagement string
 type GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataModelParameters0 = string
 
 // GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataModelParameters1 defines parameters for GetApiGovernanceRegistryAgentsById.
-type GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataModelParameters1 = float32
+type GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataModelParameters1 = float64
 
 // GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataModelParameters2 defines parameters for GetApiGovernanceRegistryAgentsById.
 type GetApiGovernanceRegistryAgentsById200JSONResponseBodyDataModelParameters2 = bool
@@ -64737,7 +64737,7 @@ type GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentManag
 type GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentModelParameters0 = string
 
 // GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentModelParameters1 defines parameters for GetApiGovernanceRegistryAgentsByIdVersions.
-type GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentModelParameters1 = float32
+type GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentModelParameters1 = float64
 
 // GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentModelParameters2 defines parameters for GetApiGovernanceRegistryAgentsByIdVersions.
 type GetApiGovernanceRegistryAgentsByIdVersions200JSONResponseBodyDataAgentModelParameters2 = bool
@@ -64793,7 +64793,7 @@ type GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataManagement
 type GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataModelParameters0 = string
 
 // GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataModelParameters1 defines parameters for GetApiGovernanceRegistryArdManifest.
-type GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataModelParameters1 = float32
+type GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataModelParameters1 = float64
 
 // GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataModelParameters2 defines parameters for GetApiGovernanceRegistryArdManifest.
 type GetApiGovernanceRegistryArdManifest200JSONResponseBodyEntriesDataModelParameters2 = bool
@@ -64871,7 +64871,7 @@ type PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataManagement 
 type PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataModelParameters0 = string
 
 // PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataModelParameters1 defines parameters for PostApiGovernanceRegistryArdSearch.
-type PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataModelParameters1 = float32
+type PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataModelParameters1 = float64
 
 // PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataModelParameters2 defines parameters for PostApiGovernanceRegistryArdSearch.
 type PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsDataModelParameters2 = bool
@@ -64927,7 +64927,7 @@ type GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentManagement string
 type GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentModelParameters0 = string
 
 // GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentModelParameters1 defines parameters for GetApiGovernanceRegistryEvents.
-type GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentModelParameters1 = float32
+type GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentModelParameters1 = float64
 
 // GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentModelParameters2 defines parameters for GetApiGovernanceRegistryEvents.
 type GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentModelParameters2 = bool
@@ -65391,7 +65391,7 @@ type PostApiGuardrailsByEvaluatorEvaluateJSONBody_Settings struct {
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody0 struct {
 	// Cost What running the evaluator cost
 	Cost *struct {
-		Amount   float32 `json:"amount"`
+		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
 	} `json:"cost,omitempty"`
 	Details *string `json:"details,omitempty"`
@@ -65400,7 +65400,7 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody0 struct {
 
 	// RawResponse The evaluator's own output, unprocessed
 	RawResponse interface{}                                                    `json:"raw_response,omitempty"`
-	Score       *float32                                                       `json:"score,omitempty"`
+	Score       *float64                                                       `json:"score,omitempty"`
 	Status      PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody0Status `json:"status"`
 }
 
@@ -65414,7 +65414,7 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1 struct {
 
 	// Cost What the attempt cost, when the evaluator spent money before declining to score
 	Cost *struct {
-		Amount   float32 `json:"amount"`
+		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
 	} `json:"cost,omitempty"`
 
@@ -65511,7 +65511,7 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody_Settings struct {
 type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0 struct {
 	// Cost What running the evaluator cost
 	Cost *struct {
-		Amount   float32 `json:"amount"`
+		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
 	} `json:"cost,omitempty"`
 	Details *string `json:"details,omitempty"`
@@ -65520,7 +65520,7 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0 struct {
 
 	// RawResponse The evaluator's own output, unprocessed
 	RawResponse interface{}                                                             `json:"raw_response,omitempty"`
-	Score       *float32                                                                `json:"score,omitempty"`
+	Score       *float64                                                                `json:"score,omitempty"`
 	Status      PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status `json:"status"`
 }
 
@@ -65534,7 +65534,7 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
 
 	// Cost What the attempt cost, when the evaluator spent money before declining to score
 	Cost *struct {
-		Amount   float32 `json:"amount"`
+		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
 	} `json:"cost,omitempty"`
 
@@ -65709,7 +65709,7 @@ type ListInstantEvalRuns200JSONResponseBodyRunsParameters0 struct {
 type ListInstantEvalRuns200JSONResponseBodyRunsParameters00 = string
 
 // ListInstantEvalRuns200JSONResponseBodyRunsParameters01 defines parameters for ListInstantEvalRuns.
-type ListInstantEvalRuns200JSONResponseBodyRunsParameters01 = float32
+type ListInstantEvalRuns200JSONResponseBodyRunsParameters01 = float64
 
 // ListInstantEvalRuns200JSONResponseBodyRunsParameters02 defines parameters for ListInstantEvalRuns.
 type ListInstantEvalRuns200JSONResponseBodyRunsParameters02 = bool
@@ -65739,7 +65739,7 @@ type ListInstantEvalRuns200JSONResponseBody_Runs_Total struct {
 // CreateInstantEvalRunJSONBody defines parameters for CreateInstantEvalRun.
 type CreateInstantEvalRunJSONBody struct {
 	// ConfirmedMaxPriceUsd The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it.
-	ConfirmedMaxPriceUsd *float32 `json:"confirmedMaxPriceUsd,omitempty"`
+	ConfirmedMaxPriceUsd *float64 `json:"confirmedMaxPriceUsd,omitempty"`
 
 	// End With target: the newest instant to judge. Defaults to now.
 	End *time.Time `json:"end,omitempty"`
@@ -65789,7 +65789,7 @@ type CreateInstantEvalRunJSONBody struct {
 		} `json:"range,omitempty"`
 
 		// Threshold For a yes or no question: the probability at or above which the answer counts as yes. Without one the column carries the probability itself and a run draws the line at an even chance.
-		Threshold *float32 `json:"threshold,omitempty"`
+		Threshold *float64 `json:"threshold,omitempty"`
 	} `json:"questions,omitempty"`
 
 	// Sql The LangWatchQL statement to judge. It must project TraceId and at least one eval function column. Send this or target, never both.
@@ -65806,7 +65806,7 @@ type CreateInstantEvalRunJSONBody struct {
 type CreateInstantEvalRunJSONBodyParameters0 = string
 
 // CreateInstantEvalRunJSONBodyParameters1 defines parameters for CreateInstantEvalRun.
-type CreateInstantEvalRunJSONBodyParameters1 = float32
+type CreateInstantEvalRunJSONBodyParameters1 = float64
 
 // CreateInstantEvalRunJSONBodyParameters2 defines parameters for CreateInstantEvalRun.
 type CreateInstantEvalRunJSONBodyParameters2 = bool
@@ -65839,7 +65839,7 @@ type CreateInstantEvalRun202JSONResponseBodyParameters0 struct {
 type CreateInstantEvalRun202JSONResponseBodyParameters00 = string
 
 // CreateInstantEvalRun202JSONResponseBodyParameters01 defines parameters for CreateInstantEvalRun.
-type CreateInstantEvalRun202JSONResponseBodyParameters01 = float32
+type CreateInstantEvalRun202JSONResponseBodyParameters01 = float64
 
 // CreateInstantEvalRun202JSONResponseBodyParameters02 defines parameters for CreateInstantEvalRun.
 type CreateInstantEvalRun202JSONResponseBodyParameters02 = bool
@@ -65869,7 +65869,7 @@ type CreateInstantEvalRun202JSONResponseBody_Total struct {
 // EstimateInstantEvalRunJSONBody defines parameters for EstimateInstantEvalRun.
 type EstimateInstantEvalRunJSONBody struct {
 	// ConfirmedMaxPriceUsd The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it.
-	ConfirmedMaxPriceUsd *float32 `json:"confirmedMaxPriceUsd,omitempty"`
+	ConfirmedMaxPriceUsd *float64 `json:"confirmedMaxPriceUsd,omitempty"`
 
 	// End With target: the newest instant to judge. Defaults to now.
 	End *time.Time `json:"end,omitempty"`
@@ -65919,7 +65919,7 @@ type EstimateInstantEvalRunJSONBody struct {
 		} `json:"range,omitempty"`
 
 		// Threshold For a yes or no question: the probability at or above which the answer counts as yes. Without one the column carries the probability itself and a run draws the line at an even chance.
-		Threshold *float32 `json:"threshold,omitempty"`
+		Threshold *float64 `json:"threshold,omitempty"`
 	} `json:"questions,omitempty"`
 
 	// Sql The LangWatchQL statement to judge. It must project TraceId and at least one eval function column. Send this or target, never both.
@@ -65936,7 +65936,7 @@ type EstimateInstantEvalRunJSONBody struct {
 type EstimateInstantEvalRunJSONBodyParameters0 = string
 
 // EstimateInstantEvalRunJSONBodyParameters1 defines parameters for EstimateInstantEvalRun.
-type EstimateInstantEvalRunJSONBodyParameters1 = float32
+type EstimateInstantEvalRunJSONBodyParameters1 = float64
 
 // EstimateInstantEvalRunJSONBodyParameters2 defines parameters for EstimateInstantEvalRun.
 type EstimateInstantEvalRunJSONBodyParameters2 = bool
@@ -65969,7 +65969,7 @@ type GetInstantEvalRun200JSONResponseBodyParameters0 struct {
 type GetInstantEvalRun200JSONResponseBodyParameters00 = string
 
 // GetInstantEvalRun200JSONResponseBodyParameters01 defines parameters for GetInstantEvalRun.
-type GetInstantEvalRun200JSONResponseBodyParameters01 = float32
+type GetInstantEvalRun200JSONResponseBodyParameters01 = float64
 
 // GetInstantEvalRun200JSONResponseBodyParameters02 defines parameters for GetInstantEvalRun.
 type GetInstantEvalRun200JSONResponseBodyParameters02 = bool
@@ -66013,7 +66013,7 @@ type CancelInstantEvalRun200JSONResponseBodyParameters0 struct {
 type CancelInstantEvalRun200JSONResponseBodyParameters00 = string
 
 // CancelInstantEvalRun200JSONResponseBodyParameters01 defines parameters for CancelInstantEvalRun.
-type CancelInstantEvalRun200JSONResponseBodyParameters01 = float32
+type CancelInstantEvalRun200JSONResponseBodyParameters01 = float64
 
 // CancelInstantEvalRun200JSONResponseBodyParameters02 defines parameters for CancelInstantEvalRun.
 type CancelInstantEvalRun200JSONResponseBodyParameters02 = bool
@@ -66068,7 +66068,7 @@ type ListInstantEvalRunResultsParamsMatched string
 type ListInstantEvalRunResultsParamsStatus string
 
 // ListInstantEvalRunResults200JSONResponseBodyJudgmentsProbabilities0 defines parameters for ListInstantEvalRunResults.
-type ListInstantEvalRunResults200JSONResponseBodyJudgmentsProbabilities0 map[string]float32
+type ListInstantEvalRunResults200JSONResponseBodyJudgmentsProbabilities0 map[string]float64
 
 // ListInstantEvalRunResults200JSONResponseBody_Judgments_Probabilities defines parameters for ListInstantEvalRunResults.
 type ListInstantEvalRunResults200JSONResponseBody_Judgments_Probabilities struct {
@@ -66085,7 +66085,7 @@ type SampleInstantEvalRunParams struct {
 }
 
 // SampleInstantEvalRun200JSONResponseBodyJudgmentsProbabilities0 defines parameters for SampleInstantEvalRun.
-type SampleInstantEvalRun200JSONResponseBodyJudgmentsProbabilities0 map[string]float32
+type SampleInstantEvalRun200JSONResponseBodyJudgmentsProbabilities0 map[string]float64
 
 // SampleInstantEvalRun200JSONResponseBody_Judgments_Probabilities defines parameters for SampleInstantEvalRun.
 type SampleInstantEvalRun200JSONResponseBody_Judgments_Probabilities struct {
@@ -66133,7 +66133,7 @@ type PostLangyControlFramesJSONBodyFrames0 struct {
 }
 
 // PostLangyControlFramesJSONBodyFrames0Protocol defines parameters for PostLangyControlFrames.
-type PostLangyControlFramesJSONBodyFrames0Protocol float32
+type PostLangyControlFramesJSONBodyFrames0Protocol float64
 
 // PostLangyControlFramesJSONBodyFrames0Type defines parameters for PostLangyControlFrames.
 type PostLangyControlFramesJSONBodyFrames0Type string
@@ -66146,7 +66146,7 @@ type PostLangyControlFramesJSONBodyFrames1 struct {
 }
 
 // PostLangyControlFramesJSONBodyFrames1Protocol defines parameters for PostLangyControlFrames.
-type PostLangyControlFramesJSONBodyFrames1Protocol float32
+type PostLangyControlFramesJSONBodyFrames1Protocol float64
 
 // PostLangyControlFramesJSONBodyFrames1Type defines parameters for PostLangyControlFrames.
 type PostLangyControlFramesJSONBodyFrames1Type string
@@ -66177,7 +66177,7 @@ type PostLangyControlFramesJSONBodyFrames2 struct {
 type PostLangyControlFramesJSONBodyFrames2ErrorCode string
 
 // PostLangyControlFramesJSONBodyFrames2Protocol defines parameters for PostLangyControlFrames.
-type PostLangyControlFramesJSONBodyFrames2Protocol float32
+type PostLangyControlFramesJSONBodyFrames2Protocol float64
 
 // PostLangyControlFramesJSONBodyFrames2Type defines parameters for PostLangyControlFrames.
 type PostLangyControlFramesJSONBodyFrames2Type string
@@ -66200,7 +66200,7 @@ type PostLangyControlFramesJSONBodyFrames3 struct {
 }
 
 // PostLangyControlFramesJSONBodyFrames3Protocol defines parameters for PostLangyControlFrames.
-type PostLangyControlFramesJSONBodyFrames3Protocol float32
+type PostLangyControlFramesJSONBodyFrames3Protocol float64
 
 // PostLangyControlFramesJSONBodyFrames3Type defines parameters for PostLangyControlFrames.
 type PostLangyControlFramesJSONBodyFrames3Type string
@@ -66218,7 +66218,7 @@ type PostLangyControlFramesJSONBodyFrames4 struct {
 type PostLangyControlFramesJSONBodyFrames4Decision string
 
 // PostLangyControlFramesJSONBodyFrames4Protocol defines parameters for PostLangyControlFrames.
-type PostLangyControlFramesJSONBodyFrames4Protocol float32
+type PostLangyControlFramesJSONBodyFrames4Protocol float64
 
 // PostLangyControlFramesJSONBodyFrames4Type defines parameters for PostLangyControlFrames.
 type PostLangyControlFramesJSONBodyFrames4Type string
@@ -66230,7 +66230,7 @@ type PostLangyControlFramesJSONBodyFrames5 struct {
 }
 
 // PostLangyControlFramesJSONBodyFrames5Protocol defines parameters for PostLangyControlFrames.
-type PostLangyControlFramesJSONBodyFrames5Protocol float32
+type PostLangyControlFramesJSONBodyFrames5Protocol float64
 
 // PostLangyControlFramesJSONBodyFrames5Type defines parameters for PostLangyControlFrames.
 type PostLangyControlFramesJSONBodyFrames5Type string
@@ -66263,7 +66263,7 @@ type PollLangyControlSession200JSONResponseBodyFrames0 struct {
 }
 
 // PollLangyControlSession200JSONResponseBodyFrames0Protocol defines parameters for PollLangyControlSession.
-type PollLangyControlSession200JSONResponseBodyFrames0Protocol float32
+type PollLangyControlSession200JSONResponseBodyFrames0Protocol float64
 
 // PollLangyControlSession200JSONResponseBodyFrames0Type defines parameters for PollLangyControlSession.
 type PollLangyControlSession200JSONResponseBodyFrames0Type string
@@ -66280,7 +66280,7 @@ type PollLangyControlSession200JSONResponseBodyFrames1 struct {
 type PollLangyControlSession200JSONResponseBodyFrames1Code string
 
 // PollLangyControlSession200JSONResponseBodyFrames1Protocol defines parameters for PollLangyControlSession.
-type PollLangyControlSession200JSONResponseBodyFrames1Protocol float32
+type PollLangyControlSession200JSONResponseBodyFrames1Protocol float64
 
 // PollLangyControlSession200JSONResponseBodyFrames1Type defines parameters for PollLangyControlSession.
 type PollLangyControlSession200JSONResponseBodyFrames1Type string
@@ -66449,7 +66449,7 @@ type PollLangyControlSession200JSONResponseBody_Frames_2_Call struct {
 }
 
 // PollLangyControlSession200JSONResponseBodyFrames2Protocol defines parameters for PollLangyControlSession.
-type PollLangyControlSession200JSONResponseBodyFrames2Protocol float32
+type PollLangyControlSession200JSONResponseBodyFrames2Protocol float64
 
 // PollLangyControlSession200JSONResponseBodyFrames2Type defines parameters for PollLangyControlSession.
 type PollLangyControlSession200JSONResponseBodyFrames2Type string
@@ -66462,7 +66462,7 @@ type PollLangyControlSession200JSONResponseBodyFrames3 struct {
 }
 
 // PollLangyControlSession200JSONResponseBodyFrames3Protocol defines parameters for PollLangyControlSession.
-type PollLangyControlSession200JSONResponseBodyFrames3Protocol float32
+type PollLangyControlSession200JSONResponseBodyFrames3Protocol float64
 
 // PollLangyControlSession200JSONResponseBodyFrames3Type defines parameters for PollLangyControlSession.
 type PollLangyControlSession200JSONResponseBodyFrames3Type string
@@ -66479,7 +66479,7 @@ type PollLangyControlSession200JSONResponseBodyFrames4 struct {
 type PollLangyControlSession200JSONResponseBodyFrames4Decision string
 
 // PollLangyControlSession200JSONResponseBodyFrames4Protocol defines parameters for PollLangyControlSession.
-type PollLangyControlSession200JSONResponseBodyFrames4Protocol float32
+type PollLangyControlSession200JSONResponseBodyFrames4Protocol float64
 
 // PollLangyControlSession200JSONResponseBodyFrames4Type defines parameters for PollLangyControlSession.
 type PollLangyControlSession200JSONResponseBodyFrames4Type string
@@ -66492,7 +66492,7 @@ type PollLangyControlSession200JSONResponseBodyFrames5 struct {
 }
 
 // PollLangyControlSession200JSONResponseBodyFrames5Protocol defines parameters for PollLangyControlSession.
-type PollLangyControlSession200JSONResponseBodyFrames5Protocol float32
+type PollLangyControlSession200JSONResponseBodyFrames5Protocol float64
 
 // PollLangyControlSession200JSONResponseBodyFrames5Type defines parameters for PollLangyControlSession.
 type PollLangyControlSession200JSONResponseBodyFrames5Type string
@@ -66505,7 +66505,7 @@ type PollLangyControlSession200JSONResponseBodyFrames6 struct {
 }
 
 // PollLangyControlSession200JSONResponseBodyFrames6Protocol defines parameters for PollLangyControlSession.
-type PollLangyControlSession200JSONResponseBodyFrames6Protocol float32
+type PollLangyControlSession200JSONResponseBodyFrames6Protocol float64
 
 // PollLangyControlSession200JSONResponseBodyFrames6Type defines parameters for PollLangyControlSession.
 type PollLangyControlSession200JSONResponseBodyFrames6Type string
@@ -66547,7 +66547,7 @@ type RegisterLangyControlSessionJSONBody struct {
 }
 
 // RegisterLangyControlSessionJSONBodyProtocol defines parameters for RegisterLangyControlSession.
-type RegisterLangyControlSessionJSONBodyProtocol float32
+type RegisterLangyControlSessionJSONBodyProtocol float64
 
 // RegisterLangyControlSessionJSONBodyType defines parameters for RegisterLangyControlSession.
 type RegisterLangyControlSessionJSONBodyType string
@@ -66569,7 +66569,7 @@ type RegisterLangyControlSession200JSONResponseBodyFrame0 struct {
 }
 
 // RegisterLangyControlSession200JSONResponseBodyFrame0Protocol defines parameters for RegisterLangyControlSession.
-type RegisterLangyControlSession200JSONResponseBodyFrame0Protocol float32
+type RegisterLangyControlSession200JSONResponseBodyFrame0Protocol float64
 
 // RegisterLangyControlSession200JSONResponseBodyFrame0Type defines parameters for RegisterLangyControlSession.
 type RegisterLangyControlSession200JSONResponseBodyFrame0Type string
@@ -66586,7 +66586,7 @@ type RegisterLangyControlSession200JSONResponseBodyFrame1 struct {
 type RegisterLangyControlSession200JSONResponseBodyFrame1Code string
 
 // RegisterLangyControlSession200JSONResponseBodyFrame1Protocol defines parameters for RegisterLangyControlSession.
-type RegisterLangyControlSession200JSONResponseBodyFrame1Protocol float32
+type RegisterLangyControlSession200JSONResponseBodyFrame1Protocol float64
 
 // RegisterLangyControlSession200JSONResponseBodyFrame1Type defines parameters for RegisterLangyControlSession.
 type RegisterLangyControlSession200JSONResponseBodyFrame1Type string
@@ -66791,7 +66791,7 @@ type PostApiModelProvidersOrganizationByProviderJSONBody struct {
 // PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0 defines parameters for PostApiModelProvidersOrganizationByProvider.
 type PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0 = []struct {
 	DisplayName         string                                                                                           `json:"displayName"`
-	MaxTokens           *float32                                                                                         `json:"maxTokens,omitempty"`
+	MaxTokens           *float64                                                                                         `json:"maxTokens,omitempty"`
 	Mode                PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode                   `json:"mode"`
 	ModelId             string                                                                                           `json:"modelId"`
 	MultimodalInputs    *[]PostApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -66818,7 +66818,7 @@ type PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels 
 // PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0 defines parameters for PostApiModelProvidersOrganizationByProvider.
 type PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0 = []struct {
 	DisplayName         string                                                                                 `json:"displayName"`
-	MaxTokens           *float32                                                                               `json:"maxTokens,omitempty"`
+	MaxTokens           *float64                                                                               `json:"maxTokens,omitempty"`
 	Mode                PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0Mode                   `json:"mode"`
 	ModelId             string                                                                                 `json:"modelId"`
 	MultimodalInputs    *[]PostApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -66882,7 +66882,7 @@ type PutApiModelProvidersOrganizationByProviderJSONBody struct {
 // PutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0 defines parameters for PutApiModelProvidersOrganizationByProvider.
 type PutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0 = []struct {
 	DisplayName         string                                                                                          `json:"displayName"`
-	MaxTokens           *float32                                                                                        `json:"maxTokens,omitempty"`
+	MaxTokens           *float64                                                                                        `json:"maxTokens,omitempty"`
 	Mode                PutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0Mode                   `json:"mode"`
 	ModelId             string                                                                                          `json:"modelId"`
 	MultimodalInputs    *[]PutApiModelProvidersOrganizationByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -66909,7 +66909,7 @@ type PutApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels s
 // PutApiModelProvidersOrganizationByProviderJSONBodyCustomModels0 defines parameters for PutApiModelProvidersOrganizationByProvider.
 type PutApiModelProvidersOrganizationByProviderJSONBodyCustomModels0 = []struct {
 	DisplayName         string                                                                                `json:"displayName"`
-	MaxTokens           *float32                                                                              `json:"maxTokens,omitempty"`
+	MaxTokens           *float64                                                                              `json:"maxTokens,omitempty"`
 	Mode                PutApiModelProvidersOrganizationByProviderJSONBodyCustomModels0Mode                   `json:"mode"`
 	ModelId             string                                                                                `json:"modelId"`
 	MultimodalInputs    *[]PutApiModelProvidersOrganizationByProviderJSONBodyCustomModels0MultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -66969,7 +66969,7 @@ type PutApiModelProvidersByProviderJSONBody struct {
 // PutApiModelProvidersByProviderJSONBodyCustomEmbeddingsModels0 defines parameters for PutApiModelProvidersByProvider.
 type PutApiModelProvidersByProviderJSONBodyCustomEmbeddingsModels0 = []struct {
 	DisplayName         string                                                                              `json:"displayName"`
-	MaxTokens           *float32                                                                            `json:"maxTokens,omitempty"`
+	MaxTokens           *float64                                                                            `json:"maxTokens,omitempty"`
 	Mode                PutApiModelProvidersByProviderJSONBodyCustomEmbeddingsModels0Mode                   `json:"mode"`
 	ModelId             string                                                                              `json:"modelId"`
 	MultimodalInputs    *[]PutApiModelProvidersByProviderJSONBodyCustomEmbeddingsModels0MultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -66996,7 +66996,7 @@ type PutApiModelProvidersByProviderJSONBody_CustomEmbeddingsModels struct {
 // PutApiModelProvidersByProviderJSONBodyCustomModels0 defines parameters for PutApiModelProvidersByProvider.
 type PutApiModelProvidersByProviderJSONBodyCustomModels0 = []struct {
 	DisplayName         string                                                                    `json:"displayName"`
-	MaxTokens           *float32                                                                  `json:"maxTokens,omitempty"`
+	MaxTokens           *float64                                                                  `json:"maxTokens,omitempty"`
 	Mode                PutApiModelProvidersByProviderJSONBodyCustomModels0Mode                   `json:"mode"`
 	ModelId             string                                                                    `json:"modelId"`
 	MultimodalInputs    *[]PutApiModelProvidersByProviderJSONBodyCustomModels0MultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -67104,7 +67104,7 @@ type GetApiMonitors200JSONResponseBodyMatchPlan0Reads string
 type GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource string
 
 // GetApiMonitors200JSONResponseBodyMatchPlan0Version defines parameters for GetApiMonitors.
-type GetApiMonitors200JSONResponseBodyMatchPlan0Version float32
+type GetApiMonitors200JSONResponseBodyMatchPlan0Version float64
 
 // GetApiMonitors200JSONResponseBody_MatchPlan defines parameters for GetApiMonitors.
 type GetApiMonitors200JSONResponseBody_MatchPlan struct {
@@ -67149,7 +67149,7 @@ type PostApiMonitorsJSONBody struct {
 
 	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.
 	Query  *PostApiMonitorsJSONBody_Query `json:"query,omitempty"`
-	Sample *float32                       `json:"sample,omitempty"`
+	Sample *float64                       `json:"sample,omitempty"`
 
 	// Schedule When a batch runs and over how many days, at level batch.
 	Schedule          *PostApiMonitorsJSONBody_Schedule `json:"schedule,omitempty"`
@@ -67157,7 +67157,7 @@ type PostApiMonitorsJSONBody struct {
 }
 
 // PostApiMonitorsJSONBodyDailyCapUsd0 defines parameters for PostApiMonitors.
-type PostApiMonitorsJSONBodyDailyCapUsd0 = float32
+type PostApiMonitorsJSONBodyDailyCapUsd0 = float64
 
 // PostApiMonitorsJSONBody_DailyCapUsd defines parameters for PostApiMonitors.
 type PostApiMonitorsJSONBody_DailyCapUsd struct {
@@ -67276,7 +67276,7 @@ type PostApiMonitors201JSONResponseBodyMatchPlan0Reads string
 type PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource string
 
 // PostApiMonitors201JSONResponseBodyMatchPlan0Version defines parameters for PostApiMonitors.
-type PostApiMonitors201JSONResponseBodyMatchPlan0Version float32
+type PostApiMonitors201JSONResponseBodyMatchPlan0Version float64
 
 // PostApiMonitors201JSONResponseBody_MatchPlan defines parameters for PostApiMonitors.
 type PostApiMonitors201JSONResponseBody_MatchPlan struct {
@@ -67342,8 +67342,8 @@ type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0 struct {
 
 		// Range A score verdict's lowest and highest score; unset, a bound reads as 0 or 1.
 		Range *struct {
-			Max *float32 `json:"max,omitempty"`
-			Min *float32 `json:"min,omitempty"`
+			Max *float64 `json:"max,omitempty"`
+			Min *float64 `json:"min,omitempty"`
 		} `json:"range,omitempty"`
 
 		// Reasons The reasons a Decision model picks from when the check fails.
@@ -67448,8 +67448,8 @@ type PostApiMonitorsDescribeQueryJSONBodyLevel string
 type PostApiMonitorsDescribeQuery200JSONResponseBody0 struct {
 	DeterministicIssues *[]struct {
 		At *struct {
-			Column float32 `json:"column"`
-			Line   float32 `json:"line"`
+			Column float64 `json:"column"`
+			Line   float64 `json:"line"`
 		} `json:"at,omitempty"`
 		Code    string                                                                   `json:"code"`
 		Field   PostApiMonitorsDescribeQuery200JSONResponseBody0DeterministicIssuesField `json:"field"`
@@ -67522,7 +67522,7 @@ type PostApiMonitorsDescribeQuery200JSONResponseBody0MatchPlanReads string
 type PostApiMonitorsDescribeQuery200JSONResponseBody0MatchPlanVariablesSource string
 
 // PostApiMonitorsDescribeQuery200JSONResponseBody0MatchPlanVersion defines parameters for PostApiMonitorsDescribeQuery.
-type PostApiMonitorsDescribeQuery200JSONResponseBody0MatchPlanVersion float32
+type PostApiMonitorsDescribeQuery200JSONResponseBody0MatchPlanVersion float64
 
 // PostApiMonitorsDescribeQuery200JSONResponseBody0Valid defines parameters for PostApiMonitorsDescribeQuery.
 type PostApiMonitorsDescribeQuery200JSONResponseBody0Valid bool
@@ -67531,8 +67531,8 @@ type PostApiMonitorsDescribeQuery200JSONResponseBody0Valid bool
 type PostApiMonitorsDescribeQuery200JSONResponseBody1 struct {
 	Issues []struct {
 		At *struct {
-			Column float32 `json:"column"`
-			Line   float32 `json:"line"`
+			Column float64 `json:"column"`
+			Line   float64 `json:"line"`
 		} `json:"at,omitempty"`
 		Code    string                                                      `json:"code"`
 		Field   PostApiMonitorsDescribeQuery200JSONResponseBody1IssuesField `json:"field"`
@@ -67575,8 +67575,8 @@ type PostApiMonitorsEstimateJSONBody struct {
 
 		// Range A score verdict's lowest and highest score; unset, a bound reads as 0 or 1.
 		Range *struct {
-			Max *float32 `json:"max,omitempty"`
-			Min *float32 `json:"min,omitempty"`
+			Max *float64 `json:"max,omitempty"`
+			Min *float64 `json:"min,omitempty"`
 		} `json:"range,omitempty"`
 
 		// Reasons The reasons a Decision model picks from when the check fails.
@@ -67597,7 +67597,7 @@ type PostApiMonitorsEstimateJSONBody struct {
 		Value  string                                              `json:"value"`
 	} `json:"preconditions,omitempty"`
 	Query  string   `json:"query"`
-	Sample *float32 `json:"sample,omitempty"`
+	Sample *float64 `json:"sample,omitempty"`
 }
 
 // PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0 defines parameters for PostApiMonitorsEstimate.
@@ -67675,15 +67675,15 @@ type PostApiMonitorsEstimateJSONBodyPreconditionsRule string
 type PostApiMonitorsEstimate200JSONResponseBody0 struct {
 	Calls struct {
 		IsAtLeast bool    `json:"isAtLeast"`
-		PerDay    float32 `json:"perDay"`
+		PerDay    float64 `json:"perDay"`
 	} `json:"calls"`
-	CostPerCallUsd *float32 `json:"costPerCallUsd"`
-	CostPerDayUsd  *float32 `json:"costPerDayUsd"`
+	CostPerCallUsd *float64 `json:"costPerCallUsd"`
+	CostPerDayUsd  *float64 `json:"costPerDayUsd"`
 	CountedAt      string   `json:"countedAt"`
 	IsCached       bool     `json:"isCached"`
 	Matched        struct {
 		IsAtLeast bool    `json:"isAtLeast"`
-		PerDay    float32 `json:"perDay"`
+		PerDay    float64 `json:"perDay"`
 	} `json:"matched"`
 
 	// MatchedUnit What matched counts: traces, or conversations.
@@ -67698,7 +67698,7 @@ type PostApiMonitorsEstimate200JSONResponseBody0 struct {
 	} `json:"pricing"`
 	Traces struct {
 		IsAtLeast bool    `json:"isAtLeast"`
-		PerDay    float32 `json:"perDay"`
+		PerDay    float64 `json:"perDay"`
 	} `json:"traces"`
 	Valid  PostApiMonitorsEstimate200JSONResponseBody0Valid `json:"valid"`
 	Window struct {
@@ -67724,14 +67724,14 @@ type PostApiMonitorsEstimate200JSONResponseBody0PricingSizedFrom string
 type PostApiMonitorsEstimate200JSONResponseBody0Valid bool
 
 // PostApiMonitorsEstimate200JSONResponseBody0WindowDays defines parameters for PostApiMonitorsEstimate.
-type PostApiMonitorsEstimate200JSONResponseBody0WindowDays float32
+type PostApiMonitorsEstimate200JSONResponseBody0WindowDays float64
 
 // PostApiMonitorsEstimate200JSONResponseBody1 defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimate200JSONResponseBody1 struct {
 	Issues []struct {
 		At *struct {
-			Column float32 `json:"column"`
-			Line   float32 `json:"line"`
+			Column float64 `json:"column"`
+			Line   float64 `json:"line"`
 		} `json:"at,omitempty"`
 		Code    string `json:"code"`
 		Field   string `json:"field"`
@@ -67841,7 +67841,7 @@ type GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads string
 type GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource string
 
 // GetApiMonitorsById200JSONResponseBodyMatchPlan0Version defines parameters for GetApiMonitorsById.
-type GetApiMonitorsById200JSONResponseBodyMatchPlan0Version float32
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0Version float64
 
 // GetApiMonitorsById200JSONResponseBody_MatchPlan defines parameters for GetApiMonitorsById.
 type GetApiMonitorsById200JSONResponseBody_MatchPlan struct {
@@ -67883,7 +67883,7 @@ type PatchApiMonitorsByIdJSONBody struct {
 
 	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.
 	Query  *PatchApiMonitorsByIdJSONBody_Query `json:"query,omitempty"`
-	Sample *float32                            `json:"sample,omitempty"`
+	Sample *float64                            `json:"sample,omitempty"`
 
 	// Schedule When a batch runs and over how many days, at level batch.
 	Schedule          *PatchApiMonitorsByIdJSONBody_Schedule `json:"schedule,omitempty"`
@@ -67891,7 +67891,7 @@ type PatchApiMonitorsByIdJSONBody struct {
 }
 
 // PatchApiMonitorsByIdJSONBodyDailyCapUsd0 defines parameters for PatchApiMonitorsById.
-type PatchApiMonitorsByIdJSONBodyDailyCapUsd0 = float32
+type PatchApiMonitorsByIdJSONBodyDailyCapUsd0 = float64
 
 // PatchApiMonitorsByIdJSONBody_DailyCapUsd defines parameters for PatchApiMonitorsById.
 type PatchApiMonitorsByIdJSONBody_DailyCapUsd struct {
@@ -68010,7 +68010,7 @@ type PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads string
 type PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource string
 
 // PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version defines parameters for PatchApiMonitorsById.
-type PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version float32
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version float64
 
 // PatchApiMonitorsById200JSONResponseBody_MatchPlan defines parameters for PatchApiMonitorsById.
 type PatchApiMonitorsById200JSONResponseBody_MatchPlan struct {
@@ -68490,7 +68490,7 @@ type PutApiV1ProjectsByProjectIdAnalyticsChartsByChartIdPlacement500JSONResponse
 type GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault0 = string
 
 // GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault1 defines parameters for GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgets.
-type GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault1 = float32
+type GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault1 = float64
 
 // GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault2 defines parameters for GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgets.
 type GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgets200JSONResponseBodyDataDefinitionQueriesParametersDefault2 = bool
@@ -68580,7 +68580,7 @@ type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsJSONBody struct {
 type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsJSONBodyQueriesParametersDefault0 = string
 
 // PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsJSONBodyQueriesParametersDefault1 defines parameters for PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets.
-type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsJSONBodyQueriesParametersDefault1 = float32
+type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsJSONBodyQueriesParametersDefault1 = float64
 
 // PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsJSONBodyQueriesParametersDefault2 defines parameters for PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets.
 type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsJSONBodyQueriesParametersDefault2 = bool
@@ -68638,7 +68638,7 @@ type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsJSONBody_Source struct
 type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets201JSONResponseBodyDefinitionQueriesParametersDefault0 = string
 
 // PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets201JSONResponseBodyDefinitionQueriesParametersDefault1 defines parameters for PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets.
-type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets201JSONResponseBodyDefinitionQueriesParametersDefault1 = float32
+type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets201JSONResponseBodyDefinitionQueriesParametersDefault1 = float64
 
 // PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets201JSONResponseBodyDefinitionQueriesParametersDefault2 defines parameters for PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets.
 type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets201JSONResponseBodyDefinitionQueriesParametersDefault2 = bool
@@ -68723,7 +68723,7 @@ type DeleteApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId500JSONRes
 type GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault0 = string
 
 // GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 defines parameters for GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId.
-type GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 = float32
+type GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 = float64
 
 // GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault2 defines parameters for GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId.
 type GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault2 = bool
@@ -68815,7 +68815,7 @@ type PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdJSONBody st
 type PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdJSONBodyQueriesParametersDefault0 = string
 
 // PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdJSONBodyQueriesParametersDefault1 defines parameters for PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId.
-type PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdJSONBodyQueriesParametersDefault1 = float32
+type PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdJSONBodyQueriesParametersDefault1 = float64
 
 // PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdJSONBodyQueriesParametersDefault2 defines parameters for PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId.
 type PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdJSONBodyQueriesParametersDefault2 = bool
@@ -68873,7 +68873,7 @@ type PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdJSONBody_So
 type PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault0 = string
 
 // PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 defines parameters for PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId.
-type PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 = float32
+type PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault1 = float64
 
 // PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault2 defines parameters for PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId.
 type PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBodyDefinitionQueriesParametersDefault2 = bool
@@ -68951,7 +68951,7 @@ type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboardJSO
 type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboard200JSONResponseBodyDefinitionQueriesParametersDefault0 = string
 
 // PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboard200JSONResponseBodyDefinitionQueriesParametersDefault1 defines parameters for PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboard.
-type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboard200JSONResponseBodyDefinitionQueriesParametersDefault1 = float32
+type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboard200JSONResponseBodyDefinitionQueriesParametersDefault1 = float64
 
 // PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboard200JSONResponseBodyDefinitionQueriesParametersDefault2 defines parameters for PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboard.
 type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboard200JSONResponseBodyDefinitionQueriesParametersDefault2 = bool
@@ -69092,7 +69092,7 @@ type PostApiPromptsJSONBody struct {
 		Identifier string                           `json:"identifier"`
 		Type       PostApiPromptsJSONBodyInputsType `json:"type"`
 	} `json:"inputs,omitempty"`
-	MaxTokens *float32 `json:"maxTokens,omitempty"`
+	MaxTokens *float64 `json:"maxTokens,omitempty"`
 	Messages  *[]struct {
 		Content string                             `json:"content"`
 		Role    PostApiPromptsJSONBodyMessagesRole `json:"role"`
@@ -69108,7 +69108,7 @@ type PostApiPromptsJSONBody struct {
 	SchemaVersion *PostApiPromptsJSONBodySchemaVersion `json:"schemaVersion,omitempty"`
 	Scope         *PostApiPromptsJSONBodyScope         `json:"scope,omitempty"`
 	Tags          *[]string                            `json:"tags,omitempty"`
-	Temperature   *float32                             `json:"temperature,omitempty"`
+	Temperature   *float64                             `json:"temperature,omitempty"`
 }
 
 // PostApiPromptsJSONBodyInputsType defines parameters for PostApiPrompts.
@@ -69217,7 +69217,7 @@ type PutApiPromptsByIdJSONBody struct {
 		Identifier string                              `json:"identifier"`
 		Type       PutApiPromptsByIdJSONBodyInputsType `json:"type"`
 	} `json:"inputs,omitempty"`
-	MaxTokens *float32 `json:"maxTokens,omitempty"`
+	MaxTokens *float64 `json:"maxTokens,omitempty"`
 	Messages  *[]struct {
 		Content string                                `json:"content"`
 		Role    PutApiPromptsByIdJSONBodyMessagesRole `json:"role"`
@@ -69233,7 +69233,7 @@ type PutApiPromptsByIdJSONBody struct {
 	SchemaVersion *PutApiPromptsByIdJSONBodySchemaVersion `json:"schemaVersion,omitempty"`
 	Scope         *PutApiPromptsByIdJSONBodyScope         `json:"scope,omitempty"`
 	Tags          *[]string                               `json:"tags,omitempty"`
-	Temperature   *float32                                `json:"temperature,omitempty"`
+	Temperature   *float64                                `json:"temperature,omitempty"`
 }
 
 // PutApiPromptsByIdJSONBodyInputsType defines parameters for PutApiPromptsById.
@@ -69304,24 +69304,24 @@ type PostApiPromptsByIdSyncJSONBody struct {
 			Name *string `json:"name,omitempty"`
 		} `json:"demonstrations,omitempty"`
 		Effort           *string  `json:"effort,omitempty"`
-		FrequencyPenalty *float32 `json:"frequency_penalty,omitempty"`
+		FrequencyPenalty *float64 `json:"frequency_penalty,omitempty"`
 		Inputs           *[]struct {
 			Identifier string                                             `json:"identifier"`
 			Type       PostApiPromptsByIdSyncJSONBodyConfigDataInputsType `json:"type"`
 		} `json:"inputs,omitempty"`
-		MaxTokens *float32 `json:"max_tokens,omitempty"`
+		MaxTokens *float64 `json:"max_tokens,omitempty"`
 		Messages  *[]struct {
 			Content string                                               `json:"content"`
 			Role    PostApiPromptsByIdSyncJSONBodyConfigDataMessagesRole `json:"role"`
 		} `json:"messages,omitempty"`
-		MinP    *float32 `json:"min_p,omitempty"`
+		MinP    *float64 `json:"min_p,omitempty"`
 		Model   string   `json:"model"`
 		Outputs []struct {
 			Identifier string                                                        `json:"identifier"`
 			JsonSchema *PostApiPromptsByIdSyncJSONBody_ConfigData_Outputs_JsonSchema `json:"json_schema,omitempty"`
 			Type       PostApiPromptsByIdSyncJSONBodyConfigDataOutputsType           `json:"type"`
 		} `json:"outputs"`
-		PresencePenalty    *float32 `json:"presence_penalty,omitempty"`
+		PresencePenalty    *float64 `json:"presence_penalty,omitempty"`
 		Prompt             string   `json:"prompt"`
 		PromptingTechnique *struct {
 			Demonstrations *struct {
@@ -69340,7 +69340,7 @@ type PostApiPromptsByIdSyncJSONBody struct {
 		} `json:"prompting_technique,omitempty"`
 		Reasoning         *string  `json:"reasoning,omitempty"`
 		ReasoningEffort   *string  `json:"reasoning_effort,omitempty"`
-		RepetitionPenalty *float32 `json:"repetition_penalty,omitempty"`
+		RepetitionPenalty *float64 `json:"repetition_penalty,omitempty"`
 		ResponseFormat    *struct {
 			JsonSchema *struct {
 				Name   string                 `json:"name"`
@@ -69348,14 +69348,14 @@ type PostApiPromptsByIdSyncJSONBody struct {
 			} `json:"json_schema"`
 			Type PostApiPromptsByIdSyncJSONBodyConfigDataResponseFormatType `json:"type"`
 		} `json:"response_format,omitempty"`
-		Seed          *float32 `json:"seed,omitempty"`
-		Temperature   *float32 `json:"temperature,omitempty"`
+		Seed          *float64 `json:"seed,omitempty"`
+		Temperature   *float64 `json:"temperature,omitempty"`
 		ThinkingLevel *string  `json:"thinkingLevel,omitempty"`
-		TopK          *float32 `json:"top_k,omitempty"`
-		TopP          *float32 `json:"top_p,omitempty"`
+		TopK          *float64 `json:"top_k,omitempty"`
+		TopP          *float64 `json:"top_p,omitempty"`
 		Verbosity     *string  `json:"verbosity,omitempty"`
 	} `json:"configData"`
-	LocalVersion *float32                `json:"localVersion,omitempty"`
+	LocalVersion *float64                `json:"localVersion,omitempty"`
 	Parameters   *map[string]interface{} `json:"parameters,omitempty"`
 }
 
@@ -69535,19 +69535,19 @@ type PostApiV1QueryJSONBody struct {
 }
 
 // PostApiV1QueryJSONBodyGranularitySeconds0 defines parameters for PostApiV1Query.
-type PostApiV1QueryJSONBodyGranularitySeconds0 float32
+type PostApiV1QueryJSONBodyGranularitySeconds0 float64
 
 // PostApiV1QueryJSONBodyGranularitySeconds1 defines parameters for PostApiV1Query.
-type PostApiV1QueryJSONBodyGranularitySeconds1 float32
+type PostApiV1QueryJSONBodyGranularitySeconds1 float64
 
 // PostApiV1QueryJSONBodyGranularitySeconds2 defines parameters for PostApiV1Query.
-type PostApiV1QueryJSONBodyGranularitySeconds2 float32
+type PostApiV1QueryJSONBodyGranularitySeconds2 float64
 
 // PostApiV1QueryJSONBodyGranularitySeconds3 defines parameters for PostApiV1Query.
-type PostApiV1QueryJSONBodyGranularitySeconds3 float32
+type PostApiV1QueryJSONBodyGranularitySeconds3 float64
 
 // PostApiV1QueryJSONBodyGranularitySeconds4 defines parameters for PostApiV1Query.
-type PostApiV1QueryJSONBodyGranularitySeconds4 float32
+type PostApiV1QueryJSONBodyGranularitySeconds4 float64
 
 // PostApiV1QueryJSONBody_GranularitySeconds defines parameters for PostApiV1Query.
 type PostApiV1QueryJSONBody_GranularitySeconds struct {
@@ -69558,7 +69558,7 @@ type PostApiV1QueryJSONBody_GranularitySeconds struct {
 type PostApiV1QueryJSONBodyParameters0 = string
 
 // PostApiV1QueryJSONBodyParameters1 defines parameters for PostApiV1Query.
-type PostApiV1QueryJSONBodyParameters1 = float32
+type PostApiV1QueryJSONBodyParameters1 = float64
 
 // PostApiV1QueryJSONBodyParameters2 defines parameters for PostApiV1Query.
 type PostApiV1QueryJSONBodyParameters2 = bool
@@ -69586,7 +69586,7 @@ type PostApiV1QueryJSONBodySources string
 type PostApiV1QueryJSONBodyTimeWindowEnd0 = string
 
 // PostApiV1QueryJSONBodyTimeWindowEnd1 defines parameters for PostApiV1Query.
-type PostApiV1QueryJSONBodyTimeWindowEnd1 = float32
+type PostApiV1QueryJSONBodyTimeWindowEnd1 = float64
 
 // PostApiV1QueryJSONBodyTimeWindowEnd2 defines parameters for PostApiV1Query.
 type PostApiV1QueryJSONBodyTimeWindowEnd2 = time.Time
@@ -69600,7 +69600,7 @@ type PostApiV1QueryJSONBody_TimeWindow_End struct {
 type PostApiV1QueryJSONBodyTimeWindowStart0 = string
 
 // PostApiV1QueryJSONBodyTimeWindowStart1 defines parameters for PostApiV1Query.
-type PostApiV1QueryJSONBodyTimeWindowStart1 = float32
+type PostApiV1QueryJSONBodyTimeWindowStart1 = float64
 
 // PostApiV1QueryJSONBodyTimeWindowStart2 defines parameters for PostApiV1Query.
 type PostApiV1QueryJSONBodyTimeWindowStart2 = time.Time
@@ -69919,7 +69919,7 @@ type ListRunPlans200JSONResponseBodyTargetsRunParameters0 struct {
 type ListRunPlans200JSONResponseBodyTargetsRunParameters00 = string
 
 // ListRunPlans200JSONResponseBodyTargetsRunParameters01 defines parameters for ListRunPlans.
-type ListRunPlans200JSONResponseBodyTargetsRunParameters01 = float32
+type ListRunPlans200JSONResponseBodyTargetsRunParameters01 = float64
 
 // ListRunPlans200JSONResponseBodyTargetsRunParameters02 defines parameters for ListRunPlans.
 type ListRunPlans200JSONResponseBodyTargetsRunParameters02 = bool
@@ -70140,7 +70140,7 @@ type RunRunPlanJSONBodyConfigTargetsRunParameters0 struct {
 type RunRunPlanJSONBodyConfigTargetsRunParameters00 = string
 
 // RunRunPlanJSONBodyConfigTargetsRunParameters01 defines parameters for RunRunPlan.
-type RunRunPlanJSONBodyConfigTargetsRunParameters01 = float32
+type RunRunPlanJSONBodyConfigTargetsRunParameters01 = float64
 
 // RunRunPlanJSONBodyConfigTargetsRunParameters02 defines parameters for RunRunPlan.
 type RunRunPlanJSONBodyConfigTargetsRunParameters02 = bool
@@ -70213,7 +70213,7 @@ type RunRunPlanJSONBodyParameters0 struct {
 type RunRunPlanJSONBodyParameters00 = string
 
 // RunRunPlanJSONBodyParameters01 defines parameters for RunRunPlan.
-type RunRunPlanJSONBodyParameters01 = float32
+type RunRunPlanJSONBodyParameters01 = float64
 
 // RunRunPlanJSONBodyParameters02 defines parameters for RunRunPlan.
 type RunRunPlanJSONBodyParameters02 = bool
@@ -70243,7 +70243,7 @@ type RunRunPlan200JSONResponseBodyItemsTargetRunParameters0 struct {
 type RunRunPlan200JSONResponseBodyItemsTargetRunParameters00 = string
 
 // RunRunPlan200JSONResponseBodyItemsTargetRunParameters01 defines parameters for RunRunPlan.
-type RunRunPlan200JSONResponseBodyItemsTargetRunParameters01 = float32
+type RunRunPlan200JSONResponseBodyItemsTargetRunParameters01 = float64
 
 // RunRunPlan200JSONResponseBodyItemsTargetRunParameters02 defines parameters for RunRunPlan.
 type RunRunPlan200JSONResponseBodyItemsTargetRunParameters02 = bool
@@ -70377,7 +70377,7 @@ type GetRunPlan200JSONResponseBodyTargetsRunParameters0 struct {
 type GetRunPlan200JSONResponseBodyTargetsRunParameters00 = string
 
 // GetRunPlan200JSONResponseBodyTargetsRunParameters01 defines parameters for GetRunPlan.
-type GetRunPlan200JSONResponseBodyTargetsRunParameters01 = float32
+type GetRunPlan200JSONResponseBodyTargetsRunParameters01 = float64
 
 // GetRunPlan200JSONResponseBodyTargetsRunParameters02 defines parameters for GetRunPlan.
 type GetRunPlan200JSONResponseBodyTargetsRunParameters02 = bool
@@ -70465,7 +70465,7 @@ type RerunRunPlanJSONBodyParameters0 struct {
 type RerunRunPlanJSONBodyParameters00 = string
 
 // RerunRunPlanJSONBodyParameters01 defines parameters for RerunRunPlan.
-type RerunRunPlanJSONBodyParameters01 = float32
+type RerunRunPlanJSONBodyParameters01 = float64
 
 // RerunRunPlanJSONBodyParameters02 defines parameters for RerunRunPlan.
 type RerunRunPlanJSONBodyParameters02 = bool
@@ -70495,7 +70495,7 @@ type RerunRunPlan200JSONResponseBodyItemsTargetRunParameters0 struct {
 type RerunRunPlan200JSONResponseBodyItemsTargetRunParameters00 = string
 
 // RerunRunPlan200JSONResponseBodyItemsTargetRunParameters01 defines parameters for RerunRunPlan.
-type RerunRunPlan200JSONResponseBodyItemsTargetRunParameters01 = float32
+type RerunRunPlan200JSONResponseBodyItemsTargetRunParameters01 = float64
 
 // RerunRunPlan200JSONResponseBodyItemsTargetRunParameters02 defines parameters for RerunRunPlan.
 type RerunRunPlan200JSONResponseBodyItemsTargetRunParameters02 = bool
@@ -70562,7 +70562,7 @@ type PostApiScenarioEventsJSONBody0 struct {
 	ScenarioId    string                                   `json:"scenarioId"`
 	ScenarioRunId string                                   `json:"scenarioRunId"`
 	ScenarioSetId *string                                  `json:"scenarioSetId,omitempty"`
-	Timestamp     float32                                  `json:"timestamp"`
+	Timestamp     float64                                  `json:"timestamp"`
 	Type          PostApiScenarioEventsJSONBody0Type       `json:"type"`
 }
 
@@ -70584,7 +70584,7 @@ type PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters0 struct {
 type PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters00 = string
 
 // PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters01 defines parameters for PostApiScenarioEvents.
-type PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters01 = float32
+type PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters01 = float64
 
 // PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters02 defines parameters for PostApiScenarioEvents.
 type PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters02 = bool
@@ -70624,7 +70624,7 @@ type PostApiScenarioEventsJSONBody_0_Metadata struct {
 		} `json:"agentInstance,omitempty"`
 		Caller *struct {
 			Effects              string  `json:"effects"`
-			InterruptProbability float32 `json:"interruptProbability"`
+			InterruptProbability float64 `json:"interruptProbability"`
 			Voice                string  `json:"voice"`
 		} `json:"caller,omitempty"`
 		CallerKind             *PostApiScenarioEventsJSONBody0MetadataLangwatchCallerKind                                           `json:"callerKind,omitempty"`
@@ -70662,7 +70662,7 @@ type PostApiScenarioEventsJSONBody1 struct {
 		Error       *string `json:"error,omitempty"`
 		Evaluations *[]struct {
 			Cost *struct {
-				Amount   float32 `json:"amount"`
+				Amount   float64 `json:"amount"`
 				Currency string  `json:"currency"`
 			} `json:"cost,omitempty"`
 			Details     *string                                                `json:"details,omitempty"`
@@ -70672,7 +70672,7 @@ type PostApiScenarioEventsJSONBody1 struct {
 			Name        string                                                 `json:"name"`
 			Passed      *bool                                                  `json:"passed,omitempty"`
 			Required    bool                                                   `json:"required"`
-			Score       *float32                                               `json:"score,omitempty"`
+			Score       *float64                                               `json:"score,omitempty"`
 			Status      PostApiScenarioEventsJSONBody1ResultsEvaluationsStatus `json:"status"`
 		} `json:"evaluations,omitempty"`
 		InconclusiveCriteria *[]string                                    `json:"inconclusiveCriteria,omitempty"`
@@ -70685,7 +70685,7 @@ type PostApiScenarioEventsJSONBody1 struct {
 	ScenarioRunId string                               `json:"scenarioRunId"`
 	ScenarioSetId *string                              `json:"scenarioSetId,omitempty"`
 	Status        PostApiScenarioEventsJSONBody1Status `json:"status"`
-	Timestamp     float32                              `json:"timestamp"`
+	Timestamp     float64                              `json:"timestamp"`
 	Type          PostApiScenarioEventsJSONBody1Type   `json:"type"`
 }
 
@@ -70712,7 +70712,7 @@ type PostApiScenarioEventsJSONBody2 struct {
 	ScenarioId    string                                          `json:"scenarioId"`
 	ScenarioRunId string                                          `json:"scenarioRunId"`
 	ScenarioSetId *string                                         `json:"scenarioSetId,omitempty"`
-	Timestamp     float32                                         `json:"timestamp"`
+	Timestamp     float64                                         `json:"timestamp"`
 	Type          PostApiScenarioEventsJSONBody2Type              `json:"type"`
 }
 
@@ -71249,13 +71249,13 @@ type PostApiScenarioEventsJSONBody2Type string
 type PostApiScenarioEventsJSONBody3 struct {
 	BatchRunId    string                             `json:"batchRunId"`
 	MessageId     string                             `json:"messageId"`
-	MessageIndex  *float32                           `json:"messageIndex,omitempty"`
+	MessageIndex  *float64                           `json:"messageIndex,omitempty"`
 	RawEvent      interface{}                        `json:"rawEvent,omitempty"`
 	Role          string                             `json:"role"`
 	ScenarioId    string                             `json:"scenarioId"`
 	ScenarioRunId string                             `json:"scenarioRunId"`
 	ScenarioSetId *string                            `json:"scenarioSetId,omitempty"`
-	Timestamp     float32                            `json:"timestamp"`
+	Timestamp     float64                            `json:"timestamp"`
 	Type          PostApiScenarioEventsJSONBody3Type `json:"type"`
 }
 
@@ -71268,13 +71268,13 @@ type PostApiScenarioEventsJSONBody4 struct {
 	Content       *string                            `json:"content,omitempty"`
 	Message       *map[string]interface{}            `json:"message,omitempty"`
 	MessageId     string                             `json:"messageId"`
-	MessageIndex  *float32                           `json:"messageIndex,omitempty"`
+	MessageIndex  *float64                           `json:"messageIndex,omitempty"`
 	RawEvent      interface{}                        `json:"rawEvent,omitempty"`
 	Role          string                             `json:"role"`
 	ScenarioId    string                             `json:"scenarioId"`
 	ScenarioRunId string                             `json:"scenarioRunId"`
 	ScenarioSetId *string                            `json:"scenarioSetId,omitempty"`
-	Timestamp     float32                            `json:"timestamp"`
+	Timestamp     float64                            `json:"timestamp"`
 	TraceId       *string                            `json:"traceId,omitempty"`
 	Type          PostApiScenarioEventsJSONBody4Type `json:"type"`
 }
@@ -71291,7 +71291,7 @@ type PostApiScenarioEventsJSONBody5 struct {
 	ScenarioId    string                             `json:"scenarioId"`
 	ScenarioRunId string                             `json:"scenarioRunId"`
 	ScenarioSetId *string                            `json:"scenarioSetId,omitempty"`
-	Timestamp     float32                            `json:"timestamp"`
+	Timestamp     float64                            `json:"timestamp"`
 	Type          PostApiScenarioEventsJSONBody5Type `json:"type"`
 }
 
@@ -71306,7 +71306,7 @@ type PostApiScenarioEventsJSONBody6 struct {
 	ScenarioId      string                             `json:"scenarioId"`
 	ScenarioRunId   string                             `json:"scenarioRunId"`
 	ScenarioSetId   *string                            `json:"scenarioSetId,omitempty"`
-	Timestamp       float32                            `json:"timestamp"`
+	Timestamp       float64                            `json:"timestamp"`
 	ToolCallId      string                             `json:"toolCallId"`
 	ToolCallName    string                             `json:"toolCallName"`
 	Type            PostApiScenarioEventsJSONBody6Type `json:"type"`
@@ -71323,7 +71323,7 @@ type PostApiScenarioEventsJSONBody7 struct {
 	ScenarioId    string                             `json:"scenarioId"`
 	ScenarioRunId string                             `json:"scenarioRunId"`
 	ScenarioSetId *string                            `json:"scenarioSetId,omitempty"`
-	Timestamp     float32                            `json:"timestamp"`
+	Timestamp     float64                            `json:"timestamp"`
 	ToolCallId    string                             `json:"toolCallId"`
 	Type          PostApiScenarioEventsJSONBody7Type `json:"type"`
 }
@@ -71338,7 +71338,7 @@ type PostApiScenarioEventsJSONBody8 struct {
 	ScenarioId    string                             `json:"scenarioId"`
 	ScenarioRunId string                             `json:"scenarioRunId"`
 	ScenarioSetId *string                            `json:"scenarioSetId,omitempty"`
-	Timestamp     float32                            `json:"timestamp"`
+	Timestamp     float64                            `json:"timestamp"`
 	ToolCallId    string                             `json:"toolCallId"`
 	Type          PostApiScenarioEventsJSONBody8Type `json:"type"`
 }
@@ -71359,7 +71359,7 @@ type PostApiScenarioEventsJSONBody9 struct {
 		Setup         *struct {
 			Changes          *[]string                                      `json:"changes,omitempty"`
 			ChangesTooLarge  *bool                                          `json:"changesTooLarge,omitempty"`
-			DurationMs       float32                                        `json:"durationMs"`
+			DurationMs       float64                                        `json:"durationMs"`
 			Error            *string                                        `json:"error,omitempty"`
 			Refused          *bool                                          `json:"refused,omitempty"`
 			Returned         *map[string]interface{}                        `json:"returned,omitempty"`
@@ -71372,7 +71372,7 @@ type PostApiScenarioEventsJSONBody9 struct {
 		Teardown *struct {
 			Changes          *[]string                                         `json:"changes,omitempty"`
 			ChangesTooLarge  *bool                                             `json:"changesTooLarge,omitempty"`
-			DurationMs       float32                                           `json:"durationMs"`
+			DurationMs       float64                                           `json:"durationMs"`
 			Error            *string                                           `json:"error,omitempty"`
 			Refused          *bool                                             `json:"refused,omitempty"`
 			Returned         *map[string]interface{}                           `json:"returned,omitempty"`
@@ -71388,7 +71388,7 @@ type PostApiScenarioEventsJSONBody9 struct {
 	ScenarioId    string                             `json:"scenarioId"`
 	ScenarioRunId string                             `json:"scenarioRunId"`
 	ScenarioSetId *string                            `json:"scenarioSetId,omitempty"`
-	Timestamp     float32                            `json:"timestamp"`
+	Timestamp     float64                            `json:"timestamp"`
 	Type          PostApiScenarioEventsJSONBody9Type `json:"type"`
 }
 
@@ -71412,7 +71412,7 @@ type PostApiScenarioEventsBrowserTabJSONBody struct {
 type GetApiScenarios200JSONResponseBodyFields0 = string
 
 // GetApiScenarios200JSONResponseBodyFields1 defines parameters for GetApiScenarios.
-type GetApiScenarios200JSONResponseBodyFields1 = float32
+type GetApiScenarios200JSONResponseBodyFields1 = float64
 
 // GetApiScenarios200JSONResponseBodyFields2 defines parameters for GetApiScenarios.
 type GetApiScenarios200JSONResponseBodyFields2 = bool
@@ -71447,7 +71447,7 @@ type GetApiScenarios200JSONResponseBodyParametersDefaultValue0 struct {
 type GetApiScenarios200JSONResponseBodyParametersDefaultValue00 = string
 
 // GetApiScenarios200JSONResponseBodyParametersDefaultValue01 defines parameters for GetApiScenarios.
-type GetApiScenarios200JSONResponseBodyParametersDefaultValue01 = float32
+type GetApiScenarios200JSONResponseBodyParametersDefaultValue01 = float64
 
 // GetApiScenarios200JSONResponseBodyParametersDefaultValue02 defines parameters for GetApiScenarios.
 type GetApiScenarios200JSONResponseBodyParametersDefaultValue02 = bool
@@ -71472,7 +71472,7 @@ type GetApiScenarios200JSONResponseBody_Parameters_DefaultValue struct {
 type GetApiScenarios200JSONResponseBodyParametersOptions0 = string
 
 // GetApiScenarios200JSONResponseBodyParametersOptions1 defines parameters for GetApiScenarios.
-type GetApiScenarios200JSONResponseBodyParametersOptions1 = float32
+type GetApiScenarios200JSONResponseBodyParametersOptions1 = float64
 
 // GetApiScenarios200JSONResponseBodyParametersOptions2 defines parameters for GetApiScenarios.
 type GetApiScenarios200JSONResponseBodyParametersOptions2 = bool
@@ -71562,7 +71562,7 @@ type PostApiScenariosJSONBody struct {
 type PostApiScenariosJSONBodyFields0 = string
 
 // PostApiScenariosJSONBodyFields1 defines parameters for PostApiScenarios.
-type PostApiScenariosJSONBodyFields1 = float32
+type PostApiScenariosJSONBodyFields1 = float64
 
 // PostApiScenariosJSONBodyFields2 defines parameters for PostApiScenarios.
 type PostApiScenariosJSONBodyFields2 = bool
@@ -71608,7 +71608,7 @@ type PostApiScenariosJSONBodyParametersDefaultValue0 struct {
 type PostApiScenariosJSONBodyParametersDefaultValue00 = string
 
 // PostApiScenariosJSONBodyParametersDefaultValue01 defines parameters for PostApiScenarios.
-type PostApiScenariosJSONBodyParametersDefaultValue01 = float32
+type PostApiScenariosJSONBodyParametersDefaultValue01 = float64
 
 // PostApiScenariosJSONBodyParametersDefaultValue02 defines parameters for PostApiScenarios.
 type PostApiScenariosJSONBodyParametersDefaultValue02 = bool
@@ -71633,7 +71633,7 @@ type PostApiScenariosJSONBody_Parameters_DefaultValue struct {
 type PostApiScenariosJSONBodyParametersOptions0 = string
 
 // PostApiScenariosJSONBodyParametersOptions1 defines parameters for PostApiScenarios.
-type PostApiScenariosJSONBodyParametersOptions1 = float32
+type PostApiScenariosJSONBodyParametersOptions1 = float64
 
 // PostApiScenariosJSONBodyParametersOptions2 defines parameters for PostApiScenarios.
 type PostApiScenariosJSONBodyParametersOptions2 = bool
@@ -71677,7 +71677,7 @@ type PostApiScenariosJSONBody_TraceWaitTimeoutMs struct {
 type PostApiScenarios201JSONResponseBodyFields0 = string
 
 // PostApiScenarios201JSONResponseBodyFields1 defines parameters for PostApiScenarios.
-type PostApiScenarios201JSONResponseBodyFields1 = float32
+type PostApiScenarios201JSONResponseBodyFields1 = float64
 
 // PostApiScenarios201JSONResponseBodyFields2 defines parameters for PostApiScenarios.
 type PostApiScenarios201JSONResponseBodyFields2 = bool
@@ -71712,7 +71712,7 @@ type PostApiScenarios201JSONResponseBodyParametersDefaultValue0 struct {
 type PostApiScenarios201JSONResponseBodyParametersDefaultValue00 = string
 
 // PostApiScenarios201JSONResponseBodyParametersDefaultValue01 defines parameters for PostApiScenarios.
-type PostApiScenarios201JSONResponseBodyParametersDefaultValue01 = float32
+type PostApiScenarios201JSONResponseBodyParametersDefaultValue01 = float64
 
 // PostApiScenarios201JSONResponseBodyParametersDefaultValue02 defines parameters for PostApiScenarios.
 type PostApiScenarios201JSONResponseBodyParametersDefaultValue02 = bool
@@ -71737,7 +71737,7 @@ type PostApiScenarios201JSONResponseBody_Parameters_DefaultValue struct {
 type PostApiScenarios201JSONResponseBodyParametersOptions0 = string
 
 // PostApiScenarios201JSONResponseBodyParametersOptions1 defines parameters for PostApiScenarios.
-type PostApiScenarios201JSONResponseBodyParametersOptions1 = float32
+type PostApiScenarios201JSONResponseBodyParametersOptions1 = float64
 
 // PostApiScenarios201JSONResponseBodyParametersOptions2 defines parameters for PostApiScenarios.
 type PostApiScenarios201JSONResponseBodyParametersOptions2 = bool
@@ -71770,7 +71770,7 @@ type PostApiScenarios201JSONResponseBody_TraceWaitTimeoutMs struct {
 type GetApiScenariosById200JSONResponseBodyFields0 = string
 
 // GetApiScenariosById200JSONResponseBodyFields1 defines parameters for GetApiScenariosById.
-type GetApiScenariosById200JSONResponseBodyFields1 = float32
+type GetApiScenariosById200JSONResponseBodyFields1 = float64
 
 // GetApiScenariosById200JSONResponseBodyFields2 defines parameters for GetApiScenariosById.
 type GetApiScenariosById200JSONResponseBodyFields2 = bool
@@ -71805,7 +71805,7 @@ type GetApiScenariosById200JSONResponseBodyParametersDefaultValue0 struct {
 type GetApiScenariosById200JSONResponseBodyParametersDefaultValue00 = string
 
 // GetApiScenariosById200JSONResponseBodyParametersDefaultValue01 defines parameters for GetApiScenariosById.
-type GetApiScenariosById200JSONResponseBodyParametersDefaultValue01 = float32
+type GetApiScenariosById200JSONResponseBodyParametersDefaultValue01 = float64
 
 // GetApiScenariosById200JSONResponseBodyParametersDefaultValue02 defines parameters for GetApiScenariosById.
 type GetApiScenariosById200JSONResponseBodyParametersDefaultValue02 = bool
@@ -71830,7 +71830,7 @@ type GetApiScenariosById200JSONResponseBody_Parameters_DefaultValue struct {
 type GetApiScenariosById200JSONResponseBodyParametersOptions0 = string
 
 // GetApiScenariosById200JSONResponseBodyParametersOptions1 defines parameters for GetApiScenariosById.
-type GetApiScenariosById200JSONResponseBodyParametersOptions1 = float32
+type GetApiScenariosById200JSONResponseBodyParametersOptions1 = float64
 
 // GetApiScenariosById200JSONResponseBodyParametersOptions2 defines parameters for GetApiScenariosById.
 type GetApiScenariosById200JSONResponseBodyParametersOptions2 = bool
@@ -71906,7 +71906,7 @@ type PatchApiScenariosByIdJSONBody struct {
 type PatchApiScenariosByIdJSONBodyFields0 = string
 
 // PatchApiScenariosByIdJSONBodyFields1 defines parameters for PatchApiScenariosById.
-type PatchApiScenariosByIdJSONBodyFields1 = float32
+type PatchApiScenariosByIdJSONBodyFields1 = float64
 
 // PatchApiScenariosByIdJSONBodyFields2 defines parameters for PatchApiScenariosById.
 type PatchApiScenariosByIdJSONBodyFields2 = bool
@@ -71949,7 +71949,7 @@ type PatchApiScenariosByIdJSONBodyParametersDefaultValue0 struct {
 type PatchApiScenariosByIdJSONBodyParametersDefaultValue00 = string
 
 // PatchApiScenariosByIdJSONBodyParametersDefaultValue01 defines parameters for PatchApiScenariosById.
-type PatchApiScenariosByIdJSONBodyParametersDefaultValue01 = float32
+type PatchApiScenariosByIdJSONBodyParametersDefaultValue01 = float64
 
 // PatchApiScenariosByIdJSONBodyParametersDefaultValue02 defines parameters for PatchApiScenariosById.
 type PatchApiScenariosByIdJSONBodyParametersDefaultValue02 = bool
@@ -71974,7 +71974,7 @@ type PatchApiScenariosByIdJSONBody_Parameters_DefaultValue struct {
 type PatchApiScenariosByIdJSONBodyParametersOptions0 = string
 
 // PatchApiScenariosByIdJSONBodyParametersOptions1 defines parameters for PatchApiScenariosById.
-type PatchApiScenariosByIdJSONBodyParametersOptions1 = float32
+type PatchApiScenariosByIdJSONBodyParametersOptions1 = float64
 
 // PatchApiScenariosByIdJSONBodyParametersOptions2 defines parameters for PatchApiScenariosById.
 type PatchApiScenariosByIdJSONBodyParametersOptions2 = bool
@@ -72015,7 +72015,7 @@ type PatchApiScenariosByIdJSONBody_TraceWaitTimeoutMs struct {
 type PatchApiScenariosById200JSONResponseBodyFields0 = string
 
 // PatchApiScenariosById200JSONResponseBodyFields1 defines parameters for PatchApiScenariosById.
-type PatchApiScenariosById200JSONResponseBodyFields1 = float32
+type PatchApiScenariosById200JSONResponseBodyFields1 = float64
 
 // PatchApiScenariosById200JSONResponseBodyFields2 defines parameters for PatchApiScenariosById.
 type PatchApiScenariosById200JSONResponseBodyFields2 = bool
@@ -72050,7 +72050,7 @@ type PatchApiScenariosById200JSONResponseBodyParametersDefaultValue0 struct {
 type PatchApiScenariosById200JSONResponseBodyParametersDefaultValue00 = string
 
 // PatchApiScenariosById200JSONResponseBodyParametersDefaultValue01 defines parameters for PatchApiScenariosById.
-type PatchApiScenariosById200JSONResponseBodyParametersDefaultValue01 = float32
+type PatchApiScenariosById200JSONResponseBodyParametersDefaultValue01 = float64
 
 // PatchApiScenariosById200JSONResponseBodyParametersDefaultValue02 defines parameters for PatchApiScenariosById.
 type PatchApiScenariosById200JSONResponseBodyParametersDefaultValue02 = bool
@@ -72075,7 +72075,7 @@ type PatchApiScenariosById200JSONResponseBody_Parameters_DefaultValue struct {
 type PatchApiScenariosById200JSONResponseBodyParametersOptions0 = string
 
 // PatchApiScenariosById200JSONResponseBodyParametersOptions1 defines parameters for PatchApiScenariosById.
-type PatchApiScenariosById200JSONResponseBodyParametersOptions1 = float32
+type PatchApiScenariosById200JSONResponseBodyParametersOptions1 = float64
 
 // PatchApiScenariosById200JSONResponseBodyParametersOptions2 defines parameters for PatchApiScenariosById.
 type PatchApiScenariosById200JSONResponseBodyParametersOptions2 = bool
@@ -72151,7 +72151,7 @@ type PutApiScenariosByIdJSONBody struct {
 type PutApiScenariosByIdJSONBodyFields0 = string
 
 // PutApiScenariosByIdJSONBodyFields1 defines parameters for PutApiScenariosById.
-type PutApiScenariosByIdJSONBodyFields1 = float32
+type PutApiScenariosByIdJSONBodyFields1 = float64
 
 // PutApiScenariosByIdJSONBodyFields2 defines parameters for PutApiScenariosById.
 type PutApiScenariosByIdJSONBodyFields2 = bool
@@ -72194,7 +72194,7 @@ type PutApiScenariosByIdJSONBodyParametersDefaultValue0 struct {
 type PutApiScenariosByIdJSONBodyParametersDefaultValue00 = string
 
 // PutApiScenariosByIdJSONBodyParametersDefaultValue01 defines parameters for PutApiScenariosById.
-type PutApiScenariosByIdJSONBodyParametersDefaultValue01 = float32
+type PutApiScenariosByIdJSONBodyParametersDefaultValue01 = float64
 
 // PutApiScenariosByIdJSONBodyParametersDefaultValue02 defines parameters for PutApiScenariosById.
 type PutApiScenariosByIdJSONBodyParametersDefaultValue02 = bool
@@ -72219,7 +72219,7 @@ type PutApiScenariosByIdJSONBody_Parameters_DefaultValue struct {
 type PutApiScenariosByIdJSONBodyParametersOptions0 = string
 
 // PutApiScenariosByIdJSONBodyParametersOptions1 defines parameters for PutApiScenariosById.
-type PutApiScenariosByIdJSONBodyParametersOptions1 = float32
+type PutApiScenariosByIdJSONBodyParametersOptions1 = float64
 
 // PutApiScenariosByIdJSONBodyParametersOptions2 defines parameters for PutApiScenariosById.
 type PutApiScenariosByIdJSONBodyParametersOptions2 = bool
@@ -72260,7 +72260,7 @@ type PutApiScenariosByIdJSONBody_TraceWaitTimeoutMs struct {
 type PutApiScenariosById200JSONResponseBodyFields0 = string
 
 // PutApiScenariosById200JSONResponseBodyFields1 defines parameters for PutApiScenariosById.
-type PutApiScenariosById200JSONResponseBodyFields1 = float32
+type PutApiScenariosById200JSONResponseBodyFields1 = float64
 
 // PutApiScenariosById200JSONResponseBodyFields2 defines parameters for PutApiScenariosById.
 type PutApiScenariosById200JSONResponseBodyFields2 = bool
@@ -72295,7 +72295,7 @@ type PutApiScenariosById200JSONResponseBodyParametersDefaultValue0 struct {
 type PutApiScenariosById200JSONResponseBodyParametersDefaultValue00 = string
 
 // PutApiScenariosById200JSONResponseBodyParametersDefaultValue01 defines parameters for PutApiScenariosById.
-type PutApiScenariosById200JSONResponseBodyParametersDefaultValue01 = float32
+type PutApiScenariosById200JSONResponseBodyParametersDefaultValue01 = float64
 
 // PutApiScenariosById200JSONResponseBodyParametersDefaultValue02 defines parameters for PutApiScenariosById.
 type PutApiScenariosById200JSONResponseBodyParametersDefaultValue02 = bool
@@ -72320,7 +72320,7 @@ type PutApiScenariosById200JSONResponseBody_Parameters_DefaultValue struct {
 type PutApiScenariosById200JSONResponseBodyParametersOptions0 = string
 
 // PutApiScenariosById200JSONResponseBodyParametersOptions1 defines parameters for PutApiScenariosById.
-type PutApiScenariosById200JSONResponseBodyParametersOptions1 = float32
+type PutApiScenariosById200JSONResponseBodyParametersOptions1 = float64
 
 // PutApiScenariosById200JSONResponseBodyParametersOptions2 defines parameters for PutApiScenariosById.
 type PutApiScenariosById200JSONResponseBodyParametersOptions2 = bool
@@ -72369,7 +72369,7 @@ type GetApiScenariosByIdVersions200JSONResponseBody_NextCursor struct {
 type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotFields0 = string
 
 // GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotFields1 defines parameters for GetApiScenariosByIdVersionsByVersion.
-type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotFields1 = float32
+type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotFields1 = float64
 
 // GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotFields2 defines parameters for GetApiScenariosByIdVersionsByVersion.
 type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotFields2 = bool
@@ -72388,7 +72388,7 @@ type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDe
 type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDefaultValue00 = string
 
 // GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDefaultValue01 defines parameters for GetApiScenariosByIdVersionsByVersion.
-type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDefaultValue01 = float32
+type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDefaultValue01 = float64
 
 // GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDefaultValue02 defines parameters for GetApiScenariosByIdVersionsByVersion.
 type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDefaultValue02 = bool
@@ -72413,7 +72413,7 @@ type GetApiScenariosByIdVersionsByVersion200JSONResponseBody_Snapshot_Parameters
 type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersOptions0 = string
 
 // GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersOptions1 defines parameters for GetApiScenariosByIdVersionsByVersion.
-type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersOptions1 = float32
+type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersOptions1 = float64
 
 // GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersOptions2 defines parameters for GetApiScenariosByIdVersionsByVersion.
 type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersOptions2 = bool
@@ -72886,7 +72886,7 @@ type GetApiSuites200JSONResponseBodyTargetsRunParameters0 struct {
 type GetApiSuites200JSONResponseBodyTargetsRunParameters00 = string
 
 // GetApiSuites200JSONResponseBodyTargetsRunParameters01 defines parameters for GetApiSuites.
-type GetApiSuites200JSONResponseBodyTargetsRunParameters01 = float32
+type GetApiSuites200JSONResponseBodyTargetsRunParameters01 = float64
 
 // GetApiSuites200JSONResponseBodyTargetsRunParameters02 defines parameters for GetApiSuites.
 type GetApiSuites200JSONResponseBodyTargetsRunParameters02 = bool
@@ -73007,7 +73007,7 @@ type PostApiSuitesJSONBodyTargetsRunParameters0 struct {
 type PostApiSuitesJSONBodyTargetsRunParameters00 = string
 
 // PostApiSuitesJSONBodyTargetsRunParameters01 defines parameters for PostApiSuites.
-type PostApiSuitesJSONBodyTargetsRunParameters01 = float32
+type PostApiSuitesJSONBodyTargetsRunParameters01 = float64
 
 // PostApiSuitesJSONBodyTargetsRunParameters02 defines parameters for PostApiSuites.
 type PostApiSuitesJSONBodyTargetsRunParameters02 = bool
@@ -73114,7 +73114,7 @@ type PostApiSuites201JSONResponseBodyTargetsRunParameters0 struct {
 type PostApiSuites201JSONResponseBodyTargetsRunParameters00 = string
 
 // PostApiSuites201JSONResponseBodyTargetsRunParameters01 defines parameters for PostApiSuites.
-type PostApiSuites201JSONResponseBodyTargetsRunParameters01 = float32
+type PostApiSuites201JSONResponseBodyTargetsRunParameters01 = float64
 
 // PostApiSuites201JSONResponseBodyTargetsRunParameters02 defines parameters for PostApiSuites.
 type PostApiSuites201JSONResponseBodyTargetsRunParameters02 = bool
@@ -73221,7 +73221,7 @@ type GetApiSuitesById200JSONResponseBodyTargetsRunParameters0 struct {
 type GetApiSuitesById200JSONResponseBodyTargetsRunParameters00 = string
 
 // GetApiSuitesById200JSONResponseBodyTargetsRunParameters01 defines parameters for GetApiSuitesById.
-type GetApiSuitesById200JSONResponseBodyTargetsRunParameters01 = float32
+type GetApiSuitesById200JSONResponseBodyTargetsRunParameters01 = float64
 
 // GetApiSuitesById200JSONResponseBodyTargetsRunParameters02 defines parameters for GetApiSuitesById.
 type GetApiSuitesById200JSONResponseBodyTargetsRunParameters02 = bool
@@ -73336,7 +73336,7 @@ type PatchApiSuitesByIdJSONBodyTargetsRunParameters0 struct {
 type PatchApiSuitesByIdJSONBodyTargetsRunParameters00 = string
 
 // PatchApiSuitesByIdJSONBodyTargetsRunParameters01 defines parameters for PatchApiSuitesById.
-type PatchApiSuitesByIdJSONBodyTargetsRunParameters01 = float32
+type PatchApiSuitesByIdJSONBodyTargetsRunParameters01 = float64
 
 // PatchApiSuitesByIdJSONBodyTargetsRunParameters02 defines parameters for PatchApiSuitesById.
 type PatchApiSuitesByIdJSONBodyTargetsRunParameters02 = bool
@@ -73443,7 +73443,7 @@ type PatchApiSuitesById200JSONResponseBodyTargetsRunParameters0 struct {
 type PatchApiSuitesById200JSONResponseBodyTargetsRunParameters00 = string
 
 // PatchApiSuitesById200JSONResponseBodyTargetsRunParameters01 defines parameters for PatchApiSuitesById.
-type PatchApiSuitesById200JSONResponseBodyTargetsRunParameters01 = float32
+type PatchApiSuitesById200JSONResponseBodyTargetsRunParameters01 = float64
 
 // PatchApiSuitesById200JSONResponseBodyTargetsRunParameters02 defines parameters for PatchApiSuitesById.
 type PatchApiSuitesById200JSONResponseBodyTargetsRunParameters02 = bool
@@ -73550,7 +73550,7 @@ type PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters0 struct {
 type PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters00 = string
 
 // PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters01 defines parameters for PostApiSuitesByIdDuplicate.
-type PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters01 = float32
+type PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters01 = float64
 
 // PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters02 defines parameters for PostApiSuitesByIdDuplicate.
 type PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters02 = bool
@@ -73645,7 +73645,7 @@ type PostApiSuitesByIdRunJSONBodyParameters0 struct {
 type PostApiSuitesByIdRunJSONBodyParameters00 = string
 
 // PostApiSuitesByIdRunJSONBodyParameters01 defines parameters for PostApiSuitesByIdRun.
-type PostApiSuitesByIdRunJSONBodyParameters01 = float32
+type PostApiSuitesByIdRunJSONBodyParameters01 = float64
 
 // PostApiSuitesByIdRunJSONBodyParameters02 defines parameters for PostApiSuitesByIdRun.
 type PostApiSuitesByIdRunJSONBodyParameters02 = bool
@@ -73675,7 +73675,7 @@ type PostApiSuitesByIdRunJSONBodyTargetsRunParameters0 struct {
 type PostApiSuitesByIdRunJSONBodyTargetsRunParameters00 = string
 
 // PostApiSuitesByIdRunJSONBodyTargetsRunParameters01 defines parameters for PostApiSuitesByIdRun.
-type PostApiSuitesByIdRunJSONBodyTargetsRunParameters01 = float32
+type PostApiSuitesByIdRunJSONBodyTargetsRunParameters01 = float64
 
 // PostApiSuitesByIdRunJSONBodyTargetsRunParameters02 defines parameters for PostApiSuitesByIdRun.
 type PostApiSuitesByIdRunJSONBodyTargetsRunParameters02 = bool
@@ -73748,7 +73748,7 @@ type PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters0 struct {
 type PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters00 = string
 
 // PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters01 defines parameters for PostApiSuitesByIdRun.
-type PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters01 = float32
+type PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters01 = float64
 
 // PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters02 defines parameters for PostApiSuitesByIdRun.
 type PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters02 = bool
@@ -74148,7 +74148,7 @@ type RunTestSuiteJSONBodyParameters0 struct {
 type RunTestSuiteJSONBodyParameters00 = string
 
 // RunTestSuiteJSONBodyParameters01 defines parameters for RunTestSuite.
-type RunTestSuiteJSONBodyParameters01 = float32
+type RunTestSuiteJSONBodyParameters01 = float64
 
 // RunTestSuiteJSONBodyParameters02 defines parameters for RunTestSuite.
 type RunTestSuiteJSONBodyParameters02 = bool
@@ -74186,7 +74186,7 @@ type RunTestSuiteJSONBodyTargetsRunParameters0 struct {
 type RunTestSuiteJSONBodyTargetsRunParameters00 = string
 
 // RunTestSuiteJSONBodyTargetsRunParameters01 defines parameters for RunTestSuite.
-type RunTestSuiteJSONBodyTargetsRunParameters01 = float32
+type RunTestSuiteJSONBodyTargetsRunParameters01 = float64
 
 // RunTestSuiteJSONBodyTargetsRunParameters02 defines parameters for RunTestSuite.
 type RunTestSuiteJSONBodyTargetsRunParameters02 = bool
@@ -74259,7 +74259,7 @@ type RunTestSuite200JSONResponseBodyItemsTargetRunParameters0 struct {
 type RunTestSuite200JSONResponseBodyItemsTargetRunParameters00 = string
 
 // RunTestSuite200JSONResponseBodyItemsTargetRunParameters01 defines parameters for RunTestSuite.
-type RunTestSuite200JSONResponseBodyItemsTargetRunParameters01 = float32
+type RunTestSuite200JSONResponseBodyItemsTargetRunParameters01 = float64
 
 // RunTestSuite200JSONResponseBodyItemsTargetRunParameters02 defines parameters for RunTestSuite.
 type RunTestSuite200JSONResponseBodyItemsTargetRunParameters02 = bool
@@ -74337,32 +74337,32 @@ type GetApiTracesFacets200JSONResponseBody0Facets0 struct {
 	Label     string                                             `json:"label"`
 	TopValues []struct {
 		Aggregates *struct {
-			DistinctScores float32 `json:"distinctScores"`
-			ErroredCount   float32 `json:"erroredCount"`
-			FailedCount    float32 `json:"failedCount"`
+			DistinctScores float64 `json:"distinctScores"`
+			ErroredCount   float64 `json:"erroredCount"`
+			FailedCount    float64 `json:"failedCount"`
 			HasLabel       bool    `json:"hasLabel"`
 			HasScore       bool    `json:"hasScore"`
 			LabelValues    *[]struct {
-				Count float32 `json:"count"`
+				Count float64 `json:"count"`
 				Value string  `json:"value"`
 			} `json:"labelValues,omitempty"`
-			PassedCount  float32  `json:"passedCount"`
-			ScoreMax     *float32 `json:"scoreMax"`
-			ScoreMin     *float32 `json:"scoreMin"`
-			SkippedCount *float32 `json:"skippedCount,omitempty"`
+			PassedCount  float64  `json:"passedCount"`
+			ScoreMax     *float64 `json:"scoreMax"`
+			ScoreMin     *float64 `json:"scoreMin"`
+			SkippedCount *float64 `json:"skippedCount,omitempty"`
 		} `json:"aggregates,omitempty"`
-		Count        float32 `json:"count"`
+		Count        float64 `json:"count"`
 		EventMetrics *[]struct {
 			Key    string `json:"key"`
 			Values []struct {
-				Count float32 `json:"count"`
+				Count float64 `json:"count"`
 				Value string  `json:"value"`
 			} `json:"values"`
 		} `json:"eventMetrics,omitempty"`
 		Label *string `json:"label,omitempty"`
 		Value string  `json:"value"`
 	} `json:"topValues"`
-	TotalDistinct float32 `json:"totalDistinct"`
+	TotalDistinct float64 `json:"totalDistinct"`
 }
 
 // GetApiTracesFacets200JSONResponseBody0Facets0Group defines parameters for GetApiTracesFacets.
@@ -74374,18 +74374,18 @@ type GetApiTracesFacets200JSONResponseBody0Facets0Kind string
 // GetApiTracesFacets200JSONResponseBody0Facets1 defines parameters for GetApiTracesFacets.
 type GetApiTracesFacets200JSONResponseBody0Facets1 struct {
 	Discrete *struct {
-		DistinctCount float32 `json:"distinctCount"`
+		DistinctCount float64 `json:"distinctCount"`
 		Values        []struct {
-			Count float32 `json:"count"`
-			Value float32 `json:"value"`
+			Count float64 `json:"count"`
+			Value float64 `json:"value"`
 		} `json:"values"`
 	} `json:"discrete,omitempty"`
 	Group GetApiTracesFacets200JSONResponseBody0Facets1Group `json:"group"`
 	Key   string                                             `json:"key"`
 	Kind  GetApiTracesFacets200JSONResponseBody0Facets1Kind  `json:"kind"`
 	Label string                                             `json:"label"`
-	Max   float32                                            `json:"max"`
-	Min   float32                                            `json:"min"`
+	Max   float64                                            `json:"max"`
+	Min   float64                                            `json:"min"`
 }
 
 // GetApiTracesFacets200JSONResponseBody0Facets1Group defines parameters for GetApiTracesFacets.
@@ -74401,10 +74401,10 @@ type GetApiTracesFacets200JSONResponseBody0Facets2 struct {
 	Kind    GetApiTracesFacets200JSONResponseBody0Facets2Kind  `json:"kind"`
 	Label   string                                             `json:"label"`
 	TopKeys []struct {
-		Count float32 `json:"count"`
+		Count float64 `json:"count"`
 		Value string  `json:"value"`
 	} `json:"topKeys"`
-	TotalDistinct float32 `json:"totalDistinct"`
+	TotalDistinct float64 `json:"totalDistinct"`
 }
 
 // GetApiTracesFacets200JSONResponseBody0Facets2Group defines parameters for GetApiTracesFacets.
@@ -74423,9 +74423,9 @@ type GetApiTracesFacets200JSONResponseBody1 struct {
 	HasMore bool `json:"hasMore"`
 
 	// Total Distinct values the field holds in the window, before paging.
-	Total  float32 `json:"total"`
+	Total  float64 `json:"total"`
 	Values []struct {
-		Count float32 `json:"count"`
+		Count float64 `json:"count"`
 		Label *string `json:"label,omitempty"`
 		Value string  `json:"value"`
 	} `json:"values"`
@@ -74462,7 +74462,7 @@ type PostApiTracesSearchJSONBody struct {
 	NegateFilters *bool `json:"negateFilters,omitempty"`
 
 	// PageOffset Removed. Offset pagination is no longer supported and any value other than 0 is rejected. Page with the scrollId returned by the previous response instead. The field remains on the schema so that sending it produces an explanatory error rather than being silently discarded.
-	PageOffset *float32 `json:"pageOffset,omitempty"`
+	PageOffset *float64 `json:"pageOffset,omitempty"`
 	PageSize   *int     `json:"pageSize,omitempty"`
 	Query      *string  `json:"query,omitempty"`
 	ScrollId   *string  `json:"scrollId,omitempty"`
@@ -74475,14 +74475,14 @@ type PostApiTracesSearchJSONBody struct {
 	// StartDate Epoch milliseconds, or an ISO 8601 date string.
 	StartDate PostApiTracesSearchJSONBody_StartDate `json:"startDate"`
 	TraceIds  *[]string                             `json:"traceIds,omitempty"`
-	UpdatedAt *float32                              `json:"updatedAt,omitempty"`
+	UpdatedAt *float64                              `json:"updatedAt,omitempty"`
 }
 
 // PostApiTracesSearchJSONBodyDateField defines parameters for PostApiTracesSearch.
 type PostApiTracesSearchJSONBodyDateField string
 
 // PostApiTracesSearchJSONBodyEndDate0 defines parameters for PostApiTracesSearch.
-type PostApiTracesSearchJSONBodyEndDate0 = float32
+type PostApiTracesSearchJSONBodyEndDate0 = float64
 
 // PostApiTracesSearchJSONBodyEndDate1 defines parameters for PostApiTracesSearch.
 type PostApiTracesSearchJSONBodyEndDate1 = string
@@ -74938,7 +74938,7 @@ type PostApiTracesSearchJSONBodyFormat string
 type PostApiTracesSearchJSONBodyFrom string
 
 // PostApiTracesSearchJSONBodyStartDate0 defines parameters for PostApiTracesSearch.
-type PostApiTracesSearchJSONBodyStartDate0 = float32
+type PostApiTracesSearchJSONBodyStartDate0 = float64
 
 // PostApiTracesSearchJSONBodyStartDate1 defines parameters for PostApiTracesSearch.
 type PostApiTracesSearchJSONBodyStartDate1 = string
@@ -74966,7 +74966,7 @@ type PatchApiTracesByTraceIdMetadataJSONBody struct {
 type PatchApiTracesByTraceIdMetadataJSONBodyMetadata0 = string
 
 // PatchApiTracesByTraceIdMetadataJSONBodyMetadata1 defines parameters for PatchApiTracesByTraceIdMetadata.
-type PatchApiTracesByTraceIdMetadataJSONBodyMetadata1 = float32
+type PatchApiTracesByTraceIdMetadataJSONBodyMetadata1 = float64
 
 // PatchApiTracesByTraceIdMetadataJSONBodyMetadata2 defines parameters for PatchApiTracesByTraceIdMetadata.
 type PatchApiTracesByTraceIdMetadataJSONBodyMetadata2 = bool
@@ -74989,10 +74989,10 @@ type GetApiTracesByTraceIdTranscript200JSONResponseBody struct {
 	SessionId *string                  `json:"sessionId"`
 	SubAgents []map[string]interface{} `json:"subAgents"`
 	Totals    struct {
-		CostUsd    float32 `json:"costUsd"`
-		ModelCalls float32 `json:"modelCalls"`
-		Tokens     float32 `json:"tokens"`
-		ToolCalls  float32 `json:"toolCalls"`
+		CostUsd    float64 `json:"costUsd"`
+		ModelCalls float64 `json:"modelCalls"`
+		Tokens     float64 `json:"tokens"`
+		ToolCalls  float64 `json:"toolCalls"`
 	} `json:"totals"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }
@@ -75472,7 +75472,7 @@ type GetApiTriggers200JSONResponseBodyAlertType string
 type GetApiTriggers200JSONResponseBodyGraphAlert0 struct {
 	Operator   GetApiTriggers200JSONResponseBodyGraphAlert0Operator      `json:"operator"`
 	SeriesName string                                                    `json:"seriesName"`
-	Threshold  float32                                                   `json:"threshold"`
+	Threshold  float64                                                   `json:"threshold"`
 	TimePeriod GetApiTriggers200JSONResponseBody_GraphAlert_0_TimePeriod `json:"timePeriod"`
 }
 
@@ -75480,22 +75480,22 @@ type GetApiTriggers200JSONResponseBodyGraphAlert0 struct {
 type GetApiTriggers200JSONResponseBodyGraphAlert0Operator string
 
 // GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod0 defines parameters for GetApiTriggers.
-type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod0 float32
+type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod0 float64
 
 // GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod1 defines parameters for GetApiTriggers.
-type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod1 float32
+type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod1 float64
 
 // GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod2 defines parameters for GetApiTriggers.
-type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod2 float32
+type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod2 float64
 
 // GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod3 defines parameters for GetApiTriggers.
-type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod3 float32
+type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod3 float64
 
 // GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod4 defines parameters for GetApiTriggers.
-type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod4 float32
+type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod4 float64
 
 // GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod5 defines parameters for GetApiTriggers.
-type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod5 float32
+type GetApiTriggers200JSONResponseBodyGraphAlert0TimePeriod5 float64
 
 // GetApiTriggers200JSONResponseBody_GraphAlert_0_TimePeriod defines parameters for GetApiTriggers.
 type GetApiTriggers200JSONResponseBody_GraphAlert_0_TimePeriod struct {
@@ -75579,7 +75579,7 @@ type GetApiTriggers200JSONResponseBodyValueAlert0 struct {
 	Operator GetApiTriggers200JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
+	Threshold float64 `json:"threshold"`
 
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 	TimePeriod *int `json:"timePeriod,omitempty"`
@@ -75620,7 +75620,7 @@ type PostApiTriggersJSONBody0 struct {
 	GraphAlert *struct {
 		Operator   PostApiTriggersJSONBody0GraphAlertOperator      `json:"operator"`
 		SeriesName string                                          `json:"seriesName"`
-		Threshold  float32                                         `json:"threshold"`
+		Threshold  float64                                         `json:"threshold"`
 		TimePeriod PostApiTriggersJSONBody_0_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
@@ -75673,7 +75673,7 @@ type PostApiTriggersJSONBody0 struct {
 		Operator PostApiTriggersJSONBody0ValueAlertOperator `json:"operator"`
 
 		// Threshold The line the value is compared to.
-		Threshold float32 `json:"threshold"`
+		Threshold float64 `json:"threshold"`
 
 		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 		TimePeriod *int `json:"timePeriod,omitempty"`
@@ -75711,22 +75711,22 @@ type PostApiTriggersJSONBody_0_Filters_AdditionalProperties struct {
 type PostApiTriggersJSONBody0GraphAlertOperator string
 
 // PostApiTriggersJSONBody0GraphAlertTimePeriod0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody0GraphAlertTimePeriod0 float32
+type PostApiTriggersJSONBody0GraphAlertTimePeriod0 float64
 
 // PostApiTriggersJSONBody0GraphAlertTimePeriod1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody0GraphAlertTimePeriod1 float32
+type PostApiTriggersJSONBody0GraphAlertTimePeriod1 float64
 
 // PostApiTriggersJSONBody0GraphAlertTimePeriod2 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody0GraphAlertTimePeriod2 float32
+type PostApiTriggersJSONBody0GraphAlertTimePeriod2 float64
 
 // PostApiTriggersJSONBody0GraphAlertTimePeriod3 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody0GraphAlertTimePeriod3 float32
+type PostApiTriggersJSONBody0GraphAlertTimePeriod3 float64
 
 // PostApiTriggersJSONBody0GraphAlertTimePeriod4 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody0GraphAlertTimePeriod4 float32
+type PostApiTriggersJSONBody0GraphAlertTimePeriod4 float64
 
 // PostApiTriggersJSONBody0GraphAlertTimePeriod5 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody0GraphAlertTimePeriod5 float32
+type PostApiTriggersJSONBody0GraphAlertTimePeriod5 float64
 
 // PostApiTriggersJSONBody_0_GraphAlert_TimePeriod defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody_0_GraphAlert_TimePeriod struct {
@@ -75798,7 +75798,7 @@ type PostApiTriggersJSONBody1 struct {
 	GraphAlert *struct {
 		Operator   PostApiTriggersJSONBody1GraphAlertOperator      `json:"operator"`
 		SeriesName string                                          `json:"seriesName"`
-		Threshold  float32                                         `json:"threshold"`
+		Threshold  float64                                         `json:"threshold"`
 		TimePeriod PostApiTriggersJSONBody_1_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
@@ -75851,7 +75851,7 @@ type PostApiTriggersJSONBody1 struct {
 		Operator PostApiTriggersJSONBody1ValueAlertOperator `json:"operator"`
 
 		// Threshold The line the value is compared to.
-		Threshold float32 `json:"threshold"`
+		Threshold float64 `json:"threshold"`
 
 		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 		TimePeriod *int `json:"timePeriod,omitempty"`
@@ -75907,22 +75907,22 @@ type PostApiTriggersJSONBody_1_Filters_AdditionalProperties struct {
 type PostApiTriggersJSONBody1GraphAlertOperator string
 
 // PostApiTriggersJSONBody1GraphAlertTimePeriod0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody1GraphAlertTimePeriod0 float32
+type PostApiTriggersJSONBody1GraphAlertTimePeriod0 float64
 
 // PostApiTriggersJSONBody1GraphAlertTimePeriod1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody1GraphAlertTimePeriod1 float32
+type PostApiTriggersJSONBody1GraphAlertTimePeriod1 float64
 
 // PostApiTriggersJSONBody1GraphAlertTimePeriod2 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody1GraphAlertTimePeriod2 float32
+type PostApiTriggersJSONBody1GraphAlertTimePeriod2 float64
 
 // PostApiTriggersJSONBody1GraphAlertTimePeriod3 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody1GraphAlertTimePeriod3 float32
+type PostApiTriggersJSONBody1GraphAlertTimePeriod3 float64
 
 // PostApiTriggersJSONBody1GraphAlertTimePeriod4 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody1GraphAlertTimePeriod4 float32
+type PostApiTriggersJSONBody1GraphAlertTimePeriod4 float64
 
 // PostApiTriggersJSONBody1GraphAlertTimePeriod5 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody1GraphAlertTimePeriod5 float32
+type PostApiTriggersJSONBody1GraphAlertTimePeriod5 float64
 
 // PostApiTriggersJSONBody_1_GraphAlert_TimePeriod defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody_1_GraphAlert_TimePeriod struct {
@@ -75994,7 +75994,7 @@ type PostApiTriggersJSONBody2 struct {
 	GraphAlert *struct {
 		Operator   PostApiTriggersJSONBody2GraphAlertOperator      `json:"operator"`
 		SeriesName string                                          `json:"seriesName"`
-		Threshold  float32                                         `json:"threshold"`
+		Threshold  float64                                         `json:"threshold"`
 		TimePeriod PostApiTriggersJSONBody_2_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
@@ -76047,7 +76047,7 @@ type PostApiTriggersJSONBody2 struct {
 		Operator PostApiTriggersJSONBody2ValueAlertOperator `json:"operator"`
 
 		// Threshold The line the value is compared to.
-		Threshold float32 `json:"threshold"`
+		Threshold float64 `json:"threshold"`
 
 		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 		TimePeriod *int `json:"timePeriod,omitempty"`
@@ -76103,22 +76103,22 @@ type PostApiTriggersJSONBody_2_Filters_AdditionalProperties struct {
 type PostApiTriggersJSONBody2GraphAlertOperator string
 
 // PostApiTriggersJSONBody2GraphAlertTimePeriod0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody2GraphAlertTimePeriod0 float32
+type PostApiTriggersJSONBody2GraphAlertTimePeriod0 float64
 
 // PostApiTriggersJSONBody2GraphAlertTimePeriod1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody2GraphAlertTimePeriod1 float32
+type PostApiTriggersJSONBody2GraphAlertTimePeriod1 float64
 
 // PostApiTriggersJSONBody2GraphAlertTimePeriod2 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody2GraphAlertTimePeriod2 float32
+type PostApiTriggersJSONBody2GraphAlertTimePeriod2 float64
 
 // PostApiTriggersJSONBody2GraphAlertTimePeriod3 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody2GraphAlertTimePeriod3 float32
+type PostApiTriggersJSONBody2GraphAlertTimePeriod3 float64
 
 // PostApiTriggersJSONBody2GraphAlertTimePeriod4 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody2GraphAlertTimePeriod4 float32
+type PostApiTriggersJSONBody2GraphAlertTimePeriod4 float64
 
 // PostApiTriggersJSONBody2GraphAlertTimePeriod5 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody2GraphAlertTimePeriod5 float32
+type PostApiTriggersJSONBody2GraphAlertTimePeriod5 float64
 
 // PostApiTriggersJSONBody_2_GraphAlert_TimePeriod defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody_2_GraphAlert_TimePeriod struct {
@@ -76190,7 +76190,7 @@ type PostApiTriggersJSONBody3 struct {
 	GraphAlert *struct {
 		Operator   PostApiTriggersJSONBody3GraphAlertOperator      `json:"operator"`
 		SeriesName string                                          `json:"seriesName"`
-		Threshold  float32                                         `json:"threshold"`
+		Threshold  float64                                         `json:"threshold"`
 		TimePeriod PostApiTriggersJSONBody_3_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
@@ -76243,7 +76243,7 @@ type PostApiTriggersJSONBody3 struct {
 		Operator PostApiTriggersJSONBody3ValueAlertOperator `json:"operator"`
 
 		// Threshold The line the value is compared to.
-		Threshold float32 `json:"threshold"`
+		Threshold float64 `json:"threshold"`
 
 		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 		TimePeriod *int `json:"timePeriod,omitempty"`
@@ -76265,7 +76265,7 @@ type PostApiTriggersJSONBody_3_ActionParams struct {
 	} `json:"datasetMapping,omitempty"`
 
 	// SampleRate The share of matched traces to append, above 0 and at most 1. The same trace is always kept or always left out. Leave it out to append every match.
-	SampleRate           *float32               `json:"sampleRate,omitempty"`
+	SampleRate           *float64               `json:"sampleRate,omitempty"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
@@ -76290,22 +76290,22 @@ type PostApiTriggersJSONBody_3_Filters_AdditionalProperties struct {
 type PostApiTriggersJSONBody3GraphAlertOperator string
 
 // PostApiTriggersJSONBody3GraphAlertTimePeriod0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody3GraphAlertTimePeriod0 float32
+type PostApiTriggersJSONBody3GraphAlertTimePeriod0 float64
 
 // PostApiTriggersJSONBody3GraphAlertTimePeriod1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody3GraphAlertTimePeriod1 float32
+type PostApiTriggersJSONBody3GraphAlertTimePeriod1 float64
 
 // PostApiTriggersJSONBody3GraphAlertTimePeriod2 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody3GraphAlertTimePeriod2 float32
+type PostApiTriggersJSONBody3GraphAlertTimePeriod2 float64
 
 // PostApiTriggersJSONBody3GraphAlertTimePeriod3 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody3GraphAlertTimePeriod3 float32
+type PostApiTriggersJSONBody3GraphAlertTimePeriod3 float64
 
 // PostApiTriggersJSONBody3GraphAlertTimePeriod4 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody3GraphAlertTimePeriod4 float32
+type PostApiTriggersJSONBody3GraphAlertTimePeriod4 float64
 
 // PostApiTriggersJSONBody3GraphAlertTimePeriod5 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody3GraphAlertTimePeriod5 float32
+type PostApiTriggersJSONBody3GraphAlertTimePeriod5 float64
 
 // PostApiTriggersJSONBody_3_GraphAlert_TimePeriod defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody_3_GraphAlert_TimePeriod struct {
@@ -76377,7 +76377,7 @@ type PostApiTriggersJSONBody4 struct {
 	GraphAlert *struct {
 		Operator   PostApiTriggersJSONBody4GraphAlertOperator      `json:"operator"`
 		SeriesName string                                          `json:"seriesName"`
-		Threshold  float32                                         `json:"threshold"`
+		Threshold  float64                                         `json:"threshold"`
 		TimePeriod PostApiTriggersJSONBody_4_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
@@ -76430,7 +76430,7 @@ type PostApiTriggersJSONBody4 struct {
 		Operator PostApiTriggersJSONBody4ValueAlertOperator `json:"operator"`
 
 		// Threshold The line the value is compared to.
-		Threshold float32 `json:"threshold"`
+		Threshold float64 `json:"threshold"`
 
 		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 		TimePeriod *int `json:"timePeriod,omitempty"`
@@ -76471,22 +76471,22 @@ type PostApiTriggersJSONBody_4_Filters_AdditionalProperties struct {
 type PostApiTriggersJSONBody4GraphAlertOperator string
 
 // PostApiTriggersJSONBody4GraphAlertTimePeriod0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody4GraphAlertTimePeriod0 float32
+type PostApiTriggersJSONBody4GraphAlertTimePeriod0 float64
 
 // PostApiTriggersJSONBody4GraphAlertTimePeriod1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody4GraphAlertTimePeriod1 float32
+type PostApiTriggersJSONBody4GraphAlertTimePeriod1 float64
 
 // PostApiTriggersJSONBody4GraphAlertTimePeriod2 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody4GraphAlertTimePeriod2 float32
+type PostApiTriggersJSONBody4GraphAlertTimePeriod2 float64
 
 // PostApiTriggersJSONBody4GraphAlertTimePeriod3 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody4GraphAlertTimePeriod3 float32
+type PostApiTriggersJSONBody4GraphAlertTimePeriod3 float64
 
 // PostApiTriggersJSONBody4GraphAlertTimePeriod4 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody4GraphAlertTimePeriod4 float32
+type PostApiTriggersJSONBody4GraphAlertTimePeriod4 float64
 
 // PostApiTriggersJSONBody4GraphAlertTimePeriod5 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody4GraphAlertTimePeriod5 float32
+type PostApiTriggersJSONBody4GraphAlertTimePeriod5 float64
 
 // PostApiTriggersJSONBody_4_GraphAlert_TimePeriod defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody_4_GraphAlert_TimePeriod struct {
@@ -76558,7 +76558,7 @@ type PostApiTriggersJSONBody5 struct {
 	GraphAlert *struct {
 		Operator   PostApiTriggersJSONBody5GraphAlertOperator      `json:"operator"`
 		SeriesName string                                          `json:"seriesName"`
-		Threshold  float32                                         `json:"threshold"`
+		Threshold  float64                                         `json:"threshold"`
 		TimePeriod PostApiTriggersJSONBody_5_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
@@ -76611,7 +76611,7 @@ type PostApiTriggersJSONBody5 struct {
 		Operator PostApiTriggersJSONBody5ValueAlertOperator `json:"operator"`
 
 		// Threshold The line the value is compared to.
-		Threshold float32 `json:"threshold"`
+		Threshold float64 `json:"threshold"`
 
 		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 		TimePeriod *int `json:"timePeriod,omitempty"`
@@ -76652,22 +76652,22 @@ type PostApiTriggersJSONBody_5_Filters_AdditionalProperties struct {
 type PostApiTriggersJSONBody5GraphAlertOperator string
 
 // PostApiTriggersJSONBody5GraphAlertTimePeriod0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody5GraphAlertTimePeriod0 float32
+type PostApiTriggersJSONBody5GraphAlertTimePeriod0 float64
 
 // PostApiTriggersJSONBody5GraphAlertTimePeriod1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody5GraphAlertTimePeriod1 float32
+type PostApiTriggersJSONBody5GraphAlertTimePeriod1 float64
 
 // PostApiTriggersJSONBody5GraphAlertTimePeriod2 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody5GraphAlertTimePeriod2 float32
+type PostApiTriggersJSONBody5GraphAlertTimePeriod2 float64
 
 // PostApiTriggersJSONBody5GraphAlertTimePeriod3 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody5GraphAlertTimePeriod3 float32
+type PostApiTriggersJSONBody5GraphAlertTimePeriod3 float64
 
 // PostApiTriggersJSONBody5GraphAlertTimePeriod4 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody5GraphAlertTimePeriod4 float32
+type PostApiTriggersJSONBody5GraphAlertTimePeriod4 float64
 
 // PostApiTriggersJSONBody5GraphAlertTimePeriod5 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody5GraphAlertTimePeriod5 float32
+type PostApiTriggersJSONBody5GraphAlertTimePeriod5 float64
 
 // PostApiTriggersJSONBody_5_GraphAlert_TimePeriod defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody_5_GraphAlert_TimePeriod struct {
@@ -76730,7 +76730,7 @@ type PostApiTriggers201JSONResponseBodyAlertType string
 type PostApiTriggers201JSONResponseBodyGraphAlert0 struct {
 	Operator   PostApiTriggers201JSONResponseBodyGraphAlert0Operator      `json:"operator"`
 	SeriesName string                                                     `json:"seriesName"`
-	Threshold  float32                                                    `json:"threshold"`
+	Threshold  float64                                                    `json:"threshold"`
 	TimePeriod PostApiTriggers201JSONResponseBody_GraphAlert_0_TimePeriod `json:"timePeriod"`
 }
 
@@ -76738,22 +76738,22 @@ type PostApiTriggers201JSONResponseBodyGraphAlert0 struct {
 type PostApiTriggers201JSONResponseBodyGraphAlert0Operator string
 
 // PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0 defines parameters for PostApiTriggers.
-type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0 float32
+type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0 float64
 
 // PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod1 defines parameters for PostApiTriggers.
-type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod1 float32
+type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod1 float64
 
 // PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod2 defines parameters for PostApiTriggers.
-type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod2 float32
+type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod2 float64
 
 // PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod3 defines parameters for PostApiTriggers.
-type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod3 float32
+type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod3 float64
 
 // PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod4 defines parameters for PostApiTriggers.
-type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod4 float32
+type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod4 float64
 
 // PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod5 defines parameters for PostApiTriggers.
-type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod5 float32
+type PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod5 float64
 
 // PostApiTriggers201JSONResponseBody_GraphAlert_0_TimePeriod defines parameters for PostApiTriggers.
 type PostApiTriggers201JSONResponseBody_GraphAlert_0_TimePeriod struct {
@@ -76837,7 +76837,7 @@ type PostApiTriggers201JSONResponseBodyValueAlert0 struct {
 	Operator PostApiTriggers201JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
+	Threshold float64 `json:"threshold"`
 
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 	TimePeriod *int `json:"timePeriod,omitempty"`
@@ -76864,7 +76864,7 @@ type GetApiTriggersById200JSONResponseBodyAlertType string
 type GetApiTriggersById200JSONResponseBodyGraphAlert0 struct {
 	Operator   GetApiTriggersById200JSONResponseBodyGraphAlert0Operator      `json:"operator"`
 	SeriesName string                                                        `json:"seriesName"`
-	Threshold  float32                                                       `json:"threshold"`
+	Threshold  float64                                                       `json:"threshold"`
 	TimePeriod GetApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod `json:"timePeriod"`
 }
 
@@ -76872,22 +76872,22 @@ type GetApiTriggersById200JSONResponseBodyGraphAlert0 struct {
 type GetApiTriggersById200JSONResponseBodyGraphAlert0Operator string
 
 // GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0 defines parameters for GetApiTriggersById.
-type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0 float32
+type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0 float64
 
 // GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod1 defines parameters for GetApiTriggersById.
-type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod1 float32
+type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod1 float64
 
 // GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod2 defines parameters for GetApiTriggersById.
-type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod2 float32
+type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod2 float64
 
 // GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod3 defines parameters for GetApiTriggersById.
-type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod3 float32
+type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod3 float64
 
 // GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod4 defines parameters for GetApiTriggersById.
-type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod4 float32
+type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod4 float64
 
 // GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod5 defines parameters for GetApiTriggersById.
-type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod5 float32
+type GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod5 float64
 
 // GetApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod defines parameters for GetApiTriggersById.
 type GetApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod struct {
@@ -76971,7 +76971,7 @@ type GetApiTriggersById200JSONResponseBodyValueAlert0 struct {
 	Operator GetApiTriggersById200JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
+	Threshold float64 `json:"threshold"`
 
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 	TimePeriod *int `json:"timePeriod,omitempty"`
@@ -77008,7 +77008,7 @@ type PatchApiTriggersByIdJSONBody struct {
 	GraphAlert *struct {
 		Operator   PatchApiTriggersByIdJSONBodyGraphAlertOperator     `json:"operator"`
 		SeriesName string                                             `json:"seriesName"`
-		Threshold  float32                                            `json:"threshold"`
+		Threshold  float64                                            `json:"threshold"`
 		TimePeriod PatchApiTriggersByIdJSONBody_GraphAlert_TimePeriod `json:"timePeriod"`
 	} `json:"graphAlert,omitempty"`
 	Message *string `json:"message,omitempty"`
@@ -77061,7 +77061,7 @@ type PatchApiTriggersByIdJSONBody struct {
 		Operator PatchApiTriggersByIdJSONBodyValueAlertOperator `json:"operator"`
 
 		// Threshold The line the value is compared to.
-		Threshold float32 `json:"threshold"`
+		Threshold float64 `json:"threshold"`
 
 		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 		TimePeriod *int `json:"timePeriod,omitempty"`
@@ -77140,7 +77140,7 @@ type PatchApiTriggersByIdJSONBodyActionParams3 struct {
 	} `json:"datasetMapping,omitempty"`
 
 	// SampleRate The share of matched traces to append, above 0 and at most 1. The same trace is always kept or always left out. Leave it out to append every match.
-	SampleRate           *float32               `json:"sampleRate,omitempty"`
+	SampleRate           *float64               `json:"sampleRate,omitempty"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
@@ -77190,22 +77190,22 @@ type PatchApiTriggersByIdJSONBody_Filters_AdditionalProperties struct {
 type PatchApiTriggersByIdJSONBodyGraphAlertOperator string
 
 // PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod0 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod0 float32
+type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod0 float64
 
 // PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod1 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod1 float32
+type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod1 float64
 
 // PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod2 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod2 float32
+type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod2 float64
 
 // PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod3 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod3 float32
+type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod3 float64
 
 // PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod4 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod4 float32
+type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod4 float64
 
 // PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod5 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod5 float32
+type PatchApiTriggersByIdJSONBodyGraphAlertTimePeriod5 float64
 
 // PatchApiTriggersByIdJSONBody_GraphAlert_TimePeriod defines parameters for PatchApiTriggersById.
 type PatchApiTriggersByIdJSONBody_GraphAlert_TimePeriod struct {
@@ -77268,7 +77268,7 @@ type PatchApiTriggersById200JSONResponseBodyAlertType string
 type PatchApiTriggersById200JSONResponseBodyGraphAlert0 struct {
 	Operator   PatchApiTriggersById200JSONResponseBodyGraphAlert0Operator      `json:"operator"`
 	SeriesName string                                                          `json:"seriesName"`
-	Threshold  float32                                                         `json:"threshold"`
+	Threshold  float64                                                         `json:"threshold"`
 	TimePeriod PatchApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod `json:"timePeriod"`
 }
 
@@ -77276,22 +77276,22 @@ type PatchApiTriggersById200JSONResponseBodyGraphAlert0 struct {
 type PatchApiTriggersById200JSONResponseBodyGraphAlert0Operator string
 
 // PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0 float32
+type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0 float64
 
 // PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod1 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod1 float32
+type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod1 float64
 
 // PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod2 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod2 float32
+type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod2 float64
 
 // PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod3 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod3 float32
+type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod3 float64
 
 // PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod4 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod4 float32
+type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod4 float64
 
 // PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod5 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod5 float32
+type PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod5 float64
 
 // PatchApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod defines parameters for PatchApiTriggersById.
 type PatchApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod struct {
@@ -77375,7 +77375,7 @@ type PatchApiTriggersById200JSONResponseBodyValueAlert0 struct {
 	Operator PatchApiTriggersById200JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
+	Threshold float64 `json:"threshold"`
 
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 	TimePeriod *int `json:"timePeriod,omitempty"`
@@ -77402,7 +77402,7 @@ type PostApiTriggersByIdDisable200JSONResponseBodyAlertType string
 type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0 struct {
 	Operator   PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0Operator      `json:"operator"`
 	SeriesName string                                                                `json:"seriesName"`
-	Threshold  float32                                                               `json:"threshold"`
+	Threshold  float64                                                               `json:"threshold"`
 	TimePeriod PostApiTriggersByIdDisable200JSONResponseBody_GraphAlert_0_TimePeriod `json:"timePeriod"`
 }
 
@@ -77410,22 +77410,22 @@ type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0 struct {
 type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0Operator string
 
 // PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod0 defines parameters for PostApiTriggersByIdDisable.
-type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod0 float32
+type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod0 float64
 
 // PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod1 defines parameters for PostApiTriggersByIdDisable.
-type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod1 float32
+type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod1 float64
 
 // PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod2 defines parameters for PostApiTriggersByIdDisable.
-type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod2 float32
+type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod2 float64
 
 // PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod3 defines parameters for PostApiTriggersByIdDisable.
-type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod3 float32
+type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod3 float64
 
 // PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod4 defines parameters for PostApiTriggersByIdDisable.
-type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod4 float32
+type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod4 float64
 
 // PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod5 defines parameters for PostApiTriggersByIdDisable.
-type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod5 float32
+type PostApiTriggersByIdDisable200JSONResponseBodyGraphAlert0TimePeriod5 float64
 
 // PostApiTriggersByIdDisable200JSONResponseBody_GraphAlert_0_TimePeriod defines parameters for PostApiTriggersByIdDisable.
 type PostApiTriggersByIdDisable200JSONResponseBody_GraphAlert_0_TimePeriod struct {
@@ -77509,7 +77509,7 @@ type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 struct {
 	Operator PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
+	Threshold float64 `json:"threshold"`
 
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 	TimePeriod *int `json:"timePeriod,omitempty"`
@@ -77536,7 +77536,7 @@ type PostApiTriggersByIdEnable200JSONResponseBodyAlertType string
 type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0 struct {
 	Operator   PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0Operator      `json:"operator"`
 	SeriesName string                                                               `json:"seriesName"`
-	Threshold  float32                                                              `json:"threshold"`
+	Threshold  float64                                                              `json:"threshold"`
 	TimePeriod PostApiTriggersByIdEnable200JSONResponseBody_GraphAlert_0_TimePeriod `json:"timePeriod"`
 }
 
@@ -77544,22 +77544,22 @@ type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0 struct {
 type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0Operator string
 
 // PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 defines parameters for PostApiTriggersByIdEnable.
-type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 float32
+type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 float64
 
 // PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod1 defines parameters for PostApiTriggersByIdEnable.
-type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod1 float32
+type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod1 float64
 
 // PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod2 defines parameters for PostApiTriggersByIdEnable.
-type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod2 float32
+type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod2 float64
 
 // PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod3 defines parameters for PostApiTriggersByIdEnable.
-type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod3 float32
+type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod3 float64
 
 // PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod4 defines parameters for PostApiTriggersByIdEnable.
-type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod4 float32
+type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod4 float64
 
 // PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod5 defines parameters for PostApiTriggersByIdEnable.
-type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod5 float32
+type PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod5 float64
 
 // PostApiTriggersByIdEnable200JSONResponseBody_GraphAlert_0_TimePeriod defines parameters for PostApiTriggersByIdEnable.
 type PostApiTriggersByIdEnable200JSONResponseBody_GraphAlert_0_TimePeriod struct {
@@ -77643,7 +77643,7 @@ type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 struct {
 	Operator PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
+	Threshold float64 `json:"threshold"`
 
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
 	TimePeriod *int `json:"timePeriod,omitempty"`
@@ -77708,7 +77708,7 @@ type PostApiWorkflowsByIdEvaluateJSONBody struct {
 type PostApiWorkflowsByIdEvaluateJSONBodyParameters0 = string
 
 // PostApiWorkflowsByIdEvaluateJSONBodyParameters1 defines parameters for PostApiWorkflowsByIdEvaluate.
-type PostApiWorkflowsByIdEvaluateJSONBodyParameters1 = float32
+type PostApiWorkflowsByIdEvaluateJSONBodyParameters1 = float64
 
 // PostApiWorkflowsByIdEvaluateJSONBodyParameters2 defines parameters for PostApiWorkflowsByIdEvaluate.
 type PostApiWorkflowsByIdEvaluateJSONBodyParameters2 = bool
@@ -177997,7 +177997,7 @@ func NewGetApiCodingAgentSessionsBySessionIdEventsRequest(server string, session
 
 		if params.From != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "from", *params.From, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "number", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "from", *params.From, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "number", Format: "double"}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -178009,7 +178009,7 @@ func NewGetApiCodingAgentSessionsBySessionIdEventsRequest(server string, session
 
 		if params.To != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "to", *params.To, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "number", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "to", *params.To, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "number", Format: "double"}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -196215,56 +196215,56 @@ type GetApiCodingAgentPullRequestUsageResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		ModelBreakdown []struct {
-			AiUnits             *float32 `json:"aiUnits"`
-			CacheCreationTokens float32  `json:"cacheCreationTokens"`
-			CacheReadTokens     float32  `json:"cacheReadTokens"`
-			CostUsd             *float32 `json:"costUsd"`
-			InputTokens         float32  `json:"inputTokens"`
+			AiUnits             *float64 `json:"aiUnits"`
+			CacheCreationTokens float64  `json:"cacheCreationTokens"`
+			CacheReadTokens     float64  `json:"cacheReadTokens"`
+			CostUsd             *float64 `json:"costUsd"`
+			InputTokens         float64  `json:"inputTokens"`
 			Model               string   `json:"model"`
-			OutputTokens        float32  `json:"outputTokens"`
+			OutputTokens        float64  `json:"outputTokens"`
 			TokensKnown         bool     `json:"tokensKnown"`
-			TotalTokens         float32  `json:"totalTokens"`
+			TotalTokens         float64  `json:"totalTokens"`
 		} `json:"modelBreakdown"`
 		PullRequest struct {
 			AuthorLogin        *string  `json:"authorLogin"`
 			HeadBranch         string   `json:"headBranch"`
 			HtmlUrl            string   `json:"htmlUrl"`
 			IsDraft            bool     `json:"isDraft"`
-			PrClosedAtMs       *float32 `json:"prClosedAtMs"`
-			PrCreatedAtMs      float32  `json:"prCreatedAtMs"`
-			PrMergedAtMs       *float32 `json:"prMergedAtMs"`
-			PrNumber           float32  `json:"prNumber"`
+			PrClosedAtMs       *float64 `json:"prClosedAtMs"`
+			PrCreatedAtMs      float64  `json:"prCreatedAtMs"`
+			PrMergedAtMs       *float64 `json:"prMergedAtMs"`
+			PrNumber           float64  `json:"prNumber"`
 			RepositoryFullName string   `json:"repositoryFullName"`
 			RepositoryHost     string   `json:"repositoryHost"`
 			State              string   `json:"state"`
 		} `json:"pullRequest"`
 		Rows []struct {
 			Agent                string   `json:"agent"`
-			BilledCostUsd        *float32 `json:"billedCostUsd"`
-			CacheCreationTokens  float32  `json:"cacheCreationTokens"`
-			CacheReadTokens      float32  `json:"cacheReadTokens"`
+			BilledCostUsd        *float64 `json:"billedCostUsd"`
+			CacheCreationTokens  float64  `json:"cacheCreationTokens"`
+			CacheReadTokens      float64  `json:"cacheReadTokens"`
 			ContributorIsProject bool     `json:"contributorIsProject"`
 			ContributorLabel     string   `json:"contributorLabel"`
-			CostUsd              *float32 `json:"costUsd"`
-			InputTokens          float32  `json:"inputTokens"`
+			CostUsd              *float64 `json:"costUsd"`
+			InputTokens          float64  `json:"inputTokens"`
 			Models               []string `json:"models"`
-			NonBilledCostUsd     *float32 `json:"nonBilledCostUsd"`
-			OutputTokens         float32  `json:"outputTokens"`
+			NonBilledCostUsd     *float64 `json:"nonBilledCostUsd"`
+			OutputTokens         float64  `json:"outputTokens"`
 			ProjectId            string   `json:"projectId"`
 			ProjectSlug          string   `json:"projectSlug"`
-			SessionsCount        float32  `json:"sessionsCount"`
-			TotalTokens          float32  `json:"totalTokens"`
+			SessionsCount        float64  `json:"sessionsCount"`
+			TotalTokens          float64  `json:"totalTokens"`
 		} `json:"rows"`
 		Totals struct {
-			BilledCostUsd       *float32 `json:"billedCostUsd"`
-			CacheCreationTokens float32  `json:"cacheCreationTokens"`
-			CacheReadTokens     float32  `json:"cacheReadTokens"`
-			CostUsd             *float32 `json:"costUsd"`
-			InputTokens         float32  `json:"inputTokens"`
-			NonBilledCostUsd    *float32 `json:"nonBilledCostUsd"`
-			OutputTokens        float32  `json:"outputTokens"`
-			SessionsCount       float32  `json:"sessionsCount"`
-			TotalTokens         float32  `json:"totalTokens"`
+			BilledCostUsd       *float64 `json:"billedCostUsd"`
+			CacheCreationTokens float64  `json:"cacheCreationTokens"`
+			CacheReadTokens     float64  `json:"cacheReadTokens"`
+			CostUsd             *float64 `json:"costUsd"`
+			InputTokens         float64  `json:"inputTokens"`
+			NonBilledCostUsd    *float64 `json:"nonBilledCostUsd"`
+			OutputTokens        float64  `json:"outputTokens"`
+			SessionsCount       float64  `json:"sessionsCount"`
+			TotalTokens         float64  `json:"totalTokens"`
 		} `json:"totals"`
 	}
 	JSON400 *struct {
@@ -201393,12 +201393,12 @@ type GetApiTraceIdResponse struct {
 			EventDetails map[string]string  `json:"event_details"`
 			EventId      string             `json:"event_id"`
 			EventType    string             `json:"event_type"`
-			Metrics      map[string]float32 `json:"metrics"`
+			Metrics      map[string]float64 `json:"metrics"`
 			ProjectId    string             `json:"project_id"`
 			Timestamps   struct {
-				InsertedAt float32 `json:"inserted_at"`
-				StartedAt  float32 `json:"started_at"`
-				UpdatedAt  float32 `json:"updated_at"`
+				InsertedAt float64 `json:"inserted_at"`
+				StartedAt  float64 `json:"started_at"`
+				UpdatedAt  float64 `json:"updated_at"`
 			} `json:"timestamps"`
 			TraceId string `json:"trace_id"`
 		} `json:"events,omitempty"`
@@ -201862,7 +201862,7 @@ type PutApiAgentCacheByNameResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		Name       string  `json:"name"`
-		TtlSeconds float32 `json:"ttl_seconds"`
+		TtlSeconds float64 `json:"ttl_seconds"`
 	}
 	JSON400 *struct {
 		Code      string                                          `json:"code"`
@@ -201972,7 +201972,7 @@ type PostApiAgentCacheByNameClaimResponse struct {
 	JSON200      *struct {
 		Claimed    bool    `json:"claimed"`
 		Name       string  `json:"name"`
-		TtlSeconds float32 `json:"ttl_seconds"`
+		TtlSeconds float64 `json:"ttl_seconds"`
 	}
 	JSON400 *struct {
 		Code      string                                                `json:"code"`
@@ -202098,11 +202098,11 @@ type ListAgentsResponse struct {
 			Instances []struct {
 				ConnectedAt    time.Time `json:"connectedAt"`
 				Hostname       string    `json:"hostname"`
-				Inflight       float32   `json:"inflight"`
+				Inflight       float64   `json:"inflight"`
 				InstanceId     string    `json:"instanceId"`
 				Label          *string   `json:"label"`
-				MaxConcurrency float32   `json:"maxConcurrency"`
-				Pid            float32   `json:"pid"`
+				MaxConcurrency float64   `json:"maxConcurrency"`
+				Pid            float64   `json:"pid"`
 				Sdk            struct {
 					Language string `json:"language"`
 					Name     string `json:"name"`
@@ -202212,11 +202212,11 @@ type CreateAgentResponse struct {
 		Instances []struct {
 			ConnectedAt    time.Time `json:"connectedAt"`
 			Hostname       string    `json:"hostname"`
-			Inflight       float32   `json:"inflight"`
+			Inflight       float64   `json:"inflight"`
 			InstanceId     string    `json:"instanceId"`
 			Label          *string   `json:"label"`
-			MaxConcurrency float32   `json:"maxConcurrency"`
-			Pid            float32   `json:"pid"`
+			MaxConcurrency float64   `json:"maxConcurrency"`
+			Pid            float64   `json:"pid"`
 			Sdk            struct {
 				Language string `json:"language"`
 				Name     string `json:"name"`
@@ -202573,11 +202573,11 @@ type GetAgentResponse struct {
 		Instances []struct {
 			ConnectedAt    time.Time `json:"connectedAt"`
 			Hostname       string    `json:"hostname"`
-			Inflight       float32   `json:"inflight"`
+			Inflight       float64   `json:"inflight"`
 			InstanceId     string    `json:"instanceId"`
 			Label          *string   `json:"label"`
-			MaxConcurrency float32   `json:"maxConcurrency"`
-			Pid            float32   `json:"pid"`
+			MaxConcurrency float64   `json:"maxConcurrency"`
+			Pid            float64   `json:"pid"`
 			Sdk            struct {
 				Language string `json:"language"`
 				Name     string `json:"name"`
@@ -202680,11 +202680,11 @@ type UpdateAgentResponse struct {
 		Instances []struct {
 			ConnectedAt    time.Time `json:"connectedAt"`
 			Hostname       string    `json:"hostname"`
-			Inflight       float32   `json:"inflight"`
+			Inflight       float64   `json:"inflight"`
 			InstanceId     string    `json:"instanceId"`
 			Label          *string   `json:"label"`
-			MaxConcurrency float32   `json:"maxConcurrency"`
-			Pid            float32   `json:"pid"`
+			MaxConcurrency float64   `json:"maxConcurrency"`
+			Pid            float64   `json:"pid"`
 			Sdk            struct {
 				Language string `json:"language"`
 				Name     string `json:"name"`
@@ -202787,11 +202787,11 @@ type ReplaceAgentResponse struct {
 		Instances []struct {
 			ConnectedAt    time.Time `json:"connectedAt"`
 			Hostname       string    `json:"hostname"`
-			Inflight       float32   `json:"inflight"`
+			Inflight       float64   `json:"inflight"`
 			InstanceId     string    `json:"instanceId"`
 			Label          *string   `json:"label"`
-			MaxConcurrency float32   `json:"maxConcurrency"`
-			Pid            float32   `json:"pid"`
+			MaxConcurrency float64   `json:"maxConcurrency"`
+			Pid            float64   `json:"pid"`
 			Sdk            struct {
 				Language string `json:"language"`
 				Name     string `json:"name"`
@@ -202879,7 +202879,7 @@ type CallConnectedAgentResponse struct {
 	JSON200      *struct {
 		// Changes What a setup or teardown hook said it changed, one plain sentence per line.
 		Changes    *[]string `json:"changes,omitempty"`
-		DurationMs float32   `json:"durationMs"`
+		DurationMs float64   `json:"durationMs"`
 		Instance   struct {
 			Hostname string  `json:"hostname"`
 			Label    *string `json:"label"`
@@ -203792,8 +203792,8 @@ type ReadCliBootstrapResponse struct {
 	JSON200      *struct {
 		AdminEmail *string `json:"adminEmail"`
 		Budget     struct {
-			MonthlyLimitUsd *float32                                        `json:"monthlyLimitUsd"`
-			MonthlyUsedUsd  float32                                         `json:"monthlyUsedUsd"`
+			MonthlyLimitUsd *float64                                        `json:"monthlyLimitUsd"`
+			MonthlyUsedUsd  float64                                         `json:"monthlyUsedUsd"`
 			Period          ReadCliBootstrap200JSONResponseBodyBudgetPeriod `json:"period"`
 		} `json:"budget"`
 		GatewayProviders []string `json:"gatewayProviders"`
@@ -203935,7 +203935,7 @@ type ReadCliBudgetOverviewResponse struct {
 			Timezone              *string                                                   `json:"timezone"`
 			TopModels             *[]struct {
 				Model    string  `json:"model"`
-				SpentUsd float32 `json:"spentUsd"`
+				SpentUsd float64 `json:"spentUsd"`
 			} `json:"topModels,omitempty"`
 			Window string `json:"window"`
 		} `json:"budgets"`
@@ -205284,56 +205284,56 @@ type GetPullRequestUsageResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		ModelBreakdown []struct {
-			AiUnits             *float32 `json:"aiUnits"`
-			CacheCreationTokens float32  `json:"cacheCreationTokens"`
-			CacheReadTokens     float32  `json:"cacheReadTokens"`
-			CostUsd             *float32 `json:"costUsd"`
-			InputTokens         float32  `json:"inputTokens"`
+			AiUnits             *float64 `json:"aiUnits"`
+			CacheCreationTokens float64  `json:"cacheCreationTokens"`
+			CacheReadTokens     float64  `json:"cacheReadTokens"`
+			CostUsd             *float64 `json:"costUsd"`
+			InputTokens         float64  `json:"inputTokens"`
 			Model               string   `json:"model"`
-			OutputTokens        float32  `json:"outputTokens"`
+			OutputTokens        float64  `json:"outputTokens"`
 			TokensKnown         bool     `json:"tokensKnown"`
-			TotalTokens         float32  `json:"totalTokens"`
+			TotalTokens         float64  `json:"totalTokens"`
 		} `json:"modelBreakdown"`
 		PullRequest struct {
 			AuthorLogin        *string  `json:"authorLogin"`
 			HeadBranch         string   `json:"headBranch"`
 			HtmlUrl            string   `json:"htmlUrl"`
 			IsDraft            bool     `json:"isDraft"`
-			PrClosedAtMs       *float32 `json:"prClosedAtMs"`
-			PrCreatedAtMs      float32  `json:"prCreatedAtMs"`
-			PrMergedAtMs       *float32 `json:"prMergedAtMs"`
-			PrNumber           float32  `json:"prNumber"`
+			PrClosedAtMs       *float64 `json:"prClosedAtMs"`
+			PrCreatedAtMs      float64  `json:"prCreatedAtMs"`
+			PrMergedAtMs       *float64 `json:"prMergedAtMs"`
+			PrNumber           float64  `json:"prNumber"`
 			RepositoryFullName string   `json:"repositoryFullName"`
 			RepositoryHost     string   `json:"repositoryHost"`
 			State              string   `json:"state"`
 		} `json:"pullRequest"`
 		Rows []struct {
 			Agent                string   `json:"agent"`
-			BilledCostUsd        *float32 `json:"billedCostUsd"`
-			CacheCreationTokens  float32  `json:"cacheCreationTokens"`
-			CacheReadTokens      float32  `json:"cacheReadTokens"`
+			BilledCostUsd        *float64 `json:"billedCostUsd"`
+			CacheCreationTokens  float64  `json:"cacheCreationTokens"`
+			CacheReadTokens      float64  `json:"cacheReadTokens"`
 			ContributorIsProject bool     `json:"contributorIsProject"`
 			ContributorLabel     string   `json:"contributorLabel"`
-			CostUsd              *float32 `json:"costUsd"`
-			InputTokens          float32  `json:"inputTokens"`
+			CostUsd              *float64 `json:"costUsd"`
+			InputTokens          float64  `json:"inputTokens"`
 			Models               []string `json:"models"`
-			NonBilledCostUsd     *float32 `json:"nonBilledCostUsd"`
-			OutputTokens         float32  `json:"outputTokens"`
+			NonBilledCostUsd     *float64 `json:"nonBilledCostUsd"`
+			OutputTokens         float64  `json:"outputTokens"`
 			ProjectId            string   `json:"projectId"`
 			ProjectSlug          string   `json:"projectSlug"`
-			SessionsCount        float32  `json:"sessionsCount"`
-			TotalTokens          float32  `json:"totalTokens"`
+			SessionsCount        float64  `json:"sessionsCount"`
+			TotalTokens          float64  `json:"totalTokens"`
 		} `json:"rows"`
 		Totals struct {
-			BilledCostUsd       *float32 `json:"billedCostUsd"`
-			CacheCreationTokens float32  `json:"cacheCreationTokens"`
-			CacheReadTokens     float32  `json:"cacheReadTokens"`
-			CostUsd             *float32 `json:"costUsd"`
-			InputTokens         float32  `json:"inputTokens"`
-			NonBilledCostUsd    *float32 `json:"nonBilledCostUsd"`
-			OutputTokens        float32  `json:"outputTokens"`
-			SessionsCount       float32  `json:"sessionsCount"`
-			TotalTokens         float32  `json:"totalTokens"`
+			BilledCostUsd       *float64 `json:"billedCostUsd"`
+			CacheCreationTokens float64  `json:"cacheCreationTokens"`
+			CacheReadTokens     float64  `json:"cacheReadTokens"`
+			CostUsd             *float64 `json:"costUsd"`
+			InputTokens         float64  `json:"inputTokens"`
+			NonBilledCostUsd    *float64 `json:"nonBilledCostUsd"`
+			OutputTokens        float64  `json:"outputTokens"`
+			SessionsCount       float64  `json:"sessionsCount"`
+			TotalTokens         float64  `json:"totalTokens"`
 		} `json:"totals"`
 	}
 	JSON400 *struct {
@@ -205385,25 +205385,25 @@ type GetApiCodingAgentSessionsBySessionIdEventsResponse struct {
 		Events []struct {
 			Agent               string  `json:"agent"`
 			AgentType           string  `json:"agentType"`
-			Attempt             float32 `json:"attempt"`
+			Attempt             float64 `json:"attempt"`
 			Branch              string  `json:"branch"`
-			CacheCreationTokens float32 `json:"cacheCreationTokens"`
-			CacheReadTokens     float32 `json:"cacheReadTokens"`
+			CacheCreationTokens float64 `json:"cacheCreationTokens"`
+			CacheReadTokens     float64 `json:"cacheReadTokens"`
 			CompactionTrigger   string  `json:"compactionTrigger"`
-			CostUsd             float32 `json:"costUsd"`
+			CostUsd             float64 `json:"costUsd"`
 			Decision            string  `json:"decision"`
 			DecisionSource      string  `json:"decisionSource"`
-			DurationMs          float32 `json:"durationMs"`
+			DurationMs          float64 `json:"durationMs"`
 			ErrorType           string  `json:"errorType"`
 			EventKind           string  `json:"eventKind"`
-			EventSequence       float32 `json:"eventSequence"`
-			InputTokens         float32 `json:"inputTokens"`
+			EventSequence       float64 `json:"eventSequence"`
+			InputTokens         float64 `json:"inputTokens"`
 			Model               string  `json:"model"`
-			OutputTokens        float32 `json:"outputTokens"`
-			PostTokens          float32 `json:"postTokens"`
-			PreTokens           float32 `json:"preTokens"`
+			OutputTokens        float64 `json:"outputTokens"`
+			PostTokens          float64 `json:"postTokens"`
+			PreTokens           float64 `json:"preTokens"`
 			PrecomputeReuse     string  `json:"precomputeReuse"`
-			PromptChars         float32 `json:"promptChars"`
+			PromptChars         float64 `json:"promptChars"`
 			PromptId            string  `json:"promptId"`
 			QuerySource         string  `json:"querySource"`
 			RateLimitCarrier    string  `json:"rateLimitCarrier"`
@@ -205412,7 +205412,7 @@ type GetApiCodingAgentSessionsBySessionIdEventsResponse struct {
 			RepositoryName      string  `json:"repositoryName"`
 			RepositoryOwner     string  `json:"repositoryOwner"`
 			RequestId           string  `json:"requestId"`
-			RetryDurationMs     float32 `json:"retryDurationMs"`
+			RetryDurationMs     float64 `json:"retryDurationMs"`
 			SessionId           string  `json:"sessionId"`
 			SessionKeySource    string  `json:"sessionKeySource"`
 			SpanId              string  `json:"spanId"`
@@ -205420,13 +205420,13 @@ type GetApiCodingAgentSessionsBySessionIdEventsResponse struct {
 			StatusCode          string  `json:"statusCode"`
 			StopReason          string  `json:"stopReason"`
 			Success             string  `json:"success"`
-			TimeUnixMs          float32 `json:"timeUnixMs"`
-			ToolInputBytes      float32 `json:"toolInputBytes"`
+			TimeUnixMs          float64 `json:"timeUnixMs"`
+			ToolInputBytes      float64 `json:"toolInputBytes"`
 			ToolName            string  `json:"toolName"`
-			ToolResultBytes     float32 `json:"toolResultBytes"`
-			TotalTokens         float32 `json:"totalTokens"`
+			ToolResultBytes     float64 `json:"toolResultBytes"`
+			TotalTokens         float64 `json:"totalTokens"`
 			TraceId             string  `json:"traceId"`
-			TtftMs              float32 `json:"ttftMs"`
+			TtftMs              float64 `json:"ttftMs"`
 		} `json:"events"`
 		NextCursor *string `json:"nextCursor"`
 	}
@@ -205477,18 +205477,18 @@ type GetApiCreditsResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		AutoTopUp struct {
-			AmountUsd           *float32                                        `json:"amountUsd"`
-			ChargedThisMonthUsd float32                                         `json:"chargedThisMonthUsd"`
+			AmountUsd           *float64                                        `json:"amountUsd"`
+			ChargedThisMonthUsd float64                                         `json:"chargedThisMonthUsd"`
 			LimitReached        bool                                            `json:"limitReached"`
-			MonthlyLimitUsd     *float32                                        `json:"monthlyLimitUsd"`
+			MonthlyLimitUsd     *float64                                        `json:"monthlyLimitUsd"`
 			Status              GetApiCredits200JSONResponseBodyAutoTopUpStatus `json:"status"`
-			ThresholdUsd        *float32                                        `json:"thresholdUsd"`
+			ThresholdUsd        *float64                                        `json:"thresholdUsd"`
 		} `json:"autoTopUp"`
 		Available                    bool                                  `json:"available"`
-		BalanceUsd                   float32                               `json:"balanceUsd"`
+		BalanceUsd                   float64                               `json:"balanceUsd"`
 		Payer                        GetApiCredits200JSONResponseBodyPayer `json:"payer"`
 		RunningLow                   bool                                  `json:"runningLow"`
-		SpentFromCreditsThisMonthUsd float32                               `json:"spentFromCreditsThisMonthUsd"`
+		SpentFromCreditsThisMonthUsd float64                               `json:"spentFromCreditsThisMonthUsd"`
 	}
 	JSON400 *struct {
 		Code      string                                 `json:"code"`
@@ -206245,7 +206245,7 @@ type GetApiDashboardsByDashboardIdWidgetsResponse struct {
 					Sql      string                                                                                 `json:"sql"`
 				} `json:"queries"`
 				Source  *GetApiDashboardsByDashboardIdWidgets200JSONResponseBody_Data_Definition_Source `json:"source,omitempty"`
-				Version float32                                                                         `json:"version"`
+				Version float64                                                                         `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -206400,7 +206400,7 @@ type PostApiDashboardsByDashboardIdWidgetsResponse struct {
 				Sql      string                                                                              `json:"sql"`
 			} `json:"queries"`
 			Source  *PostApiDashboardsByDashboardIdWidgets201JSONResponseBody_Definition_Source `json:"source,omitempty"`
-			Version float32                                                                     `json:"version"`
+			Version float64                                                                     `json:"version"`
 		} `json:"definition"`
 		GridColumn  int    `json:"gridColumn"`
 		GridRow     int    `json:"gridRow"`
@@ -206679,7 +206679,7 @@ type GetApiDashboardsByDashboardIdWidgetsByWidgetIdResponse struct {
 				Sql      string                                                                                       `json:"sql"`
 			} `json:"queries"`
 			Source  *GetApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBody_Definition_Source `json:"source,omitempty"`
-			Version float32                                                                              `json:"version"`
+			Version float64                                                                              `json:"version"`
 		} `json:"definition"`
 		GridColumn  int    `json:"gridColumn"`
 		GridRow     int    `json:"gridRow"`
@@ -206833,7 +206833,7 @@ type PatchApiDashboardsByDashboardIdWidgetsByWidgetIdResponse struct {
 				Sql      string                                                                                         `json:"sql"`
 			} `json:"queries"`
 			Source  *PatchApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBody_Definition_Source `json:"source,omitempty"`
-			Version float32                                                                                `json:"version"`
+			Version float64                                                                                `json:"version"`
 		} `json:"definition"`
 		GridColumn  int    `json:"gridColumn"`
 		GridRow     int    `json:"gridRow"`
@@ -209530,7 +209530,7 @@ type GetApiExperimentsResponse struct {
 			Id         string  `json:"id"`
 			LastRunAt  *string `json:"lastRunAt"`
 			Name       *string `json:"name"`
-			RunsCount  float32 `json:"runsCount"`
+			RunsCount  float64 `json:"runsCount"`
 			Slug       string  `json:"slug"`
 			Type       string  `json:"type"`
 			UpdatedAt  string  `json:"updatedAt"`
@@ -209538,9 +209538,9 @@ type GetApiExperimentsResponse struct {
 		} `json:"experiments"`
 		Pagination struct {
 			HasMore   bool    `json:"hasMore"`
-			Page      float32 `json:"page"`
-			PageSize  float32 `json:"pageSize"`
-			TotalHits float32 `json:"totalHits"`
+			Page      float64 `json:"page"`
+			PageSize  float64 `json:"pageSize"`
+			TotalHits float64 `json:"totalHits"`
 		} `json:"pagination"`
 	}
 }
@@ -209580,7 +209580,7 @@ type PostApiExperimentsResponse struct {
 		Slug string `json:"slug"`
 
 		// Version Version of the saved setup, starting at 1
-		Version float32 `json:"version"`
+		Version float64 `json:"version"`
 	}
 }
 
@@ -209616,39 +209616,39 @@ type GetApiExperimentsRunsResponse struct {
 		ExperimentSlug string `json:"experimentSlug"`
 		Pagination     struct {
 			HasMore   bool    `json:"hasMore"`
-			Page      float32 `json:"page"`
-			PageSize  float32 `json:"pageSize"`
-			TotalHits float32 `json:"totalHits"`
+			Page      float64 `json:"page"`
+			PageSize  float64 `json:"pageSize"`
+			TotalHits float64 `json:"totalHits"`
 		} `json:"pagination"`
 		Runs []struct {
 			// Concurrency Cells the run executed at once. Null for a run that recorded none.
 			Concurrency  *GetApiExperimentsRuns200JSONResponseBody_Runs_Concurrency `json:"concurrency,omitempty"`
 			ExperimentId string                                                     `json:"experimentId"`
-			Progress     *float32                                                   `json:"progress,omitempty"`
+			Progress     *float64                                                   `json:"progress,omitempty"`
 
 			// Repeat How many times the run repeated every dataset row. Run row `r * repeat + k` is repetition `k` of dataset row `r`. Null for a run that ran each row once.
 			Repeat  *GetApiExperimentsRuns200JSONResponseBody_Runs_Repeat `json:"repeat,omitempty"`
 			RunId   string                                                `json:"runId"`
 			Summary struct {
-				DatasetAverageCost     *float32 `json:"datasetAverageCost,omitempty"`
-				DatasetAverageDuration *float32 `json:"datasetAverageDuration,omitempty"`
-				DatasetCost            *float32 `json:"datasetCost,omitempty"`
+				DatasetAverageCost     *float64 `json:"datasetAverageCost,omitempty"`
+				DatasetAverageDuration *float64 `json:"datasetAverageDuration,omitempty"`
+				DatasetCost            *float64 `json:"datasetCost,omitempty"`
 				Evaluations            map[string]struct {
-					AveragePassed *float32 `json:"averagePassed,omitempty"`
-					AverageScore  *float32 `json:"averageScore"`
+					AveragePassed *float64 `json:"averagePassed,omitempty"`
+					AverageScore  *float64 `json:"averageScore"`
 					Name          string   `json:"name"`
 				} `json:"evaluations"`
-				EvaluationsAverageCost     *float32 `json:"evaluationsAverageCost,omitempty"`
-				EvaluationsAverageDuration *float32 `json:"evaluationsAverageDuration,omitempty"`
-				EvaluationsCost            *float32 `json:"evaluationsCost,omitempty"`
+				EvaluationsAverageCost     *float64 `json:"evaluationsAverageCost,omitempty"`
+				EvaluationsAverageDuration *float64 `json:"evaluationsAverageDuration,omitempty"`
+				EvaluationsCost            *float64 `json:"evaluationsCost,omitempty"`
 			} `json:"summary"`
 			Timestamps struct {
-				CreatedAt  float32  `json:"createdAt"`
-				FinishedAt *float32 `json:"finishedAt,omitempty"`
-				StoppedAt  *float32 `json:"stoppedAt,omitempty"`
-				UpdatedAt  float32  `json:"updatedAt"`
+				CreatedAt  float64  `json:"createdAt"`
+				FinishedAt *float64 `json:"finishedAt,omitempty"`
+				StoppedAt  *float64 `json:"stoppedAt,omitempty"`
+				UpdatedAt  float64  `json:"updatedAt"`
 			} `json:"timestamps"`
-			Total           *float32 `json:"total,omitempty"`
+			Total           *float64 `json:"total,omitempty"`
 			WorkflowVersion *struct {
 				Author *struct {
 					Image *string `json:"image"`
@@ -209705,7 +209705,7 @@ type GetApiExperimentsRunsByRunIdResponse struct {
 
 			// Fault Who the failure is attributable to: customer, platform, presumed_platform, provider
 			Fault      *string  `json:"fault,omitempty"`
-			HttpStatus *float32 `json:"httpStatus,omitempty"`
+			HttpStatus *float64 `json:"httpStatus,omitempty"`
 
 			// Kind Deprecated alias of code, for older clients
 			Kind      string                  `json:"kind"`
@@ -209723,66 +209723,66 @@ type GetApiExperimentsRunsByRunIdResponse struct {
 		Error *string `json:"error,omitempty"`
 
 		// FinishedAt Unix milliseconds; set once the run is no longer running
-		FinishedAt *float32 `json:"finishedAt,omitempty"`
+		FinishedAt *float64 `json:"finishedAt,omitempty"`
 
 		// Progress Cells finished so far
-		Progress float32 `json:"progress"`
+		Progress float64 `json:"progress"`
 		RunId    string  `json:"runId"`
 
 		// StartedAt Unix milliseconds
-		StartedAt *float32                                              `json:"startedAt,omitempty"`
+		StartedAt *float64                                              `json:"startedAt,omitempty"`
 		Status    GetApiExperimentsRunsByRunId200JSONResponseBodyStatus `json:"status"`
 
 		// Summary Present when completed
 		Summary *struct {
 			// ChDispatchFailures Non-zero means some rows may be missing from the stored results
-			ChDispatchFailures *float32 `json:"chDispatchFailures,omitempty"`
-			CompletedCells     float32  `json:"completedCells"`
+			ChDispatchFailures *float64 `json:"chDispatchFailures,omitempty"`
+			CompletedCells     float64  `json:"completedCells"`
 
 			// Duration Wall-clock milliseconds
-			Duration   float32 `json:"duration"`
+			Duration   float64 `json:"duration"`
 			Evaluators *[]struct {
-				AvgScore *float32 `json:"avgScore,omitempty"`
+				AvgScore *float64 `json:"avgScore,omitempty"`
 
 				// Errored Cells where the evaluator crashed and gave no verdict
-				Errored     *float32 `json:"errored,omitempty"`
+				Errored     *float64 `json:"errored,omitempty"`
 				EvaluatorId string   `json:"evaluatorId"`
-				Failed      float32  `json:"failed"`
+				Failed      float64  `json:"failed"`
 				Name        string   `json:"name"`
 
 				// PassRate Percentage of verdicts that passed; 0 when passed and failed are both 0
-				PassRate float32 `json:"passRate"`
-				Passed   float32 `json:"passed"`
+				PassRate float64 `json:"passRate"`
+				Passed   float64 `json:"passed"`
 			} `json:"evaluators,omitempty"`
-			FailedCells float32  `json:"failedCells"`
-			PassRate    *float32 `json:"passRate,omitempty"`
+			FailedCells float64  `json:"failedCells"`
+			PassRate    *float64 `json:"passRate,omitempty"`
 			RunId       string   `json:"runId"`
 
 			// RunUrl Link to the run in the LangWatch app
 			RunUrl  *string `json:"runUrl,omitempty"`
 			Targets *[]struct {
-				AvgLatency float32 `json:"avgLatency"`
-				Failed     float32 `json:"failed"`
+				AvgLatency float64 `json:"avgLatency"`
+				Failed     float64 `json:"failed"`
 				Name       string  `json:"name"`
-				Passed     float32 `json:"passed"`
+				Passed     float64 `json:"passed"`
 				TargetId   string  `json:"targetId"`
-				TotalCost  float32 `json:"totalCost"`
+				TotalCost  float64 `json:"totalCost"`
 			} `json:"targets,omitempty"`
 			Timestamps struct {
-				FinishedAt *float32 `json:"finishedAt,omitempty"`
-				StartedAt  float32  `json:"startedAt"`
-				StoppedAt  *float32 `json:"stoppedAt,omitempty"`
+				FinishedAt *float64 `json:"finishedAt,omitempty"`
+				StartedAt  float64  `json:"startedAt"`
+				StoppedAt  *float64 `json:"stoppedAt,omitempty"`
 			} `json:"timestamps"`
 
 			// TotalCells Cells the run set out to execute
-			TotalCells  float32  `json:"totalCells"`
-			TotalCost   *float32 `json:"totalCost,omitempty"`
-			TotalFailed *float32 `json:"totalFailed,omitempty"`
-			TotalPassed *float32 `json:"totalPassed,omitempty"`
+			TotalCells  float64  `json:"totalCells"`
+			TotalCost   *float64 `json:"totalCost,omitempty"`
+			TotalFailed *float64 `json:"totalFailed,omitempty"`
+			TotalPassed *float64 `json:"totalPassed,omitempty"`
 		} `json:"summary,omitempty"`
 
 		// Total Cells in the run
-		Total float32 `json:"total"`
+		Total float64 `json:"total"`
 
 		// TraceId Trace id for failures that carry no code, to quote in support
 		TraceId *string `json:"traceId,omitempty"`
@@ -209835,7 +209835,7 @@ type GetApiExperimentsRunsByRunIdResultsResponse struct {
 
 		// Dataset One row per dataset entry, with what the target predicted
 		Dataset []struct {
-			Cost *float32 `json:"cost,omitempty"`
+			Cost *float64 `json:"cost,omitempty"`
 
 			// DomainError Set on rows written since failures started carrying codes
 			DomainError *struct {
@@ -209845,7 +209845,7 @@ type GetApiExperimentsRunsByRunIdResultsResponse struct {
 
 				// Fault Who the failure is attributable to: customer, platform, presumed_platform, provider
 				Fault      *string  `json:"fault,omitempty"`
-				HttpStatus *float32 `json:"httpStatus,omitempty"`
+				HttpStatus *float64 `json:"httpStatus,omitempty"`
 
 				// Kind Deprecated alias of code, for older clients
 				Kind      string                  `json:"kind"`
@@ -209858,12 +209858,12 @@ type GetApiExperimentsRunsByRunIdResultsResponse struct {
 				TraceId   *string                 `json:"traceId,omitempty"`
 				TraceUrl  *string                 `json:"traceUrl,omitempty"`
 			} `json:"domainError,omitempty"`
-			Duration *float32               `json:"duration,omitempty"`
+			Duration *float64               `json:"duration,omitempty"`
 			Entry    map[string]interface{} `json:"entry"`
 
 			// Error The engine's own string. Prefer domainError.code to branch on
 			Error     *string                 `json:"error,omitempty"`
-			Index     float32                 `json:"index"`
+			Index     float64                 `json:"index"`
 			Predicted *map[string]interface{} `json:"predicted,omitempty"`
 			TargetId  *string                 `json:"targetId,omitempty"`
 			TraceId   *string                 `json:"traceId,omitempty"`
@@ -209871,21 +209871,21 @@ type GetApiExperimentsRunsByRunIdResultsResponse struct {
 
 		// Evaluations One row per evaluator per dataset entry
 		Evaluations []struct {
-			Cost      *float32                                                                `json:"cost,omitempty"`
+			Cost      *float64                                                                `json:"cost,omitempty"`
 			Details   *string                                                                 `json:"details,omitempty"`
-			Duration  *float32                                                                `json:"duration,omitempty"`
+			Duration  *float64                                                                `json:"duration,omitempty"`
 			Evaluator string                                                                  `json:"evaluator"`
-			Index     float32                                                                 `json:"index"`
+			Index     float64                                                                 `json:"index"`
 			Inputs    *map[string]interface{}                                                 `json:"inputs,omitempty"`
 			Label     *string                                                                 `json:"label,omitempty"`
 			Name      *string                                                                 `json:"name,omitempty"`
 			Passed    *bool                                                                   `json:"passed,omitempty"`
-			Score     *float32                                                                `json:"score,omitempty"`
+			Score     *float64                                                                `json:"score,omitempty"`
 			Status    GetApiExperimentsRunsByRunIdResults200JSONResponseBodyEvaluationsStatus `json:"status"`
 			TargetId  *string                                                                 `json:"targetId,omitempty"`
 		} `json:"evaluations"`
 		ExperimentId string   `json:"experimentId"`
-		Progress     *float32 `json:"progress,omitempty"`
+		Progress     *float64 `json:"progress,omitempty"`
 		ProjectId    string   `json:"projectId"`
 
 		// Repeat How many times the run repeated every dataset row. Run row `r * repeat + k` is repetition `k` of dataset row `r`. Null for a run that ran each row once.
@@ -209895,12 +209895,12 @@ type GetApiExperimentsRunsByRunIdResultsResponse struct {
 		// Targets Resolves the targetId each dataset row and evaluation carries
 		Targets    *GetApiExperimentsRunsByRunIdResults200JSONResponseBody_Targets `json:"targets,omitempty"`
 		Timestamps struct {
-			CreatedAt  float32  `json:"createdAt"`
-			FinishedAt *float32 `json:"finishedAt,omitempty"`
-			StoppedAt  *float32 `json:"stoppedAt,omitempty"`
-			UpdatedAt  float32  `json:"updatedAt"`
+			CreatedAt  float64  `json:"createdAt"`
+			FinishedAt *float64 `json:"finishedAt,omitempty"`
+			StoppedAt  *float64 `json:"stoppedAt,omitempty"`
+			UpdatedAt  float64  `json:"updatedAt"`
 		} `json:"timestamps"`
-		Total             *float32 `json:"total,omitempty"`
+		Total             *float64 `json:"total,omitempty"`
 		WorkflowVersionId *string  `json:"workflowVersionId,omitempty"`
 	}
 }
@@ -209991,7 +209991,7 @@ type GetApiExperimentsBySlugResponse struct {
 		Id         string  `json:"id"`
 		LastRunAt  *string `json:"lastRunAt"`
 		Name       *string `json:"name"`
-		RunsCount  float32 `json:"runsCount"`
+		RunsCount  float64 `json:"runsCount"`
 		Slug       string  `json:"slug"`
 		Type       string  `json:"type"`
 		UpdatedAt  string  `json:"updatedAt"`
@@ -210038,7 +210038,7 @@ type PostApiExperimentsBySlugRunResponse struct {
 		Status PostApiExperimentsBySlugRun200JSONResponseBodyStatus `json:"status"`
 
 		// Total Number of cells this run will execute
-		Total float32 `json:"total"`
+		Total float64 `json:"total"`
 	}
 }
 
@@ -210129,7 +210129,7 @@ type PostApiExperimentsBySlugVersionsByVersionRestoreResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		// Version The new version the restore wrote. History is never rewritten, so the restored version is still in the list.
-		Version float32 `json:"version"`
+		Version float64 `json:"version"`
 	}
 }
 
@@ -213721,7 +213721,7 @@ type PostApiGovernanceRegistryArdSearchResponse struct {
 			DisplayName string                                                           `json:"displayName"`
 			Identifier  string                                                           `json:"identifier"`
 			Metadata    map[string]string                                                `json:"metadata"`
-			Score       float32                                                          `json:"score"`
+			Score       float64                                                          `json:"score"`
 			Source      string                                                           `json:"source"`
 			Tags        []string                                                         `json:"tags"`
 			Type        PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsType `json:"type"`
@@ -214777,12 +214777,12 @@ type GetApiGovernanceSecurityLakeSourcesByIdHealthResponse struct {
 		Health struct {
 			Dropped    int      `json:"dropped"`
 			Invalid    int      `json:"invalid"`
-			LagMs      *float32 `json:"lagMs"`
-			LastReadAt *float32 `json:"lastReadAt"`
+			LagMs      *float64 `json:"lagMs"`
+			LastReadAt *float64 `json:"lastReadAt"`
 			Messages   int      `json:"messages"`
 			Objects    int      `json:"objects"`
 			Poison     []struct {
-				At        float32 `json:"at"`
+				At        float64 `json:"at"`
 				Key       string  `json:"key"`
 				MessageId string  `json:"messageId"`
 				Reason    string  `json:"reason"`
@@ -215250,16 +215250,16 @@ type GetApiGraphsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *[]struct {
-		ColSpan     float32                 `json:"colSpan"`
+		ColSpan     float64                 `json:"colSpan"`
 		CreatedAt   string                  `json:"createdAt"`
 		DashboardId *string                 `json:"dashboardId"`
 		Filters     *map[string]interface{} `json:"filters"`
 		Graph       map[string]interface{}  `json:"graph"`
-		GridColumn  float32                 `json:"gridColumn"`
-		GridRow     float32                 `json:"gridRow"`
+		GridColumn  float64                 `json:"gridColumn"`
+		GridRow     float64                 `json:"gridRow"`
 		Id          string                  `json:"id"`
 		Name        string                  `json:"name"`
-		RowSpan     float32                 `json:"rowSpan"`
+		RowSpan     float64                 `json:"rowSpan"`
 		UpdatedAt   string                  `json:"updatedAt"`
 	}
 }
@@ -215292,16 +215292,16 @@ type PostApiGraphsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON201      *struct {
-		ColSpan     float32                 `json:"colSpan"`
+		ColSpan     float64                 `json:"colSpan"`
 		CreatedAt   string                  `json:"createdAt"`
 		DashboardId *string                 `json:"dashboardId"`
 		Filters     *map[string]interface{} `json:"filters"`
 		Graph       map[string]interface{}  `json:"graph"`
-		GridColumn  float32                 `json:"gridColumn"`
-		GridRow     float32                 `json:"gridRow"`
+		GridColumn  float64                 `json:"gridColumn"`
+		GridRow     float64                 `json:"gridRow"`
 		Id          string                  `json:"id"`
 		Name        string                  `json:"name"`
-		RowSpan     float32                 `json:"rowSpan"`
+		RowSpan     float64                 `json:"rowSpan"`
 		UpdatedAt   string                  `json:"updatedAt"`
 	}
 }
@@ -215367,16 +215367,16 @@ type GetApiGraphsByIdResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		ColSpan     float32                 `json:"colSpan"`
+		ColSpan     float64                 `json:"colSpan"`
 		CreatedAt   string                  `json:"createdAt"`
 		DashboardId *string                 `json:"dashboardId"`
 		Filters     *map[string]interface{} `json:"filters"`
 		Graph       map[string]interface{}  `json:"graph"`
-		GridColumn  float32                 `json:"gridColumn"`
-		GridRow     float32                 `json:"gridRow"`
+		GridColumn  float64                 `json:"gridColumn"`
+		GridRow     float64                 `json:"gridRow"`
 		Id          string                  `json:"id"`
 		Name        string                  `json:"name"`
-		RowSpan     float32                 `json:"rowSpan"`
+		RowSpan     float64                 `json:"rowSpan"`
 		UpdatedAt   string                  `json:"updatedAt"`
 	}
 }
@@ -215409,16 +215409,16 @@ type PatchApiGraphsByIdResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		ColSpan     float32                 `json:"colSpan"`
+		ColSpan     float64                 `json:"colSpan"`
 		CreatedAt   string                  `json:"createdAt"`
 		DashboardId *string                 `json:"dashboardId"`
 		Filters     *map[string]interface{} `json:"filters"`
 		Graph       map[string]interface{}  `json:"graph"`
-		GridColumn  float32                 `json:"gridColumn"`
-		GridRow     float32                 `json:"gridRow"`
+		GridColumn  float64                 `json:"gridColumn"`
+		GridRow     float64                 `json:"gridRow"`
 		Id          string                  `json:"id"`
 		Name        string                  `json:"name"`
-		RowSpan     float32                 `json:"rowSpan"`
+		RowSpan     float64                 `json:"rowSpan"`
 		UpdatedAt   string                  `json:"updatedAt"`
 	}
 }
@@ -216351,7 +216351,7 @@ type ListInstantEvalRunsResponse struct {
 			Matched *ListInstantEvalRuns200JSONResponseBody_Runs_Matched `json:"matched"`
 
 			// MatchedByQuestion Per question: matches for a boolean question, judged rows for a score or a category one.
-			MatchedByQuestion map[string]float32 `json:"matchedByQuestion"`
+			MatchedByQuestion map[string]float64 `json:"matchedByQuestion"`
 
 			// Name What the run was called, if anything.
 			Name *string `json:"name"`
@@ -216360,7 +216360,7 @@ type ListInstantEvalRunsResponse struct {
 			Parameters map[string]ListInstantEvalRuns200JSONResponseBody_Runs_Parameters_AdditionalProperties `json:"parameters"`
 
 			// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
-			PriceUsd float32 `json:"priceUsd"`
+			PriceUsd float64 `json:"priceUsd"`
 
 			// Progress Rows judged so far.
 			Progress int `json:"progress"`
@@ -216380,7 +216380,7 @@ type ListInstantEvalRunsResponse struct {
 				Reads string `json:"reads"`
 
 				// Threshold Where a boolean question's probability becomes a pass. Null for a question that is not a boolean.
-				Threshold *float32 `json:"threshold"`
+				Threshold *float64 `json:"threshold"`
 			} `json:"questions"`
 
 			// Skipped Rows the judge declined to answer.
@@ -216457,7 +216457,7 @@ type CreateInstantEvalRunResponse struct {
 		Matched *CreateInstantEvalRun202JSONResponseBody_Matched `json:"matched"`
 
 		// MatchedByQuestion Per question: matches for a boolean question, judged rows for a score or a category one.
-		MatchedByQuestion map[string]float32 `json:"matchedByQuestion"`
+		MatchedByQuestion map[string]float64 `json:"matchedByQuestion"`
 
 		// Name What the run was called, if anything.
 		Name *string `json:"name"`
@@ -216466,7 +216466,7 @@ type CreateInstantEvalRunResponse struct {
 		Parameters map[string]CreateInstantEvalRun202JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
 		// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
-		PriceUsd float32 `json:"priceUsd"`
+		PriceUsd float64 `json:"priceUsd"`
 
 		// Progress Rows judged so far.
 		Progress int `json:"progress"`
@@ -216486,7 +216486,7 @@ type CreateInstantEvalRunResponse struct {
 			Reads string `json:"reads"`
 
 			// Threshold Where a boolean question's probability becomes a pass. Null for a question that is not a boolean.
-			Threshold *float32 `json:"threshold"`
+			Threshold *float64 `json:"threshold"`
 		} `json:"questions"`
 
 		// Skipped Rows the judge declined to answer.
@@ -216544,7 +216544,7 @@ type EstimateInstantEvalRunResponse struct {
 		AvgTokens int `json:"avgTokens"`
 
 		// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
-		FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
+		FreeBudgetRemainingUsd *float64 `json:"freeBudgetRemainingUsd,omitempty"`
 
 		// IsPriceMaximum True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between.
 		IsPriceMaximum *bool `json:"isPriceMaximum,omitempty"`
@@ -216553,7 +216553,7 @@ type EstimateInstantEvalRunResponse struct {
 		IsRowsCapped bool `json:"isRowsCapped"`
 
 		// PriceUsd What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true.
-		PriceUsd float32 `json:"priceUsd"`
+		PriceUsd float64 `json:"priceUsd"`
 
 		// Requests Classifications the run would make, one per judged row.
 		Requests int `json:"requests"`
@@ -216616,7 +216616,7 @@ type GetInstantEvalRunResponse struct {
 		Matched *GetInstantEvalRun200JSONResponseBody_Matched `json:"matched"`
 
 		// MatchedByQuestion Per question: matches for a boolean question, judged rows for a score or a category one.
-		MatchedByQuestion map[string]float32 `json:"matchedByQuestion"`
+		MatchedByQuestion map[string]float64 `json:"matchedByQuestion"`
 
 		// Name What the run was called, if anything.
 		Name *string `json:"name"`
@@ -216625,7 +216625,7 @@ type GetInstantEvalRunResponse struct {
 		Parameters map[string]GetInstantEvalRun200JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
 		// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
-		PriceUsd float32 `json:"priceUsd"`
+		PriceUsd float64 `json:"priceUsd"`
 
 		// Progress Rows judged so far.
 		Progress int `json:"progress"`
@@ -216645,7 +216645,7 @@ type GetInstantEvalRunResponse struct {
 			Reads string `json:"reads"`
 
 			// Threshold Where a boolean question's probability becomes a pass. Null for a question that is not a boolean.
-			Threshold *float32 `json:"threshold"`
+			Threshold *float64 `json:"threshold"`
 		} `json:"questions"`
 
 		// Skipped Rows the judge declined to answer.
@@ -216721,7 +216721,7 @@ type CancelInstantEvalRunResponse struct {
 		Matched *CancelInstantEvalRun200JSONResponseBody_Matched `json:"matched"`
 
 		// MatchedByQuestion Per question: matches for a boolean question, judged rows for a score or a category one.
-		MatchedByQuestion map[string]float32 `json:"matchedByQuestion"`
+		MatchedByQuestion map[string]float64 `json:"matchedByQuestion"`
 
 		// Name What the run was called, if anything.
 		Name *string `json:"name"`
@@ -216730,7 +216730,7 @@ type CancelInstantEvalRunResponse struct {
 		Parameters map[string]CancelInstantEvalRun200JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
 		// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
-		PriceUsd float32 `json:"priceUsd"`
+		PriceUsd float64 `json:"priceUsd"`
 
 		// Progress Rows judged so far.
 		Progress int `json:"progress"`
@@ -216750,7 +216750,7 @@ type CancelInstantEvalRunResponse struct {
 			Reads string `json:"reads"`
 
 			// Threshold Where a boolean question's probability becomes a pass. Null for a question that is not a boolean.
-			Threshold *float32 `json:"threshold"`
+			Threshold *float64 `json:"threshold"`
 		} `json:"questions"`
 
 		// Skipped Rows the judge declined to answer.
@@ -216844,13 +216844,13 @@ type ListInstantEvalRunResultsResponse struct {
 			Probabilities *ListInstantEvalRunResults200JSONResponseBody_Judgments_Probabilities `json:"probabilities"`
 
 			// Probability How likely the judge found a boolean question's answer to be true.
-			Probability *float32 `json:"probability"`
+			Probability *float64 `json:"probability"`
 
 			// QuestionId The question it answers, named by its output column.
 			QuestionId string `json:"questionId"`
 
 			// Score A score question's answer.
-			Score *float32 `json:"score"`
+			Score *float64 `json:"score"`
 
 			// SpanId The span the judged text was read from.
 			SpanId string `json:"spanId"`
@@ -216919,13 +216919,13 @@ type SampleInstantEvalRunResponse struct {
 			Probabilities *SampleInstantEvalRun200JSONResponseBody_Judgments_Probabilities `json:"probabilities"`
 
 			// Probability How likely the judge found a boolean question's answer to be true.
-			Probability *float32 `json:"probability"`
+			Probability *float64 `json:"probability"`
 
 			// QuestionId The question it answers, named by its output column.
 			QuestionId string `json:"questionId"`
 
 			// Score A score question's answer.
-			Score *float32 `json:"score"`
+			Score *float64 `json:"score"`
 
 			// SpanId The span the judged text was read from.
 			SpanId string `json:"spanId"`
@@ -217643,27 +217643,27 @@ type GetApiMeUsageResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		BreakdownByModel []struct {
-			BilledUsd float32 `json:"billedUsd"`
+			BilledUsd float64 `json:"billedUsd"`
 			Label     string  `json:"label"`
-			Requests  float32 `json:"requests"`
-			SpentUsd  float32 `json:"spentUsd"`
+			Requests  float64 `json:"requests"`
+			SpentUsd  float64 `json:"spentUsd"`
 		} `json:"breakdownByModel"`
 		DailyBuckets []struct {
-			BilledUsd float32 `json:"billedUsd"`
+			BilledUsd float64 `json:"billedUsd"`
 			Day       string  `json:"day"`
-			Requests  float32 `json:"requests"`
-			SpentUsd  float32 `json:"spentUsd"`
+			Requests  float64 `json:"requests"`
+			SpentUsd  float64 `json:"spentUsd"`
 		} `json:"dailyBuckets"`
 		Summary struct {
-			BilledUsd        float32 `json:"billedUsd"`
-			CompletionTokens float32 `json:"completionTokens"`
+			BilledUsd        float64 `json:"billedUsd"`
+			CompletionTokens float64 `json:"completionTokens"`
 			MostUsedModel    *struct {
 				Name     string  `json:"name"`
-				UsagePct float32 `json:"usagePct"`
+				UsagePct float64 `json:"usagePct"`
 			} `json:"mostUsedModel"`
-			PromptTokens float32 `json:"promptTokens"`
-			Requests     float32 `json:"requests"`
-			SpentUsd     float32 `json:"spentUsd"`
+			PromptTokens float64 `json:"promptTokens"`
+			Requests     float64 `json:"requests"`
+			SpentUsd     float64 `json:"spentUsd"`
 		} `json:"summary"`
 	}
 	JSON400 *struct {
@@ -217940,7 +217940,7 @@ type GetApiModelProvidersResponse struct {
 	JSON200      *map[string]struct {
 		CustomEmbeddingsModels *[]struct {
 			DisplayName         string                                                                              `json:"displayName"`
-			MaxTokens           *float32                                                                            `json:"maxTokens,omitempty"`
+			MaxTokens           *float64                                                                            `json:"maxTokens,omitempty"`
 			Mode                GetApiModelProviders200JSONResponseBodyCustomEmbeddingsModelsMode                   `json:"mode"`
 			ModelId             string                                                                              `json:"modelId"`
 			MultimodalInputs    *[]GetApiModelProviders200JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -217949,7 +217949,7 @@ type GetApiModelProvidersResponse struct {
 		CustomKeys   *map[string]interface{} `json:"customKeys"`
 		CustomModels *[]struct {
 			DisplayName         string                                                                    `json:"displayName"`
-			MaxTokens           *float32                                                                  `json:"maxTokens,omitempty"`
+			MaxTokens           *float64                                                                  `json:"maxTokens,omitempty"`
 			Mode                GetApiModelProviders200JSONResponseBodyCustomModelsMode                   `json:"mode"`
 			ModelId             string                                                                    `json:"modelId"`
 			MultimodalInputs    *[]GetApiModelProviders200JSONResponseBodyCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -218017,7 +218017,7 @@ type GetApiModelProvidersOrganizationResponse struct {
 		Providers []struct {
 			CustomEmbeddingsModels *[]struct {
 				DisplayName         string                                                                                                   `json:"displayName"`
-				MaxTokens           *float32                                                                                                 `json:"maxTokens,omitempty"`
+				MaxTokens           *float64                                                                                                 `json:"maxTokens,omitempty"`
 				Mode                GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomEmbeddingsModelsMode                   `json:"mode"`
 				ModelId             string                                                                                                   `json:"modelId"`
 				MultimodalInputs    *[]GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -218026,7 +218026,7 @@ type GetApiModelProvidersOrganizationResponse struct {
 			CustomKeys   *map[string]interface{} `json:"customKeys"`
 			CustomModels *[]struct {
 				DisplayName         string                                                                                         `json:"displayName"`
-				MaxTokens           *float32                                                                                       `json:"maxTokens,omitempty"`
+				MaxTokens           *float64                                                                                       `json:"maxTokens,omitempty"`
 				Mode                GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomModelsMode                   `json:"mode"`
 				ModelId             string                                                                                         `json:"modelId"`
 				MultimodalInputs    *[]GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -218095,7 +218095,7 @@ type PostApiModelProvidersOrganizationByProviderResponse struct {
 	JSON201      *struct {
 		CustomEmbeddingsModels *[]struct {
 			DisplayName         string                                                                                                     `json:"displayName"`
-			MaxTokens           *float32                                                                                                   `json:"maxTokens,omitempty"`
+			MaxTokens           *float64                                                                                                   `json:"maxTokens,omitempty"`
 			Mode                PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMode                   `json:"mode"`
 			ModelId             string                                                                                                     `json:"modelId"`
 			MultimodalInputs    *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -218104,7 +218104,7 @@ type PostApiModelProvidersOrganizationByProviderResponse struct {
 		CustomKeys   *map[string]interface{} `json:"customKeys"`
 		CustomModels *[]struct {
 			DisplayName         string                                                                                           `json:"displayName"`
-			MaxTokens           *float32                                                                                         `json:"maxTokens,omitempty"`
+			MaxTokens           *float64                                                                                         `json:"maxTokens,omitempty"`
 			Mode                PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMode                   `json:"mode"`
 			ModelId             string                                                                                           `json:"modelId"`
 			MultimodalInputs    *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -218172,7 +218172,7 @@ type PutApiModelProvidersOrganizationByProviderResponse struct {
 	JSON200      *struct {
 		CustomEmbeddingsModels *[]struct {
 			DisplayName         string                                                                                                    `json:"displayName"`
-			MaxTokens           *float32                                                                                                  `json:"maxTokens,omitempty"`
+			MaxTokens           *float64                                                                                                  `json:"maxTokens,omitempty"`
 			Mode                PutApiModelProvidersOrganizationByProvider200JSONResponseBodyCustomEmbeddingsModelsMode                   `json:"mode"`
 			ModelId             string                                                                                                    `json:"modelId"`
 			MultimodalInputs    *[]PutApiModelProvidersOrganizationByProvider200JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -218181,7 +218181,7 @@ type PutApiModelProvidersOrganizationByProviderResponse struct {
 		CustomKeys   *map[string]interface{} `json:"customKeys"`
 		CustomModels *[]struct {
 			DisplayName         string                                                                                          `json:"displayName"`
-			MaxTokens           *float32                                                                                        `json:"maxTokens,omitempty"`
+			MaxTokens           *float64                                                                                        `json:"maxTokens,omitempty"`
 			Mode                PutApiModelProvidersOrganizationByProvider200JSONResponseBodyCustomModelsMode                   `json:"mode"`
 			ModelId             string                                                                                          `json:"modelId"`
 			MultimodalInputs    *[]PutApiModelProvidersOrganizationByProvider200JSONResponseBodyCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -218253,7 +218253,7 @@ type PutApiModelProvidersByProviderResponse struct {
 	JSON200      *map[string]struct {
 		CustomEmbeddingsModels *[]struct {
 			DisplayName         string                                                                                        `json:"displayName"`
-			MaxTokens           *float32                                                                                      `json:"maxTokens,omitempty"`
+			MaxTokens           *float64                                                                                      `json:"maxTokens,omitempty"`
 			Mode                PutApiModelProvidersByProvider200JSONResponseBodyCustomEmbeddingsModelsMode                   `json:"mode"`
 			ModelId             string                                                                                        `json:"modelId"`
 			MultimodalInputs    *[]PutApiModelProvidersByProvider200JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -218262,7 +218262,7 @@ type PutApiModelProvidersByProviderResponse struct {
 		CustomKeys   *map[string]interface{} `json:"customKeys"`
 		CustomModels *[]struct {
 			DisplayName         string                                                                              `json:"displayName"`
-			MaxTokens           *float32                                                                            `json:"maxTokens,omitempty"`
+			MaxTokens           *float64                                                                            `json:"maxTokens,omitempty"`
 			Mode                PutApiModelProvidersByProvider200JSONResponseBodyCustomModelsMode                   `json:"mode"`
 			ModelId             string                                                                              `json:"modelId"`
 			MultimodalInputs    *[]PutApiModelProvidersByProvider200JSONResponseBodyCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -218347,7 +218347,7 @@ type GetApiMonitorsResponse struct {
 
 		// CreatedById The user who created the monitor, when recorded.
 		CreatedById *string  `json:"createdById"`
-		DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+		DailyCapUsd *float64 `json:"dailyCapUsd,omitempty"`
 		Enabled     bool     `json:"enabled"`
 		EndRule     *struct {
 			AlsoEndsWhen     *string `json:"alsoEndsWhen"`
@@ -218372,14 +218372,14 @@ type GetApiMonitorsResponse struct {
 
 		// Query The LangWatchQL statement, where the project has the query fields.
 		Query    *GetApiMonitors200JSONResponseBody_Query `json:"query,omitempty"`
-		Sample   float32                                  `json:"sample"`
+		Sample   float64                                  `json:"sample"`
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
 			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
-		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+		ThreadIdleTimeout *float64 `json:"threadIdleTimeout"`
 		UpdatedAt         string   `json:"updatedAt"`
 
 		// UpdatedById The user who changed the monitor last.
@@ -218431,7 +218431,7 @@ type PostApiMonitorsResponse struct {
 
 		// CreatedById The user who created the monitor, when recorded.
 		CreatedById *string  `json:"createdById"`
-		DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+		DailyCapUsd *float64 `json:"dailyCapUsd,omitempty"`
 		Enabled     bool     `json:"enabled"`
 		EndRule     *struct {
 			AlsoEndsWhen     *string `json:"alsoEndsWhen"`
@@ -218456,14 +218456,14 @@ type PostApiMonitorsResponse struct {
 
 		// Query The LangWatchQL statement, where the project has the query fields.
 		Query    *PostApiMonitors201JSONResponseBody_Query `json:"query,omitempty"`
-		Sample   float32                                   `json:"sample"`
+		Sample   float64                                   `json:"sample"`
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
 			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
-		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+		ThreadIdleTimeout *float64 `json:"threadIdleTimeout"`
 		UpdatedAt         string   `json:"updatedAt"`
 
 		// UpdatedById The user who changed the monitor last.
@@ -218613,20 +218613,20 @@ type GetApiMonitorsResultsSummaryResponse struct {
 		CostHidden    *GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden    `json:"costHidden,omitempty"`
 		Evaluations   []struct {
 			CappedUntil   *int64   `json:"cappedUntil"`
-			CostPerDayUsd *float32 `json:"costPerDayUsd"`
+			CostPerDayUsd *float64 `json:"costPerDayUsd"`
 			Days          []struct {
-				CostUsd *float32 `json:"costUsd"`
+				CostUsd *float64 `json:"costUsd"`
 				Errors  int      `json:"errors"`
 				Labels  []struct {
 					Count   int     `json:"count"`
 					Grouped bool    `json:"grouped"`
 					Label   string  `json:"label"`
-					Share   float32 `json:"share"`
+					Share   float64 `json:"share"`
 				} `json:"labels"`
 				Matched    int      `json:"matched"`
-				MeanScore  *float32 `json:"meanScore"`
+				MeanScore  *float64 `json:"meanScore"`
 				PassCount  int      `json:"passCount"`
-				PassRate   *float32 `json:"passRate"`
+				PassRate   *float64 `json:"passRate"`
 				Passed     int      `json:"passed"`
 				Runs       int      `json:"runs"`
 				ScoreCount int      `json:"scoreCount"`
@@ -218637,23 +218637,23 @@ type GetApiMonitorsResultsSummaryResponse struct {
 			LateTraces       *int                                                              `json:"lateTraces,omitempty"`
 			Metric           *GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric `json:"metric"`
 			MonitorId        string                                                            `json:"monitorId"`
-			PromptCacheShare *float32                                                          `json:"promptCacheShare"`
-			RunsPerDay       float32                                                           `json:"runsPerDay"`
+			PromptCacheShare *float64                                                          `json:"promptCacheShare"`
+			RunsPerDay       float64                                                           `json:"runsPerDay"`
 			TopSkipCode      *string                                                           `json:"topSkipCode,omitempty"`
 			TopSkipReason    *string                                                           `json:"topSkipReason,omitempty"`
 			Totals           struct {
-				CostUsd *float32 `json:"costUsd"`
+				CostUsd *float64 `json:"costUsd"`
 				Errors  int      `json:"errors"`
 				Labels  []struct {
 					Count   int     `json:"count"`
 					Grouped bool    `json:"grouped"`
 					Label   string  `json:"label"`
-					Share   float32 `json:"share"`
+					Share   float64 `json:"share"`
 				} `json:"labels"`
 				Matched    int      `json:"matched"`
-				MeanScore  *float32 `json:"meanScore"`
+				MeanScore  *float64 `json:"meanScore"`
 				PassCount  int      `json:"passCount"`
-				PassRate   *float32 `json:"passRate"`
+				PassRate   *float64 `json:"passRate"`
 				Passed     int      `json:"passed"`
 				Runs       int      `json:"runs"`
 				ScoreCount int      `json:"scoreCount"`
@@ -218697,7 +218697,7 @@ type GetApiMonitorsTemplateSpanNamesResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		Names []struct {
-			Count float32 `json:"count"`
+			Count float64 `json:"count"`
 			Name  string  `json:"name"`
 		} `json:"names"`
 	}
@@ -218821,7 +218821,7 @@ type GetApiMonitorsByIdResponse struct {
 
 		// CreatedById The user who created the monitor, when recorded.
 		CreatedById *string  `json:"createdById"`
-		DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+		DailyCapUsd *float64 `json:"dailyCapUsd,omitempty"`
 		Enabled     bool     `json:"enabled"`
 		EndRule     *struct {
 			AlsoEndsWhen     *string `json:"alsoEndsWhen"`
@@ -218846,14 +218846,14 @@ type GetApiMonitorsByIdResponse struct {
 
 		// Query The LangWatchQL statement, where the project has the query fields.
 		Query    *GetApiMonitorsById200JSONResponseBody_Query `json:"query,omitempty"`
-		Sample   float32                                      `json:"sample"`
+		Sample   float64                                      `json:"sample"`
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
 			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
-		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+		ThreadIdleTimeout *float64 `json:"threadIdleTimeout"`
 		UpdatedAt         string   `json:"updatedAt"`
 
 		// UpdatedById The user who changed the monitor last.
@@ -218909,7 +218909,7 @@ type PatchApiMonitorsByIdResponse struct {
 
 		// CreatedById The user who created the monitor, when recorded.
 		CreatedById *string  `json:"createdById"`
-		DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+		DailyCapUsd *float64 `json:"dailyCapUsd,omitempty"`
 		Enabled     bool     `json:"enabled"`
 		EndRule     *struct {
 			AlsoEndsWhen     *string `json:"alsoEndsWhen"`
@@ -218934,14 +218934,14 @@ type PatchApiMonitorsByIdResponse struct {
 
 		// Query The LangWatchQL statement, where the project has the query fields.
 		Query    *PatchApiMonitorsById200JSONResponseBody_Query `json:"query,omitempty"`
-		Sample   float32                                        `json:"sample"`
+		Sample   float64                                        `json:"sample"`
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
 			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
-		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+		ThreadIdleTimeout *float64 `json:"threadIdleTimeout"`
 		UpdatedAt         string   `json:"updatedAt"`
 
 		// UpdatedById The user who changed the monitor last.
@@ -219085,25 +219085,25 @@ type GetApiMonitorsByMonitorIdResultsResponse struct {
 		ScoreHistogram *struct {
 			Bins []struct {
 				Count int     `json:"count"`
-				From  float32 `json:"from"`
-				To    float32 `json:"to"`
+				From  float64 `json:"from"`
+				To    float64 `json:"to"`
 			} `json:"bins"`
-			Max float32 `json:"max"`
-			Min float32 `json:"min"`
+			Max float64 `json:"max"`
+			Min float64 `json:"min"`
 		} `json:"scoreHistogram"`
 		Series []struct {
-			CostUsd *float32 `json:"costUsd"`
+			CostUsd *float64 `json:"costUsd"`
 			Errors  int      `json:"errors"`
 			Labels  []struct {
 				Count   int     `json:"count"`
 				Grouped bool    `json:"grouped"`
 				Label   string  `json:"label"`
-				Share   float32 `json:"share"`
+				Share   float64 `json:"share"`
 			} `json:"labels"`
 			Matched    int      `json:"matched"`
-			MeanScore  *float32 `json:"meanScore"`
+			MeanScore  *float64 `json:"meanScore"`
 			PassCount  int      `json:"passCount"`
-			PassRate   *float32 `json:"passRate"`
+			PassRate   *float64 `json:"passRate"`
 			Passed     int      `json:"passed"`
 			Runs       int      `json:"runs"`
 			ScoreCount int      `json:"scoreCount"`
@@ -219111,18 +219111,18 @@ type GetApiMonitorsByMonitorIdResultsResponse struct {
 			Start      int64    `json:"start"`
 		} `json:"series"`
 		Totals struct {
-			CostUsd *float32 `json:"costUsd"`
+			CostUsd *float64 `json:"costUsd"`
 			Errors  int      `json:"errors"`
 			Labels  []struct {
 				Count   int     `json:"count"`
 				Grouped bool    `json:"grouped"`
 				Label   string  `json:"label"`
-				Share   float32 `json:"share"`
+				Share   float64 `json:"share"`
 			} `json:"labels"`
 			Matched    int      `json:"matched"`
-			MeanScore  *float32 `json:"meanScore"`
+			MeanScore  *float64 `json:"meanScore"`
 			PassCount  int      `json:"passCount"`
-			PassRate   *float32 `json:"passRate"`
+			PassRate   *float64 `json:"passRate"`
 			Passed     int      `json:"passed"`
 			Runs       int      `json:"runs"`
 			ScoreCount int      `json:"scoreCount"`
@@ -219132,18 +219132,18 @@ type GetApiMonitorsByMonitorIdResultsResponse struct {
 			FirstRunAt int64 `json:"firstRunAt"`
 			LastRunAt  int64 `json:"lastRunAt"`
 			Series     []struct {
-				CostUsd *float32 `json:"costUsd"`
+				CostUsd *float64 `json:"costUsd"`
 				Errors  int      `json:"errors"`
 				Labels  []struct {
 					Count   int     `json:"count"`
 					Grouped bool    `json:"grouped"`
 					Label   string  `json:"label"`
-					Share   float32 `json:"share"`
+					Share   float64 `json:"share"`
 				} `json:"labels"`
 				Matched    int      `json:"matched"`
-				MeanScore  *float32 `json:"meanScore"`
+				MeanScore  *float64 `json:"meanScore"`
 				PassCount  int      `json:"passCount"`
-				PassRate   *float32 `json:"passRate"`
+				PassRate   *float64 `json:"passRate"`
 				Passed     int      `json:"passed"`
 				Runs       int      `json:"runs"`
 				ScoreCount int      `json:"scoreCount"`
@@ -219151,18 +219151,18 @@ type GetApiMonitorsByMonitorIdResultsResponse struct {
 				Start      int64    `json:"start"`
 			} `json:"series"`
 			Totals struct {
-				CostUsd *float32 `json:"costUsd"`
+				CostUsd *float64 `json:"costUsd"`
 				Errors  int      `json:"errors"`
 				Labels  []struct {
 					Count   int     `json:"count"`
 					Grouped bool    `json:"grouped"`
 					Label   string  `json:"label"`
-					Share   float32 `json:"share"`
+					Share   float64 `json:"share"`
 				} `json:"labels"`
 				Matched    int      `json:"matched"`
-				MeanScore  *float32 `json:"meanScore"`
+				MeanScore  *float64 `json:"meanScore"`
 				PassCount  int      `json:"passCount"`
-				PassRate   *float32 `json:"passRate"`
+				PassRate   *float64 `json:"passRate"`
 				Passed     int      `json:"passed"`
 				Runs       int      `json:"runs"`
 				ScoreCount int      `json:"scoreCount"`
@@ -219215,12 +219215,12 @@ type GetApiMonitorsByMonitorIdResultsLatestResponse struct {
 		Results       []struct {
 			ConversationId *string                                                                `json:"conversationId"`
 			Details        *string                                                                `json:"details"`
-			DurationMs     *float32                                                               `json:"durationMs"`
+			DurationMs     *float64                                                               `json:"durationMs"`
 			EvaluationId   string                                                                 `json:"evaluationId"`
 			Label          *string                                                                `json:"label"`
 			OccurredAt     int64                                                                  `json:"occurredAt"`
 			Passed         *bool                                                                  `json:"passed"`
-			Score          *float32                                                               `json:"score"`
+			Score          *float64                                                               `json:"score"`
 			SkipCode       *string                                                                `json:"skipCode,omitempty"`
 			Status         GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus `json:"status"`
 			TraceId        string                                                                 `json:"traceId"`
@@ -219279,9 +219279,9 @@ type GetApiMonitorsByMonitorIdTopicsResponse struct {
 			Resolved *struct {
 				Judged int     `json:"judged"`
 				Passed int     `json:"passed"`
-				Share  float32 `json:"share"`
+				Share  float64 `json:"share"`
 			} `json:"resolved"`
-			Share float32 `json:"share"`
+			Share float64 `json:"share"`
 		} `json:"topics"`
 		TotalItems int `json:"totalItems"`
 	}
@@ -219348,7 +219348,7 @@ type PostApiOptimizationByWorkflowIdByVersionIdResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		DurationMs *float32 `json:"duration_ms,omitempty"`
+		DurationMs *float64 `json:"duration_ms,omitempty"`
 		Error      *struct {
 			Message   string  `json:"message"`
 			NodeId    *string `json:"node_id,omitempty"`
@@ -219358,7 +219358,7 @@ type PostApiOptimizationByWorkflowIdByVersionIdResponse struct {
 		Nodes     *map[string]interface{}                                             `json:"nodes,omitempty"`
 		Result    *map[string]interface{}                                             `json:"result,omitempty"`
 		Status    PostApiOptimizationByWorkflowIdByVersionId200JSONResponseBodyStatus `json:"status"`
-		TotalCost *float32                                                            `json:"total_cost,omitempty"`
+		TotalCost *float64                                                            `json:"total_cost,omitempty"`
 		TraceId   *string                                                             `json:"trace_id,omitempty"`
 	}
 }
@@ -219617,7 +219617,7 @@ type ListOrganizationMembersResponse struct {
 			} `json:"user"`
 			UserId string `json:"userId"`
 		} `json:"members"`
-		TotalCount float32 `json:"totalCount"`
+		TotalCount float64 `json:"totalCount"`
 	}
 }
 
@@ -220569,7 +220569,7 @@ type GetApiV1ProjectsByProjectIdAnalyticsChartsResponse struct {
 				Parameters   map[string]interface{}  `json:"parameters"`
 				Sql          string                  `json:"sql"`
 				VegaLiteSpec *map[string]interface{} `json:"vegaLiteSpec,omitempty"`
-				Version      float32                 `json:"version"`
+				Version      float64                 `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -220693,7 +220693,7 @@ type PostApiV1ProjectsByProjectIdAnalyticsChartsResponse struct {
 			Parameters   map[string]interface{}  `json:"parameters"`
 			Sql          string                  `json:"sql"`
 			VegaLiteSpec *map[string]interface{} `json:"vegaLiteSpec,omitempty"`
-			Version      float32                 `json:"version"`
+			Version      float64                 `json:"version"`
 		} `json:"definition"`
 		GridColumn  int    `json:"gridColumn"`
 		GridRow     int    `json:"gridRow"`
@@ -220941,7 +220941,7 @@ type GetApiV1ProjectsByProjectIdAnalyticsChartsByChartIdResponse struct {
 			Parameters   map[string]interface{}  `json:"parameters"`
 			Sql          string                  `json:"sql"`
 			VegaLiteSpec *map[string]interface{} `json:"vegaLiteSpec,omitempty"`
-			Version      float32                 `json:"version"`
+			Version      float64                 `json:"version"`
 		} `json:"definition"`
 		GridColumn  int    `json:"gridColumn"`
 		GridRow     int    `json:"gridRow"`
@@ -221083,7 +221083,7 @@ type PatchApiV1ProjectsByProjectIdAnalyticsChartsByChartIdResponse struct {
 			Parameters   map[string]interface{}  `json:"parameters"`
 			Sql          string                  `json:"sql"`
 			VegaLiteSpec *map[string]interface{} `json:"vegaLiteSpec,omitempty"`
-			Version      float32                 `json:"version"`
+			Version      float64                 `json:"version"`
 		} `json:"definition"`
 		GridColumn  int    `json:"gridColumn"`
 		GridRow     int    `json:"gridRow"`
@@ -221350,7 +221350,7 @@ type PutApiV1ProjectsByProjectIdAnalyticsChartsByChartIdPlacementResponse struct
 			Parameters   map[string]interface{}  `json:"parameters"`
 			Sql          string                  `json:"sql"`
 			VegaLiteSpec *map[string]interface{} `json:"vegaLiteSpec,omitempty"`
-			Version      float32                 `json:"version"`
+			Version      float64                 `json:"version"`
 		} `json:"definition"`
 		GridColumn  int    `json:"gridColumn"`
 		GridRow     int    `json:"gridRow"`
@@ -221505,7 +221505,7 @@ type GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsResponse struct {
 					Sql      string                                                                                                 `json:"sql"`
 				} `json:"queries"`
 				Source  *GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgets200JSONResponseBody_Data_Definition_Source `json:"source,omitempty"`
-				Version float32                                                                                         `json:"version"`
+				Version float64                                                                                         `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -221641,7 +221641,7 @@ type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsResponse struct {
 				Sql      string                                                                                              `json:"sql"`
 			} `json:"queries"`
 			Source  *PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets201JSONResponseBody_Definition_Source `json:"source,omitempty"`
-			Version float32                                                                                     `json:"version"`
+			Version float64                                                                                     `json:"version"`
 		} `json:"definition"`
 		GridColumn  int    `json:"gridColumn"`
 		GridRow     int    `json:"gridRow"`
@@ -221901,7 +221901,7 @@ type GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdResponse stru
 				Sql      string                                                                                                       `json:"sql"`
 			} `json:"queries"`
 			Source  *GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBody_Definition_Source `json:"source,omitempty"`
-			Version float32                                                                                              `json:"version"`
+			Version float64                                                                                              `json:"version"`
 		} `json:"definition"`
 		GridColumn  int    `json:"gridColumn"`
 		GridRow     int    `json:"gridRow"`
@@ -222055,7 +222055,7 @@ type PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdResponse st
 				Sql      string                                                                                                         `json:"sql"`
 			} `json:"queries"`
 			Source  *PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBody_Definition_Source `json:"source,omitempty"`
-			Version float32                                                                                                `json:"version"`
+			Version float64                                                                                                `json:"version"`
 		} `json:"definition"`
 		GridColumn  int    `json:"gridColumn"`
 		GridRow     int    `json:"gridRow"`
@@ -222209,7 +222209,7 @@ type PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboardRes
 				Sql      string                                                                                                                 `json:"sql"`
 			} `json:"queries"`
 			Source  *PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboard200JSONResponseBody_Definition_Source `json:"source,omitempty"`
-			Version float32                                                                                                        `json:"version"`
+			Version float64                                                                                                        `json:"version"`
 		} `json:"definition"`
 		GridColumn  int    `json:"gridColumn"`
 		GridRow     int    `json:"gridRow"`
@@ -222617,7 +222617,7 @@ type GetApiPromptsResponse struct {
 			Identifier string                                     `json:"identifier"`
 			Type       GetApiPrompts200JSONResponseBodyInputsType `json:"type"`
 		} `json:"inputs"`
-		MaxTokens *float32 `json:"maxTokens,omitempty"`
+		MaxTokens *float64 `json:"maxTokens,omitempty"`
 		Messages  []struct {
 			Content string                                       `json:"content"`
 			Role    GetApiPrompts200JSONResponseBodyMessagesRole `json:"role"`
@@ -222661,9 +222661,9 @@ type GetApiPromptsResponse struct {
 			Name      string `json:"name"`
 			VersionId string `json:"versionId"`
 		} `json:"tags"`
-		Temperature *float32  `json:"temperature,omitempty"`
+		Temperature *float64  `json:"temperature,omitempty"`
 		UpdatedAt   time.Time `json:"updatedAt"`
-		Version     float32   `json:"version"`
+		Version     float64   `json:"version"`
 		VersionId   string    `json:"versionId"`
 	}
 	JSON400 *struct {
@@ -222733,7 +222733,7 @@ type PostApiPromptsResponse struct {
 			Identifier string                                      `json:"identifier"`
 			Type       PostApiPrompts200JSONResponseBodyInputsType `json:"type"`
 		} `json:"inputs"`
-		MaxTokens *float32 `json:"maxTokens,omitempty"`
+		MaxTokens *float64 `json:"maxTokens,omitempty"`
 		Messages  []struct {
 			Content string                                        `json:"content"`
 			Role    PostApiPrompts200JSONResponseBodyMessagesRole `json:"role"`
@@ -222777,9 +222777,9 @@ type PostApiPromptsResponse struct {
 			Name      string `json:"name"`
 			VersionId string `json:"versionId"`
 		} `json:"tags"`
-		Temperature *float32  `json:"temperature,omitempty"`
+		Temperature *float64  `json:"temperature,omitempty"`
 		UpdatedAt   time.Time `json:"updatedAt"`
-		Version     float32   `json:"version"`
+		Version     float64   `json:"version"`
 		VersionId   string    `json:"versionId"`
 	}
 	JSON400 *struct {
@@ -223101,7 +223101,7 @@ type GetApiPromptsByIdResponse struct {
 			Identifier string                                         `json:"identifier"`
 			Type       GetApiPromptsById200JSONResponseBodyInputsType `json:"type"`
 		} `json:"inputs"`
-		MaxTokens *float32 `json:"maxTokens,omitempty"`
+		MaxTokens *float64 `json:"maxTokens,omitempty"`
 		Messages  []struct {
 			Content string                                           `json:"content"`
 			Role    GetApiPromptsById200JSONResponseBodyMessagesRole `json:"role"`
@@ -223145,9 +223145,9 @@ type GetApiPromptsByIdResponse struct {
 			Name      string `json:"name"`
 			VersionId string `json:"versionId"`
 		} `json:"tags"`
-		Temperature *float32  `json:"temperature,omitempty"`
+		Temperature *float64  `json:"temperature,omitempty"`
 		UpdatedAt   time.Time `json:"updatedAt"`
-		Version     float32   `json:"version"`
+		Version     float64   `json:"version"`
 		VersionId   string    `json:"versionId"`
 	}
 	JSON400 *struct {
@@ -223221,7 +223221,7 @@ type PutApiPromptsByIdResponse struct {
 			Identifier string                                         `json:"identifier"`
 			Type       PutApiPromptsById200JSONResponseBodyInputsType `json:"type"`
 		} `json:"inputs"`
-		MaxTokens *float32 `json:"maxTokens,omitempty"`
+		MaxTokens *float64 `json:"maxTokens,omitempty"`
 		Messages  []struct {
 			Content string                                           `json:"content"`
 			Role    PutApiPromptsById200JSONResponseBodyMessagesRole `json:"role"`
@@ -223265,9 +223265,9 @@ type PutApiPromptsByIdResponse struct {
 			Name      string `json:"name"`
 			VersionId string `json:"versionId"`
 		} `json:"tags"`
-		Temperature *float32  `json:"temperature,omitempty"`
+		Temperature *float64  `json:"temperature,omitempty"`
 		UpdatedAt   time.Time `json:"updatedAt"`
-		Version     float32   `json:"version"`
+		Version     float64   `json:"version"`
 		VersionId   string    `json:"versionId"`
 	}
 	JSON400 *struct {
@@ -223327,7 +223327,7 @@ type PostApiPromptsByIdSyncResponse struct {
 		Action       PostApiPromptsByIdSync200JSONResponseBodyAction `json:"action"`
 		ConflictInfo *struct {
 			Differences      []string `json:"differences"`
-			LocalVersion     float32  `json:"localVersion"`
+			LocalVersion     float64  `json:"localVersion"`
 			RemoteConfigData struct {
 				Demonstrations *struct {
 					Id     *string `json:"id,omitempty"`
@@ -223342,24 +223342,24 @@ type PostApiPromptsByIdSyncResponse struct {
 					Name *string `json:"name,omitempty"`
 				} `json:"demonstrations,omitempty"`
 				Effort           *string  `json:"effort,omitempty"`
-				FrequencyPenalty *float32 `json:"frequency_penalty,omitempty"`
+				FrequencyPenalty *float64 `json:"frequency_penalty,omitempty"`
 				Inputs           []struct {
 					Identifier string                                                                          `json:"identifier"`
 					Type       PostApiPromptsByIdSync200JSONResponseBodyConflictInfoRemoteConfigDataInputsType `json:"type"`
 				} `json:"inputs"`
-				MaxTokens *float32 `json:"max_tokens,omitempty"`
+				MaxTokens *float64 `json:"max_tokens,omitempty"`
 				Messages  []struct {
 					Content string                                                                            `json:"content"`
 					Role    PostApiPromptsByIdSync200JSONResponseBodyConflictInfoRemoteConfigDataMessagesRole `json:"role"`
 				} `json:"messages"`
-				MinP    *float32 `json:"min_p,omitempty"`
+				MinP    *float64 `json:"min_p,omitempty"`
 				Model   string   `json:"model"`
 				Outputs []struct {
 					Identifier string                                                                                      `json:"identifier"`
 					JsonSchema *PostApiPromptsByIdSync200JSONResponseBody_ConflictInfo_RemoteConfigData_Outputs_JsonSchema `json:"json_schema,omitempty"`
 					Type       PostApiPromptsByIdSync200JSONResponseBodyConflictInfoRemoteConfigDataOutputsType            `json:"type"`
 				} `json:"outputs"`
-				PresencePenalty    *float32 `json:"presence_penalty,omitempty"`
+				PresencePenalty    *float64 `json:"presence_penalty,omitempty"`
 				Prompt             string   `json:"prompt"`
 				PromptingTechnique *struct {
 					Demonstrations *struct {
@@ -223378,7 +223378,7 @@ type PostApiPromptsByIdSyncResponse struct {
 				} `json:"prompting_technique,omitempty"`
 				Reasoning         *string  `json:"reasoning,omitempty"`
 				ReasoningEffort   *string  `json:"reasoning_effort,omitempty"`
-				RepetitionPenalty *float32 `json:"repetition_penalty,omitempty"`
+				RepetitionPenalty *float64 `json:"repetition_penalty,omitempty"`
 				ResponseFormat    *struct {
 					JsonSchema *struct {
 						Name   string                 `json:"name"`
@@ -223386,15 +223386,15 @@ type PostApiPromptsByIdSyncResponse struct {
 					} `json:"json_schema"`
 					Type PostApiPromptsByIdSync200JSONResponseBodyConflictInfoRemoteConfigDataResponseFormatType `json:"type"`
 				} `json:"response_format,omitempty"`
-				Seed          *float32 `json:"seed,omitempty"`
-				Temperature   *float32 `json:"temperature,omitempty"`
+				Seed          *float64 `json:"seed,omitempty"`
+				Temperature   *float64 `json:"temperature,omitempty"`
 				ThinkingLevel *string  `json:"thinkingLevel,omitempty"`
-				TopK          *float32 `json:"top_k,omitempty"`
-				TopP          *float32 `json:"top_p,omitempty"`
+				TopK          *float64 `json:"top_k,omitempty"`
+				TopP          *float64 `json:"top_p,omitempty"`
 				Verbosity     *string  `json:"verbosity,omitempty"`
 			} `json:"remoteConfigData"`
 			RemoteParameters *map[string]interface{} `json:"remoteParameters,omitempty"`
-			RemoteVersion    float32                 `json:"remoteVersion"`
+			RemoteVersion    float64                 `json:"remoteVersion"`
 		} `json:"conflictInfo,omitempty"`
 		Prompt *struct {
 			AuthorId       *string   `json:"authorId,omitempty"`
@@ -223418,7 +223418,7 @@ type PostApiPromptsByIdSyncResponse struct {
 				Identifier string                                                    `json:"identifier"`
 				Type       PostApiPromptsByIdSync200JSONResponseBodyPromptInputsType `json:"type"`
 			} `json:"inputs"`
-			MaxTokens *float32 `json:"maxTokens,omitempty"`
+			MaxTokens *float64 `json:"maxTokens,omitempty"`
 			Messages  []struct {
 				Content string                                                      `json:"content"`
 				Role    PostApiPromptsByIdSync200JSONResponseBodyPromptMessagesRole `json:"role"`
@@ -223461,9 +223461,9 @@ type PostApiPromptsByIdSyncResponse struct {
 				Name      string `json:"name"`
 				VersionId string `json:"versionId"`
 			} `json:"tags"`
-			Temperature *float32  `json:"temperature,omitempty"`
+			Temperature *float64  `json:"temperature,omitempty"`
 			UpdatedAt   time.Time `json:"updatedAt"`
-			Version     float32   `json:"version"`
+			Version     float64   `json:"version"`
 			VersionId   string    `json:"versionId"`
 		} `json:"prompt,omitempty"`
 	}
@@ -223589,7 +223589,7 @@ type GetApiPromptsByIdVersionsResponse struct {
 			Identifier string                                                 `json:"identifier"`
 			Type       GetApiPromptsByIdVersions200JSONResponseBodyInputsType `json:"type"`
 		} `json:"inputs"`
-		MaxTokens *float32 `json:"maxTokens,omitempty"`
+		MaxTokens *float64 `json:"maxTokens,omitempty"`
 		Messages  []struct {
 			Content string                                                   `json:"content"`
 			Role    GetApiPromptsByIdVersions200JSONResponseBodyMessagesRole `json:"role"`
@@ -223633,9 +223633,9 @@ type GetApiPromptsByIdVersionsResponse struct {
 			Name      string `json:"name"`
 			VersionId string `json:"versionId"`
 		} `json:"tags"`
-		Temperature *float32  `json:"temperature,omitempty"`
+		Temperature *float64  `json:"temperature,omitempty"`
 		UpdatedAt   time.Time `json:"updatedAt"`
-		Version     float32   `json:"version"`
+		Version     float64   `json:"version"`
 		VersionId   string    `json:"versionId"`
 	}
 	JSON400 *struct {
@@ -223709,7 +223709,7 @@ type PostApiPromptsByIdVersionsByVersionIdRestoreResponse struct {
 			Identifier string                                                                    `json:"identifier"`
 			Type       PostApiPromptsByIdVersionsByVersionIdRestore200JSONResponseBodyInputsType `json:"type"`
 		} `json:"inputs"`
-		MaxTokens *float32 `json:"maxTokens,omitempty"`
+		MaxTokens *float64 `json:"maxTokens,omitempty"`
 		Messages  []struct {
 			Content string                                                                      `json:"content"`
 			Role    PostApiPromptsByIdVersionsByVersionIdRestore200JSONResponseBodyMessagesRole `json:"role"`
@@ -223753,9 +223753,9 @@ type PostApiPromptsByIdVersionsByVersionIdRestoreResponse struct {
 			Name      string `json:"name"`
 			VersionId string `json:"versionId"`
 		} `json:"tags"`
-		Temperature *float32  `json:"temperature,omitempty"`
+		Temperature *float64  `json:"temperature,omitempty"`
 		UpdatedAt   time.Time `json:"updatedAt"`
-		Version     float32   `json:"version"`
+		Version     float64   `json:"version"`
 		VersionId   string    `json:"versionId"`
 	}
 	JSON400 *struct {
@@ -223808,26 +223808,26 @@ type PostApiV1QueryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		CoarsenedFromSeconds *float32 `json:"coarsenedFromSeconds,omitempty"`
+		CoarsenedFromSeconds *float64 `json:"coarsenedFromSeconds,omitempty"`
 		Columns              *[]struct {
 			Name string `json:"name"`
 			Type string `json:"type"`
 		} `json:"columns,omitempty"`
 		Completeness *struct {
 			Buckets *[]struct {
-				N     float32 `json:"n"`
+				N     float64 `json:"n"`
 				Start string  `json:"start"`
 			} `json:"buckets,omitempty"`
 			Fields []struct {
 				Field   string  `json:"field"`
 				Label   string  `json:"label"`
-				Present float32 `json:"present"`
+				Present float64 `json:"present"`
 			} `json:"fields"`
 			State    PostApiV1Query200JSONResponseBodyCompletenessState `json:"state"`
-			Total    float32                                            `json:"total"`
+			Total    float64                                            `json:"total"`
 			Unit     string                                             `json:"unit"`
 			Unpriced *struct {
-				Count  float32  `json:"count"`
+				Count  float64  `json:"count"`
 				Models []string `json:"models"`
 			} `json:"unpriced,omitempty"`
 		} `json:"completeness,omitempty"`
@@ -223838,14 +223838,14 @@ type PostApiV1QueryResponse struct {
 		} `json:"diagnostics,omitempty"`
 		FollowsGranularity bool                      `json:"followsGranularity"`
 		FollowsTimeWindow  bool                      `json:"followsTimeWindow"`
-		GranularitySeconds *float32                  `json:"granularitySeconds,omitempty"`
+		GranularitySeconds *float64                  `json:"granularitySeconds,omitempty"`
 		Params             *map[string]interface{}   `json:"params,omitempty"`
 		Rows               *[]map[string]interface{} `json:"rows,omitempty"`
 		Statistics         struct {
-			BytesRead    float32 `json:"bytesRead"`
-			ElapsedMs    float32 `json:"elapsedMs"`
-			RowsRead     float32 `json:"rowsRead"`
-			RowsReturned float32 `json:"rowsReturned"`
+			BytesRead    float64 `json:"bytesRead"`
+			ElapsedMs    float64 `json:"elapsedMs"`
+			RowsRead     float64 `json:"rowsRead"`
+			RowsReturned float64 `json:"rowsReturned"`
 		} `json:"statistics"`
 	}
 	JSON400 *struct {
@@ -224024,10 +224024,10 @@ type GetApiV1QueryReferenceResponse struct {
 				Path        string                                                       `json:"path"`
 			} `json:"endpoints,omitempty"`
 			Limits struct {
-				MaxExecutionTimeSeconds float32 `json:"maxExecutionTimeSeconds"`
-				MaxResultBytes          float32 `json:"maxResultBytes"`
-				MaxRowsReturned         float32 `json:"maxRowsReturned"`
-				MaxStatementLength      float32 `json:"maxStatementLength"`
+				MaxExecutionTimeSeconds float64 `json:"maxExecutionTimeSeconds"`
+				MaxResultBytes          float64 `json:"maxResultBytes"`
+				MaxRowsReturned         float64 `json:"maxRowsReturned"`
+				MaxStatementLength      float64 `json:"maxStatementLength"`
 				Pagination              string  `json:"pagination"`
 			} `json:"limits"`
 			Schema struct {
@@ -224350,7 +224350,7 @@ type ListRoleBindingsResponse struct {
 			ScopeName *string                                              `json:"scopeName"`
 			ScopeType ListRoleBindings200JSONResponseBodyBindingsScopeType `json:"scopeType"`
 		} `json:"bindings"`
-		TotalCount float32 `json:"totalCount"`
+		TotalCount float64 `json:"totalCount"`
 	}
 }
 
@@ -224768,7 +224768,7 @@ type ListRunPlansResponse struct {
 		PlatformUrl string `json:"platformUrl"`
 
 		// RepeatCount How many times each scenario and target pairing runs.
-		RepeatCount float32 `json:"repeatCount"`
+		RepeatCount float64 `json:"repeatCount"`
 
 		// ScenarioIds The scenarios the last run of this plan covered.
 		ScenarioIds []string `json:"scenarioIds"`
@@ -224858,7 +224858,7 @@ type RunRunPlanResponse struct {
 		} `json:"items"`
 
 		// JobCount How many runs were queued.
-		JobCount float32 `json:"jobCount"`
+		JobCount float64 `json:"jobCount"`
 
 		// PlanName The name that plan answers to.
 		PlanName string `json:"planName"`
@@ -225003,7 +225003,7 @@ type GetRunPlanResponse struct {
 		PlatformUrl string `json:"platformUrl"`
 
 		// RepeatCount How many times each scenario and target pairing runs.
-		RepeatCount float32 `json:"repeatCount"`
+		RepeatCount float64 `json:"repeatCount"`
 
 		// ScenarioIds The scenarios the last run of this plan covered.
 		ScenarioIds []string `json:"scenarioIds"`
@@ -225097,7 +225097,7 @@ type RerunRunPlanResponse struct {
 		} `json:"items"`
 
 		// JobCount How many runs were queued.
-		JobCount float32 `json:"jobCount"`
+		JobCount float64 `json:"jobCount"`
 
 		// PlanName The name that plan answers to.
 		PlanName string `json:"planName"`
@@ -225795,8 +225795,8 @@ type GetApiScenariosByIdVersionsByVersionResponse struct {
 			Fields     *map[string]GetApiScenariosByIdVersionsByVersion200JSONResponseBody_Snapshot_Fields_AdditionalProperties `json:"fields,omitempty"`
 			JudgeModel *string                                                                                                  `json:"judgeModel"`
 			Labels     []string                                                                                                 `json:"labels"`
-			MaxTurns   *float32                                                                                                 `json:"maxTurns"`
-			MinTurns   *float32                                                                                                 `json:"minTurns"`
+			MaxTurns   *float64                                                                                                 `json:"maxTurns"`
+			MinTurns   *float64                                                                                                 `json:"minTurns"`
 			Name       string                                                                                                   `json:"name"`
 			Parameters []struct {
 				DefaultValue *GetApiScenariosByIdVersionsByVersion200JSONResponseBody_Snapshot_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
@@ -226134,7 +226134,7 @@ type GetApiSimulationRunsResponse struct {
 		Runs       []struct {
 			BatchRunId   string  `json:"batchRunId"`
 			Description  *string `json:"description"`
-			DurationInMs float32 `json:"durationInMs"`
+			DurationInMs float64 `json:"durationInMs"`
 
 			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 			Hooks *struct {
@@ -226147,7 +226147,7 @@ type GetApiSimulationRunsResponse struct {
 				Setup         *struct {
 					Changes          *[]string                                                   `json:"changes,omitempty"`
 					ChangesTooLarge  *bool                                                       `json:"changesTooLarge,omitempty"`
-					DurationMs       float32                                                     `json:"durationMs"`
+					DurationMs       float64                                                     `json:"durationMs"`
 					Error            *string                                                     `json:"error,omitempty"`
 					Refused          *bool                                                       `json:"refused,omitempty"`
 					Returned         *map[string]interface{}                                     `json:"returned,omitempty"`
@@ -226160,7 +226160,7 @@ type GetApiSimulationRunsResponse struct {
 				Teardown *struct {
 					Changes          *[]string                                                      `json:"changes,omitempty"`
 					ChangesTooLarge  *bool                                                          `json:"changesTooLarge,omitempty"`
-					DurationMs       float32                                                        `json:"durationMs"`
+					DurationMs       float64                                                        `json:"durationMs"`
 					Error            *string                                                        `json:"error,omitempty"`
 					Refused          *bool                                                          `json:"refused,omitempty"`
 					Returned         *map[string]interface{}                                        `json:"returned,omitempty"`
@@ -226197,7 +226197,7 @@ type GetApiSimulationRunsResponse struct {
 				// Evaluations One result per evaluator that ran on the scenario. Absent on a run with no evaluators, and on servers that predate evaluators.
 				Evaluations *[]struct {
 					Cost *struct {
-						Amount   float32 `json:"amount"`
+						Amount   float64 `json:"amount"`
 						Currency string  `json:"currency"`
 					} `json:"cost,omitempty"`
 					Details     *string                                                             `json:"details,omitempty"`
@@ -226207,7 +226207,7 @@ type GetApiSimulationRunsResponse struct {
 					Name        string                                                              `json:"name"`
 					Passed      *bool                                                               `json:"passed,omitempty"`
 					Required    bool                                                                `json:"required"`
-					Score       *float32                                                            `json:"score,omitempty"`
+					Score       *float64                                                            `json:"score,omitempty"`
 					Status      GetApiSimulationRuns200JSONResponseBodyRunsResultsEvaluationsStatus `json:"status"`
 				} `json:"evaluations,omitempty"`
 
@@ -226218,8 +226218,8 @@ type GetApiSimulationRunsResponse struct {
 				UnmetCriteria        *[]string `json:"unmetCriteria,omitempty"`
 				Verdict              *string   `json:"verdict,omitempty"`
 			} `json:"results"`
-			RoleCosts     *map[string][]float32 `json:"roleCosts,omitempty"`
-			RoleLatencies *map[string][]float32 `json:"roleLatencies,omitempty"`
+			RoleCosts     *map[string][]float64 `json:"roleCosts,omitempty"`
+			RoleLatencies *map[string][]float64 `json:"roleLatencies,omitempty"`
 			ScenarioId    string                `json:"scenarioId"`
 			ScenarioRunId string                `json:"scenarioRunId"`
 			ScenarioSetId *string               `json:"scenarioSetId,omitempty"`
@@ -226227,9 +226227,9 @@ type GetApiSimulationRunsResponse struct {
 			// ScenarioVersion The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed.
 			ScenarioVersion *GetApiSimulationRuns200JSONResponseBody_Runs_ScenarioVersion `json:"scenarioVersion,omitempty"`
 			Status          string                                                        `json:"status"`
-			Timestamp       float32                                                       `json:"timestamp"`
-			TotalCost       *float32                                                      `json:"totalCost,omitempty"`
-			UpdatedAt       float32                                                       `json:"updatedAt"`
+			Timestamp       float64                                                       `json:"timestamp"`
+			TotalCost       *float64                                                      `json:"totalCost,omitempty"`
+			UpdatedAt       float64                                                       `json:"updatedAt"`
 		} `json:"runs"`
 	}
 }
@@ -226265,23 +226265,23 @@ type GetApiSimulationRunsBatchesListResponse struct {
 		Batches []struct {
 			// AllCompletedAt Deprecated: read settledCount and isComplete instead. It carries the last update time of a batch where no run is running.
 			// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-			AllCompletedAt   *float32 `json:"allCompletedAt"`
+			AllCompletedAt   *float64 `json:"allCompletedAt"`
 			BatchRunId       string   `json:"batchRunId"`
-			FailCount        float32  `json:"failCount"`
-			FirstCompletedAt *float32 `json:"firstCompletedAt"`
+			FailCount        float64  `json:"failCount"`
+			FirstCompletedAt *float64 `json:"firstCompletedAt"`
 
 			// IsComplete True when every run of the batch reached a terminal status.
 			IsComplete    bool    `json:"isComplete"`
-			LastRunAt     float32 `json:"lastRunAt"`
-			LastUpdatedAt float32 `json:"lastUpdatedAt"`
+			LastRunAt     float64 `json:"lastRunAt"`
+			LastUpdatedAt float64 `json:"lastUpdatedAt"`
 
 			// Note One short line saying why the batch was run, as given when it was queued. Null on a batch run without one.
 			Note         *string `json:"note,omitempty"`
-			PassCount    float32 `json:"passCount"`
-			RunningCount float32 `json:"runningCount"`
-			SettledCount float32 `json:"settledCount"`
-			StalledCount float32 `json:"stalledCount"`
-			TotalCount   float32 `json:"totalCount"`
+			PassCount    float64 `json:"passCount"`
+			RunningCount float64 `json:"runningCount"`
+			SettledCount float64 `json:"settledCount"`
+			StalledCount float64 `json:"stalledCount"`
+			TotalCount   float64 `json:"totalCount"`
 		} `json:"batches"`
 		HasMore    *bool   `json:"hasMore,omitempty"`
 		NextCursor *string `json:"nextCursor,omitempty"`
@@ -226318,23 +226318,23 @@ type GetApiSimulationRunsBatchesByBatchRunIdResponse struct {
 	JSON200      *struct {
 		// AllCompletedAt Deprecated: read settledCount and isComplete instead. It carries the last update time of a batch where no run is running.
 		// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-		AllCompletedAt   *float32 `json:"allCompletedAt"`
+		AllCompletedAt   *float64 `json:"allCompletedAt"`
 		BatchRunId       string   `json:"batchRunId"`
-		FailCount        float32  `json:"failCount"`
-		FirstCompletedAt *float32 `json:"firstCompletedAt"`
+		FailCount        float64  `json:"failCount"`
+		FirstCompletedAt *float64 `json:"firstCompletedAt"`
 
 		// IsComplete True when every run of the batch reached a terminal status.
 		IsComplete    bool    `json:"isComplete"`
-		LastRunAt     float32 `json:"lastRunAt"`
-		LastUpdatedAt float32 `json:"lastUpdatedAt"`
+		LastRunAt     float64 `json:"lastRunAt"`
+		LastUpdatedAt float64 `json:"lastUpdatedAt"`
 
 		// Note One short line saying why the batch was run, as given when it was queued. Null on a batch run without one.
 		Note         *string `json:"note,omitempty"`
-		PassCount    float32 `json:"passCount"`
-		RunningCount float32 `json:"runningCount"`
-		SettledCount float32 `json:"settledCount"`
-		StalledCount float32 `json:"stalledCount"`
-		TotalCount   float32 `json:"totalCount"`
+		PassCount    float64 `json:"passCount"`
+		RunningCount float64 `json:"runningCount"`
+		SettledCount float64 `json:"settledCount"`
+		StalledCount float64 `json:"stalledCount"`
+		TotalCount   float64 `json:"totalCount"`
 	}
 	JSON404 *struct {
 		Error string `json:"error"`
@@ -226371,7 +226371,7 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 	JSON200      *struct {
 		BatchRunId   string  `json:"batchRunId"`
 		Description  *string `json:"description"`
-		DurationInMs float32 `json:"durationInMs"`
+		DurationInMs float64 `json:"durationInMs"`
 
 		// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 		Hooks *struct {
@@ -226384,7 +226384,7 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 			Setup         *struct {
 				Changes          *[]string                                                              `json:"changes,omitempty"`
 				ChangesTooLarge  *bool                                                                  `json:"changesTooLarge,omitempty"`
-				DurationMs       float32                                                                `json:"durationMs"`
+				DurationMs       float64                                                                `json:"durationMs"`
 				Error            *string                                                                `json:"error,omitempty"`
 				Refused          *bool                                                                  `json:"refused,omitempty"`
 				Returned         *map[string]interface{}                                                `json:"returned,omitempty"`
@@ -226397,7 +226397,7 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 			Teardown *struct {
 				Changes          *[]string                                                                 `json:"changes,omitempty"`
 				ChangesTooLarge  *bool                                                                     `json:"changesTooLarge,omitempty"`
-				DurationMs       float32                                                                   `json:"durationMs"`
+				DurationMs       float64                                                                   `json:"durationMs"`
 				Error            *string                                                                   `json:"error,omitempty"`
 				Refused          *bool                                                                     `json:"refused,omitempty"`
 				Returned         *map[string]interface{}                                                   `json:"returned,omitempty"`
@@ -226434,7 +226434,7 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 			// Evaluations One result per evaluator that ran on the scenario. Absent on a run with no evaluators, and on servers that predate evaluators.
 			Evaluations *[]struct {
 				Cost *struct {
-					Amount   float32 `json:"amount"`
+					Amount   float64 `json:"amount"`
 					Currency string  `json:"currency"`
 				} `json:"cost,omitempty"`
 				Details     *string                                                                        `json:"details,omitempty"`
@@ -226444,7 +226444,7 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 				Name        string                                                                         `json:"name"`
 				Passed      *bool                                                                          `json:"passed,omitempty"`
 				Required    bool                                                                           `json:"required"`
-				Score       *float32                                                                       `json:"score,omitempty"`
+				Score       *float64                                                                       `json:"score,omitempty"`
 				Status      GetApiSimulationRunsByScenarioRunId200JSONResponseBodyResultsEvaluationsStatus `json:"status"`
 			} `json:"evaluations,omitempty"`
 
@@ -226455,8 +226455,8 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 			UnmetCriteria        *[]string `json:"unmetCriteria,omitempty"`
 			Verdict              *string   `json:"verdict,omitempty"`
 		} `json:"results"`
-		RoleCosts     *map[string][]float32 `json:"roleCosts,omitempty"`
-		RoleLatencies *map[string][]float32 `json:"roleLatencies,omitempty"`
+		RoleCosts     *map[string][]float64 `json:"roleCosts,omitempty"`
+		RoleLatencies *map[string][]float64 `json:"roleLatencies,omitempty"`
 		ScenarioId    string                `json:"scenarioId"`
 		ScenarioRunId string                `json:"scenarioRunId"`
 		ScenarioSetId *string               `json:"scenarioSetId,omitempty"`
@@ -226464,9 +226464,9 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 		// ScenarioVersion The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed.
 		ScenarioVersion *GetApiSimulationRunsByScenarioRunId200JSONResponseBody_ScenarioVersion `json:"scenarioVersion,omitempty"`
 		Status          string                                                                  `json:"status"`
-		Timestamp       float32                                                                 `json:"timestamp"`
-		TotalCost       *float32                                                                `json:"totalCost,omitempty"`
-		UpdatedAt       float32                                                                 `json:"updatedAt"`
+		Timestamp       float64                                                                 `json:"timestamp"`
+		TotalCost       *float64                                                                `json:"totalCost,omitempty"`
+		UpdatedAt       float64                                                                 `json:"updatedAt"`
 	}
 	JSON404 *struct {
 		Error string `json:"error"`
@@ -226813,7 +226813,7 @@ type GetStaffAccessOrganizationUsageResponse struct {
 		} `json:"codingAgentSessions"`
 		Gateway struct {
 			Requests30Days int     `json:"requests30Days"`
-			SpendUsd30Days float32 `json:"spendUsd30Days"`
+			SpendUsd30Days float64 `json:"spendUsd30Days"`
 		} `json:"gateway"`
 		MembersSignedIn int `json:"membersSignedIn"`
 		Organization    struct {
@@ -226922,14 +226922,14 @@ type GetStaffAccessQueueSummaryResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		Queues []struct {
-			ActiveGroupCount  float32 `json:"activeGroupCount"`
-			BlockedGroupCount float32 `json:"blockedGroupCount"`
+			ActiveGroupCount  float64 `json:"activeGroupCount"`
+			BlockedGroupCount float64 `json:"blockedGroupCount"`
 			DisplayName       string  `json:"displayName"`
-			DlqCount          float32 `json:"dlqCount"`
+			DlqCount          float64 `json:"dlqCount"`
 			Name              string  `json:"name"`
-			ParkedGroupCount  float32 `json:"parkedGroupCount"`
-			PendingGroupCount float32 `json:"pendingGroupCount"`
-			TotalPendingJobs  float32 `json:"totalPendingJobs"`
+			ParkedGroupCount  float64 `json:"parkedGroupCount"`
+			PendingGroupCount float64 `json:"pendingGroupCount"`
+			TotalPendingJobs  float64 `json:"totalPendingJobs"`
 		} `json:"queues"`
 	}
 }
@@ -227347,7 +227347,7 @@ type GetApiSuitesResponse struct {
 		MaxParallel *GetApiSuites200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 		Name        string                                       `json:"name"`
 		PlatformUrl string                                       `json:"platformUrl"`
-		RepeatCount float32                                      `json:"repeatCount"`
+		RepeatCount float64                                      `json:"repeatCount"`
 		ScenarioIds []string                                     `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
@@ -227404,7 +227404,7 @@ type PostApiSuitesResponse struct {
 		MaxParallel *PostApiSuites201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 		Name        string                                        `json:"name"`
 		PlatformUrl string                                        `json:"platformUrl"`
-		RepeatCount float32                                       `json:"repeatCount"`
+		RepeatCount float64                                       `json:"repeatCount"`
 		ScenarioIds []string                                      `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
@@ -227498,7 +227498,7 @@ type GetApiSuitesByIdResponse struct {
 		MaxParallel *GetApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 		Name        string                                           `json:"name"`
 		PlatformUrl string                                           `json:"platformUrl"`
-		RepeatCount float32                                          `json:"repeatCount"`
+		RepeatCount float64                                          `json:"repeatCount"`
 		ScenarioIds []string                                         `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
@@ -227559,7 +227559,7 @@ type PatchApiSuitesByIdResponse struct {
 		MaxParallel *PatchApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 		Name        string                                             `json:"name"`
 		PlatformUrl string                                             `json:"platformUrl"`
-		RepeatCount float32                                            `json:"repeatCount"`
+		RepeatCount float64                                            `json:"repeatCount"`
 		ScenarioIds []string                                           `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
@@ -227620,7 +227620,7 @@ type PostApiSuitesByIdDuplicateResponse struct {
 		MaxParallel *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 		Name        string                                                     `json:"name"`
 		PlatformUrl string                                                     `json:"platformUrl"`
-		RepeatCount float32                                                    `json:"repeatCount"`
+		RepeatCount float64                                                    `json:"repeatCount"`
 		ScenarioIds []string                                                   `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
@@ -227683,7 +227683,7 @@ type PostApiSuitesByIdRunResponse struct {
 				Type                    PostApiSuitesByIdRun200JSONResponseBodyItemsTargetType                                                 `json:"type"`
 			} `json:"target"`
 		} `json:"items"`
-		JobCount        float32 `json:"jobCount"`
+		JobCount        float64 `json:"jobCount"`
 		PlanName        *string `json:"planName,omitempty"`
 		PlanSlug        string  `json:"planSlug"`
 		Scheduled       bool    `json:"scheduled"`
@@ -228095,7 +228095,7 @@ type ListTestSuitesResponse struct {
 		PlatformUrl string `json:"platformUrl"`
 
 		// ScenarioCount How many scenarios are filed in it.
-		ScenarioCount float32 `json:"scenarioCount"`
+		ScenarioCount float64 `json:"scenarioCount"`
 
 		// ScenarioIds The scenarios filed in this suite, in the order it shows them.
 		ScenarioIds []string `json:"scenarioIds"`
@@ -228176,7 +228176,7 @@ type CreateTestSuiteResponse struct {
 		PlatformUrl string `json:"platformUrl"`
 
 		// ScenarioCount How many scenarios are filed in it.
-		ScenarioCount float32 `json:"scenarioCount"`
+		ScenarioCount float64 `json:"scenarioCount"`
 
 		// ScenarioIds The scenarios filed in this suite, in the order it shows them.
 		ScenarioIds []string `json:"scenarioIds"`
@@ -228388,7 +228388,7 @@ type GetTestSuiteResponse struct {
 		PlatformUrl string `json:"platformUrl"`
 
 		// ScenarioCount How many scenarios are filed in it.
-		ScenarioCount float32 `json:"scenarioCount"`
+		ScenarioCount float64 `json:"scenarioCount"`
 
 		// ScenarioIds The scenarios filed in this suite, in the order it shows them.
 		ScenarioIds []string `json:"scenarioIds"`
@@ -228483,7 +228483,7 @@ type UpdateTestSuiteResponse struct {
 		PlatformUrl string `json:"platformUrl"`
 
 		// ScenarioCount How many scenarios are filed in it.
-		ScenarioCount float32 `json:"scenarioCount"`
+		ScenarioCount float64 `json:"scenarioCount"`
 
 		// ScenarioIds The scenarios filed in this suite, in the order it shows them.
 		ScenarioIds []string `json:"scenarioIds"`
@@ -228557,7 +228557,7 @@ type RunTestSuiteResponse struct {
 		} `json:"items"`
 
 		// JobCount How many runs were queued.
-		JobCount float32 `json:"jobCount"`
+		JobCount float64 `json:"jobCount"`
 
 		// PlanName The name that plan answers to.
 		PlanName string `json:"planName"`
@@ -228681,11 +228681,11 @@ type PostApiTracesSearchResponse struct {
 			ScrollId *string `json:"scrollId,omitempty"`
 
 			// Skipped Number of traces dropped from this page because they failed to serialize. Present only when non-zero, so a caller can tell that traces.length is below the page size for a reason other than reaching the end of the result set.
-			Skipped   *float32 `json:"skipped,omitempty"`
-			TotalHits float32  `json:"totalHits"`
+			Skipped   *float64 `json:"skipped,omitempty"`
+			TotalHits float64  `json:"totalHits"`
 
 			// UpdatedThrough Only when dateField is 'updated'. Epoch milliseconds: the upper bound this scroll actually covered, which is at or before the endDate you asked for. The scroll reads every trace as of the moment it started, so anything written after that instant belongs to the next pull. Start your next incremental pull from this value — resuming from the endDate you requested would step over the difference and lose those traces. The bound is inclusive on both sides, so a trace last written at exactly this millisecond arrives in this pull and again in the next one: pulls are at-least-once, and applying them idempotently is what keeps that from becoming a duplicate.
-			UpdatedThrough *float32 `json:"updatedThrough,omitempty"`
+			UpdatedThrough *float64 `json:"updatedThrough,omitempty"`
 		} `json:"pagination"`
 
 		// Schema Present only when 'select' is provided. Describes the resolved columns — the dotted path, its value type, and whether it belongs to a nested child collection — so callers can pre-allocate a typed reader.
@@ -229006,7 +229006,7 @@ type GetApiTriggersResponse struct {
 			SlackTemplate        *string                                                      `json:"slackTemplate,omitempty"`
 			SlackTemplateType    *GetApiTriggers200JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 		} `json:"templates"`
-		TraceDebounceMs *float32 `json:"traceDebounceMs"`
+		TraceDebounceMs *float64 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
 
 		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -229083,7 +229083,7 @@ type PostApiTriggersResponse struct {
 			SlackTemplate        *string                                                       `json:"slackTemplate,omitempty"`
 			SlackTemplateType    *PostApiTriggers201JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 		} `json:"templates"`
-		TraceDebounceMs *float32 `json:"traceDebounceMs"`
+		TraceDebounceMs *float64 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
 
 		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -229197,7 +229197,7 @@ type GetApiTriggersByIdResponse struct {
 			SlackTemplate        *string                                                          `json:"slackTemplate,omitempty"`
 			SlackTemplateType    *GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 		} `json:"templates"`
-		TraceDebounceMs *float32 `json:"traceDebounceMs"`
+		TraceDebounceMs *float64 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
 
 		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -229278,7 +229278,7 @@ type PatchApiTriggersByIdResponse struct {
 			SlackTemplate        *string                                                            `json:"slackTemplate,omitempty"`
 			SlackTemplateType    *PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 		} `json:"templates"`
-		TraceDebounceMs *float32 `json:"traceDebounceMs"`
+		TraceDebounceMs *float64 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
 
 		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -229359,7 +229359,7 @@ type PostApiTriggersByIdDisableResponse struct {
 			SlackTemplate        *string                                                                  `json:"slackTemplate,omitempty"`
 			SlackTemplateType    *PostApiTriggersByIdDisable200JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 		} `json:"templates"`
-		TraceDebounceMs *float32 `json:"traceDebounceMs"`
+		TraceDebounceMs *float64 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
 
 		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -229440,7 +229440,7 @@ type PostApiTriggersByIdEnableResponse struct {
 			SlackTemplate        *string                                                                 `json:"slackTemplate,omitempty"`
 			SlackTemplateType    *PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 		} `json:"templates"`
-		TraceDebounceMs *float32 `json:"traceDebounceMs"`
+		TraceDebounceMs *float64 `json:"traceDebounceMs"`
 		UpdatedAt       string   `json:"updatedAt"`
 
 		// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -229530,9 +229530,9 @@ type PostApiTriggersByIdTestFireResponse struct {
 		Errors  []string                                              `json:"errors"`
 
 		// HttpStatus Webhook only: what the endpoint answered with.
-		HttpStatus       *float32 `json:"httpStatus,omitempty"`
+		HttpStatus       *float64 `json:"httpStatus,omitempty"`
 		MissingVariables []string `json:"missingVariables"`
-		RecipientCount   float32  `json:"recipientCount"`
+		RecipientCount   float64  `json:"recipientCount"`
 
 		// UsedDefault Whether the LangWatch default message was rendered because this automation states no template of its own.
 		UsedDefault bool `json:"usedDefault"`
@@ -229820,7 +229820,7 @@ type PostApiWorkflowsByWorkflowIdRunResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		DurationMs *float32 `json:"duration_ms,omitempty"`
+		DurationMs *float64 `json:"duration_ms,omitempty"`
 		Error      *struct {
 			Message   string  `json:"message"`
 			NodeId    *string `json:"node_id,omitempty"`
@@ -229830,7 +229830,7 @@ type PostApiWorkflowsByWorkflowIdRunResponse struct {
 		Nodes     *map[string]interface{}                                  `json:"nodes,omitempty"`
 		Result    *map[string]interface{}                                  `json:"result,omitempty"`
 		Status    PostApiWorkflowsByWorkflowIdRun200JSONResponseBodyStatus `json:"status"`
-		TotalCost *float32                                                 `json:"total_cost,omitempty"`
+		TotalCost *float64                                                 `json:"total_cost,omitempty"`
 		TraceId   *string                                                  `json:"trace_id,omitempty"`
 	}
 }
@@ -229863,7 +229863,7 @@ type PostApiWorkflowsByWorkflowIdByVersionIdRunResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		DurationMs *float32 `json:"duration_ms,omitempty"`
+		DurationMs *float64 `json:"duration_ms,omitempty"`
 		Error      *struct {
 			Message   string  `json:"message"`
 			NodeId    *string `json:"node_id,omitempty"`
@@ -229873,7 +229873,7 @@ type PostApiWorkflowsByWorkflowIdByVersionIdRunResponse struct {
 		Nodes     *map[string]interface{}                                             `json:"nodes,omitempty"`
 		Result    *map[string]interface{}                                             `json:"result,omitempty"`
 		Status    PostApiWorkflowsByWorkflowIdByVersionIdRun200JSONResponseBodyStatus `json:"status"`
-		TotalCost *float32                                                            `json:"total_cost,omitempty"`
+		TotalCost *float64                                                            `json:"total_cost,omitempty"`
 		TraceId   *string                                                             `json:"trace_id,omitempty"`
 	}
 }
@@ -230182,9 +230182,9 @@ type GetApiWebhooksV1EndpointsByIdHealthResponse struct {
 			LastSuccessAt          *string                                                          `json:"last_success_at"`
 			OldestUndeliveredAgeMs *int                                                             `json:"oldest_undelivered_age_ms"`
 			P95LatencyMs           *int                                                             `json:"p95_latency_ms"`
-			SendsPerMinute         float32                                                          `json:"sends_per_minute"`
+			SendsPerMinute         float64                                                          `json:"sends_per_minute"`
 			Status                 GetApiWebhooksV1EndpointsByIdHealth200JSONResponseBodyDataStatus `json:"status"`
-			SuccessRate            *float32                                                         `json:"success_rate"`
+			SuccessRate            *float64                                                         `json:"success_rate"`
 		} `json:"data"`
 	}
 }
@@ -236476,56 +236476,56 @@ func ParseGetApiCodingAgentPullRequestUsageResponse(rsp *http.Response) (*GetApi
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			ModelBreakdown []struct {
-				AiUnits             *float32 `json:"aiUnits"`
-				CacheCreationTokens float32  `json:"cacheCreationTokens"`
-				CacheReadTokens     float32  `json:"cacheReadTokens"`
-				CostUsd             *float32 `json:"costUsd"`
-				InputTokens         float32  `json:"inputTokens"`
+				AiUnits             *float64 `json:"aiUnits"`
+				CacheCreationTokens float64  `json:"cacheCreationTokens"`
+				CacheReadTokens     float64  `json:"cacheReadTokens"`
+				CostUsd             *float64 `json:"costUsd"`
+				InputTokens         float64  `json:"inputTokens"`
 				Model               string   `json:"model"`
-				OutputTokens        float32  `json:"outputTokens"`
+				OutputTokens        float64  `json:"outputTokens"`
 				TokensKnown         bool     `json:"tokensKnown"`
-				TotalTokens         float32  `json:"totalTokens"`
+				TotalTokens         float64  `json:"totalTokens"`
 			} `json:"modelBreakdown"`
 			PullRequest struct {
 				AuthorLogin        *string  `json:"authorLogin"`
 				HeadBranch         string   `json:"headBranch"`
 				HtmlUrl            string   `json:"htmlUrl"`
 				IsDraft            bool     `json:"isDraft"`
-				PrClosedAtMs       *float32 `json:"prClosedAtMs"`
-				PrCreatedAtMs      float32  `json:"prCreatedAtMs"`
-				PrMergedAtMs       *float32 `json:"prMergedAtMs"`
-				PrNumber           float32  `json:"prNumber"`
+				PrClosedAtMs       *float64 `json:"prClosedAtMs"`
+				PrCreatedAtMs      float64  `json:"prCreatedAtMs"`
+				PrMergedAtMs       *float64 `json:"prMergedAtMs"`
+				PrNumber           float64  `json:"prNumber"`
 				RepositoryFullName string   `json:"repositoryFullName"`
 				RepositoryHost     string   `json:"repositoryHost"`
 				State              string   `json:"state"`
 			} `json:"pullRequest"`
 			Rows []struct {
 				Agent                string   `json:"agent"`
-				BilledCostUsd        *float32 `json:"billedCostUsd"`
-				CacheCreationTokens  float32  `json:"cacheCreationTokens"`
-				CacheReadTokens      float32  `json:"cacheReadTokens"`
+				BilledCostUsd        *float64 `json:"billedCostUsd"`
+				CacheCreationTokens  float64  `json:"cacheCreationTokens"`
+				CacheReadTokens      float64  `json:"cacheReadTokens"`
 				ContributorIsProject bool     `json:"contributorIsProject"`
 				ContributorLabel     string   `json:"contributorLabel"`
-				CostUsd              *float32 `json:"costUsd"`
-				InputTokens          float32  `json:"inputTokens"`
+				CostUsd              *float64 `json:"costUsd"`
+				InputTokens          float64  `json:"inputTokens"`
 				Models               []string `json:"models"`
-				NonBilledCostUsd     *float32 `json:"nonBilledCostUsd"`
-				OutputTokens         float32  `json:"outputTokens"`
+				NonBilledCostUsd     *float64 `json:"nonBilledCostUsd"`
+				OutputTokens         float64  `json:"outputTokens"`
 				ProjectId            string   `json:"projectId"`
 				ProjectSlug          string   `json:"projectSlug"`
-				SessionsCount        float32  `json:"sessionsCount"`
-				TotalTokens          float32  `json:"totalTokens"`
+				SessionsCount        float64  `json:"sessionsCount"`
+				TotalTokens          float64  `json:"totalTokens"`
 			} `json:"rows"`
 			Totals struct {
-				BilledCostUsd       *float32 `json:"billedCostUsd"`
-				CacheCreationTokens float32  `json:"cacheCreationTokens"`
-				CacheReadTokens     float32  `json:"cacheReadTokens"`
-				CostUsd             *float32 `json:"costUsd"`
-				InputTokens         float32  `json:"inputTokens"`
-				NonBilledCostUsd    *float32 `json:"nonBilledCostUsd"`
-				OutputTokens        float32  `json:"outputTokens"`
-				SessionsCount       float32  `json:"sessionsCount"`
-				TotalTokens         float32  `json:"totalTokens"`
+				BilledCostUsd       *float64 `json:"billedCostUsd"`
+				CacheCreationTokens float64  `json:"cacheCreationTokens"`
+				CacheReadTokens     float64  `json:"cacheReadTokens"`
+				CostUsd             *float64 `json:"costUsd"`
+				InputTokens         float64  `json:"inputTokens"`
+				NonBilledCostUsd    *float64 `json:"nonBilledCostUsd"`
+				OutputTokens        float64  `json:"outputTokens"`
+				SessionsCount       float64  `json:"sessionsCount"`
+				TotalTokens         float64  `json:"totalTokens"`
 			} `json:"totals"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -242435,12 +242435,12 @@ func ParseGetApiTraceIdResponse(rsp *http.Response) (*GetApiTraceIdResponse, err
 				EventDetails map[string]string  `json:"event_details"`
 				EventId      string             `json:"event_id"`
 				EventType    string             `json:"event_type"`
-				Metrics      map[string]float32 `json:"metrics"`
+				Metrics      map[string]float64 `json:"metrics"`
 				ProjectId    string             `json:"project_id"`
 				Timestamps   struct {
-					InsertedAt float32 `json:"inserted_at"`
-					StartedAt  float32 `json:"started_at"`
-					UpdatedAt  float32 `json:"updated_at"`
+					InsertedAt float64 `json:"inserted_at"`
+					StartedAt  float64 `json:"started_at"`
+					UpdatedAt  float64 `json:"updated_at"`
 				} `json:"timestamps"`
 				TraceId string `json:"trace_id"`
 			} `json:"events,omitempty"`
@@ -242916,7 +242916,7 @@ func ParsePutApiAgentCacheByNameResponse(rsp *http.Response) (*PutApiAgentCacheB
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			Name       string  `json:"name"`
-			TtlSeconds float32 `json:"ttl_seconds"`
+			TtlSeconds float64 `json:"ttl_seconds"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -243046,7 +243046,7 @@ func ParsePostApiAgentCacheByNameClaimResponse(rsp *http.Response) (*PostApiAgen
 		var dest struct {
 			Claimed    bool    `json:"claimed"`
 			Name       string  `json:"name"`
-			TtlSeconds float32 `json:"ttl_seconds"`
+			TtlSeconds float64 `json:"ttl_seconds"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -243192,11 +243192,11 @@ func ParseListAgentsResponse(rsp *http.Response) (*ListAgentsResponse, error) {
 				Instances []struct {
 					ConnectedAt    time.Time `json:"connectedAt"`
 					Hostname       string    `json:"hostname"`
-					Inflight       float32   `json:"inflight"`
+					Inflight       float64   `json:"inflight"`
 					InstanceId     string    `json:"instanceId"`
 					Label          *string   `json:"label"`
-					MaxConcurrency float32   `json:"maxConcurrency"`
-					Pid            float32   `json:"pid"`
+					MaxConcurrency float64   `json:"maxConcurrency"`
+					Pid            float64   `json:"pid"`
 					Sdk            struct {
 						Language string `json:"language"`
 						Name     string `json:"name"`
@@ -243302,11 +243302,11 @@ func ParseCreateAgentResponse(rsp *http.Response) (*CreateAgentResponse, error) 
 			Instances []struct {
 				ConnectedAt    time.Time `json:"connectedAt"`
 				Hostname       string    `json:"hostname"`
-				Inflight       float32   `json:"inflight"`
+				Inflight       float64   `json:"inflight"`
 				InstanceId     string    `json:"instanceId"`
 				Label          *string   `json:"label"`
-				MaxConcurrency float32   `json:"maxConcurrency"`
-				Pid            float32   `json:"pid"`
+				MaxConcurrency float64   `json:"maxConcurrency"`
+				Pid            float64   `json:"pid"`
 				Sdk            struct {
 					Language string `json:"language"`
 					Name     string `json:"name"`
@@ -243631,11 +243631,11 @@ func ParseGetAgentResponse(rsp *http.Response) (*GetAgentResponse, error) {
 			Instances []struct {
 				ConnectedAt    time.Time `json:"connectedAt"`
 				Hostname       string    `json:"hostname"`
-				Inflight       float32   `json:"inflight"`
+				Inflight       float64   `json:"inflight"`
 				InstanceId     string    `json:"instanceId"`
 				Label          *string   `json:"label"`
-				MaxConcurrency float32   `json:"maxConcurrency"`
-				Pid            float32   `json:"pid"`
+				MaxConcurrency float64   `json:"maxConcurrency"`
+				Pid            float64   `json:"pid"`
 				Sdk            struct {
 					Language string `json:"language"`
 					Name     string `json:"name"`
@@ -243734,11 +243734,11 @@ func ParseUpdateAgentResponse(rsp *http.Response) (*UpdateAgentResponse, error) 
 			Instances []struct {
 				ConnectedAt    time.Time `json:"connectedAt"`
 				Hostname       string    `json:"hostname"`
-				Inflight       float32   `json:"inflight"`
+				Inflight       float64   `json:"inflight"`
 				InstanceId     string    `json:"instanceId"`
 				Label          *string   `json:"label"`
-				MaxConcurrency float32   `json:"maxConcurrency"`
-				Pid            float32   `json:"pid"`
+				MaxConcurrency float64   `json:"maxConcurrency"`
+				Pid            float64   `json:"pid"`
 				Sdk            struct {
 					Language string `json:"language"`
 					Name     string `json:"name"`
@@ -243837,11 +243837,11 @@ func ParseReplaceAgentResponse(rsp *http.Response) (*ReplaceAgentResponse, error
 			Instances []struct {
 				ConnectedAt    time.Time `json:"connectedAt"`
 				Hostname       string    `json:"hostname"`
-				Inflight       float32   `json:"inflight"`
+				Inflight       float64   `json:"inflight"`
 				InstanceId     string    `json:"instanceId"`
 				Label          *string   `json:"label"`
-				MaxConcurrency float32   `json:"maxConcurrency"`
-				Pid            float32   `json:"pid"`
+				MaxConcurrency float64   `json:"maxConcurrency"`
+				Pid            float64   `json:"pid"`
 				Sdk            struct {
 					Language string `json:"language"`
 					Name     string `json:"name"`
@@ -243925,7 +243925,7 @@ func ParseCallConnectedAgentResponse(rsp *http.Response) (*CallConnectedAgentRes
 		var dest struct {
 			// Changes What a setup or teardown hook said it changed, one plain sentence per line.
 			Changes    *[]string `json:"changes,omitempty"`
-			DurationMs float32   `json:"durationMs"`
+			DurationMs float64   `json:"durationMs"`
 			Instance   struct {
 				Hostname string  `json:"hostname"`
 				Label    *string `json:"label"`
@@ -244769,8 +244769,8 @@ func ParseReadCliBootstrapResponse(rsp *http.Response) (*ReadCliBootstrapRespons
 		var dest struct {
 			AdminEmail *string `json:"adminEmail"`
 			Budget     struct {
-				MonthlyLimitUsd *float32                                        `json:"monthlyLimitUsd"`
-				MonthlyUsedUsd  float32                                         `json:"monthlyUsedUsd"`
+				MonthlyLimitUsd *float64                                        `json:"monthlyLimitUsd"`
+				MonthlyUsedUsd  float64                                         `json:"monthlyUsedUsd"`
 				Period          ReadCliBootstrap200JSONResponseBodyBudgetPeriod `json:"period"`
 			} `json:"budget"`
 			GatewayProviders []string `json:"gatewayProviders"`
@@ -244956,7 +244956,7 @@ func ParseReadCliBudgetOverviewResponse(rsp *http.Response) (*ReadCliBudgetOverv
 				Timezone              *string                                                   `json:"timezone"`
 				TopModels             *[]struct {
 					Model    string  `json:"model"`
-					SpentUsd float32 `json:"spentUsd"`
+					SpentUsd float64 `json:"spentUsd"`
 				} `json:"topModels,omitempty"`
 				Window string `json:"window"`
 			} `json:"budgets"`
@@ -246771,56 +246771,56 @@ func ParseGetPullRequestUsageResponse(rsp *http.Response) (*GetPullRequestUsageR
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			ModelBreakdown []struct {
-				AiUnits             *float32 `json:"aiUnits"`
-				CacheCreationTokens float32  `json:"cacheCreationTokens"`
-				CacheReadTokens     float32  `json:"cacheReadTokens"`
-				CostUsd             *float32 `json:"costUsd"`
-				InputTokens         float32  `json:"inputTokens"`
+				AiUnits             *float64 `json:"aiUnits"`
+				CacheCreationTokens float64  `json:"cacheCreationTokens"`
+				CacheReadTokens     float64  `json:"cacheReadTokens"`
+				CostUsd             *float64 `json:"costUsd"`
+				InputTokens         float64  `json:"inputTokens"`
 				Model               string   `json:"model"`
-				OutputTokens        float32  `json:"outputTokens"`
+				OutputTokens        float64  `json:"outputTokens"`
 				TokensKnown         bool     `json:"tokensKnown"`
-				TotalTokens         float32  `json:"totalTokens"`
+				TotalTokens         float64  `json:"totalTokens"`
 			} `json:"modelBreakdown"`
 			PullRequest struct {
 				AuthorLogin        *string  `json:"authorLogin"`
 				HeadBranch         string   `json:"headBranch"`
 				HtmlUrl            string   `json:"htmlUrl"`
 				IsDraft            bool     `json:"isDraft"`
-				PrClosedAtMs       *float32 `json:"prClosedAtMs"`
-				PrCreatedAtMs      float32  `json:"prCreatedAtMs"`
-				PrMergedAtMs       *float32 `json:"prMergedAtMs"`
-				PrNumber           float32  `json:"prNumber"`
+				PrClosedAtMs       *float64 `json:"prClosedAtMs"`
+				PrCreatedAtMs      float64  `json:"prCreatedAtMs"`
+				PrMergedAtMs       *float64 `json:"prMergedAtMs"`
+				PrNumber           float64  `json:"prNumber"`
 				RepositoryFullName string   `json:"repositoryFullName"`
 				RepositoryHost     string   `json:"repositoryHost"`
 				State              string   `json:"state"`
 			} `json:"pullRequest"`
 			Rows []struct {
 				Agent                string   `json:"agent"`
-				BilledCostUsd        *float32 `json:"billedCostUsd"`
-				CacheCreationTokens  float32  `json:"cacheCreationTokens"`
-				CacheReadTokens      float32  `json:"cacheReadTokens"`
+				BilledCostUsd        *float64 `json:"billedCostUsd"`
+				CacheCreationTokens  float64  `json:"cacheCreationTokens"`
+				CacheReadTokens      float64  `json:"cacheReadTokens"`
 				ContributorIsProject bool     `json:"contributorIsProject"`
 				ContributorLabel     string   `json:"contributorLabel"`
-				CostUsd              *float32 `json:"costUsd"`
-				InputTokens          float32  `json:"inputTokens"`
+				CostUsd              *float64 `json:"costUsd"`
+				InputTokens          float64  `json:"inputTokens"`
 				Models               []string `json:"models"`
-				NonBilledCostUsd     *float32 `json:"nonBilledCostUsd"`
-				OutputTokens         float32  `json:"outputTokens"`
+				NonBilledCostUsd     *float64 `json:"nonBilledCostUsd"`
+				OutputTokens         float64  `json:"outputTokens"`
 				ProjectId            string   `json:"projectId"`
 				ProjectSlug          string   `json:"projectSlug"`
-				SessionsCount        float32  `json:"sessionsCount"`
-				TotalTokens          float32  `json:"totalTokens"`
+				SessionsCount        float64  `json:"sessionsCount"`
+				TotalTokens          float64  `json:"totalTokens"`
 			} `json:"rows"`
 			Totals struct {
-				BilledCostUsd       *float32 `json:"billedCostUsd"`
-				CacheCreationTokens float32  `json:"cacheCreationTokens"`
-				CacheReadTokens     float32  `json:"cacheReadTokens"`
-				CostUsd             *float32 `json:"costUsd"`
-				InputTokens         float32  `json:"inputTokens"`
-				NonBilledCostUsd    *float32 `json:"nonBilledCostUsd"`
-				OutputTokens        float32  `json:"outputTokens"`
-				SessionsCount       float32  `json:"sessionsCount"`
-				TotalTokens         float32  `json:"totalTokens"`
+				BilledCostUsd       *float64 `json:"billedCostUsd"`
+				CacheCreationTokens float64  `json:"cacheCreationTokens"`
+				CacheReadTokens     float64  `json:"cacheReadTokens"`
+				CostUsd             *float64 `json:"costUsd"`
+				InputTokens         float64  `json:"inputTokens"`
+				NonBilledCostUsd    *float64 `json:"nonBilledCostUsd"`
+				OutputTokens        float64  `json:"outputTokens"`
+				SessionsCount       float64  `json:"sessionsCount"`
+				TotalTokens         float64  `json:"totalTokens"`
 			} `json:"totals"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -246892,25 +246892,25 @@ func ParseGetApiCodingAgentSessionsBySessionIdEventsResponse(rsp *http.Response)
 			Events []struct {
 				Agent               string  `json:"agent"`
 				AgentType           string  `json:"agentType"`
-				Attempt             float32 `json:"attempt"`
+				Attempt             float64 `json:"attempt"`
 				Branch              string  `json:"branch"`
-				CacheCreationTokens float32 `json:"cacheCreationTokens"`
-				CacheReadTokens     float32 `json:"cacheReadTokens"`
+				CacheCreationTokens float64 `json:"cacheCreationTokens"`
+				CacheReadTokens     float64 `json:"cacheReadTokens"`
 				CompactionTrigger   string  `json:"compactionTrigger"`
-				CostUsd             float32 `json:"costUsd"`
+				CostUsd             float64 `json:"costUsd"`
 				Decision            string  `json:"decision"`
 				DecisionSource      string  `json:"decisionSource"`
-				DurationMs          float32 `json:"durationMs"`
+				DurationMs          float64 `json:"durationMs"`
 				ErrorType           string  `json:"errorType"`
 				EventKind           string  `json:"eventKind"`
-				EventSequence       float32 `json:"eventSequence"`
-				InputTokens         float32 `json:"inputTokens"`
+				EventSequence       float64 `json:"eventSequence"`
+				InputTokens         float64 `json:"inputTokens"`
 				Model               string  `json:"model"`
-				OutputTokens        float32 `json:"outputTokens"`
-				PostTokens          float32 `json:"postTokens"`
-				PreTokens           float32 `json:"preTokens"`
+				OutputTokens        float64 `json:"outputTokens"`
+				PostTokens          float64 `json:"postTokens"`
+				PreTokens           float64 `json:"preTokens"`
 				PrecomputeReuse     string  `json:"precomputeReuse"`
-				PromptChars         float32 `json:"promptChars"`
+				PromptChars         float64 `json:"promptChars"`
 				PromptId            string  `json:"promptId"`
 				QuerySource         string  `json:"querySource"`
 				RateLimitCarrier    string  `json:"rateLimitCarrier"`
@@ -246919,7 +246919,7 @@ func ParseGetApiCodingAgentSessionsBySessionIdEventsResponse(rsp *http.Response)
 				RepositoryName      string  `json:"repositoryName"`
 				RepositoryOwner     string  `json:"repositoryOwner"`
 				RequestId           string  `json:"requestId"`
-				RetryDurationMs     float32 `json:"retryDurationMs"`
+				RetryDurationMs     float64 `json:"retryDurationMs"`
 				SessionId           string  `json:"sessionId"`
 				SessionKeySource    string  `json:"sessionKeySource"`
 				SpanId              string  `json:"spanId"`
@@ -246927,13 +246927,13 @@ func ParseGetApiCodingAgentSessionsBySessionIdEventsResponse(rsp *http.Response)
 				StatusCode          string  `json:"statusCode"`
 				StopReason          string  `json:"stopReason"`
 				Success             string  `json:"success"`
-				TimeUnixMs          float32 `json:"timeUnixMs"`
-				ToolInputBytes      float32 `json:"toolInputBytes"`
+				TimeUnixMs          float64 `json:"timeUnixMs"`
+				ToolInputBytes      float64 `json:"toolInputBytes"`
 				ToolName            string  `json:"toolName"`
-				ToolResultBytes     float32 `json:"toolResultBytes"`
-				TotalTokens         float32 `json:"totalTokens"`
+				ToolResultBytes     float64 `json:"toolResultBytes"`
+				TotalTokens         float64 `json:"totalTokens"`
 				TraceId             string  `json:"traceId"`
-				TtftMs              float32 `json:"ttftMs"`
+				TtftMs              float64 `json:"ttftMs"`
 			} `json:"events"`
 			NextCursor *string `json:"nextCursor"`
 		}
@@ -247004,18 +247004,18 @@ func ParseGetApiCreditsResponse(rsp *http.Response) (*GetApiCreditsResponse, err
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			AutoTopUp struct {
-				AmountUsd           *float32                                        `json:"amountUsd"`
-				ChargedThisMonthUsd float32                                         `json:"chargedThisMonthUsd"`
+				AmountUsd           *float64                                        `json:"amountUsd"`
+				ChargedThisMonthUsd float64                                         `json:"chargedThisMonthUsd"`
 				LimitReached        bool                                            `json:"limitReached"`
-				MonthlyLimitUsd     *float32                                        `json:"monthlyLimitUsd"`
+				MonthlyLimitUsd     *float64                                        `json:"monthlyLimitUsd"`
 				Status              GetApiCredits200JSONResponseBodyAutoTopUpStatus `json:"status"`
-				ThresholdUsd        *float32                                        `json:"thresholdUsd"`
+				ThresholdUsd        *float64                                        `json:"thresholdUsd"`
 			} `json:"autoTopUp"`
 			Available                    bool                                  `json:"available"`
-			BalanceUsd                   float32                               `json:"balanceUsd"`
+			BalanceUsd                   float64                               `json:"balanceUsd"`
 			Payer                        GetApiCredits200JSONResponseBodyPayer `json:"payer"`
 			RunningLow                   bool                                  `json:"runningLow"`
-			SpentFromCreditsThisMonthUsd float32                               `json:"spentFromCreditsThisMonthUsd"`
+			SpentFromCreditsThisMonthUsd float64                               `json:"spentFromCreditsThisMonthUsd"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -247910,7 +247910,7 @@ func ParseGetApiDashboardsByDashboardIdWidgetsResponse(rsp *http.Response) (*Get
 						Sql      string                                                                                 `json:"sql"`
 					} `json:"queries"`
 					Source  *GetApiDashboardsByDashboardIdWidgets200JSONResponseBody_Data_Definition_Source `json:"source,omitempty"`
-					Version float32                                                                         `json:"version"`
+					Version float64                                                                         `json:"version"`
 				} `json:"definition"`
 				GridColumn  int    `json:"gridColumn"`
 				GridRow     int    `json:"gridRow"`
@@ -248091,7 +248091,7 @@ func ParsePostApiDashboardsByDashboardIdWidgetsResponse(rsp *http.Response) (*Po
 					Sql      string                                                                              `json:"sql"`
 				} `json:"queries"`
 				Source  *PostApiDashboardsByDashboardIdWidgets201JSONResponseBody_Definition_Source `json:"source,omitempty"`
-				Version float32                                                                     `json:"version"`
+				Version float64                                                                     `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -248422,7 +248422,7 @@ func ParseGetApiDashboardsByDashboardIdWidgetsByWidgetIdResponse(rsp *http.Respo
 					Sql      string                                                                                       `json:"sql"`
 				} `json:"queries"`
 				Source  *GetApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBody_Definition_Source `json:"source,omitempty"`
-				Version float32                                                                              `json:"version"`
+				Version float64                                                                              `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -248602,7 +248602,7 @@ func ParsePatchApiDashboardsByDashboardIdWidgetsByWidgetIdResponse(rsp *http.Res
 					Sql      string                                                                                         `json:"sql"`
 				} `json:"queries"`
 				Source  *PatchApiDashboardsByDashboardIdWidgetsByWidgetId200JSONResponseBody_Definition_Source `json:"source,omitempty"`
-				Version float32                                                                                `json:"version"`
+				Version float64                                                                                `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -251346,7 +251346,7 @@ func ParseGetApiExperimentsResponse(rsp *http.Response) (*GetApiExperimentsRespo
 				Id         string  `json:"id"`
 				LastRunAt  *string `json:"lastRunAt"`
 				Name       *string `json:"name"`
-				RunsCount  float32 `json:"runsCount"`
+				RunsCount  float64 `json:"runsCount"`
 				Slug       string  `json:"slug"`
 				Type       string  `json:"type"`
 				UpdatedAt  string  `json:"updatedAt"`
@@ -251354,9 +251354,9 @@ func ParseGetApiExperimentsResponse(rsp *http.Response) (*GetApiExperimentsRespo
 			} `json:"experiments"`
 			Pagination struct {
 				HasMore   bool    `json:"hasMore"`
-				Page      float32 `json:"page"`
-				PageSize  float32 `json:"pageSize"`
-				TotalHits float32 `json:"totalHits"`
+				Page      float64 `json:"page"`
+				PageSize  float64 `json:"pageSize"`
+				TotalHits float64 `json:"totalHits"`
 			} `json:"pagination"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -251392,7 +251392,7 @@ func ParsePostApiExperimentsResponse(rsp *http.Response) (*PostApiExperimentsRes
 			Slug string `json:"slug"`
 
 			// Version Version of the saved setup, starting at 1
-			Version float32 `json:"version"`
+			Version float64 `json:"version"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -251424,39 +251424,39 @@ func ParseGetApiExperimentsRunsResponse(rsp *http.Response) (*GetApiExperimentsR
 			ExperimentSlug string `json:"experimentSlug"`
 			Pagination     struct {
 				HasMore   bool    `json:"hasMore"`
-				Page      float32 `json:"page"`
-				PageSize  float32 `json:"pageSize"`
-				TotalHits float32 `json:"totalHits"`
+				Page      float64 `json:"page"`
+				PageSize  float64 `json:"pageSize"`
+				TotalHits float64 `json:"totalHits"`
 			} `json:"pagination"`
 			Runs []struct {
 				// Concurrency Cells the run executed at once. Null for a run that recorded none.
 				Concurrency  *GetApiExperimentsRuns200JSONResponseBody_Runs_Concurrency `json:"concurrency,omitempty"`
 				ExperimentId string                                                     `json:"experimentId"`
-				Progress     *float32                                                   `json:"progress,omitempty"`
+				Progress     *float64                                                   `json:"progress,omitempty"`
 
 				// Repeat How many times the run repeated every dataset row. Run row `r * repeat + k` is repetition `k` of dataset row `r`. Null for a run that ran each row once.
 				Repeat  *GetApiExperimentsRuns200JSONResponseBody_Runs_Repeat `json:"repeat,omitempty"`
 				RunId   string                                                `json:"runId"`
 				Summary struct {
-					DatasetAverageCost     *float32 `json:"datasetAverageCost,omitempty"`
-					DatasetAverageDuration *float32 `json:"datasetAverageDuration,omitempty"`
-					DatasetCost            *float32 `json:"datasetCost,omitempty"`
+					DatasetAverageCost     *float64 `json:"datasetAverageCost,omitempty"`
+					DatasetAverageDuration *float64 `json:"datasetAverageDuration,omitempty"`
+					DatasetCost            *float64 `json:"datasetCost,omitempty"`
 					Evaluations            map[string]struct {
-						AveragePassed *float32 `json:"averagePassed,omitempty"`
-						AverageScore  *float32 `json:"averageScore"`
+						AveragePassed *float64 `json:"averagePassed,omitempty"`
+						AverageScore  *float64 `json:"averageScore"`
 						Name          string   `json:"name"`
 					} `json:"evaluations"`
-					EvaluationsAverageCost     *float32 `json:"evaluationsAverageCost,omitempty"`
-					EvaluationsAverageDuration *float32 `json:"evaluationsAverageDuration,omitempty"`
-					EvaluationsCost            *float32 `json:"evaluationsCost,omitempty"`
+					EvaluationsAverageCost     *float64 `json:"evaluationsAverageCost,omitempty"`
+					EvaluationsAverageDuration *float64 `json:"evaluationsAverageDuration,omitempty"`
+					EvaluationsCost            *float64 `json:"evaluationsCost,omitempty"`
 				} `json:"summary"`
 				Timestamps struct {
-					CreatedAt  float32  `json:"createdAt"`
-					FinishedAt *float32 `json:"finishedAt,omitempty"`
-					StoppedAt  *float32 `json:"stoppedAt,omitempty"`
-					UpdatedAt  float32  `json:"updatedAt"`
+					CreatedAt  float64  `json:"createdAt"`
+					FinishedAt *float64 `json:"finishedAt,omitempty"`
+					StoppedAt  *float64 `json:"stoppedAt,omitempty"`
+					UpdatedAt  float64  `json:"updatedAt"`
 				} `json:"timestamps"`
-				Total           *float32 `json:"total,omitempty"`
+				Total           *float64 `json:"total,omitempty"`
 				WorkflowVersion *struct {
 					Author *struct {
 						Image *string `json:"image"`
@@ -251515,7 +251515,7 @@ func ParseGetApiExperimentsRunsByRunIdResponse(rsp *http.Response) (*GetApiExper
 
 				// Fault Who the failure is attributable to: customer, platform, presumed_platform, provider
 				Fault      *string  `json:"fault,omitempty"`
-				HttpStatus *float32 `json:"httpStatus,omitempty"`
+				HttpStatus *float64 `json:"httpStatus,omitempty"`
 
 				// Kind Deprecated alias of code, for older clients
 				Kind      string                  `json:"kind"`
@@ -251533,66 +251533,66 @@ func ParseGetApiExperimentsRunsByRunIdResponse(rsp *http.Response) (*GetApiExper
 			Error *string `json:"error,omitempty"`
 
 			// FinishedAt Unix milliseconds; set once the run is no longer running
-			FinishedAt *float32 `json:"finishedAt,omitempty"`
+			FinishedAt *float64 `json:"finishedAt,omitempty"`
 
 			// Progress Cells finished so far
-			Progress float32 `json:"progress"`
+			Progress float64 `json:"progress"`
 			RunId    string  `json:"runId"`
 
 			// StartedAt Unix milliseconds
-			StartedAt *float32                                              `json:"startedAt,omitempty"`
+			StartedAt *float64                                              `json:"startedAt,omitempty"`
 			Status    GetApiExperimentsRunsByRunId200JSONResponseBodyStatus `json:"status"`
 
 			// Summary Present when completed
 			Summary *struct {
 				// ChDispatchFailures Non-zero means some rows may be missing from the stored results
-				ChDispatchFailures *float32 `json:"chDispatchFailures,omitempty"`
-				CompletedCells     float32  `json:"completedCells"`
+				ChDispatchFailures *float64 `json:"chDispatchFailures,omitempty"`
+				CompletedCells     float64  `json:"completedCells"`
 
 				// Duration Wall-clock milliseconds
-				Duration   float32 `json:"duration"`
+				Duration   float64 `json:"duration"`
 				Evaluators *[]struct {
-					AvgScore *float32 `json:"avgScore,omitempty"`
+					AvgScore *float64 `json:"avgScore,omitempty"`
 
 					// Errored Cells where the evaluator crashed and gave no verdict
-					Errored     *float32 `json:"errored,omitempty"`
+					Errored     *float64 `json:"errored,omitempty"`
 					EvaluatorId string   `json:"evaluatorId"`
-					Failed      float32  `json:"failed"`
+					Failed      float64  `json:"failed"`
 					Name        string   `json:"name"`
 
 					// PassRate Percentage of verdicts that passed; 0 when passed and failed are both 0
-					PassRate float32 `json:"passRate"`
-					Passed   float32 `json:"passed"`
+					PassRate float64 `json:"passRate"`
+					Passed   float64 `json:"passed"`
 				} `json:"evaluators,omitempty"`
-				FailedCells float32  `json:"failedCells"`
-				PassRate    *float32 `json:"passRate,omitempty"`
+				FailedCells float64  `json:"failedCells"`
+				PassRate    *float64 `json:"passRate,omitempty"`
 				RunId       string   `json:"runId"`
 
 				// RunUrl Link to the run in the LangWatch app
 				RunUrl  *string `json:"runUrl,omitempty"`
 				Targets *[]struct {
-					AvgLatency float32 `json:"avgLatency"`
-					Failed     float32 `json:"failed"`
+					AvgLatency float64 `json:"avgLatency"`
+					Failed     float64 `json:"failed"`
 					Name       string  `json:"name"`
-					Passed     float32 `json:"passed"`
+					Passed     float64 `json:"passed"`
 					TargetId   string  `json:"targetId"`
-					TotalCost  float32 `json:"totalCost"`
+					TotalCost  float64 `json:"totalCost"`
 				} `json:"targets,omitempty"`
 				Timestamps struct {
-					FinishedAt *float32 `json:"finishedAt,omitempty"`
-					StartedAt  float32  `json:"startedAt"`
-					StoppedAt  *float32 `json:"stoppedAt,omitempty"`
+					FinishedAt *float64 `json:"finishedAt,omitempty"`
+					StartedAt  float64  `json:"startedAt"`
+					StoppedAt  *float64 `json:"stoppedAt,omitempty"`
 				} `json:"timestamps"`
 
 				// TotalCells Cells the run set out to execute
-				TotalCells  float32  `json:"totalCells"`
-				TotalCost   *float32 `json:"totalCost,omitempty"`
-				TotalFailed *float32 `json:"totalFailed,omitempty"`
-				TotalPassed *float32 `json:"totalPassed,omitempty"`
+				TotalCells  float64  `json:"totalCells"`
+				TotalCost   *float64 `json:"totalCost,omitempty"`
+				TotalFailed *float64 `json:"totalFailed,omitempty"`
+				TotalPassed *float64 `json:"totalPassed,omitempty"`
 			} `json:"summary,omitempty"`
 
 			// Total Cells in the run
-			Total float32 `json:"total"`
+			Total float64 `json:"total"`
 
 			// TraceId Trace id for failures that carry no code, to quote in support
 			TraceId *string `json:"traceId,omitempty"`
@@ -251641,7 +251641,7 @@ func ParseGetApiExperimentsRunsByRunIdResultsResponse(rsp *http.Response) (*GetA
 
 			// Dataset One row per dataset entry, with what the target predicted
 			Dataset []struct {
-				Cost *float32 `json:"cost,omitempty"`
+				Cost *float64 `json:"cost,omitempty"`
 
 				// DomainError Set on rows written since failures started carrying codes
 				DomainError *struct {
@@ -251651,7 +251651,7 @@ func ParseGetApiExperimentsRunsByRunIdResultsResponse(rsp *http.Response) (*GetA
 
 					// Fault Who the failure is attributable to: customer, platform, presumed_platform, provider
 					Fault      *string  `json:"fault,omitempty"`
-					HttpStatus *float32 `json:"httpStatus,omitempty"`
+					HttpStatus *float64 `json:"httpStatus,omitempty"`
 
 					// Kind Deprecated alias of code, for older clients
 					Kind      string                  `json:"kind"`
@@ -251664,12 +251664,12 @@ func ParseGetApiExperimentsRunsByRunIdResultsResponse(rsp *http.Response) (*GetA
 					TraceId   *string                 `json:"traceId,omitempty"`
 					TraceUrl  *string                 `json:"traceUrl,omitempty"`
 				} `json:"domainError,omitempty"`
-				Duration *float32               `json:"duration,omitempty"`
+				Duration *float64               `json:"duration,omitempty"`
 				Entry    map[string]interface{} `json:"entry"`
 
 				// Error The engine's own string. Prefer domainError.code to branch on
 				Error     *string                 `json:"error,omitempty"`
-				Index     float32                 `json:"index"`
+				Index     float64                 `json:"index"`
 				Predicted *map[string]interface{} `json:"predicted,omitempty"`
 				TargetId  *string                 `json:"targetId,omitempty"`
 				TraceId   *string                 `json:"traceId,omitempty"`
@@ -251677,21 +251677,21 @@ func ParseGetApiExperimentsRunsByRunIdResultsResponse(rsp *http.Response) (*GetA
 
 			// Evaluations One row per evaluator per dataset entry
 			Evaluations []struct {
-				Cost      *float32                                                                `json:"cost,omitempty"`
+				Cost      *float64                                                                `json:"cost,omitempty"`
 				Details   *string                                                                 `json:"details,omitempty"`
-				Duration  *float32                                                                `json:"duration,omitempty"`
+				Duration  *float64                                                                `json:"duration,omitempty"`
 				Evaluator string                                                                  `json:"evaluator"`
-				Index     float32                                                                 `json:"index"`
+				Index     float64                                                                 `json:"index"`
 				Inputs    *map[string]interface{}                                                 `json:"inputs,omitempty"`
 				Label     *string                                                                 `json:"label,omitempty"`
 				Name      *string                                                                 `json:"name,omitempty"`
 				Passed    *bool                                                                   `json:"passed,omitempty"`
-				Score     *float32                                                                `json:"score,omitempty"`
+				Score     *float64                                                                `json:"score,omitempty"`
 				Status    GetApiExperimentsRunsByRunIdResults200JSONResponseBodyEvaluationsStatus `json:"status"`
 				TargetId  *string                                                                 `json:"targetId,omitempty"`
 			} `json:"evaluations"`
 			ExperimentId string   `json:"experimentId"`
-			Progress     *float32 `json:"progress,omitempty"`
+			Progress     *float64 `json:"progress,omitempty"`
 			ProjectId    string   `json:"projectId"`
 
 			// Repeat How many times the run repeated every dataset row. Run row `r * repeat + k` is repetition `k` of dataset row `r`. Null for a run that ran each row once.
@@ -251701,12 +251701,12 @@ func ParseGetApiExperimentsRunsByRunIdResultsResponse(rsp *http.Response) (*GetA
 			// Targets Resolves the targetId each dataset row and evaluation carries
 			Targets    *GetApiExperimentsRunsByRunIdResults200JSONResponseBody_Targets `json:"targets,omitempty"`
 			Timestamps struct {
-				CreatedAt  float32  `json:"createdAt"`
-				FinishedAt *float32 `json:"finishedAt,omitempty"`
-				StoppedAt  *float32 `json:"stoppedAt,omitempty"`
-				UpdatedAt  float32  `json:"updatedAt"`
+				CreatedAt  float64  `json:"createdAt"`
+				FinishedAt *float64 `json:"finishedAt,omitempty"`
+				StoppedAt  *float64 `json:"stoppedAt,omitempty"`
+				UpdatedAt  float64  `json:"updatedAt"`
 			} `json:"timestamps"`
-			Total             *float32 `json:"total,omitempty"`
+			Total             *float64 `json:"total,omitempty"`
 			WorkflowVersionId *string  `json:"workflowVersionId,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -251789,7 +251789,7 @@ func ParseGetApiExperimentsBySlugResponse(rsp *http.Response) (*GetApiExperiment
 			Id         string  `json:"id"`
 			LastRunAt  *string `json:"lastRunAt"`
 			Name       *string `json:"name"`
-			RunsCount  float32 `json:"runsCount"`
+			RunsCount  float64 `json:"runsCount"`
 			Slug       string  `json:"slug"`
 			Type       string  `json:"type"`
 			UpdatedAt  string  `json:"updatedAt"`
@@ -251832,7 +251832,7 @@ func ParsePostApiExperimentsBySlugRunResponse(rsp *http.Response) (*PostApiExper
 			Status PostApiExperimentsBySlugRun200JSONResponseBodyStatus `json:"status"`
 
 			// Total Number of cells this run will execute
-			Total float32 `json:"total"`
+			Total float64 `json:"total"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -251918,7 +251918,7 @@ func ParsePostApiExperimentsBySlugVersionsByVersionRestoreResponse(rsp *http.Res
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			// Version The new version the restore wrote. History is never rewritten, so the restored version is still in the list.
-			Version float32 `json:"version"`
+			Version float64 `json:"version"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -256131,7 +256131,7 @@ func ParsePostApiGovernanceRegistryArdSearchResponse(rsp *http.Response) (*PostA
 				DisplayName string                                                           `json:"displayName"`
 				Identifier  string                                                           `json:"identifier"`
 				Metadata    map[string]string                                                `json:"metadata"`
-				Score       float32                                                          `json:"score"`
+				Score       float64                                                          `json:"score"`
 				Source      string                                                           `json:"source"`
 				Tags        []string                                                         `json:"tags"`
 				Type        PostApiGovernanceRegistryArdSearch200JSONResponseBodyResultsType `json:"type"`
@@ -257377,12 +257377,12 @@ func ParseGetApiGovernanceSecurityLakeSourcesByIdHealthResponse(rsp *http.Respon
 			Health struct {
 				Dropped    int      `json:"dropped"`
 				Invalid    int      `json:"invalid"`
-				LagMs      *float32 `json:"lagMs"`
-				LastReadAt *float32 `json:"lastReadAt"`
+				LagMs      *float64 `json:"lagMs"`
+				LastReadAt *float64 `json:"lastReadAt"`
 				Messages   int      `json:"messages"`
 				Objects    int      `json:"objects"`
 				Poison     []struct {
-					At        float32 `json:"at"`
+					At        float64 `json:"at"`
 					Key       string  `json:"key"`
 					MessageId string  `json:"messageId"`
 					Reason    string  `json:"reason"`
@@ -257870,16 +257870,16 @@ func ParseGetApiGraphsResponse(rsp *http.Response) (*GetApiGraphsResponse, error
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest []struct {
-			ColSpan     float32                 `json:"colSpan"`
+			ColSpan     float64                 `json:"colSpan"`
 			CreatedAt   string                  `json:"createdAt"`
 			DashboardId *string                 `json:"dashboardId"`
 			Filters     *map[string]interface{} `json:"filters"`
 			Graph       map[string]interface{}  `json:"graph"`
-			GridColumn  float32                 `json:"gridColumn"`
-			GridRow     float32                 `json:"gridRow"`
+			GridColumn  float64                 `json:"gridColumn"`
+			GridRow     float64                 `json:"gridRow"`
 			Id          string                  `json:"id"`
 			Name        string                  `json:"name"`
-			RowSpan     float32                 `json:"rowSpan"`
+			RowSpan     float64                 `json:"rowSpan"`
 			UpdatedAt   string                  `json:"updatedAt"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -257908,16 +257908,16 @@ func ParsePostApiGraphsResponse(rsp *http.Response) (*PostApiGraphsResponse, err
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
 		var dest struct {
-			ColSpan     float32                 `json:"colSpan"`
+			ColSpan     float64                 `json:"colSpan"`
 			CreatedAt   string                  `json:"createdAt"`
 			DashboardId *string                 `json:"dashboardId"`
 			Filters     *map[string]interface{} `json:"filters"`
 			Graph       map[string]interface{}  `json:"graph"`
-			GridColumn  float32                 `json:"gridColumn"`
-			GridRow     float32                 `json:"gridRow"`
+			GridColumn  float64                 `json:"gridColumn"`
+			GridRow     float64                 `json:"gridRow"`
 			Id          string                  `json:"id"`
 			Name        string                  `json:"name"`
-			RowSpan     float32                 `json:"rowSpan"`
+			RowSpan     float64                 `json:"rowSpan"`
 			UpdatedAt   string                  `json:"updatedAt"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -257975,16 +257975,16 @@ func ParseGetApiGraphsByIdResponse(rsp *http.Response) (*GetApiGraphsByIdRespons
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			ColSpan     float32                 `json:"colSpan"`
+			ColSpan     float64                 `json:"colSpan"`
 			CreatedAt   string                  `json:"createdAt"`
 			DashboardId *string                 `json:"dashboardId"`
 			Filters     *map[string]interface{} `json:"filters"`
 			Graph       map[string]interface{}  `json:"graph"`
-			GridColumn  float32                 `json:"gridColumn"`
-			GridRow     float32                 `json:"gridRow"`
+			GridColumn  float64                 `json:"gridColumn"`
+			GridRow     float64                 `json:"gridRow"`
 			Id          string                  `json:"id"`
 			Name        string                  `json:"name"`
-			RowSpan     float32                 `json:"rowSpan"`
+			RowSpan     float64                 `json:"rowSpan"`
 			UpdatedAt   string                  `json:"updatedAt"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -258013,16 +258013,16 @@ func ParsePatchApiGraphsByIdResponse(rsp *http.Response) (*PatchApiGraphsByIdRes
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			ColSpan     float32                 `json:"colSpan"`
+			ColSpan     float64                 `json:"colSpan"`
 			CreatedAt   string                  `json:"createdAt"`
 			DashboardId *string                 `json:"dashboardId"`
 			Filters     *map[string]interface{} `json:"filters"`
 			Graph       map[string]interface{}  `json:"graph"`
-			GridColumn  float32                 `json:"gridColumn"`
-			GridRow     float32                 `json:"gridRow"`
+			GridColumn  float64                 `json:"gridColumn"`
+			GridRow     float64                 `json:"gridRow"`
 			Id          string                  `json:"id"`
 			Name        string                  `json:"name"`
-			RowSpan     float32                 `json:"rowSpan"`
+			RowSpan     float64                 `json:"rowSpan"`
 			UpdatedAt   string                  `json:"updatedAt"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -258965,7 +258965,7 @@ func ParseListInstantEvalRunsResponse(rsp *http.Response) (*ListInstantEvalRunsR
 				Matched *ListInstantEvalRuns200JSONResponseBody_Runs_Matched `json:"matched"`
 
 				// MatchedByQuestion Per question: matches for a boolean question, judged rows for a score or a category one.
-				MatchedByQuestion map[string]float32 `json:"matchedByQuestion"`
+				MatchedByQuestion map[string]float64 `json:"matchedByQuestion"`
 
 				// Name What the run was called, if anything.
 				Name *string `json:"name"`
@@ -258974,7 +258974,7 @@ func ParseListInstantEvalRunsResponse(rsp *http.Response) (*ListInstantEvalRunsR
 				Parameters map[string]ListInstantEvalRuns200JSONResponseBody_Runs_Parameters_AdditionalProperties `json:"parameters"`
 
 				// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
-				PriceUsd float32 `json:"priceUsd"`
+				PriceUsd float64 `json:"priceUsd"`
 
 				// Progress Rows judged so far.
 				Progress int `json:"progress"`
@@ -258994,7 +258994,7 @@ func ParseListInstantEvalRunsResponse(rsp *http.Response) (*ListInstantEvalRunsR
 					Reads string `json:"reads"`
 
 					// Threshold Where a boolean question's probability becomes a pass. Null for a question that is not a boolean.
-					Threshold *float32 `json:"threshold"`
+					Threshold *float64 `json:"threshold"`
 				} `json:"questions"`
 
 				// Skipped Rows the judge declined to answer.
@@ -259067,7 +259067,7 @@ func ParseCreateInstantEvalRunResponse(rsp *http.Response) (*CreateInstantEvalRu
 			Matched *CreateInstantEvalRun202JSONResponseBody_Matched `json:"matched"`
 
 			// MatchedByQuestion Per question: matches for a boolean question, judged rows for a score or a category one.
-			MatchedByQuestion map[string]float32 `json:"matchedByQuestion"`
+			MatchedByQuestion map[string]float64 `json:"matchedByQuestion"`
 
 			// Name What the run was called, if anything.
 			Name *string `json:"name"`
@@ -259076,7 +259076,7 @@ func ParseCreateInstantEvalRunResponse(rsp *http.Response) (*CreateInstantEvalRu
 			Parameters map[string]CreateInstantEvalRun202JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
 			// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
-			PriceUsd float32 `json:"priceUsd"`
+			PriceUsd float64 `json:"priceUsd"`
 
 			// Progress Rows judged so far.
 			Progress int `json:"progress"`
@@ -259096,7 +259096,7 @@ func ParseCreateInstantEvalRunResponse(rsp *http.Response) (*CreateInstantEvalRu
 				Reads string `json:"reads"`
 
 				// Threshold Where a boolean question's probability becomes a pass. Null for a question that is not a boolean.
-				Threshold *float32 `json:"threshold"`
+				Threshold *float64 `json:"threshold"`
 			} `json:"questions"`
 
 			// Skipped Rows the judge declined to answer.
@@ -259150,7 +259150,7 @@ func ParseEstimateInstantEvalRunResponse(rsp *http.Response) (*EstimateInstantEv
 			AvgTokens int `json:"avgTokens"`
 
 			// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
-			FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
+			FreeBudgetRemainingUsd *float64 `json:"freeBudgetRemainingUsd,omitempty"`
 
 			// IsPriceMaximum True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between.
 			IsPriceMaximum *bool `json:"isPriceMaximum,omitempty"`
@@ -259159,7 +259159,7 @@ func ParseEstimateInstantEvalRunResponse(rsp *http.Response) (*EstimateInstantEv
 			IsRowsCapped bool `json:"isRowsCapped"`
 
 			// PriceUsd What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true.
-			PriceUsd float32 `json:"priceUsd"`
+			PriceUsd float64 `json:"priceUsd"`
 
 			// Requests Classifications the run would make, one per judged row.
 			Requests int `json:"requests"`
@@ -259218,7 +259218,7 @@ func ParseGetInstantEvalRunResponse(rsp *http.Response) (*GetInstantEvalRunRespo
 			Matched *GetInstantEvalRun200JSONResponseBody_Matched `json:"matched"`
 
 			// MatchedByQuestion Per question: matches for a boolean question, judged rows for a score or a category one.
-			MatchedByQuestion map[string]float32 `json:"matchedByQuestion"`
+			MatchedByQuestion map[string]float64 `json:"matchedByQuestion"`
 
 			// Name What the run was called, if anything.
 			Name *string `json:"name"`
@@ -259227,7 +259227,7 @@ func ParseGetInstantEvalRunResponse(rsp *http.Response) (*GetInstantEvalRunRespo
 			Parameters map[string]GetInstantEvalRun200JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
 			// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
-			PriceUsd float32 `json:"priceUsd"`
+			PriceUsd float64 `json:"priceUsd"`
 
 			// Progress Rows judged so far.
 			Progress int `json:"progress"`
@@ -259247,7 +259247,7 @@ func ParseGetInstantEvalRunResponse(rsp *http.Response) (*GetInstantEvalRunRespo
 				Reads string `json:"reads"`
 
 				// Threshold Where a boolean question's probability becomes a pass. Null for a question that is not a boolean.
-				Threshold *float32 `json:"threshold"`
+				Threshold *float64 `json:"threshold"`
 			} `json:"questions"`
 
 			// Skipped Rows the judge declined to answer.
@@ -259319,7 +259319,7 @@ func ParseCancelInstantEvalRunResponse(rsp *http.Response) (*CancelInstantEvalRu
 			Matched *CancelInstantEvalRun200JSONResponseBody_Matched `json:"matched"`
 
 			// MatchedByQuestion Per question: matches for a boolean question, judged rows for a score or a category one.
-			MatchedByQuestion map[string]float32 `json:"matchedByQuestion"`
+			MatchedByQuestion map[string]float64 `json:"matchedByQuestion"`
 
 			// Name What the run was called, if anything.
 			Name *string `json:"name"`
@@ -259328,7 +259328,7 @@ func ParseCancelInstantEvalRunResponse(rsp *http.Response) (*CancelInstantEvalRu
 			Parameters map[string]CancelInstantEvalRun200JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
 			// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
-			PriceUsd float32 `json:"priceUsd"`
+			PriceUsd float64 `json:"priceUsd"`
 
 			// Progress Rows judged so far.
 			Progress int `json:"progress"`
@@ -259348,7 +259348,7 @@ func ParseCancelInstantEvalRunResponse(rsp *http.Response) (*CancelInstantEvalRu
 				Reads string `json:"reads"`
 
 				// Threshold Where a boolean question's probability becomes a pass. Null for a question that is not a boolean.
-				Threshold *float32 `json:"threshold"`
+				Threshold *float64 `json:"threshold"`
 			} `json:"questions"`
 
 			// Skipped Rows the judge declined to answer.
@@ -259444,13 +259444,13 @@ func ParseListInstantEvalRunResultsResponse(rsp *http.Response) (*ListInstantEva
 				Probabilities *ListInstantEvalRunResults200JSONResponseBody_Judgments_Probabilities `json:"probabilities"`
 
 				// Probability How likely the judge found a boolean question's answer to be true.
-				Probability *float32 `json:"probability"`
+				Probability *float64 `json:"probability"`
 
 				// QuestionId The question it answers, named by its output column.
 				QuestionId string `json:"questionId"`
 
 				// Score A score question's answer.
-				Score *float32 `json:"score"`
+				Score *float64 `json:"score"`
 
 				// SpanId The span the judged text was read from.
 				SpanId string `json:"spanId"`
@@ -259515,13 +259515,13 @@ func ParseSampleInstantEvalRunResponse(rsp *http.Response) (*SampleInstantEvalRu
 				Probabilities *SampleInstantEvalRun200JSONResponseBody_Judgments_Probabilities `json:"probabilities"`
 
 				// Probability How likely the judge found a boolean question's answer to be true.
-				Probability *float32 `json:"probability"`
+				Probability *float64 `json:"probability"`
 
 				// QuestionId The question it answers, named by its output column.
 				QuestionId string `json:"questionId"`
 
 				// Score A score question's answer.
-				Score *float32 `json:"score"`
+				Score *float64 `json:"score"`
 
 				// SpanId The span the judged text was read from.
 				SpanId string `json:"spanId"`
@@ -260151,27 +260151,27 @@ func ParseGetApiMeUsageResponse(rsp *http.Response) (*GetApiMeUsageResponse, err
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			BreakdownByModel []struct {
-				BilledUsd float32 `json:"billedUsd"`
+				BilledUsd float64 `json:"billedUsd"`
 				Label     string  `json:"label"`
-				Requests  float32 `json:"requests"`
-				SpentUsd  float32 `json:"spentUsd"`
+				Requests  float64 `json:"requests"`
+				SpentUsd  float64 `json:"spentUsd"`
 			} `json:"breakdownByModel"`
 			DailyBuckets []struct {
-				BilledUsd float32 `json:"billedUsd"`
+				BilledUsd float64 `json:"billedUsd"`
 				Day       string  `json:"day"`
-				Requests  float32 `json:"requests"`
-				SpentUsd  float32 `json:"spentUsd"`
+				Requests  float64 `json:"requests"`
+				SpentUsd  float64 `json:"spentUsd"`
 			} `json:"dailyBuckets"`
 			Summary struct {
-				BilledUsd        float32 `json:"billedUsd"`
-				CompletionTokens float32 `json:"completionTokens"`
+				BilledUsd        float64 `json:"billedUsd"`
+				CompletionTokens float64 `json:"completionTokens"`
 				MostUsedModel    *struct {
 					Name     string  `json:"name"`
-					UsagePct float32 `json:"usagePct"`
+					UsagePct float64 `json:"usagePct"`
 				} `json:"mostUsedModel"`
-				PromptTokens float32 `json:"promptTokens"`
-				Requests     float32 `json:"requests"`
-				SpentUsd     float32 `json:"spentUsd"`
+				PromptTokens float64 `json:"promptTokens"`
+				Requests     float64 `json:"requests"`
+				SpentUsd     float64 `json:"spentUsd"`
 			} `json:"summary"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -260548,7 +260548,7 @@ func ParseGetApiModelProvidersResponse(rsp *http.Response) (*GetApiModelProvider
 		var dest map[string]struct {
 			CustomEmbeddingsModels *[]struct {
 				DisplayName         string                                                                              `json:"displayName"`
-				MaxTokens           *float32                                                                            `json:"maxTokens,omitempty"`
+				MaxTokens           *float64                                                                            `json:"maxTokens,omitempty"`
 				Mode                GetApiModelProviders200JSONResponseBodyCustomEmbeddingsModelsMode                   `json:"mode"`
 				ModelId             string                                                                              `json:"modelId"`
 				MultimodalInputs    *[]GetApiModelProviders200JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -260557,7 +260557,7 @@ func ParseGetApiModelProvidersResponse(rsp *http.Response) (*GetApiModelProvider
 			CustomKeys   *map[string]interface{} `json:"customKeys"`
 			CustomModels *[]struct {
 				DisplayName         string                                                                    `json:"displayName"`
-				MaxTokens           *float32                                                                  `json:"maxTokens,omitempty"`
+				MaxTokens           *float64                                                                  `json:"maxTokens,omitempty"`
 				Mode                GetApiModelProviders200JSONResponseBodyCustomModelsMode                   `json:"mode"`
 				ModelId             string                                                                    `json:"modelId"`
 				MultimodalInputs    *[]GetApiModelProviders200JSONResponseBodyCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -260645,7 +260645,7 @@ func ParseGetApiModelProvidersOrganizationResponse(rsp *http.Response) (*GetApiM
 			Providers []struct {
 				CustomEmbeddingsModels *[]struct {
 					DisplayName         string                                                                                                   `json:"displayName"`
-					MaxTokens           *float32                                                                                                 `json:"maxTokens,omitempty"`
+					MaxTokens           *float64                                                                                                 `json:"maxTokens,omitempty"`
 					Mode                GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomEmbeddingsModelsMode                   `json:"mode"`
 					ModelId             string                                                                                                   `json:"modelId"`
 					MultimodalInputs    *[]GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -260654,7 +260654,7 @@ func ParseGetApiModelProvidersOrganizationResponse(rsp *http.Response) (*GetApiM
 				CustomKeys   *map[string]interface{} `json:"customKeys"`
 				CustomModels *[]struct {
 					DisplayName         string                                                                                         `json:"displayName"`
-					MaxTokens           *float32                                                                                       `json:"maxTokens,omitempty"`
+					MaxTokens           *float64                                                                                       `json:"maxTokens,omitempty"`
 					Mode                GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomModelsMode                   `json:"mode"`
 					ModelId             string                                                                                         `json:"modelId"`
 					MultimodalInputs    *[]GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -260743,7 +260743,7 @@ func ParsePostApiModelProvidersOrganizationByProviderResponse(rsp *http.Response
 		var dest struct {
 			CustomEmbeddingsModels *[]struct {
 				DisplayName         string                                                                                                     `json:"displayName"`
-				MaxTokens           *float32                                                                                                   `json:"maxTokens,omitempty"`
+				MaxTokens           *float64                                                                                                   `json:"maxTokens,omitempty"`
 				Mode                PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMode                   `json:"mode"`
 				ModelId             string                                                                                                     `json:"modelId"`
 				MultimodalInputs    *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -260752,7 +260752,7 @@ func ParsePostApiModelProvidersOrganizationByProviderResponse(rsp *http.Response
 			CustomKeys   *map[string]interface{} `json:"customKeys"`
 			CustomModels *[]struct {
 				DisplayName         string                                                                                           `json:"displayName"`
-				MaxTokens           *float32                                                                                         `json:"maxTokens,omitempty"`
+				MaxTokens           *float64                                                                                         `json:"maxTokens,omitempty"`
 				Mode                PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMode                   `json:"mode"`
 				ModelId             string                                                                                           `json:"modelId"`
 				MultimodalInputs    *[]PostApiModelProvidersOrganizationByProvider201JSONResponseBodyCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -260840,7 +260840,7 @@ func ParsePutApiModelProvidersOrganizationByProviderResponse(rsp *http.Response)
 		var dest struct {
 			CustomEmbeddingsModels *[]struct {
 				DisplayName         string                                                                                                    `json:"displayName"`
-				MaxTokens           *float32                                                                                                  `json:"maxTokens,omitempty"`
+				MaxTokens           *float64                                                                                                  `json:"maxTokens,omitempty"`
 				Mode                PutApiModelProvidersOrganizationByProvider200JSONResponseBodyCustomEmbeddingsModelsMode                   `json:"mode"`
 				ModelId             string                                                                                                    `json:"modelId"`
 				MultimodalInputs    *[]PutApiModelProvidersOrganizationByProvider200JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -260849,7 +260849,7 @@ func ParsePutApiModelProvidersOrganizationByProviderResponse(rsp *http.Response)
 			CustomKeys   *map[string]interface{} `json:"customKeys"`
 			CustomModels *[]struct {
 				DisplayName         string                                                                                          `json:"displayName"`
-				MaxTokens           *float32                                                                                        `json:"maxTokens,omitempty"`
+				MaxTokens           *float64                                                                                        `json:"maxTokens,omitempty"`
 				Mode                PutApiModelProvidersOrganizationByProvider200JSONResponseBodyCustomModelsMode                   `json:"mode"`
 				ModelId             string                                                                                          `json:"modelId"`
 				MultimodalInputs    *[]PutApiModelProvidersOrganizationByProvider200JSONResponseBodyCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -260947,7 +260947,7 @@ func ParsePutApiModelProvidersByProviderResponse(rsp *http.Response) (*PutApiMod
 		var dest map[string]struct {
 			CustomEmbeddingsModels *[]struct {
 				DisplayName         string                                                                                        `json:"displayName"`
-				MaxTokens           *float32                                                                                      `json:"maxTokens,omitempty"`
+				MaxTokens           *float64                                                                                      `json:"maxTokens,omitempty"`
 				Mode                PutApiModelProvidersByProvider200JSONResponseBodyCustomEmbeddingsModelsMode                   `json:"mode"`
 				ModelId             string                                                                                        `json:"modelId"`
 				MultimodalInputs    *[]PutApiModelProvidersByProvider200JSONResponseBodyCustomEmbeddingsModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -260956,7 +260956,7 @@ func ParsePutApiModelProvidersByProviderResponse(rsp *http.Response) (*PutApiMod
 			CustomKeys   *map[string]interface{} `json:"customKeys"`
 			CustomModels *[]struct {
 				DisplayName         string                                                                              `json:"displayName"`
-				MaxTokens           *float32                                                                            `json:"maxTokens,omitempty"`
+				MaxTokens           *float64                                                                            `json:"maxTokens,omitempty"`
 				Mode                PutApiModelProvidersByProvider200JSONResponseBodyCustomModelsMode                   `json:"mode"`
 				ModelId             string                                                                              `json:"modelId"`
 				MultimodalInputs    *[]PutApiModelProvidersByProvider200JSONResponseBodyCustomModelsMultimodalInputs    `json:"multimodalInputs,omitempty"`
@@ -261067,7 +261067,7 @@ func ParseGetApiMonitorsResponse(rsp *http.Response) (*GetApiMonitorsResponse, e
 
 			// CreatedById The user who created the monitor, when recorded.
 			CreatedById *string  `json:"createdById"`
-			DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+			DailyCapUsd *float64 `json:"dailyCapUsd,omitempty"`
 			Enabled     bool     `json:"enabled"`
 			EndRule     *struct {
 				AlsoEndsWhen     *string `json:"alsoEndsWhen"`
@@ -261092,14 +261092,14 @@ func ParseGetApiMonitorsResponse(rsp *http.Response) (*GetApiMonitorsResponse, e
 
 			// Query The LangWatchQL statement, where the project has the query fields.
 			Query    *GetApiMonitors200JSONResponseBody_Query `json:"query,omitempty"`
-			Sample   float32                                  `json:"sample"`
+			Sample   float64                                  `json:"sample"`
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
 				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
-			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+			ThreadIdleTimeout *float64 `json:"threadIdleTimeout"`
 			UpdatedAt         string   `json:"updatedAt"`
 
 			// UpdatedById The user who changed the monitor last.
@@ -261147,7 +261147,7 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 
 			// CreatedById The user who created the monitor, when recorded.
 			CreatedById *string  `json:"createdById"`
-			DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+			DailyCapUsd *float64 `json:"dailyCapUsd,omitempty"`
 			Enabled     bool     `json:"enabled"`
 			EndRule     *struct {
 				AlsoEndsWhen     *string `json:"alsoEndsWhen"`
@@ -261172,14 +261172,14 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 
 			// Query The LangWatchQL statement, where the project has the query fields.
 			Query    *PostApiMonitors201JSONResponseBody_Query `json:"query,omitempty"`
-			Sample   float32                                   `json:"sample"`
+			Sample   float64                                   `json:"sample"`
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
 				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
-			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+			ThreadIdleTimeout *float64 `json:"threadIdleTimeout"`
 			UpdatedAt         string   `json:"updatedAt"`
 
 			// UpdatedById The user who changed the monitor last.
@@ -261319,20 +261319,20 @@ func ParseGetApiMonitorsResultsSummaryResponse(rsp *http.Response) (*GetApiMonit
 			CostHidden    *GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden    `json:"costHidden,omitempty"`
 			Evaluations   []struct {
 				CappedUntil   *int64   `json:"cappedUntil"`
-				CostPerDayUsd *float32 `json:"costPerDayUsd"`
+				CostPerDayUsd *float64 `json:"costPerDayUsd"`
 				Days          []struct {
-					CostUsd *float32 `json:"costUsd"`
+					CostUsd *float64 `json:"costUsd"`
 					Errors  int      `json:"errors"`
 					Labels  []struct {
 						Count   int     `json:"count"`
 						Grouped bool    `json:"grouped"`
 						Label   string  `json:"label"`
-						Share   float32 `json:"share"`
+						Share   float64 `json:"share"`
 					} `json:"labels"`
 					Matched    int      `json:"matched"`
-					MeanScore  *float32 `json:"meanScore"`
+					MeanScore  *float64 `json:"meanScore"`
 					PassCount  int      `json:"passCount"`
-					PassRate   *float32 `json:"passRate"`
+					PassRate   *float64 `json:"passRate"`
 					Passed     int      `json:"passed"`
 					Runs       int      `json:"runs"`
 					ScoreCount int      `json:"scoreCount"`
@@ -261343,23 +261343,23 @@ func ParseGetApiMonitorsResultsSummaryResponse(rsp *http.Response) (*GetApiMonit
 				LateTraces       *int                                                              `json:"lateTraces,omitempty"`
 				Metric           *GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric `json:"metric"`
 				MonitorId        string                                                            `json:"monitorId"`
-				PromptCacheShare *float32                                                          `json:"promptCacheShare"`
-				RunsPerDay       float32                                                           `json:"runsPerDay"`
+				PromptCacheShare *float64                                                          `json:"promptCacheShare"`
+				RunsPerDay       float64                                                           `json:"runsPerDay"`
 				TopSkipCode      *string                                                           `json:"topSkipCode,omitempty"`
 				TopSkipReason    *string                                                           `json:"topSkipReason,omitempty"`
 				Totals           struct {
-					CostUsd *float32 `json:"costUsd"`
+					CostUsd *float64 `json:"costUsd"`
 					Errors  int      `json:"errors"`
 					Labels  []struct {
 						Count   int     `json:"count"`
 						Grouped bool    `json:"grouped"`
 						Label   string  `json:"label"`
-						Share   float32 `json:"share"`
+						Share   float64 `json:"share"`
 					} `json:"labels"`
 					Matched    int      `json:"matched"`
-					MeanScore  *float32 `json:"meanScore"`
+					MeanScore  *float64 `json:"meanScore"`
 					PassCount  int      `json:"passCount"`
-					PassRate   *float32 `json:"passRate"`
+					PassRate   *float64 `json:"passRate"`
 					Passed     int      `json:"passed"`
 					Runs       int      `json:"runs"`
 					ScoreCount int      `json:"scoreCount"`
@@ -261399,7 +261399,7 @@ func ParseGetApiMonitorsTemplateSpanNamesResponse(rsp *http.Response) (*GetApiMo
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			Names []struct {
-				Count float32 `json:"count"`
+				Count float64 `json:"count"`
 				Name  string  `json:"name"`
 			} `json:"names"`
 		}
@@ -261517,7 +261517,7 @@ func ParseGetApiMonitorsByIdResponse(rsp *http.Response) (*GetApiMonitorsByIdRes
 
 			// CreatedById The user who created the monitor, when recorded.
 			CreatedById *string  `json:"createdById"`
-			DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+			DailyCapUsd *float64 `json:"dailyCapUsd,omitempty"`
 			Enabled     bool     `json:"enabled"`
 			EndRule     *struct {
 				AlsoEndsWhen     *string `json:"alsoEndsWhen"`
@@ -261542,14 +261542,14 @@ func ParseGetApiMonitorsByIdResponse(rsp *http.Response) (*GetApiMonitorsByIdRes
 
 			// Query The LangWatchQL statement, where the project has the query fields.
 			Query    *GetApiMonitorsById200JSONResponseBody_Query `json:"query,omitempty"`
-			Sample   float32                                      `json:"sample"`
+			Sample   float64                                      `json:"sample"`
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
 				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
-			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+			ThreadIdleTimeout *float64 `json:"threadIdleTimeout"`
 			UpdatedAt         string   `json:"updatedAt"`
 
 			// UpdatedById The user who changed the monitor last.
@@ -261607,7 +261607,7 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 
 			// CreatedById The user who created the monitor, when recorded.
 			CreatedById *string  `json:"createdById"`
-			DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+			DailyCapUsd *float64 `json:"dailyCapUsd,omitempty"`
 			Enabled     bool     `json:"enabled"`
 			EndRule     *struct {
 				AlsoEndsWhen     *string `json:"alsoEndsWhen"`
@@ -261632,14 +261632,14 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 
 			// Query The LangWatchQL statement, where the project has the query fields.
 			Query    *PatchApiMonitorsById200JSONResponseBody_Query `json:"query,omitempty"`
-			Sample   float32                                        `json:"sample"`
+			Sample   float64                                        `json:"sample"`
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
 				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
-			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+			ThreadIdleTimeout *float64 `json:"threadIdleTimeout"`
 			UpdatedAt         string   `json:"updatedAt"`
 
 			// UpdatedById The user who changed the monitor last.
@@ -261789,25 +261789,25 @@ func ParseGetApiMonitorsByMonitorIdResultsResponse(rsp *http.Response) (*GetApiM
 			ScoreHistogram *struct {
 				Bins []struct {
 					Count int     `json:"count"`
-					From  float32 `json:"from"`
-					To    float32 `json:"to"`
+					From  float64 `json:"from"`
+					To    float64 `json:"to"`
 				} `json:"bins"`
-				Max float32 `json:"max"`
-				Min float32 `json:"min"`
+				Max float64 `json:"max"`
+				Min float64 `json:"min"`
 			} `json:"scoreHistogram"`
 			Series []struct {
-				CostUsd *float32 `json:"costUsd"`
+				CostUsd *float64 `json:"costUsd"`
 				Errors  int      `json:"errors"`
 				Labels  []struct {
 					Count   int     `json:"count"`
 					Grouped bool    `json:"grouped"`
 					Label   string  `json:"label"`
-					Share   float32 `json:"share"`
+					Share   float64 `json:"share"`
 				} `json:"labels"`
 				Matched    int      `json:"matched"`
-				MeanScore  *float32 `json:"meanScore"`
+				MeanScore  *float64 `json:"meanScore"`
 				PassCount  int      `json:"passCount"`
-				PassRate   *float32 `json:"passRate"`
+				PassRate   *float64 `json:"passRate"`
 				Passed     int      `json:"passed"`
 				Runs       int      `json:"runs"`
 				ScoreCount int      `json:"scoreCount"`
@@ -261815,18 +261815,18 @@ func ParseGetApiMonitorsByMonitorIdResultsResponse(rsp *http.Response) (*GetApiM
 				Start      int64    `json:"start"`
 			} `json:"series"`
 			Totals struct {
-				CostUsd *float32 `json:"costUsd"`
+				CostUsd *float64 `json:"costUsd"`
 				Errors  int      `json:"errors"`
 				Labels  []struct {
 					Count   int     `json:"count"`
 					Grouped bool    `json:"grouped"`
 					Label   string  `json:"label"`
-					Share   float32 `json:"share"`
+					Share   float64 `json:"share"`
 				} `json:"labels"`
 				Matched    int      `json:"matched"`
-				MeanScore  *float32 `json:"meanScore"`
+				MeanScore  *float64 `json:"meanScore"`
 				PassCount  int      `json:"passCount"`
-				PassRate   *float32 `json:"passRate"`
+				PassRate   *float64 `json:"passRate"`
 				Passed     int      `json:"passed"`
 				Runs       int      `json:"runs"`
 				ScoreCount int      `json:"scoreCount"`
@@ -261836,18 +261836,18 @@ func ParseGetApiMonitorsByMonitorIdResultsResponse(rsp *http.Response) (*GetApiM
 				FirstRunAt int64 `json:"firstRunAt"`
 				LastRunAt  int64 `json:"lastRunAt"`
 				Series     []struct {
-					CostUsd *float32 `json:"costUsd"`
+					CostUsd *float64 `json:"costUsd"`
 					Errors  int      `json:"errors"`
 					Labels  []struct {
 						Count   int     `json:"count"`
 						Grouped bool    `json:"grouped"`
 						Label   string  `json:"label"`
-						Share   float32 `json:"share"`
+						Share   float64 `json:"share"`
 					} `json:"labels"`
 					Matched    int      `json:"matched"`
-					MeanScore  *float32 `json:"meanScore"`
+					MeanScore  *float64 `json:"meanScore"`
 					PassCount  int      `json:"passCount"`
-					PassRate   *float32 `json:"passRate"`
+					PassRate   *float64 `json:"passRate"`
 					Passed     int      `json:"passed"`
 					Runs       int      `json:"runs"`
 					ScoreCount int      `json:"scoreCount"`
@@ -261855,18 +261855,18 @@ func ParseGetApiMonitorsByMonitorIdResultsResponse(rsp *http.Response) (*GetApiM
 					Start      int64    `json:"start"`
 				} `json:"series"`
 				Totals struct {
-					CostUsd *float32 `json:"costUsd"`
+					CostUsd *float64 `json:"costUsd"`
 					Errors  int      `json:"errors"`
 					Labels  []struct {
 						Count   int     `json:"count"`
 						Grouped bool    `json:"grouped"`
 						Label   string  `json:"label"`
-						Share   float32 `json:"share"`
+						Share   float64 `json:"share"`
 					} `json:"labels"`
 					Matched    int      `json:"matched"`
-					MeanScore  *float32 `json:"meanScore"`
+					MeanScore  *float64 `json:"meanScore"`
 					PassCount  int      `json:"passCount"`
-					PassRate   *float32 `json:"passRate"`
+					PassRate   *float64 `json:"passRate"`
 					Passed     int      `json:"passed"`
 					Runs       int      `json:"runs"`
 					ScoreCount int      `json:"scoreCount"`
@@ -261921,12 +261921,12 @@ func ParseGetApiMonitorsByMonitorIdResultsLatestResponse(rsp *http.Response) (*G
 			Results       []struct {
 				ConversationId *string                                                                `json:"conversationId"`
 				Details        *string                                                                `json:"details"`
-				DurationMs     *float32                                                               `json:"durationMs"`
+				DurationMs     *float64                                                               `json:"durationMs"`
 				EvaluationId   string                                                                 `json:"evaluationId"`
 				Label          *string                                                                `json:"label"`
 				OccurredAt     int64                                                                  `json:"occurredAt"`
 				Passed         *bool                                                                  `json:"passed"`
-				Score          *float32                                                               `json:"score"`
+				Score          *float64                                                               `json:"score"`
 				SkipCode       *string                                                                `json:"skipCode,omitempty"`
 				Status         GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus `json:"status"`
 				TraceId        string                                                                 `json:"traceId"`
@@ -261987,9 +261987,9 @@ func ParseGetApiMonitorsByMonitorIdTopicsResponse(rsp *http.Response) (*GetApiMo
 				Resolved *struct {
 					Judged int     `json:"judged"`
 					Passed int     `json:"passed"`
-					Share  float32 `json:"share"`
+					Share  float64 `json:"share"`
 				} `json:"resolved"`
-				Share float32 `json:"share"`
+				Share float64 `json:"share"`
 			} `json:"topics"`
 			TotalItems int `json:"totalItems"`
 		}
@@ -262045,7 +262045,7 @@ func ParsePostApiOptimizationByWorkflowIdByVersionIdResponse(rsp *http.Response)
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			DurationMs *float32 `json:"duration_ms,omitempty"`
+			DurationMs *float64 `json:"duration_ms,omitempty"`
 			Error      *struct {
 				Message   string  `json:"message"`
 				NodeId    *string `json:"node_id,omitempty"`
@@ -262055,7 +262055,7 @@ func ParsePostApiOptimizationByWorkflowIdByVersionIdResponse(rsp *http.Response)
 			Nodes     *map[string]interface{}                                             `json:"nodes,omitempty"`
 			Result    *map[string]interface{}                                             `json:"result,omitempty"`
 			Status    PostApiOptimizationByWorkflowIdByVersionId200JSONResponseBodyStatus `json:"status"`
-			TotalCost *float32                                                            `json:"total_cost,omitempty"`
+			TotalCost *float64                                                            `json:"total_cost,omitempty"`
 			TraceId   *string                                                             `json:"trace_id,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -262290,7 +262290,7 @@ func ParseListOrganizationMembersResponse(rsp *http.Response) (*ListOrganization
 				} `json:"user"`
 				UserId string `json:"userId"`
 			} `json:"members"`
-			TotalCount float32 `json:"totalCount"`
+			TotalCount float64 `json:"totalCount"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -263232,7 +263232,7 @@ func ParseGetApiV1ProjectsByProjectIdAnalyticsChartsResponse(rsp *http.Response)
 					Parameters   map[string]interface{}  `json:"parameters"`
 					Sql          string                  `json:"sql"`
 					VegaLiteSpec *map[string]interface{} `json:"vegaLiteSpec,omitempty"`
-					Version      float32                 `json:"version"`
+					Version      float64                 `json:"version"`
 				} `json:"definition"`
 				GridColumn  int    `json:"gridColumn"`
 				GridRow     int    `json:"gridRow"`
@@ -263376,7 +263376,7 @@ func ParsePostApiV1ProjectsByProjectIdAnalyticsChartsResponse(rsp *http.Response
 				Parameters   map[string]interface{}  `json:"parameters"`
 				Sql          string                  `json:"sql"`
 				VegaLiteSpec *map[string]interface{} `json:"vegaLiteSpec,omitempty"`
-				Version      float32                 `json:"version"`
+				Version      float64                 `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -263670,7 +263670,7 @@ func ParseGetApiV1ProjectsByProjectIdAnalyticsChartsByChartIdResponse(rsp *http.
 				Parameters   map[string]interface{}  `json:"parameters"`
 				Sql          string                  `json:"sql"`
 				VegaLiteSpec *map[string]interface{} `json:"vegaLiteSpec,omitempty"`
-				Version      float32                 `json:"version"`
+				Version      float64                 `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -263838,7 +263838,7 @@ func ParsePatchApiV1ProjectsByProjectIdAnalyticsChartsByChartIdResponse(rsp *htt
 				Parameters   map[string]interface{}  `json:"parameters"`
 				Sql          string                  `json:"sql"`
 				VegaLiteSpec *map[string]interface{} `json:"vegaLiteSpec,omitempty"`
-				Version      float32                 `json:"version"`
+				Version      float64                 `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -264157,7 +264157,7 @@ func ParsePutApiV1ProjectsByProjectIdAnalyticsChartsByChartIdPlacementResponse(r
 				Parameters   map[string]interface{}  `json:"parameters"`
 				Sql          string                  `json:"sql"`
 				VegaLiteSpec *map[string]interface{} `json:"vegaLiteSpec,omitempty"`
-				Version      float32                 `json:"version"`
+				Version      float64                 `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -264338,7 +264338,7 @@ func ParseGetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsResponse(rsp *http
 						Sql      string                                                                                                 `json:"sql"`
 					} `json:"queries"`
 					Source  *GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgets200JSONResponseBody_Data_Definition_Source `json:"source,omitempty"`
-					Version float32                                                                                         `json:"version"`
+					Version float64                                                                                         `json:"version"`
 				} `json:"definition"`
 				GridColumn  int    `json:"gridColumn"`
 				GridRow     int    `json:"gridRow"`
@@ -264494,7 +264494,7 @@ func ParsePostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsResponse(rsp *htt
 					Sql      string                                                                                              `json:"sql"`
 				} `json:"queries"`
 				Source  *PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgets201JSONResponseBody_Definition_Source `json:"source,omitempty"`
-				Version float32                                                                                     `json:"version"`
+				Version float64                                                                                     `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -264800,7 +264800,7 @@ func ParseGetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdResponse
 					Sql      string                                                                                                       `json:"sql"`
 				} `json:"queries"`
 				Source  *GetApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBody_Definition_Source `json:"source,omitempty"`
-				Version float32                                                                                              `json:"version"`
+				Version float64                                                                                              `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -264980,7 +264980,7 @@ func ParsePatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdRespon
 					Sql      string                                                                                                         `json:"sql"`
 				} `json:"queries"`
 				Source  *PatchApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetId200JSONResponseBody_Definition_Source `json:"source,omitempty"`
-				Version float32                                                                                                `json:"version"`
+				Version float64                                                                                                `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -265160,7 +265160,7 @@ func ParsePostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboa
 					Sql      string                                                                                                                 `json:"sql"`
 				} `json:"queries"`
 				Source  *PostApiV1ProjectsByProjectIdAnalyticsDashboardWidgetsByWidgetIdDashboard200JSONResponseBody_Definition_Source `json:"source,omitempty"`
-				Version float32                                                                                                        `json:"version"`
+				Version float64                                                                                                        `json:"version"`
 			} `json:"definition"`
 			GridColumn  int    `json:"gridColumn"`
 			GridRow     int    `json:"gridRow"`
@@ -265640,7 +265640,7 @@ func ParseGetApiPromptsResponse(rsp *http.Response) (*GetApiPromptsResponse, err
 				Identifier string                                     `json:"identifier"`
 				Type       GetApiPrompts200JSONResponseBodyInputsType `json:"type"`
 			} `json:"inputs"`
-			MaxTokens *float32 `json:"maxTokens,omitempty"`
+			MaxTokens *float64 `json:"maxTokens,omitempty"`
 			Messages  []struct {
 				Content string                                       `json:"content"`
 				Role    GetApiPrompts200JSONResponseBodyMessagesRole `json:"role"`
@@ -265684,9 +265684,9 @@ func ParseGetApiPromptsResponse(rsp *http.Response) (*GetApiPromptsResponse, err
 				Name      string `json:"name"`
 				VersionId string `json:"versionId"`
 			} `json:"tags"`
-			Temperature *float32  `json:"temperature,omitempty"`
+			Temperature *float64  `json:"temperature,omitempty"`
 			UpdatedAt   time.Time `json:"updatedAt"`
-			Version     float32   `json:"version"`
+			Version     float64   `json:"version"`
 			VersionId   string    `json:"versionId"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -265776,7 +265776,7 @@ func ParsePostApiPromptsResponse(rsp *http.Response) (*PostApiPromptsResponse, e
 				Identifier string                                      `json:"identifier"`
 				Type       PostApiPrompts200JSONResponseBodyInputsType `json:"type"`
 			} `json:"inputs"`
-			MaxTokens *float32 `json:"maxTokens,omitempty"`
+			MaxTokens *float64 `json:"maxTokens,omitempty"`
 			Messages  []struct {
 				Content string                                        `json:"content"`
 				Role    PostApiPrompts200JSONResponseBodyMessagesRole `json:"role"`
@@ -265820,9 +265820,9 @@ func ParsePostApiPromptsResponse(rsp *http.Response) (*PostApiPromptsResponse, e
 				Name      string `json:"name"`
 				VersionId string `json:"versionId"`
 			} `json:"tags"`
-			Temperature *float32  `json:"temperature,omitempty"`
+			Temperature *float64  `json:"temperature,omitempty"`
 			UpdatedAt   time.Time `json:"updatedAt"`
-			Version     float32   `json:"version"`
+			Version     float64   `json:"version"`
 			VersionId   string    `json:"versionId"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -266276,7 +266276,7 @@ func ParseGetApiPromptsByIdResponse(rsp *http.Response) (*GetApiPromptsByIdRespo
 				Identifier string                                         `json:"identifier"`
 				Type       GetApiPromptsById200JSONResponseBodyInputsType `json:"type"`
 			} `json:"inputs"`
-			MaxTokens *float32 `json:"maxTokens,omitempty"`
+			MaxTokens *float64 `json:"maxTokens,omitempty"`
 			Messages  []struct {
 				Content string                                           `json:"content"`
 				Role    GetApiPromptsById200JSONResponseBodyMessagesRole `json:"role"`
@@ -266320,9 +266320,9 @@ func ParseGetApiPromptsByIdResponse(rsp *http.Response) (*GetApiPromptsByIdRespo
 				Name      string `json:"name"`
 				VersionId string `json:"versionId"`
 			} `json:"tags"`
-			Temperature *float32  `json:"temperature,omitempty"`
+			Temperature *float64  `json:"temperature,omitempty"`
 			UpdatedAt   time.Time `json:"updatedAt"`
-			Version     float32   `json:"version"`
+			Version     float64   `json:"version"`
 			VersionId   string    `json:"versionId"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -266422,7 +266422,7 @@ func ParsePutApiPromptsByIdResponse(rsp *http.Response) (*PutApiPromptsByIdRespo
 				Identifier string                                         `json:"identifier"`
 				Type       PutApiPromptsById200JSONResponseBodyInputsType `json:"type"`
 			} `json:"inputs"`
-			MaxTokens *float32 `json:"maxTokens,omitempty"`
+			MaxTokens *float64 `json:"maxTokens,omitempty"`
 			Messages  []struct {
 				Content string                                           `json:"content"`
 				Role    PutApiPromptsById200JSONResponseBodyMessagesRole `json:"role"`
@@ -266466,9 +266466,9 @@ func ParsePutApiPromptsByIdResponse(rsp *http.Response) (*PutApiPromptsByIdRespo
 				Name      string `json:"name"`
 				VersionId string `json:"versionId"`
 			} `json:"tags"`
-			Temperature *float32  `json:"temperature,omitempty"`
+			Temperature *float64  `json:"temperature,omitempty"`
 			UpdatedAt   time.Time `json:"updatedAt"`
-			Version     float32   `json:"version"`
+			Version     float64   `json:"version"`
 			VersionId   string    `json:"versionId"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -266560,7 +266560,7 @@ func ParsePostApiPromptsByIdSyncResponse(rsp *http.Response) (*PostApiPromptsByI
 			Action       PostApiPromptsByIdSync200JSONResponseBodyAction `json:"action"`
 			ConflictInfo *struct {
 				Differences      []string `json:"differences"`
-				LocalVersion     float32  `json:"localVersion"`
+				LocalVersion     float64  `json:"localVersion"`
 				RemoteConfigData struct {
 					Demonstrations *struct {
 						Id     *string `json:"id,omitempty"`
@@ -266575,24 +266575,24 @@ func ParsePostApiPromptsByIdSyncResponse(rsp *http.Response) (*PostApiPromptsByI
 						Name *string `json:"name,omitempty"`
 					} `json:"demonstrations,omitempty"`
 					Effort           *string  `json:"effort,omitempty"`
-					FrequencyPenalty *float32 `json:"frequency_penalty,omitempty"`
+					FrequencyPenalty *float64 `json:"frequency_penalty,omitempty"`
 					Inputs           []struct {
 						Identifier string                                                                          `json:"identifier"`
 						Type       PostApiPromptsByIdSync200JSONResponseBodyConflictInfoRemoteConfigDataInputsType `json:"type"`
 					} `json:"inputs"`
-					MaxTokens *float32 `json:"max_tokens,omitempty"`
+					MaxTokens *float64 `json:"max_tokens,omitempty"`
 					Messages  []struct {
 						Content string                                                                            `json:"content"`
 						Role    PostApiPromptsByIdSync200JSONResponseBodyConflictInfoRemoteConfigDataMessagesRole `json:"role"`
 					} `json:"messages"`
-					MinP    *float32 `json:"min_p,omitempty"`
+					MinP    *float64 `json:"min_p,omitempty"`
 					Model   string   `json:"model"`
 					Outputs []struct {
 						Identifier string                                                                                      `json:"identifier"`
 						JsonSchema *PostApiPromptsByIdSync200JSONResponseBody_ConflictInfo_RemoteConfigData_Outputs_JsonSchema `json:"json_schema,omitempty"`
 						Type       PostApiPromptsByIdSync200JSONResponseBodyConflictInfoRemoteConfigDataOutputsType            `json:"type"`
 					} `json:"outputs"`
-					PresencePenalty    *float32 `json:"presence_penalty,omitempty"`
+					PresencePenalty    *float64 `json:"presence_penalty,omitempty"`
 					Prompt             string   `json:"prompt"`
 					PromptingTechnique *struct {
 						Demonstrations *struct {
@@ -266611,7 +266611,7 @@ func ParsePostApiPromptsByIdSyncResponse(rsp *http.Response) (*PostApiPromptsByI
 					} `json:"prompting_technique,omitempty"`
 					Reasoning         *string  `json:"reasoning,omitempty"`
 					ReasoningEffort   *string  `json:"reasoning_effort,omitempty"`
-					RepetitionPenalty *float32 `json:"repetition_penalty,omitempty"`
+					RepetitionPenalty *float64 `json:"repetition_penalty,omitempty"`
 					ResponseFormat    *struct {
 						JsonSchema *struct {
 							Name   string                 `json:"name"`
@@ -266619,15 +266619,15 @@ func ParsePostApiPromptsByIdSyncResponse(rsp *http.Response) (*PostApiPromptsByI
 						} `json:"json_schema"`
 						Type PostApiPromptsByIdSync200JSONResponseBodyConflictInfoRemoteConfigDataResponseFormatType `json:"type"`
 					} `json:"response_format,omitempty"`
-					Seed          *float32 `json:"seed,omitempty"`
-					Temperature   *float32 `json:"temperature,omitempty"`
+					Seed          *float64 `json:"seed,omitempty"`
+					Temperature   *float64 `json:"temperature,omitempty"`
 					ThinkingLevel *string  `json:"thinkingLevel,omitempty"`
-					TopK          *float32 `json:"top_k,omitempty"`
-					TopP          *float32 `json:"top_p,omitempty"`
+					TopK          *float64 `json:"top_k,omitempty"`
+					TopP          *float64 `json:"top_p,omitempty"`
 					Verbosity     *string  `json:"verbosity,omitempty"`
 				} `json:"remoteConfigData"`
 				RemoteParameters *map[string]interface{} `json:"remoteParameters,omitempty"`
-				RemoteVersion    float32                 `json:"remoteVersion"`
+				RemoteVersion    float64                 `json:"remoteVersion"`
 			} `json:"conflictInfo,omitempty"`
 			Prompt *struct {
 				AuthorId       *string   `json:"authorId,omitempty"`
@@ -266651,7 +266651,7 @@ func ParsePostApiPromptsByIdSyncResponse(rsp *http.Response) (*PostApiPromptsByI
 					Identifier string                                                    `json:"identifier"`
 					Type       PostApiPromptsByIdSync200JSONResponseBodyPromptInputsType `json:"type"`
 				} `json:"inputs"`
-				MaxTokens *float32 `json:"maxTokens,omitempty"`
+				MaxTokens *float64 `json:"maxTokens,omitempty"`
 				Messages  []struct {
 					Content string                                                      `json:"content"`
 					Role    PostApiPromptsByIdSync200JSONResponseBodyPromptMessagesRole `json:"role"`
@@ -266694,9 +266694,9 @@ func ParsePostApiPromptsByIdSyncResponse(rsp *http.Response) (*PostApiPromptsByI
 					Name      string `json:"name"`
 					VersionId string `json:"versionId"`
 				} `json:"tags"`
-				Temperature *float32  `json:"temperature,omitempty"`
+				Temperature *float64  `json:"temperature,omitempty"`
 				UpdatedAt   time.Time `json:"updatedAt"`
-				Version     float32   `json:"version"`
+				Version     float64   `json:"version"`
 				VersionId   string    `json:"versionId"`
 			} `json:"prompt,omitempty"`
 		}
@@ -266868,7 +266868,7 @@ func ParseGetApiPromptsByIdVersionsResponse(rsp *http.Response) (*GetApiPromptsB
 				Identifier string                                                 `json:"identifier"`
 				Type       GetApiPromptsByIdVersions200JSONResponseBodyInputsType `json:"type"`
 			} `json:"inputs"`
-			MaxTokens *float32 `json:"maxTokens,omitempty"`
+			MaxTokens *float64 `json:"maxTokens,omitempty"`
 			Messages  []struct {
 				Content string                                                   `json:"content"`
 				Role    GetApiPromptsByIdVersions200JSONResponseBodyMessagesRole `json:"role"`
@@ -266912,9 +266912,9 @@ func ParseGetApiPromptsByIdVersionsResponse(rsp *http.Response) (*GetApiPromptsB
 				Name      string `json:"name"`
 				VersionId string `json:"versionId"`
 			} `json:"tags"`
-			Temperature *float32  `json:"temperature,omitempty"`
+			Temperature *float64  `json:"temperature,omitempty"`
 			UpdatedAt   time.Time `json:"updatedAt"`
-			Version     float32   `json:"version"`
+			Version     float64   `json:"version"`
 			VersionId   string    `json:"versionId"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -267014,7 +267014,7 @@ func ParsePostApiPromptsByIdVersionsByVersionIdRestoreResponse(rsp *http.Respons
 				Identifier string                                                                    `json:"identifier"`
 				Type       PostApiPromptsByIdVersionsByVersionIdRestore200JSONResponseBodyInputsType `json:"type"`
 			} `json:"inputs"`
-			MaxTokens *float32 `json:"maxTokens,omitempty"`
+			MaxTokens *float64 `json:"maxTokens,omitempty"`
 			Messages  []struct {
 				Content string                                                                      `json:"content"`
 				Role    PostApiPromptsByIdVersionsByVersionIdRestore200JSONResponseBodyMessagesRole `json:"role"`
@@ -267058,9 +267058,9 @@ func ParsePostApiPromptsByIdVersionsByVersionIdRestoreResponse(rsp *http.Respons
 				Name      string `json:"name"`
 				VersionId string `json:"versionId"`
 			} `json:"tags"`
-			Temperature *float32  `json:"temperature,omitempty"`
+			Temperature *float64  `json:"temperature,omitempty"`
 			UpdatedAt   time.Time `json:"updatedAt"`
-			Version     float32   `json:"version"`
+			Version     float64   `json:"version"`
 			VersionId   string    `json:"versionId"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -267139,26 +267139,26 @@ func ParsePostApiV1QueryResponse(rsp *http.Response) (*PostApiV1QueryResponse, e
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			CoarsenedFromSeconds *float32 `json:"coarsenedFromSeconds,omitempty"`
+			CoarsenedFromSeconds *float64 `json:"coarsenedFromSeconds,omitempty"`
 			Columns              *[]struct {
 				Name string `json:"name"`
 				Type string `json:"type"`
 			} `json:"columns,omitempty"`
 			Completeness *struct {
 				Buckets *[]struct {
-					N     float32 `json:"n"`
+					N     float64 `json:"n"`
 					Start string  `json:"start"`
 				} `json:"buckets,omitempty"`
 				Fields []struct {
 					Field   string  `json:"field"`
 					Label   string  `json:"label"`
-					Present float32 `json:"present"`
+					Present float64 `json:"present"`
 				} `json:"fields"`
 				State    PostApiV1Query200JSONResponseBodyCompletenessState `json:"state"`
-				Total    float32                                            `json:"total"`
+				Total    float64                                            `json:"total"`
 				Unit     string                                             `json:"unit"`
 				Unpriced *struct {
-					Count  float32  `json:"count"`
+					Count  float64  `json:"count"`
 					Models []string `json:"models"`
 				} `json:"unpriced,omitempty"`
 			} `json:"completeness,omitempty"`
@@ -267169,14 +267169,14 @@ func ParsePostApiV1QueryResponse(rsp *http.Response) (*PostApiV1QueryResponse, e
 			} `json:"diagnostics,omitempty"`
 			FollowsGranularity bool                      `json:"followsGranularity"`
 			FollowsTimeWindow  bool                      `json:"followsTimeWindow"`
-			GranularitySeconds *float32                  `json:"granularitySeconds,omitempty"`
+			GranularitySeconds *float64                  `json:"granularitySeconds,omitempty"`
 			Params             *map[string]interface{}   `json:"params,omitempty"`
 			Rows               *[]map[string]interface{} `json:"rows,omitempty"`
 			Statistics         struct {
-				BytesRead    float32 `json:"bytesRead"`
-				ElapsedMs    float32 `json:"elapsedMs"`
-				RowsRead     float32 `json:"rowsRead"`
-				RowsReturned float32 `json:"rowsReturned"`
+				BytesRead    float64 `json:"bytesRead"`
+				ElapsedMs    float64 `json:"elapsedMs"`
+				RowsRead     float64 `json:"rowsRead"`
+				RowsReturned float64 `json:"rowsReturned"`
 			} `json:"statistics"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -267387,10 +267387,10 @@ func ParseGetApiV1QueryReferenceResponse(rsp *http.Response) (*GetApiV1QueryRefe
 					Path        string                                                       `json:"path"`
 				} `json:"endpoints,omitempty"`
 				Limits struct {
-					MaxExecutionTimeSeconds float32 `json:"maxExecutionTimeSeconds"`
-					MaxResultBytes          float32 `json:"maxResultBytes"`
-					MaxRowsReturned         float32 `json:"maxRowsReturned"`
-					MaxStatementLength      float32 `json:"maxStatementLength"`
+					MaxExecutionTimeSeconds float64 `json:"maxExecutionTimeSeconds"`
+					MaxResultBytes          float64 `json:"maxResultBytes"`
+					MaxRowsReturned         float64 `json:"maxRowsReturned"`
+					MaxStatementLength      float64 `json:"maxStatementLength"`
 					Pagination              string  `json:"pagination"`
 				} `json:"limits"`
 				Schema struct {
@@ -267753,7 +267753,7 @@ func ParseListRoleBindingsResponse(rsp *http.Response) (*ListRoleBindingsRespons
 				ScopeName *string                                              `json:"scopeName"`
 				ScopeType ListRoleBindings200JSONResponseBodyBindingsScopeType `json:"scopeType"`
 			} `json:"bindings"`
-			TotalCount float32 `json:"totalCount"`
+			TotalCount float64 `json:"totalCount"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -268131,7 +268131,7 @@ func ParseListRunPlansResponse(rsp *http.Response) (*ListRunPlansResponse, error
 			PlatformUrl string `json:"platformUrl"`
 
 			// RepeatCount How many times each scenario and target pairing runs.
-			RepeatCount float32 `json:"repeatCount"`
+			RepeatCount float64 `json:"repeatCount"`
 
 			// ScenarioIds The scenarios the last run of this plan covered.
 			ScenarioIds []string `json:"scenarioIds"`
@@ -268217,7 +268217,7 @@ func ParseRunRunPlanResponse(rsp *http.Response) (*RunRunPlanResponse, error) {
 			} `json:"items"`
 
 			// JobCount How many runs were queued.
-			JobCount float32 `json:"jobCount"`
+			JobCount float64 `json:"jobCount"`
 
 			// PlanName The name that plan answers to.
 			PlanName string `json:"planName"`
@@ -268360,7 +268360,7 @@ func ParseGetRunPlanResponse(rsp *http.Response) (*GetRunPlanResponse, error) {
 			PlatformUrl string `json:"platformUrl"`
 
 			// RepeatCount How many times each scenario and target pairing runs.
-			RepeatCount float32 `json:"repeatCount"`
+			RepeatCount float64 `json:"repeatCount"`
 
 			// ScenarioIds The scenarios the last run of this plan covered.
 			ScenarioIds []string `json:"scenarioIds"`
@@ -268456,7 +268456,7 @@ func ParseRerunRunPlanResponse(rsp *http.Response) (*RerunRunPlanResponse, error
 			} `json:"items"`
 
 			// JobCount How many runs were queued.
-			JobCount float32 `json:"jobCount"`
+			JobCount float64 `json:"jobCount"`
 
 			// PlanName The name that plan answers to.
 			PlanName string `json:"planName"`
@@ -269224,8 +269224,8 @@ func ParseGetApiScenariosByIdVersionsByVersionResponse(rsp *http.Response) (*Get
 				Fields     *map[string]GetApiScenariosByIdVersionsByVersion200JSONResponseBody_Snapshot_Fields_AdditionalProperties `json:"fields,omitempty"`
 				JudgeModel *string                                                                                                  `json:"judgeModel"`
 				Labels     []string                                                                                                 `json:"labels"`
-				MaxTurns   *float32                                                                                                 `json:"maxTurns"`
-				MinTurns   *float32                                                                                                 `json:"minTurns"`
+				MaxTurns   *float64                                                                                                 `json:"maxTurns"`
+				MinTurns   *float64                                                                                                 `json:"minTurns"`
 				Name       string                                                                                                   `json:"name"`
 				Parameters []struct {
 					DefaultValue *GetApiScenariosByIdVersionsByVersion200JSONResponseBody_Snapshot_Parameters_DefaultValue   `json:"defaultValue,omitempty"`
@@ -269533,7 +269533,7 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 			Runs       []struct {
 				BatchRunId   string  `json:"batchRunId"`
 				Description  *string `json:"description"`
-				DurationInMs float32 `json:"durationInMs"`
+				DurationInMs float64 `json:"durationInMs"`
 
 				// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 				Hooks *struct {
@@ -269546,7 +269546,7 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 					Setup         *struct {
 						Changes          *[]string                                                   `json:"changes,omitempty"`
 						ChangesTooLarge  *bool                                                       `json:"changesTooLarge,omitempty"`
-						DurationMs       float32                                                     `json:"durationMs"`
+						DurationMs       float64                                                     `json:"durationMs"`
 						Error            *string                                                     `json:"error,omitempty"`
 						Refused          *bool                                                       `json:"refused,omitempty"`
 						Returned         *map[string]interface{}                                     `json:"returned,omitempty"`
@@ -269559,7 +269559,7 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 					Teardown *struct {
 						Changes          *[]string                                                      `json:"changes,omitempty"`
 						ChangesTooLarge  *bool                                                          `json:"changesTooLarge,omitempty"`
-						DurationMs       float32                                                        `json:"durationMs"`
+						DurationMs       float64                                                        `json:"durationMs"`
 						Error            *string                                                        `json:"error,omitempty"`
 						Refused          *bool                                                          `json:"refused,omitempty"`
 						Returned         *map[string]interface{}                                        `json:"returned,omitempty"`
@@ -269596,7 +269596,7 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 					// Evaluations One result per evaluator that ran on the scenario. Absent on a run with no evaluators, and on servers that predate evaluators.
 					Evaluations *[]struct {
 						Cost *struct {
-							Amount   float32 `json:"amount"`
+							Amount   float64 `json:"amount"`
 							Currency string  `json:"currency"`
 						} `json:"cost,omitempty"`
 						Details     *string                                                             `json:"details,omitempty"`
@@ -269606,7 +269606,7 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 						Name        string                                                              `json:"name"`
 						Passed      *bool                                                               `json:"passed,omitempty"`
 						Required    bool                                                                `json:"required"`
-						Score       *float32                                                            `json:"score,omitempty"`
+						Score       *float64                                                            `json:"score,omitempty"`
 						Status      GetApiSimulationRuns200JSONResponseBodyRunsResultsEvaluationsStatus `json:"status"`
 					} `json:"evaluations,omitempty"`
 
@@ -269617,8 +269617,8 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 					UnmetCriteria        *[]string `json:"unmetCriteria,omitempty"`
 					Verdict              *string   `json:"verdict,omitempty"`
 				} `json:"results"`
-				RoleCosts     *map[string][]float32 `json:"roleCosts,omitempty"`
-				RoleLatencies *map[string][]float32 `json:"roleLatencies,omitempty"`
+				RoleCosts     *map[string][]float64 `json:"roleCosts,omitempty"`
+				RoleLatencies *map[string][]float64 `json:"roleLatencies,omitempty"`
 				ScenarioId    string                `json:"scenarioId"`
 				ScenarioRunId string                `json:"scenarioRunId"`
 				ScenarioSetId *string               `json:"scenarioSetId,omitempty"`
@@ -269626,9 +269626,9 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 				// ScenarioVersion The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed.
 				ScenarioVersion *GetApiSimulationRuns200JSONResponseBody_Runs_ScenarioVersion `json:"scenarioVersion,omitempty"`
 				Status          string                                                        `json:"status"`
-				Timestamp       float32                                                       `json:"timestamp"`
-				TotalCost       *float32                                                      `json:"totalCost,omitempty"`
-				UpdatedAt       float32                                                       `json:"updatedAt"`
+				Timestamp       float64                                                       `json:"timestamp"`
+				TotalCost       *float64                                                      `json:"totalCost,omitempty"`
+				UpdatedAt       float64                                                       `json:"updatedAt"`
 			} `json:"runs"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -269660,23 +269660,23 @@ func ParseGetApiSimulationRunsBatchesListResponse(rsp *http.Response) (*GetApiSi
 			Batches []struct {
 				// AllCompletedAt Deprecated: read settledCount and isComplete instead. It carries the last update time of a batch where no run is running.
 				// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-				AllCompletedAt   *float32 `json:"allCompletedAt"`
+				AllCompletedAt   *float64 `json:"allCompletedAt"`
 				BatchRunId       string   `json:"batchRunId"`
-				FailCount        float32  `json:"failCount"`
-				FirstCompletedAt *float32 `json:"firstCompletedAt"`
+				FailCount        float64  `json:"failCount"`
+				FirstCompletedAt *float64 `json:"firstCompletedAt"`
 
 				// IsComplete True when every run of the batch reached a terminal status.
 				IsComplete    bool    `json:"isComplete"`
-				LastRunAt     float32 `json:"lastRunAt"`
-				LastUpdatedAt float32 `json:"lastUpdatedAt"`
+				LastRunAt     float64 `json:"lastRunAt"`
+				LastUpdatedAt float64 `json:"lastUpdatedAt"`
 
 				// Note One short line saying why the batch was run, as given when it was queued. Null on a batch run without one.
 				Note         *string `json:"note,omitempty"`
-				PassCount    float32 `json:"passCount"`
-				RunningCount float32 `json:"runningCount"`
-				SettledCount float32 `json:"settledCount"`
-				StalledCount float32 `json:"stalledCount"`
-				TotalCount   float32 `json:"totalCount"`
+				PassCount    float64 `json:"passCount"`
+				RunningCount float64 `json:"runningCount"`
+				SettledCount float64 `json:"settledCount"`
+				StalledCount float64 `json:"stalledCount"`
+				TotalCount   float64 `json:"totalCount"`
 			} `json:"batches"`
 			HasMore    *bool   `json:"hasMore,omitempty"`
 			NextCursor *string `json:"nextCursor,omitempty"`
@@ -269709,23 +269709,23 @@ func ParseGetApiSimulationRunsBatchesByBatchRunIdResponse(rsp *http.Response) (*
 		var dest struct {
 			// AllCompletedAt Deprecated: read settledCount and isComplete instead. It carries the last update time of a batch where no run is running.
 			// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-			AllCompletedAt   *float32 `json:"allCompletedAt"`
+			AllCompletedAt   *float64 `json:"allCompletedAt"`
 			BatchRunId       string   `json:"batchRunId"`
-			FailCount        float32  `json:"failCount"`
-			FirstCompletedAt *float32 `json:"firstCompletedAt"`
+			FailCount        float64  `json:"failCount"`
+			FirstCompletedAt *float64 `json:"firstCompletedAt"`
 
 			// IsComplete True when every run of the batch reached a terminal status.
 			IsComplete    bool    `json:"isComplete"`
-			LastRunAt     float32 `json:"lastRunAt"`
-			LastUpdatedAt float32 `json:"lastUpdatedAt"`
+			LastRunAt     float64 `json:"lastRunAt"`
+			LastUpdatedAt float64 `json:"lastUpdatedAt"`
 
 			// Note One short line saying why the batch was run, as given when it was queued. Null on a batch run without one.
 			Note         *string `json:"note,omitempty"`
-			PassCount    float32 `json:"passCount"`
-			RunningCount float32 `json:"runningCount"`
-			SettledCount float32 `json:"settledCount"`
-			StalledCount float32 `json:"stalledCount"`
-			TotalCount   float32 `json:"totalCount"`
+			PassCount    float64 `json:"passCount"`
+			RunningCount float64 `json:"runningCount"`
+			SettledCount float64 `json:"settledCount"`
+			StalledCount float64 `json:"stalledCount"`
+			TotalCount   float64 `json:"totalCount"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -269764,7 +269764,7 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 		var dest struct {
 			BatchRunId   string  `json:"batchRunId"`
 			Description  *string `json:"description"`
-			DurationInMs float32 `json:"durationInMs"`
+			DurationInMs float64 `json:"durationInMs"`
 
 			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 			Hooks *struct {
@@ -269777,7 +269777,7 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 				Setup         *struct {
 					Changes          *[]string                                                              `json:"changes,omitempty"`
 					ChangesTooLarge  *bool                                                                  `json:"changesTooLarge,omitempty"`
-					DurationMs       float32                                                                `json:"durationMs"`
+					DurationMs       float64                                                                `json:"durationMs"`
 					Error            *string                                                                `json:"error,omitempty"`
 					Refused          *bool                                                                  `json:"refused,omitempty"`
 					Returned         *map[string]interface{}                                                `json:"returned,omitempty"`
@@ -269790,7 +269790,7 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 				Teardown *struct {
 					Changes          *[]string                                                                 `json:"changes,omitempty"`
 					ChangesTooLarge  *bool                                                                     `json:"changesTooLarge,omitempty"`
-					DurationMs       float32                                                                   `json:"durationMs"`
+					DurationMs       float64                                                                   `json:"durationMs"`
 					Error            *string                                                                   `json:"error,omitempty"`
 					Refused          *bool                                                                     `json:"refused,omitempty"`
 					Returned         *map[string]interface{}                                                   `json:"returned,omitempty"`
@@ -269827,7 +269827,7 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 				// Evaluations One result per evaluator that ran on the scenario. Absent on a run with no evaluators, and on servers that predate evaluators.
 				Evaluations *[]struct {
 					Cost *struct {
-						Amount   float32 `json:"amount"`
+						Amount   float64 `json:"amount"`
 						Currency string  `json:"currency"`
 					} `json:"cost,omitempty"`
 					Details     *string                                                                        `json:"details,omitempty"`
@@ -269837,7 +269837,7 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 					Name        string                                                                         `json:"name"`
 					Passed      *bool                                                                          `json:"passed,omitempty"`
 					Required    bool                                                                           `json:"required"`
-					Score       *float32                                                                       `json:"score,omitempty"`
+					Score       *float64                                                                       `json:"score,omitempty"`
 					Status      GetApiSimulationRunsByScenarioRunId200JSONResponseBodyResultsEvaluationsStatus `json:"status"`
 				} `json:"evaluations,omitempty"`
 
@@ -269848,8 +269848,8 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 				UnmetCriteria        *[]string `json:"unmetCriteria,omitempty"`
 				Verdict              *string   `json:"verdict,omitempty"`
 			} `json:"results"`
-			RoleCosts     *map[string][]float32 `json:"roleCosts,omitempty"`
-			RoleLatencies *map[string][]float32 `json:"roleLatencies,omitempty"`
+			RoleCosts     *map[string][]float64 `json:"roleCosts,omitempty"`
+			RoleLatencies *map[string][]float64 `json:"roleLatencies,omitempty"`
 			ScenarioId    string                `json:"scenarioId"`
 			ScenarioRunId string                `json:"scenarioRunId"`
 			ScenarioSetId *string               `json:"scenarioSetId,omitempty"`
@@ -269857,9 +269857,9 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 			// ScenarioVersion The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed.
 			ScenarioVersion *GetApiSimulationRunsByScenarioRunId200JSONResponseBody_ScenarioVersion `json:"scenarioVersion,omitempty"`
 			Status          string                                                                  `json:"status"`
-			Timestamp       float32                                                                 `json:"timestamp"`
-			TotalCost       *float32                                                                `json:"totalCost,omitempty"`
-			UpdatedAt       float32                                                                 `json:"updatedAt"`
+			Timestamp       float64                                                                 `json:"timestamp"`
+			TotalCost       *float64                                                                `json:"totalCost,omitempty"`
+			UpdatedAt       float64                                                                 `json:"updatedAt"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -270180,7 +270180,7 @@ func ParseGetStaffAccessOrganizationUsageResponse(rsp *http.Response) (*GetStaff
 			} `json:"codingAgentSessions"`
 			Gateway struct {
 				Requests30Days int     `json:"requests30Days"`
-				SpendUsd30Days float32 `json:"spendUsd30Days"`
+				SpendUsd30Days float64 `json:"spendUsd30Days"`
 			} `json:"gateway"`
 			MembersSignedIn int `json:"membersSignedIn"`
 			Organization    struct {
@@ -270277,14 +270277,14 @@ func ParseGetStaffAccessQueueSummaryResponse(rsp *http.Response) (*GetStaffAcces
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			Queues []struct {
-				ActiveGroupCount  float32 `json:"activeGroupCount"`
-				BlockedGroupCount float32 `json:"blockedGroupCount"`
+				ActiveGroupCount  float64 `json:"activeGroupCount"`
+				BlockedGroupCount float64 `json:"blockedGroupCount"`
 				DisplayName       string  `json:"displayName"`
-				DlqCount          float32 `json:"dlqCount"`
+				DlqCount          float64 `json:"dlqCount"`
 				Name              string  `json:"name"`
-				ParkedGroupCount  float32 `json:"parkedGroupCount"`
-				PendingGroupCount float32 `json:"pendingGroupCount"`
-				TotalPendingJobs  float32 `json:"totalPendingJobs"`
+				ParkedGroupCount  float64 `json:"parkedGroupCount"`
+				PendingGroupCount float64 `json:"pendingGroupCount"`
+				TotalPendingJobs  float64 `json:"totalPendingJobs"`
 			} `json:"queues"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -270658,7 +270658,7 @@ func ParseGetApiSuitesResponse(rsp *http.Response) (*GetApiSuitesResponse, error
 			MaxParallel *GetApiSuites200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 			Name        string                                       `json:"name"`
 			PlatformUrl string                                       `json:"platformUrl"`
-			RepeatCount float32                                      `json:"repeatCount"`
+			RepeatCount float64                                      `json:"repeatCount"`
 			ScenarioIds []string                                     `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
@@ -270711,7 +270711,7 @@ func ParsePostApiSuitesResponse(rsp *http.Response) (*PostApiSuitesResponse, err
 			MaxParallel *PostApiSuites201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 			Name        string                                        `json:"name"`
 			PlatformUrl string                                        `json:"platformUrl"`
-			RepeatCount float32                                       `json:"repeatCount"`
+			RepeatCount float64                                       `json:"repeatCount"`
 			ScenarioIds []string                                      `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
@@ -270803,7 +270803,7 @@ func ParseGetApiSuitesByIdResponse(rsp *http.Response) (*GetApiSuitesByIdRespons
 			MaxParallel *GetApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 			Name        string                                           `json:"name"`
 			PlatformUrl string                                           `json:"platformUrl"`
-			RepeatCount float32                                          `json:"repeatCount"`
+			RepeatCount float64                                          `json:"repeatCount"`
 			ScenarioIds []string                                         `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
@@ -270866,7 +270866,7 @@ func ParsePatchApiSuitesByIdResponse(rsp *http.Response) (*PatchApiSuitesByIdRes
 			MaxParallel *PatchApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 			Name        string                                             `json:"name"`
 			PlatformUrl string                                             `json:"platformUrl"`
-			RepeatCount float32                                            `json:"repeatCount"`
+			RepeatCount float64                                            `json:"repeatCount"`
 			ScenarioIds []string                                           `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
@@ -270929,7 +270929,7 @@ func ParsePostApiSuitesByIdDuplicateResponse(rsp *http.Response) (*PostApiSuites
 			MaxParallel *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 			Name        string                                                     `json:"name"`
 			PlatformUrl string                                                     `json:"platformUrl"`
-			RepeatCount float32                                                    `json:"repeatCount"`
+			RepeatCount float64                                                    `json:"repeatCount"`
 			ScenarioIds []string                                                   `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
@@ -270994,7 +270994,7 @@ func ParsePostApiSuitesByIdRunResponse(rsp *http.Response) (*PostApiSuitesByIdRu
 					Type                    PostApiSuitesByIdRun200JSONResponseBodyItemsTargetType                                                 `json:"type"`
 				} `json:"target"`
 			} `json:"items"`
-			JobCount        float32 `json:"jobCount"`
+			JobCount        float64 `json:"jobCount"`
 			PlanName        *string `json:"planName,omitempty"`
 			PlanSlug        string  `json:"planSlug"`
 			Scheduled       bool    `json:"scheduled"`
@@ -271372,7 +271372,7 @@ func ParseListTestSuitesResponse(rsp *http.Response) (*ListTestSuitesResponse, e
 			PlatformUrl string `json:"platformUrl"`
 
 			// ScenarioCount How many scenarios are filed in it.
-			ScenarioCount float32 `json:"scenarioCount"`
+			ScenarioCount float64 `json:"scenarioCount"`
 
 			// ScenarioIds The scenarios filed in this suite, in the order it shows them.
 			ScenarioIds []string `json:"scenarioIds"`
@@ -271449,7 +271449,7 @@ func ParseCreateTestSuiteResponse(rsp *http.Response) (*CreateTestSuiteResponse,
 			PlatformUrl string `json:"platformUrl"`
 
 			// ScenarioCount How many scenarios are filed in it.
-			ScenarioCount float32 `json:"scenarioCount"`
+			ScenarioCount float64 `json:"scenarioCount"`
 
 			// ScenarioIds The scenarios filed in this suite, in the order it shows them.
 			ScenarioIds []string `json:"scenarioIds"`
@@ -271657,7 +271657,7 @@ func ParseGetTestSuiteResponse(rsp *http.Response) (*GetTestSuiteResponse, error
 			PlatformUrl string `json:"platformUrl"`
 
 			// ScenarioCount How many scenarios are filed in it.
-			ScenarioCount float32 `json:"scenarioCount"`
+			ScenarioCount float64 `json:"scenarioCount"`
 
 			// ScenarioIds The scenarios filed in this suite, in the order it shows them.
 			ScenarioIds []string `json:"scenarioIds"`
@@ -271754,7 +271754,7 @@ func ParseUpdateTestSuiteResponse(rsp *http.Response) (*UpdateTestSuiteResponse,
 			PlatformUrl string `json:"platformUrl"`
 
 			// ScenarioCount How many scenarios are filed in it.
-			ScenarioCount float32 `json:"scenarioCount"`
+			ScenarioCount float64 `json:"scenarioCount"`
 
 			// ScenarioIds The scenarios filed in this suite, in the order it shows them.
 			ScenarioIds []string `json:"scenarioIds"`
@@ -271830,7 +271830,7 @@ func ParseRunTestSuiteResponse(rsp *http.Response) (*RunTestSuiteResponse, error
 			} `json:"items"`
 
 			// JobCount How many runs were queued.
-			JobCount float32 `json:"jobCount"`
+			JobCount float64 `json:"jobCount"`
 
 			// PlanName The name that plan answers to.
 			PlanName string `json:"planName"`
@@ -271982,11 +271982,11 @@ func ParsePostApiTracesSearchResponse(rsp *http.Response) (*PostApiTracesSearchR
 				ScrollId *string `json:"scrollId,omitempty"`
 
 				// Skipped Number of traces dropped from this page because they failed to serialize. Present only when non-zero, so a caller can tell that traces.length is below the page size for a reason other than reaching the end of the result set.
-				Skipped   *float32 `json:"skipped,omitempty"`
-				TotalHits float32  `json:"totalHits"`
+				Skipped   *float64 `json:"skipped,omitempty"`
+				TotalHits float64  `json:"totalHits"`
 
 				// UpdatedThrough Only when dateField is 'updated'. Epoch milliseconds: the upper bound this scroll actually covered, which is at or before the endDate you asked for. The scroll reads every trace as of the moment it started, so anything written after that instant belongs to the next pull. Start your next incremental pull from this value — resuming from the endDate you requested would step over the difference and lose those traces. The bound is inclusive on both sides, so a trace last written at exactly this millisecond arrives in this pull and again in the next one: pulls are at-least-once, and applying them idempotently is what keeps that from becoming a duplicate.
-				UpdatedThrough *float32 `json:"updatedThrough,omitempty"`
+				UpdatedThrough *float64 `json:"updatedThrough,omitempty"`
 			} `json:"pagination"`
 
 			// Schema Present only when 'select' is provided. Describes the resolved columns — the dotted path, its value type, and whether it belongs to a nested child collection — so callers can pre-allocate a typed reader.
@@ -272403,7 +272403,7 @@ func ParseGetApiTriggersResponse(rsp *http.Response) (*GetApiTriggersResponse, e
 				SlackTemplate        *string                                                      `json:"slackTemplate,omitempty"`
 				SlackTemplateType    *GetApiTriggers200JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 			} `json:"templates"`
-			TraceDebounceMs *float32 `json:"traceDebounceMs"`
+			TraceDebounceMs *float64 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
 
 			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -272476,7 +272476,7 @@ func ParsePostApiTriggersResponse(rsp *http.Response) (*PostApiTriggersResponse,
 				SlackTemplate        *string                                                       `json:"slackTemplate,omitempty"`
 				SlackTemplateType    *PostApiTriggers201JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 			} `json:"templates"`
-			TraceDebounceMs *float32 `json:"traceDebounceMs"`
+			TraceDebounceMs *float64 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
 
 			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -272588,7 +272588,7 @@ func ParseGetApiTriggersByIdResponse(rsp *http.Response) (*GetApiTriggersByIdRes
 				SlackTemplate        *string                                                          `json:"slackTemplate,omitempty"`
 				SlackTemplateType    *GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 			} `json:"templates"`
-			TraceDebounceMs *float32 `json:"traceDebounceMs"`
+			TraceDebounceMs *float64 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
 
 			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -272671,7 +272671,7 @@ func ParsePatchApiTriggersByIdResponse(rsp *http.Response) (*PatchApiTriggersByI
 				SlackTemplate        *string                                                            `json:"slackTemplate,omitempty"`
 				SlackTemplateType    *PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 			} `json:"templates"`
-			TraceDebounceMs *float32 `json:"traceDebounceMs"`
+			TraceDebounceMs *float64 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
 
 			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -272754,7 +272754,7 @@ func ParsePostApiTriggersByIdDisableResponse(rsp *http.Response) (*PostApiTrigge
 				SlackTemplate        *string                                                                  `json:"slackTemplate,omitempty"`
 				SlackTemplateType    *PostApiTriggersByIdDisable200JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 			} `json:"templates"`
-			TraceDebounceMs *float32 `json:"traceDebounceMs"`
+			TraceDebounceMs *float64 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
 
 			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -272837,7 +272837,7 @@ func ParsePostApiTriggersByIdEnableResponse(rsp *http.Response) (*PostApiTrigger
 				SlackTemplate        *string                                                                 `json:"slackTemplate,omitempty"`
 				SlackTemplateType    *PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType `json:"slackTemplateType,omitempty"`
 			} `json:"templates"`
-			TraceDebounceMs *float32 `json:"traceDebounceMs"`
+			TraceDebounceMs *float64 `json:"traceDebounceMs"`
 			UpdatedAt       string   `json:"updatedAt"`
 
 			// ValueAlert The rule an alert on a query's value fires by. Null for anything else.
@@ -272931,9 +272931,9 @@ func ParsePostApiTriggersByIdTestFireResponse(rsp *http.Response) (*PostApiTrigg
 			Errors  []string                                              `json:"errors"`
 
 			// HttpStatus Webhook only: what the endpoint answered with.
-			HttpStatus       *float32 `json:"httpStatus,omitempty"`
+			HttpStatus       *float64 `json:"httpStatus,omitempty"`
 			MissingVariables []string `json:"missingVariables"`
-			RecipientCount   float32  `json:"recipientCount"`
+			RecipientCount   float64  `json:"recipientCount"`
 
 			// UsedDefault Whether the LangWatch default message was rendered because this automation states no template of its own.
 			UsedDefault bool `json:"usedDefault"`
@@ -273186,7 +273186,7 @@ func ParsePostApiWorkflowsByWorkflowIdRunResponse(rsp *http.Response) (*PostApiW
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			DurationMs *float32 `json:"duration_ms,omitempty"`
+			DurationMs *float64 `json:"duration_ms,omitempty"`
 			Error      *struct {
 				Message   string  `json:"message"`
 				NodeId    *string `json:"node_id,omitempty"`
@@ -273196,7 +273196,7 @@ func ParsePostApiWorkflowsByWorkflowIdRunResponse(rsp *http.Response) (*PostApiW
 			Nodes     *map[string]interface{}                                  `json:"nodes,omitempty"`
 			Result    *map[string]interface{}                                  `json:"result,omitempty"`
 			Status    PostApiWorkflowsByWorkflowIdRun200JSONResponseBodyStatus `json:"status"`
-			TotalCost *float32                                                 `json:"total_cost,omitempty"`
+			TotalCost *float64                                                 `json:"total_cost,omitempty"`
 			TraceId   *string                                                  `json:"trace_id,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -273225,7 +273225,7 @@ func ParsePostApiWorkflowsByWorkflowIdByVersionIdRunResponse(rsp *http.Response)
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			DurationMs *float32 `json:"duration_ms,omitempty"`
+			DurationMs *float64 `json:"duration_ms,omitempty"`
 			Error      *struct {
 				Message   string  `json:"message"`
 				NodeId    *string `json:"node_id,omitempty"`
@@ -273235,7 +273235,7 @@ func ParsePostApiWorkflowsByWorkflowIdByVersionIdRunResponse(rsp *http.Response)
 			Nodes     *map[string]interface{}                                             `json:"nodes,omitempty"`
 			Result    *map[string]interface{}                                             `json:"result,omitempty"`
 			Status    PostApiWorkflowsByWorkflowIdByVersionIdRun200JSONResponseBodyStatus `json:"status"`
-			TotalCost *float32                                                            `json:"total_cost,omitempty"`
+			TotalCost *float64                                                            `json:"total_cost,omitempty"`
 			TraceId   *string                                                             `json:"trace_id,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -273499,9 +273499,9 @@ func ParseGetApiWebhooksV1EndpointsByIdHealthResponse(rsp *http.Response) (*GetA
 				LastSuccessAt          *string                                                          `json:"last_success_at"`
 				OldestUndeliveredAgeMs *int                                                             `json:"oldest_undelivered_age_ms"`
 				P95LatencyMs           *int                                                             `json:"p95_latency_ms"`
-				SendsPerMinute         float32                                                          `json:"sends_per_minute"`
+				SendsPerMinute         float64                                                          `json:"sends_per_minute"`
 				Status                 GetApiWebhooksV1EndpointsByIdHealth200JSONResponseBodyDataStatus `json:"status"`
-				SuccessRate            *float32                                                         `json:"success_rate"`
+				SuccessRate            *float64                                                         `json:"success_rate"`
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
