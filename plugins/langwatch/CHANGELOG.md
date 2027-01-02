@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.4.0...agent-plugin@v1.4.1) (2027-01-02)
+
+
+### Miscellaneous
+
+* point in-app docs links at langwatch.ai/docs ([#11009](https://github.com/langwatch/langwatch/issues/11009)) ([d99fa68](https://github.com/langwatch/langwatch/commit/d99fa6885b8a867255f45cc45e9141195de1d8e6))
+
 ## [1.4.0](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.3.0...agent-plugin@v1.4.0) (2026-12-26)
 
 
