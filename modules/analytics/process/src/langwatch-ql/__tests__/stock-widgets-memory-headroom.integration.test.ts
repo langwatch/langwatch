@@ -1,7 +1,6 @@
 /**
  * @vitest-environment node
- * up-loops at 512 MiB, spills scaled: 100k traces, 20 retries and a loop each, 30% other-source.
- * The spans read alone cost ~190 MiB on 4 threads before its floor (ADR-009).
+ * up-loops at 360 MiB, spills scaled: 50k traces, 20 retries and a loop each, 30% other-source.
  */
 import type { QueryMemoryExceededError } from "@langwatch/analytics-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -32,16 +31,15 @@ import {
   stockQueryForms,
 } from "./stock-widgets-measurement.ts";
 
-/**
- * Production's 1 GB is out of reach of a seed CI can write in time. Not 192 MiB either: the spans
- * read alone took ~190 MiB before its floor, so no form could answer under it.
- */
-const LOOPS_MEMORY_CAP_BYTES = 512 * 2 ** 20;
+/** About a third of production's 1 GB, which is out of reach of a seed CI can write in time. */
+const LOOPS_MEMORY_CAP_BYTES = 360 * 2 ** 20;
 const LIMITS = limitsAt(LOOPS_MEMORY_CAP_BYTES);
-/** Runs per form: peaks repeat within a few percent, and every gathered run stops at the cap. */
+/** Most runs per form: every gathered run stops at the cap; a catalogue peak can settle first. */
 const RUNS = { catalogue: 3, main: 1 } as const satisfies Record<Form, number>;
 /** 0.85 leaves room over the ~0.62 measured before both forms read the floored spans (ADR-009). */
 const HEADROOM = 0.85;
+/** Peaks repeat within a few percent, so one a tenth inside its bar stays inside it. */
+const SETTLED = 0.9;
 /** Every run of both forms, each allowed the profile's 60 s, with room to spare. */
 const CASE_TIMEOUT_MS = 600_000;
 
@@ -56,6 +54,8 @@ const COMPARED = ["up-loops/daily", "up-loops/steps"] as const;
 const REPEATED = "up-loops/repeated";
 const LABELS = [...COMPARED, REPEATED] as const;
 type Label = (typeof LABELS)[number];
+/** The bar a label's peak is held to: the headroom, or the cap where no gathered form exists. */
+const barOf = (label: Label) => (label === REPEATED ? 1 : HEADROOM) * LOOPS_MEMORY_CAP_BYTES;
 const rowsWord = (n: number) => (n === 1 ? "one row" : `${n} rows`);
 
 /** The gathered form's SQL, frozen from main just before ADR-009, and the catalogue's. */
@@ -77,7 +77,13 @@ describe("given a month of loops and retries, 30% of the traces from another sou
     views: LOOPS_VIEWS,
   });
   const measured = ({ form, label }: { form: Form; label: Label }) =>
-    measurer.measured({ form, label, tenant: LOOPS_TENANT, runs: RUNS[form] });
+    measurer.measured({
+      form,
+      label,
+      tenant: LOOPS_TENANT,
+      runs: RUNS[form],
+      isSettled: (run) => run.peakBytes <= SETTLED * barOf(label),
+    });
   /** The SQL as the service sends it, once its spans read is seen to reach the floored twin. */
   const flooredSql = ({ form, label }: { form: Form; label: Label }) => {
     const sql = floorLangWatchQLDedup({
@@ -88,13 +94,13 @@ describe("given a month of loops and retries, 30% of the traces from another sou
     expect(sql, `${label}, ${form}`).toContain("spans__floor(");
     return sql;
   };
-  const catalogueRows = (label: Label) =>
-    executor.execute({
-      sql: flooredSql({ form: "catalogue", label }),
-      parameters: LOOPS_PARAMETERS,
-      tenantCapability: LOOPS_TENANT.keyHash,
-      projectIds: [LOOPS_TENANT.tenantId],
-    });
+  /** The rows the measured run returned, its SQL seen to reach the floored twin. */
+  const catalogueRows = async (label: Label) => {
+    const query = { form: "catalogue", label } as const;
+    flooredSql(query);
+    await measured(query);
+    return measurer.measuredRows({ ...query, tenant: LOOPS_TENANT });
+  };
 
   beforeAll(async () => {
     harness = await startLangWatchQLClickHouse({
@@ -144,7 +150,6 @@ describe("given a month of loops and retries, 30% of the traces from another sou
       "answers every run of the catalogue's form with that run's peak below the cap",
       async () => {
         const runs = await measured({ form: "catalogue", label });
-        expect(runs).toHaveLength(RUNS.catalogue);
         expectAnswered({ runs, context: label });
         for (const run of runs) {
           expect(run.peakBytes, `${label}: ${described(runs)}`).toBeLessThan(
@@ -159,8 +164,7 @@ describe("given a month of loops and retries, 30% of the traces from another sou
     it(
       `returns the ${rowsWord(LOOPS_EXPECTED_ROWS[label])} the seed expects`,
       async () => {
-        const result = await catalogueRows(label);
-        expect(result.rows).toHaveLength(LOOPS_EXPECTED_ROWS[label]);
+        expect(await catalogueRows(label)).toHaveLength(LOOPS_EXPECTED_ROWS[label]);
       },
       CASE_TIMEOUT_MS,
     );
@@ -171,8 +175,8 @@ describe("given a month of loops and retries, 30% of the traces from another sou
     it(
       "counts more than 0 repeated traces, so its one row is not an empty answer",
       async () => {
-        const result = await catalogueRows(REPEATED);
-        expect(Number(result.rows[0]?.traces)).toBeGreaterThan(0);
+        const [row] = await catalogueRows(REPEATED);
+        expect(Number(row?.traces)).toBeGreaterThan(0);
       },
       CASE_TIMEOUT_MS,
     );

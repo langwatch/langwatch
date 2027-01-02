@@ -5,9 +5,11 @@ import { createClient, type ClickHouseClient } from "@clickhouse/client";
 import {
   migrateTestClickHouseOnce,
   nativeClickHouseBaseUrl,
+  startEmptyTableCopies,
   startTestClickHouseEndpoints,
 } from "@langwatch/clickhouse-client/testing";
 import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
 
 /** The endpoint name this package's migrated-schema suites ask the harness for. */
 const MIGRATED_ENDPOINT_SUITE = "trace-migrated";
@@ -87,14 +89,51 @@ export async function startMigratedTraceClickHouse(): Promise<ClickHouseClient> 
   return localClient;
 }
 
-/** An impatient second client on the server {@link startMigratedTraceClickHouse} names. */
-export function migratedTraceClickHouseWithTimeout(requestTimeoutMs: number): ClickHouseClient {
-  if (!migratedUrl) throw new Error("Start the migrated ClickHouse before a second client on it");
-  return clientFor(migratedUrl, requestTimeoutMs);
+/**
+ * A client on empty copies of `tables`, for a suite that stops merges: files of this lane run at
+ * the same time, and stopping them on a shared table cancels the mutations other files wait for.
+ */
+export async function startOwnTraceTables({
+  tables,
+}: {
+  tables: readonly string[];
+}): Promise<{ client: ClickHouseClient; drop: () => Promise<void> }> {
+  await startMigratedTraceClickHouse();
+  if (!migratedUrl) throw new Error("The migrated ClickHouse has no URL to copy tables from");
+  const copies = await startEmptyTableCopies({ url: migratedUrl, suite: "trace-own", tables });
+  const client = openClient(copies.url);
+  return {
+    client,
+    drop: async () => {
+      await client.close();
+      await copies.drop();
+    },
+  };
 }
 
-function clientFor(url: string, requestTimeoutMs?: number): ClickHouseClient {
+/**
+ * Clients on a migrated database of the suite's own, for one that stops merges and needs the
+ * tables its views fill. `suite` names the database, which a later run reuses.
+ */
+export async function startOwnTraceClickHouse({
+  suite,
+}: {
+  suite: string;
+}): Promise<(options?: { requestTimeoutMs: number }) => ClickHouseClient> {
+  const { url } = await startMigratedTestClickHouse({
+    suite,
+    name: "schema",
+    environment: process.env,
+  });
+  return (options) => openClient(url, options?.requestTimeoutMs);
+}
+
+function clientFor(url: string): ClickHouseClient {
   migratedUrl = url;
+  return openClient(url);
+}
+
+function openClient(url: string, requestTimeoutMs?: number): ClickHouseClient {
   return createClient({
     url,
     ...(requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs }),

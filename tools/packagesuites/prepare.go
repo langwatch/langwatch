@@ -141,6 +141,11 @@ func discoverWorkspace(in Inputs) ([]Package, map[string]string, error) {
 		return nil, nil, err
 	}
 	lines = append(lines, unrunLines(unrun)...)
+	stopping, err := SharedMergeStops(in.Root)
+	if err != nil {
+		return nil, nil, err
+	}
+	lines = append(lines, mergeStopLines(stopping)...)
 	lines = append(lines, UnrunElsewhere(entries, discovered, in.Root)...)
 	excluded := Exclude(discovered, entries)
 	lines = append(lines, Unjudged(discovered, excluded, func(pkg *Package, script string) string { return ManifestScript(in.Root, pkg, script) })...)

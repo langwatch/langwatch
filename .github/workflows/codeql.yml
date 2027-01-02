@@ -97,8 +97,10 @@ jobs:
               - 'enterprise/modules/sso/**'
               - 'enterprise/modules/scim/**'
               - '.github/workflows/codeql.yml'
+              - '.github/codeql/**'
             codeql-python:
               - '.github/workflows/codeql.yml'
+              - '.github/codeql/**'
 
       # Emitted as a matrix rather than as two `if`s on a fixed matrix, because
       # a skipped matrix leg still reports a result CodeQL's own tooling reads
@@ -170,6 +172,7 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
+          config-file: ./.github/codeql/config.yml
           # If you wish to specify custom queries, you can do so here or in a config file.
           # By default, queries listed here will override any specified in a config file.
           # Prefix the list here with "+" to use these queries and those in the config file.

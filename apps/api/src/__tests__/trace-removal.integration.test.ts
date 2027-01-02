@@ -306,6 +306,7 @@ describe.skipIf(!liveStoresConfigured)("removing traces on the served api", () =
   }, 600_000);
 
   afterAll(async () => {
+    giveClockBack();
     await api?.close();
     await removeSeededTraces({ tenantIds: projectIds });
     for (const organizationId of organizationIds) {
@@ -317,7 +318,6 @@ describe.skipIf(!liveStoresConfigured)("removing traces on the served api", () =
     }
     await removeSignedUpRows({ prisma, userIds, organizationIds });
     await database?.close();
-    giveClockBack();
   }, 120_000);
 
   describe("given Ben, a Member of every project", () => {

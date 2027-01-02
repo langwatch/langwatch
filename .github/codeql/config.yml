@@ -1,0 +1,10 @@
+# Read by .github/workflows/codeql.yml. Tests never ship, and half of the
+# TypeScript here is tests, so analysing them doubles a pull request's wait.
+name: shipped code
+paths-ignore:
+  - "**/__tests__/**"
+  - "**/__fixtures__/**"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.test.mjs"
+  - "dev/tests/**"

@@ -1,10 +1,8 @@
-// Command docscheck fails when the docs site publishes a page nobody navigates
-// to, sends a reader through a redirect that dead-ends or bounces twice, or
-// names a release the chart no longer ships.
-//
-// These are the gaps the Mintlify CLI leaves: `mint validate` builds the site
-// and `mint broken-links` follows links, but an unreferenced page still builds
-// and is still served at its URL, so nothing upstream ever reports it.
+// Command docscheck fails when the docs sources disagree with themselves or with
+// the product: a page in no navigation group, a redirect that dead-ends, an
+// OpenAPI $ref that names nothing, a release the chart no longer ships, or a
+// documented command, tool or docs link that does not exist. The docs site
+// serves such pages, so this check reads the sources and needs no build.
 //
 // Usage: docscheck [-root .] [-docs docs] [-chart charts/langwatch/Chart.yaml] [-json]
 //

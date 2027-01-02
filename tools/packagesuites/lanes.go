@@ -157,6 +157,11 @@ func ownerOf(file string, dirs []string) string {
 // integrationFiles is every *.integration.test.ts(x) under root, installed and built trees and
 // dot folders left out.
 func integrationFiles(root string) ([]string, error) {
+	return filesNamed(root, integrationFile.MatchString)
+}
+
+// filesNamed lists the files of the workspace whose path from the root the predicate accepts.
+func filesNamed(root string, isWanted func(string) bool) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -165,9 +170,9 @@ func integrationFiles(root string) ([]string, error) {
 		if entry.IsDir() {
 			return skipBuiltTree(root, file)
 		}
-		if integrationFile.MatchString(entry.Name()) {
-			relative, _ := filepath.Rel(root, file)
-			files = append(files, filepath.ToSlash(relative))
+		relative, _ := filepath.Rel(root, file)
+		if relative = filepath.ToSlash(relative); isWanted(relative) {
+			files = append(files, relative)
 		}
 		return nil
 	})

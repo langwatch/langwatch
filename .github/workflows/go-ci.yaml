@@ -1,46 +1,19 @@
 # Go lint, tests and the CI guards. No check from this workflow is required, so
-# it starts only when a path below changed, on a pull request and on main alike.
+# a pull request starts it only for a path below. Every push to main starts it.
 name: go-ci
 
 on:
   push:
     branches: [main]
-    # The pull request paths below, one for one.
-    paths:
-      - "**/*.go"
-      - "services/**"
-      - "pkg/**"
-      - "cmd/**"
-      - "tools/**"
-      - "sdks/go/**"
-      - "infra/clickhouse-serverless/**"
-      - "packages/handled-error/**"
-      - "packages/architecture-enforcer/src/tools/check-feature-parity.ts"
-      - "modules/*/process/src/*.module.ts"
-      - "enterprise/modules/*/process/src/*.module.ts"
-      - "modules/*/process/src/migrations/*.ts"
-      - "enterprise/modules/*/process/src/migrations/*.ts"
-      - "modules/evaluator/contract/src/evaluators.catalogue.ts"
-      - "*/go.mod"
-      - "*/go.sum"
-      - ".golangci.yml"
-      - ".github/workflows/go-ci.yaml"
-      - ".github/workflows/**"
-      - ".github/pr-filters.yml"
-      - ".github/actions/**"
-      - "charts/*/Chart.yaml"
-      - "infra/docker/Dockerfile.*.lambda"
-      - "infra/docker/Dockerfile.go-services"
-      - "infra/docker/langevals-lambda-memory.json"
-      - "go.work"
-      - "go.work.sum"
+    # No paths: the Go tests and guards read files all over the tree (docscheck every
+    # source file, ciguard every manifest), so no list can say what leaves them alone.
   # ready_for_review is not a default activity type; without it, taking a PR
   # out of draft fires no event and the heavy jobs below never get their run.
   pull_request:
     # No `labeled`: a label starts no run, and `ci:full` counts from the next push.
     types: [opened, synchronize, reopened, ready_for_review]
-    # The union of the `go`, `upgradelab` and `ciguards` filters below, plus go.work: a pull
-    # request with no Go, no workflow and no step-declaring module change starts no run. No check from
+    # The union of the `go`, `upgradelab` and `ciguards` filters below: a pull request that
+    # touches none of them starts no run. A docs link is docs-ci's to check. No check from
     # this workflow is required, so it has no aggregator.
     paths:
       - "**/*.go"
@@ -57,6 +30,26 @@ on:
       - "modules/*/process/src/migrations/*.ts"
       - "enterprise/modules/*/process/src/migrations/*.ts"
       - "modules/evaluator/contract/src/evaluators.catalogue.ts"
+      - "modules/evaluator/contract/src/evaluators.ts"
+      - "modules/evaluator/contract/src/retired-evaluators.*.ts"
+      - "charts/**"
+      - "docs/ai-gateway/**"
+      - "docs/agent-testing/authenticated-agents.mdx"
+      - "modules/gateway/contract/**"
+      - "modules/gateway/process/**"
+      - "modules/model-provider/contract/src/catalog/**"
+      - "modules/trace/contract/src/features/attribute/trace-attribute-extraction.ts"
+      - "packages/prisma-client/prisma/schema.prisma"
+      - "specs/langy/langy-frame-auth.vectors.json"
+      - "apps/scenario-child/src/__tests__/fixtures/**"
+      - "infra/docker/Dockerfile"
+      - "dev/scripts/fixtures/dev-log-lines.*"
+      - "dev/scripts/migration-compat-smoke/**"
+      - "dev/tests/modes/**"
+      - "dev/haven.mk"
+      - "Makefile"
+      - ".github/scripts/sign-image.sh"
+      - "packages/design-system-internal/assets/haven.svg"
       - "*/go.mod"
       - "*/go.sum"
       - ".golangci.yml"
@@ -64,9 +57,11 @@ on:
       - ".github/workflows/**"
       - ".github/pr-filters.yml"
       - ".github/actions/**"
-      - "charts/*/Chart.yaml"
-      - "infra/docker/Dockerfile.*.lambda"
-      - "infra/docker/Dockerfile.go-services"
+      - "infra/docker/Dockerfile*"
+      - "**/package.json"
+      - "**/vitest.config.*"
+      - "pnpm-workspace.yaml"
+      - ".github/package-suites.excluded"
       - "infra/docker/langevals-lambda-memory.json"
       - "go.work"
       - "go.work.sum"
@@ -142,8 +137,30 @@ jobs:
               - 'packages/handled-error/**'
               # tools/featureparity keeps a Go copy of this file's lists and tests that they match.
               - 'packages/architecture-enforcer/src/tools/check-feature-parity.ts'
+              # Files other Go tests read: the gateway, nlpgo and langyagent, then the tools.
+              # A docs page outside docs/ai-gateway starts nothing here: main runs those tests.
+              - 'charts/**'
+              - 'docs/ai-gateway/**'
+              - 'docs/agent-testing/authenticated-agents.mdx'
+              - 'modules/gateway/contract/**'
+              - 'modules/gateway/process/**'
+              - 'modules/model-provider/contract/src/catalog/**'
+              - 'modules/trace/contract/src/features/attribute/trace-attribute-extraction.ts'
+              - 'packages/prisma-client/prisma/schema.prisma'
+              - 'specs/langy/langy-frame-auth.vectors.json'
+              - 'apps/scenario-child/src/__tests__/fixtures/**'
+              - 'infra/docker/Dockerfile'
+              - 'dev/scripts/fixtures/dev-log-lines.*'
+              - 'dev/scripts/migration-compat-smoke/**'
+              - 'dev/tests/modes/**'
+              - 'dev/haven.mk'
+              - 'Makefile'
+              - '.github/scripts/sign-image.sh'
+              - 'packages/design-system-internal/assets/haven.svg'
               - '*/go.mod'
               - '*/go.sum'
+              - 'go.work'
+              - 'go.work.sum'
               - '.golangci.yml'
               - '.github/workflows/go-ci.yaml'
             # upgradelab's tests read every module's declared migration steps and
@@ -154,6 +171,8 @@ jobs:
               - 'modules/*/process/src/migrations/*.ts'
               - 'enterprise/modules/*/process/src/migrations/*.ts'
               - 'modules/evaluator/contract/src/evaluators.catalogue.ts'
+              - 'modules/evaluator/contract/src/evaluators.ts'
+              - 'modules/evaluator/contract/src/retired-evaluators.*.ts'
             ciguards:
               - '.github/workflows/**'
               - '.github/pr-filters.yml'
@@ -166,11 +185,17 @@ jobs:
               - '.github/actions/**'
               # The publish-shape guard checks ECR_CHARTS against every chart.
               - 'charts/*/Chart.yaml'
-              # The lambda-workdir guard reads the Lambda images' Dockerfiles.
-              - 'infra/docker/Dockerfile.*.lambda'
-              # The lambda-extensions and exec-only-interpreter guards read the
-              # go-services Dockerfile.
-              - 'infra/docker/Dockerfile.go-services'
+              # The lambda, interpreter and Go version guards read the Dockerfiles.
+              - 'infra/docker/Dockerfile*'
+              # The uncached-vitest guard reads every manifest and vitest config;
+              # docsdeploy's gate test follows the manifests to the docs site's packages.
+              - '**/package.json'
+              - '**/vitest.config.*'
+              - 'pnpm-workspace.yaml'
+              - '.github/package-suites.excluded'
+              - 'cmd/docsdeploy/**'
+              - 'tools/docsdeploy/**'
+              - 'tools/packagesuites/**'
       - name: Force the filter true on non-PR events
         if: github.event_name != 'pull_request'
         id: force
@@ -191,7 +216,8 @@ jobs:
         with:
           go-version-file: go.work
           cache-dependency-path: "*/go.sum"
-      - run: go test ./tools/ciguard/...
+      # -count=1: these read files outside the tools module, which Go's test cache ignores.
+      - run: go test -count=1 ./tools/ciguard/... ./tools/docsdeploy/... ./tools/packagesuites/...
       - run: go run ./cmd/ciguard
 
   # Skipped only when the full `test` job runs, which covers upgradelab too.

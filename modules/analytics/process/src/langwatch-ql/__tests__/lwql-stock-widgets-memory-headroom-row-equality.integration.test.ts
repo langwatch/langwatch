@@ -463,10 +463,12 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
     week: Record<string, unknown>;
   }): Promise<Map<string, Record<string, unknown>[]>> {
     const rows = new Map<string, Record<string, unknown>[]>();
-    for (const label of LABELS) {
+    const compare = async (label: Label): Promise<void> => {
       const ordered = label === STEPS;
-      const now = await run({ sql: sqlOf({ label, form: "catalogue" }), list, week, ordered });
-      const before = await run({ sql: mainOf(label), list, week, ordered });
+      const [now, before] = await Promise.all([
+        run({ sql: sqlOf({ label, form: "catalogue" }), list, week, ordered }),
+        run({ sql: mainOf(label), list, week, ordered }),
+      ]);
       expect(now.sent, `${label} now`).toContain("spans__floor(");
       expect(before.sent, `${label} before`).toContain("spans__floor(");
       expect(now.error, `${label} now`).toBeUndefined();
@@ -476,7 +478,8 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
         (row) => JSON.parse(row) as Record<string, unknown>,
       );
       rows.set(label, parsed);
-    }
+    };
+    await Promise.all(LABELS.map(compare));
     return rows;
   }
 
@@ -554,9 +557,11 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
   it.each(REPEATED_IN_WEEK)(
     "counts each repeated trace once under $list, where daily's kinds sum to $summed",
     async ({ list, traces, summed }) => {
-      const [repeated] = await catalogueRows({ label: REPEATED, list });
-      const daily = await catalogueRows({ label: "up-loops/daily", list });
-      const [totals] = await catalogueRows({ label: TOTALS, list });
+      const [[repeated], daily, [totals]] = await Promise.all([
+        catalogueRows({ label: REPEATED, list }),
+        catalogueRows({ label: "up-loops/daily", list }),
+        catalogueRows({ label: TOTALS, list }),
+      ]);
       const dailySum = daily.reduce(
         (sum, row) => sum + Number(row.looped_traces) + Number(row.retried_traces),
         0,

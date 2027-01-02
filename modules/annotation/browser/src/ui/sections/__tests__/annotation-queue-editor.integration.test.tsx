@@ -3,7 +3,7 @@
  * Pins the queue editor: hydration, the pick triggers, the refusal and the save payload.
  */
 
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -105,6 +105,11 @@ describe("given a new queue", () => {
     await user.click(await screen.findByRole("button", { name: /Bo/ }));
     await user.click(screen.getByRole("button", { name: /Ana/ }));
     await user.click(screen.getByRole("button", { name: /Ana/, pressed: true }));
+    // The first list hands the focus back as it closes, which would close the second one.
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Bo/, pressed: true })).toBeNull(),
+    );
     await user.click(screen.getByRole("button", { name: /Add Score Type/ }));
     await user.click(await screen.findByRole("button", { name: /Tone/ }));
     const [nameInput, descriptionInput] = screen.getAllByRole("textbox");

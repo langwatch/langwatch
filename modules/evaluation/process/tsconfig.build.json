@@ -178,7 +178,8 @@
         "@langwatch/monitor-process",
         "@langwatch/project-contract",
         "@langwatch/secret-contract",
-        "@langwatch/user-contract"
+        "@langwatch/user-contract",
+        "@langwatch/vitest-config"
       ]
     }
   }

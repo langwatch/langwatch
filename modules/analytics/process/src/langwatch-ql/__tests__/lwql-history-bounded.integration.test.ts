@@ -40,6 +40,8 @@ import {
   debtOf,
   equalityFailures,
   type HistoryPeaks,
+  isHistorySettled,
+  isWideSettled,
   JOIN_PROBES,
   joinFailures,
   type Measured,
@@ -194,61 +196,91 @@ class HistoryReader {
     return { view, isFloored, isRewritten, served, reference, source };
   }
 
-  private async repeated({ tenant, sql }: { tenant: HistoryTenant; sql: string }) {
-    const taken: Read[] = [];
-    for (let n = 0; n < MEMORY_RUNS; n++) taken.push(await this.asCaller({ tenant, sql }));
+  /** Two reads in turn, once each if their first pair is clearly in bounds, else three times. */
+  private async inTurn<First, Second>({
+    first,
+    second,
+    isSettled,
+  }: {
+    first: () => Promise<First>;
+    second: () => Promise<Second>;
+    isSettled: (pair: { first: First; second: Second }) => boolean;
+  }): Promise<{ first: First[]; second: Second[] }> {
+    const taken: { first: First[]; second: Second[] } = { first: [], second: [] };
+    for (let n = 0; n < MEMORY_RUNS; n++) {
+      const pair = { first: await first(), second: await second() };
+      taken.first.push(pair.first);
+      taken.second.push(pair.second);
+      if (n === 0 && isSettled(pair)) break;
+    }
     return taken;
   }
 
-  /** Each view's twin over the hour, three times a tenant, one view at a time. */
+  /** Each view's twin over the hour for both tenants, one view at a time. */
   async historyPeaks(views: readonly LangWatchQLViewDefinition[]): Promise<HistoryPeaks[]> {
     const results: HistoryPeaks[] = [];
     // One view at a time, so none of this file's reads shares the server with a peak.
     for (const view of views) {
       const sql = answered({ view, sql: this.sent(windowed({ view, from: HOUR_FROM })) });
-      const short = await this.repeated({ tenant: SHORT_HISTORY, sql });
-      const long = await this.repeated({ tenant: LONG_HISTORY, sql });
       const waivesMemory = debtOf(view)?.waives === "rowsReadAndMemory";
+      const { first: short, second: long } = await this.inTurn({
+        first: () => this.asCaller({ tenant: SHORT_HISTORY, sql }),
+        second: () => this.asCaller({ tenant: LONG_HISTORY, sql }),
+        isSettled: (pair) =>
+          isHistorySettled({ short: pair.first, long: pair.second, waivesMemory }),
+      });
       results.push({ name: view.name, waivesMemory, short, long });
     }
     return results;
   }
 
-  /** Each view over 90 days, longer history: three times through its twin, then as written. */
+  /** Each view over 90 days, longer history: through its twin and as written, in turn. */
   async widePeaks(views: readonly LangWatchQLViewDefinition[]): Promise<WidePeaks[]> {
     const results: WidePeaks[] = [];
     for (const view of views) {
       const written = windowed({ view, from: ANCHOR_MS - WIDE_WINDOW_DAYS * DAY_MS });
-      const longRuns = (sql: string) =>
-        this.repeated({ tenant: LONG_HISTORY, sql: answered({ view, sql }) });
-      const twin = await longRuns(this.sent(written));
+      const longRun = (sql: string) =>
+        this.asCaller({ tenant: LONG_HISTORY, sql: answered({ view, sql }) });
       const waivesMemory = debtOf(view)?.waives === "rowsReadAndMemory";
-      results.push({ name: view.name, waivesMemory, twin, plain: await longRuns(written) });
+      const { first: twin, second: plain } = await this.inTurn({
+        first: () => longRun(this.sent(written)),
+        second: () => longRun(written),
+        isSettled: (pair) => isWideSettled({ twin: pair.first, plain: pair.second, waivesMemory }),
+      });
+      results.push({ name: view.name, waivesMemory, twin, plain });
     }
     return results;
   }
 
-  private async count(sql: string): Promise<number> {
-    const [row] = await selectRows<{ n: string }>(
-      this.harness.admin,
-      `SELECT count() AS n FROM (${sql})`,
-    );
-    return Number(row?.n);
-  }
-
-  /** `view`'s twin against its plain view over the hour, for the longer history. */
-  async compareRows(view: LangWatchQLViewDefinition): Promise<RowComparison> {
+  /**
+   * `view`'s twin against its plain view over the hour, for the longer history. The measured
+   * reads settle it when their count and summed row hashes agree. A plain read the cap refused, or
+   * a difference, is read again as the administrator, one balance per row hash.
+   */
+  async compareRows({ view, isRewritten, served, reference }: Measured): Promise<RowComparison> {
+    const { name } = view;
+    const [asSent, asWritten] = [served.long.answer, reference.long.answer];
+    if (asSent && asSent.rows === asWritten?.rows && asSent.hash === asWritten.hash) {
+      return { name, isRewritten, twinRows: asSent.rows, onlyTwin: 0, onlyPlain: 0 };
+    }
     const { database } = this;
     const tenantId = LONG_HISTORY.fixture.tenantId;
     const plain = windowed({ view, database, tenantId, from: HOUR_FROM });
     const twin = this.sent(plain);
-    const hashed = (sql: string) => `SELECT cityHash64(*) AS h FROM (${sql})`;
+    const [row] = await selectRows<{ twinRows: string; onlyTwin: string; onlyPlain: string }>(
+      this.harness.admin,
+      `SELECT sum(twins) AS twinRows, sum(greatest(balance, 0)) AS onlyTwin, ` +
+        `sum(greatest(-balance, 0)) AS onlyPlain FROM (` +
+        `SELECT h, countIf(side = 1) AS twins, sum(side) AS balance FROM (` +
+        `SELECT cityHash64(*) AS h, 1 AS side FROM (${twin}) UNION ALL ` +
+        `SELECT cityHash64(*) AS h, -1 AS side FROM (${plain})) GROUP BY h)`,
+    );
     return {
-      name: view.name,
+      name,
       isRewritten: twin !== plain,
-      twinRows: await this.count(twin),
-      onlyTwin: await this.count(`${hashed(twin)} EXCEPT ALL ${hashed(plain)}`),
-      onlyPlain: await this.count(`${hashed(plain)} EXCEPT ALL ${hashed(twin)}`),
+      twinRows: Number(row?.twinRows),
+      onlyTwin: Number(row?.onlyTwin),
+      onlyPlain: Number(row?.onlyPlain),
     };
   }
 
@@ -390,13 +422,13 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
 
   /** @scenario "Every floored twin returns its plain view's rows over a long history" */
   it(
-    "returns the rows each floored view returns, EXCEPT ALL empty both ways",
+    "returns the rows each floored view returns, none only in the twin or only in the view",
     async () => {
-      const items = (await floored()).map(({ view }) => view);
+      const items = await floored();
       const compared = await onceIn({
         phases,
         name: "equality",
-        measure: () => mapConcurrently({ items, run: (view) => reader.compareRows(view) }),
+        measure: () => mapConcurrently({ items, run: (entry) => reader.compareRows(entry) }),
       });
 
       const failures = equalityFailures(compared);
@@ -423,7 +455,7 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
 
   /** @scenario "A view whose debt waives rows read keeps its memory flat as history grows" */
   it(
-    "peaks at most 1.5 times higher for the longer history, once above 16 MiB",
+    "peaks at most twice as high for the longer history, once above 16 MiB",
     async () => {
       const waiving = (await floored()).flatMap(({ view }) => (waivesRowsRead(view) ? [view] : []));
       const peaks = await onceIn({

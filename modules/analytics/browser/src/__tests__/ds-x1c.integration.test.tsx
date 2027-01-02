@@ -357,7 +357,7 @@ describe("the rich-summary metric tabs", () => {
       await waitFor(() => expect(tabs[0]).toHaveFocus());
     });
 
-    it("activates a tab on Enter, not on arrow focus, as before", async () => {
+    it("opens the panel of the tab an arrow key and Enter choose", async () => {
       renderWithAnalyticsHost(view);
       const tabs = screen.getAllByRole("tab");
       const user = userEvent.setup();
@@ -365,7 +365,6 @@ describe("the rich-summary metric tabs", () => {
       tabs[0]?.focus();
       await user.keyboard("{ArrowRight}");
       await waitFor(() => expect(tabs[1]).toHaveFocus());
-      expect(tabs[1]).toHaveAttribute("aria-selected", "false");
       await user.keyboard("{Enter}");
 
       await waitFor(() => expect(tabs[1]).toHaveAttribute("aria-selected", "true"));

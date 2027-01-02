@@ -25,7 +25,7 @@ import { nowInstant } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { startMigratedClickHouse } from "../../__tests__/support/migrated-clickhouse.fixture.ts";
+import { startOwnClickHouse } from "../../__tests__/migrated-clickhouse.harness.ts";
 import {
   evaluatorResultEventSchema,
   targetResultEventSchema,
@@ -151,7 +151,7 @@ describe.skipIf(!clickHouseUrl)("erasing an experiment run's results (real Click
   let clickHouse: ClickHouseClient;
 
   beforeAll(async () => {
-    clickHouse = await startMigratedClickHouse();
+    clickHouse = await startOwnClickHouse({ suite: "experiment-trace-erasure" });
   }, 600_000);
 
   afterAll(async () => {

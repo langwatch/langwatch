@@ -39,7 +39,7 @@ Feature: Deploy the docs to their bucket from main
   @unit
   Scenario: Lighthouse runs on main and never on a pull request
     Given the docs-site workflow
-    Then its audit job runs outside pull requests only, on mobile
+    Then its audit job runs on main or by hand only, on mobile, and never in the merge queue
     And the deploy does not wait for it
     And the weekly run audits every page on mobile and desktop
 

@@ -312,6 +312,15 @@ Feature: A package's integration suite runs in CI when it declares one
       When the package suites job runs it
       Then it runs through Nx, so an unchanged suite replays its recorded pass
 
+    # One Nx call per suite. Without the daemon each call starts a process per plugin
+    # and reads the whole project graph again before its suite can start.
+    @unit
+    Scenario: The suites of a shard share one Nx daemon
+      Given the package suites job, where CI turns the Nx daemon off by default
+      When its environment is read
+      Then it turns the daemon on for the suites
+      And it drops the daemon state another runner's results brought along
+
     @unit
     Scenario: An integration or browser suite runs uncached
       Given a package's integration or browser script
@@ -359,6 +368,31 @@ Feature: A package's integration suite runs in CI when it declares one
       Given a copy whose materialised view reads one of the copy's tables
       When that table receives rows
       Then the copy's own target gets them and the template and the other copies stay empty
+
+    # The suites of an organization move open two databases for each test, and a move runs
+    # statements for every table of a database, so what a suite never writes to costs it time.
+    @integration
+    Scenario: A suite copies only the tables it names
+      Given a suite that names the tables of the template that it uses
+      When its database is copied
+      Then it holds those tables and the views that name no other table
+      And a name the template has no table for is refused
+
+    # Stopping merges on a table cancels the mutations that run on it. Files of one lane share the
+    # migrated database and can run at the same time, so another file's mutation would then fail.
+    @integration
+    Scenario: A suite that stops merges works on empty copies of its tables
+      Given a migrated database that holds rows and that other test files use
+      When a suite takes copies of the tables it names and stops merges on them
+      Then the copies hold no rows and the suite keeps every part it writes
+      And a mutation on the shared table finishes while merges are stopped on the copy
+
+    @unit
+    Scenario: A module test that stops merges on a shared table fails the job
+      Given a module's integration test file, or a fixture beside it, that stops or starts merges
+      And that names no table, or makes no database of its own and names none before the table
+      When the package suites job starts
+      Then it fails, naming the file
 
     @unit
     Scenario: A copied statement keeps its string literals

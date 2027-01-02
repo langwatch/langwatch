@@ -401,6 +401,21 @@ func TestThePackageSuitesJobRequiresPassesAfterTheUpgrade(t *testing.T) {
 	assert.Equal(t, "1", steps[suites].Env["PACKAGE_SUITES_REQUIRE_PASSES"])
 }
 
+// @scenario "The suites of a shard share one Nx daemon"
+func TestThePackageSuitesShareOneNxDaemon(t *testing.T) {
+	root, err := ciscan.RepoRoot(".")
+	require.NoError(t, err)
+	workflow, err := ciscan.Load(root, ".github/workflows/langwatch-app-ci.yml")
+	require.NoError(t, err)
+	steps := workflow.Jobs["package-suites"].Steps
+	suites := slices.IndexFunc(steps, func(step ciscan.Step) bool { return strings.Contains(step.Run, "go run ./cmd/packagesuites") })
+	require.NotEqual(t, -1, suites)
+	assert.Equal(t, "true", steps[suites].Env["NX_DAEMON"])
+	drop := strings.Index(steps[suites].Run, `rm -rf "${NX_WORKSPACE_DATA_DIRECTORY:?}/d"`)
+	require.NotEqual(t, -1, drop)
+	assert.Less(t, drop, strings.Index(steps[suites].Run, "go run ./cmd/packagesuites"))
+}
+
 // @scenario "The three applications' integration suites run in the package suites job"
 func TestTheApplicationsIntegrationSuitesAreNotExcluded(t *testing.T) {
 	root, err := ciscan.RepoRoot(".")

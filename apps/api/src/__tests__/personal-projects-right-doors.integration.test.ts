@@ -562,13 +562,13 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
   }, 600_000);
 
   afterAll(async () => {
+    giveClockBack();
     try {
       await api?.close();
     } finally {
       await putFlagBack?.();
       await world?.remove();
       if (storage) await rm(storage, { recursive: true, force: true });
-      giveClockBack();
     }
   }, 120_000);
 

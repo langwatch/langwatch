@@ -50,7 +50,7 @@ const EVALUATORS = 5;
 /** With CustomerId and Labels, the 8 keys att-change and att-table pick their unit from. */
 const UNIT_METADATA_KEYS = ["document_type", "language", "team", "flow", "segment", "topic"];
 
-export type TenantName = "SMALL" | "LARGE" | "BARE" | "HISTORY_1500K" | "HISTORY_4000K";
+export type TenantName = "LARGE" | "BARE" | "HISTORY_1500K" | "HISTORY_4000K";
 export type TenantSeed = {
   name: TenantName;
   tenantId: string;
@@ -79,7 +79,6 @@ function tenantSeed({
 }
 
 export const TENANTS: Record<TenantName, TenantSeed> = {
-  SMALL: tenantSeed({ name: "SMALL", windowTraces: 125_000, historyTraces: 190_000 }),
   LARGE: tenantSeed({ name: "LARGE", windowTraces: 250_000, historyTraces: 375_000 }),
   BARE: tenantSeed({ name: "BARE", windowTraces: 250_000, historyTraces: 0 }),
   HISTORY_1500K: tenantSeed({
@@ -97,7 +96,7 @@ export const TENANTS: Record<TenantName, TenantSeed> = {
 };
 
 /** Seeded on every run. */
-export const PERMANENT_TENANTS = [TENANTS.SMALL, TENANTS.LARGE, TENANTS.BARE];
+export const PERMANENT_TENANTS = [TENANTS.LARGE, TENANTS.BARE];
 /** The sweep's history sizes, smallest first, its window fixed at 250k traces. */
 export const SWEEP_TENANTS = [
   TENANTS.BARE,

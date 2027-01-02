@@ -35,4 +35,4 @@ Feature: Live test fixtures run the upgrade before they boot
     When the suite waits for it past that delay
     Then the clock of the test process is moved on by the delay until the work is done
     And the wait's own timeout is still in real time
-    And the clock is the real one again once the suite gives it back
+    And the clock is the real one again once the suite gives it back, first in its teardown

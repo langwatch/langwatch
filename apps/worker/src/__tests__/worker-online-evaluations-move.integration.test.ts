@@ -81,8 +81,8 @@ describe.skipIf(!liveStoresConfigured)(
     }, 600_000);
 
     afterAll(async () => {
-      await worker?.close();
       giveClockBack();
+      await worker?.close();
     });
 
     describe("when an operator runs both online evaluation move steps", () => {

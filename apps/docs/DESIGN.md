@@ -120,7 +120,7 @@ every control outside running text. On a coarse pointer an invisible layer centr
 control grows its hit area to 44px without changing how it looks, and the announcement strips
 grow to 44px tall. Existing smoke tests continue to cover the interactive surface.
 
-On a pull request, `docs-site.yml` runs the static search and agent checks alone
+On a pull request and in the merge queue, `docs-site.yml` runs the static search and agent checks alone
 (`test:audit --static-only`); on main it runs the whole audit on mobile, and the deploy does not
 wait for it. `test:audit` reads a `/docs` build (`build --base-path /docs`; it refuses a build made for another
 mount) and runs Lighthouse with the default mobile emulation and throttling and the desktop

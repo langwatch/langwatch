@@ -18,7 +18,7 @@ import {
 } from "../span-analytics.repository.ts";
 import { traceResolverFor } from "./support/authorized-clickhouse.support.ts";
 import {
-  startMigratedTraceClickHouse,
+  startOwnTraceTables,
   testClickHouseConfigured,
 } from "./support/clickhouse-endpoint.support.ts";
 
@@ -30,6 +30,7 @@ const tag = nanoid();
 const baseMs = Date.now();
 
 let ch: ClickHouseClient;
+let dropTables: (() => Promise<void>) | undefined;
 let store: SpanAnalyticsStore;
 
 function spanRow({
@@ -82,7 +83,7 @@ function append(rows: SpanAnalyticsRow[]) {
 
 beforeAll(async () => {
   if (!clickHouseConfigured) return;
-  ch = await startMigratedTraceClickHouse();
+  ({ client: ch, drop: dropTables } = await startOwnTraceTables({ tables: [TABLE] }));
   store = SpanAnalyticsStore.create({
     storage: SpanAnalyticsClickHouseRepository.create({ resolveClient: traceResolverFor(ch) }),
     defaultRetentionDays: () => 30,
@@ -92,13 +93,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  if (!ch) return;
-  await ch.exec({ query: `SYSTEM START MERGES ${TABLE}` });
-  await ch.exec({
-    query: `ALTER TABLE ${TABLE} DELETE WHERE TraceId = {traceId:String}`,
-    query_params: { traceId: `${tag}-trace` },
-    clickhouse_settings: { mutations_sync: "2" },
-  });
+  await dropTables?.();
 });
 
 describe.skipIf(!clickHouseConfigured)("span_analytics first-write-wins lookup", () => {

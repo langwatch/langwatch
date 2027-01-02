@@ -67,17 +67,23 @@ Options we tried:
 
 ## Decision
 
-We will let a suite run its isolated files on `vmForks` with
-`isolateIn: "vm-context"` in `defineModuleVitestConfig`. The files that share
-modules stay on forks with isolation off, as before. The trace UI suite and the
-UI app opt in. Every other suite keeps a process per isolated file until it
-opts in.
+Every `jsdom` suite built with `defineModuleVitestConfig` runs its isolated
+files on `vmForks`. The files that share modules stay on forks with isolation
+off, as before. `isolateIn: "process"` gives a `jsdom` suite a process per
+isolated file, and `isolateIn: "vm-context"` lets a `node` suite opt in.
 
 A file that can't run in a `vm` context keeps a process of its own: the suite
 lists it in `needsOwnProcess` and says why, and any file that asks for
 `@vitest-environment node` gets one without being listed. Each `vmForks` worker
 restarts once its heap passes 1 GB after a file (`vmMemoryLimit`), since a
 context keeps a file's module graph until a full GC.
+
+Vitest gives a `vm` context jsdom's globals and a short list of Node's, without
+`ReadableStream` and others. A setup file adds what is missing from the
+worker's own context, and makes `structuredClone` answer with the context's own
+objects, so a file finds what it would in a process. An import that a finished
+file left running is refused once its context is gone. The run passes over that
+one error, since a process would have ended under it.
 
 Fast mode off (`LANGWATCH_VITEST_FAST=0`) keeps a process per isolated file.
 
@@ -104,8 +110,8 @@ test.
 ## Consequences
 
 - The trace UI suite and the UI app use roughly a third of the CPU they did
-  (numbers in the PR). Their isolated files show in the output under
-  `isolated`, and the listed ones under `own-process`.
+  (numbers in the PR). A `jsdom` suite's isolated files show in the output
+  under `isolated`, and the listed ones under `own-process`.
 - `testing-speed.md` now says the forks pool is the default, not the only
   pool: isolated files may run on `vmForks`.
 - A new isolated file that stubs `location` or loads a native module fails

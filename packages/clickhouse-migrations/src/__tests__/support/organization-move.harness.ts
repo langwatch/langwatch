@@ -31,6 +31,30 @@ export const HAS_CLICKHOUSE = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL 
 const LABEL = "acme";
 const TENANTS = ["org_acme", "project_a"];
 
+/**
+ * What the suites write to. A move works on every table of a database, so a suite about its steps
+ * opens these few of the schema's 70, and ends in about half the time.
+ */
+export const USED_TABLES: readonly string[] = [
+  "evaluation_runs",
+  "evaluation_runs_by_trace_id_index",
+  "evaluation_runs_id_index",
+  "event_log",
+  "event_log_id_index",
+  "gateway_budget_ledger_events",
+  "gateway_budget_ledger_events_id_index",
+  "gateway_budget_scope_totals",
+  "gateway_spend",
+  "gateway_spend_id_index",
+  "goose_db_version",
+  "stored_spans",
+  "stored_spans_id_index",
+  "trace_analytics_rollup",
+  "trace_evaluation_analytics",
+  "trace_summaries",
+  "trace_summaries_id_index",
+];
+
 /** The move's record. Every process follows each change at once, but for the ones in `behind`. */
 export class MemoryLedger implements MoveLedger {
   behind: readonly Follower[] = [];
@@ -140,17 +164,24 @@ export class MoveHarness {
   ) {}
 
   /**
-   * `memoryMib` is what each statement of a driver, of `shared` and of `own` may take, and
-   * `requestTimeoutMs` how long one may run where the client's default of 30 seconds is too short.
+   * `memoryMib` is what each statement of a driver, of `shared` and of `own` may take,
+   * `requestTimeoutMs` how long one may run where the client's default 30 seconds is too short.
+   * `tables` is `USED_TABLES`, or `"all"` for a suite that proves something of the whole schema.
    */
   static async open({
     memoryMib,
     requestTimeoutMs,
-  }: { memoryMib?: number; requestTimeoutMs?: number } = {}): Promise<MoveHarness> {
+    tables = USED_TABLES,
+  }: {
+    memoryMib?: number;
+    requestTimeoutMs?: number;
+    tables?: readonly string[] | "all";
+  } = {}): Promise<MoveHarness> {
     const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const [shared, own] = await startMigratedTestClickHouses({
       suite: "organization-move",
       names: [`shared_${run}`, `own_${run}`],
+      tables: tables === "all" ? undefined : tables,
       environment: process.env,
     });
     if (!shared || !own) throw new Error("No migrated test databases");

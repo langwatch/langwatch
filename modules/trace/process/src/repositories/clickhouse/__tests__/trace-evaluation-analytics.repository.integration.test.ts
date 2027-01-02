@@ -22,7 +22,7 @@ import {
   traceResolverFor,
 } from "./support/authorized-clickhouse.support.ts";
 import {
-  startMigratedTraceClickHouse,
+  startOwnTraceTables,
   testClickHouseConfigured,
 } from "./support/clickhouse-endpoint.support.ts";
 
@@ -77,11 +77,14 @@ const write = ({
 });
 
 let ch: ClickHouseClient;
+let dropTables: (() => Promise<void>) | undefined;
 let repo: TraceEvaluationAnalyticsClickHouseRepository;
 
 beforeAll(async () => {
   if (!clickHouseConfigured) return;
-  ch = await startMigratedTraceClickHouse();
+  ({ client: ch, drop: dropTables } = await startOwnTraceTables({
+    tables: [TABLE, "trace_removals"],
+  }));
   repo = TraceEvaluationAnalyticsClickHouseRepository.create({
     resolveClient: traceResolverFor(ch),
     clickhouse: authorizedClickHouseFor(ch),
@@ -91,12 +94,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  if (!ch) return;
-  await ch.exec({ query: `SYSTEM START MERGES ${TABLE}` });
-  await ch.exec({
-    query: `ALTER TABLE ${TABLE} DELETE WHERE TenantId = {tenantId:String}`,
-    query_params: { tenantId },
-  });
+  await dropTables?.();
 });
 
 describe.skipIf(!clickHouseConfigured)("trace_evaluation_analytics live read", () => {

@@ -5,11 +5,13 @@ import { defineConfig, type ViteUserConfig } from "vitest/config";
 
 import { isolateInVmContexts } from "./isolate-in-vm-contexts.ts";
 import { moduleLoadingCacheExecArgv } from "./module-loading-cache.ts";
+import { setupFilesCacheKey } from "./setup-files-cache-key.ts";
 import { splitIsolationByMocking } from "./split-isolation-by-mocking.ts";
 
 // Absolute so it resolves the same regardless of the consuming package's cwd.
 const CONSOLE_GUARD_SETUP = fileURLToPath(new URL("./console-guard.ts", import.meta.url));
 const LOGGER_SETUP = fileURLToPath(new URL("./logger-setup.ts", import.meta.url));
+const FAST_FORWARD_SETUP = fileURLToPath(new URL("./fast-forward-clock.ts", import.meta.url));
 const TIMER_GUARD_SETUP = fileURLToPath(new URL("./timer-guard.ts", import.meta.url));
 
 /**
@@ -39,17 +41,22 @@ export interface ModuleVitestConfigOptions {
    */
   alsoIsolate?: string[];
   /**
-   * Where an isolated file runs: a process each (the default), or with
-   * `"vm-context"` a fresh vm context on `vmForks`, in a worker that loads
-   * jsdom once. Fast mode only; see ADR-184.
+   * Where an isolated file runs. `"vm-context"`, the default for `jsdom`, is a fresh vm
+   * context on `vmForks`, in a worker that loads jsdom once; `"process"`, the default for
+   * the other kinds, is a process each. Fast mode only; see ADR-184.
    */
   isolateIn?: "process" | "vm-context";
   /**
    * Globs, relative to the package, for isolated files that cannot run in a vm
-   * context under `isolateIn: "vm-context"`, so keep a process each. Files that
+   * context, so keep a process each. Files that
    * ask for `@vitest-environment node` keep one without being named. Say why.
    */
   needsOwnProcess?: string[];
+  /**
+   * `"fast-forward"`, the default for `jsdom`, skips the time a test only waits on a timer: a
+   * debounce, an animation, a pause. `"real"` waits for it. Fast mode only; see testing-speed.md.
+   */
+  clock?: "real" | "fast-forward";
   /** Overrides fast-mode default; set `true` for suites needing CSS processing. */
   css?: boolean;
   setupFiles?: string[];
@@ -83,20 +90,13 @@ type TestOptions = NonNullable<ViteUserConfig["test"]>;
 export function moduleVitestTestOptions(
   options: ModuleVitestConfigOptions,
 ): ViteUserConfig["test"] {
-  const { kind, include, exclude, isolate, css, setupFiles, testTimeout, dir, root, test } =
-    options;
+  const { kind, include, exclude, isolate, css, testTimeout, dir, root, test } = options;
   // A fresh worker per file is the single largest cost in a suite whose
   // files share a module graph. Off, the graph is evaluated once per worker.
   const resolvedIsolate = isolate === undefined ? false : isolate !== false;
   const fast = fastMode();
   const resolvedCss = css ?? !fast;
   const cacheExecArgv = fast ? moduleLoadingCacheExecArgv() : [];
-  const resolvedSetupFiles = [
-    LOGGER_SETUP,
-    TIMER_GUARD_SETUP,
-    ...(kind === "unit" ? [CONSOLE_GUARD_SETUP] : []),
-    ...(setupFiles ?? []),
-  ];
   const resolved: TestOptions = {
     environment: kind === "jsdom" ? "jsdom" : "node",
     isolate: resolvedIsolate,
@@ -132,8 +132,10 @@ export function moduleVitestTestOptions(
     ...(dir === undefined ? {} : { dir }),
     ...test,
     // A `test.setupFiles` adds to the guards rather than replacing them.
-    setupFiles: [...resolvedSetupFiles, ...[test?.setupFiles ?? []].flat()],
+    setupFiles: [...setupFilesOf(options), ...[test?.setupFiles ?? []].flat()],
   };
+  // vitest gives a command's `--exclude` to the root config only, never to the projects of a split.
+  resolved.exclude = [...(resolved.exclude ?? []), ...excludedByCommand(process.argv)];
   // vitest runs a package script from the package directory, its default root.
   const suiteRoot = root ?? process.cwd();
   // Every way of asking for isolation, the `test` override included, isolates
@@ -146,7 +148,7 @@ export function moduleVitestTestOptions(
           alsoIsolate: options.alsoIsolate,
         })
       : resolved;
-  return fast && options.isolateIn === "vm-context"
+  return isolatesInVmContexts(options)
     ? isolateInVmContexts({
         test: split,
         root: suiteRoot,
@@ -155,12 +157,39 @@ export function moduleVitestTestOptions(
     : split;
 }
 
+/** Each `--exclude <glob>` or `--exclude=<glob>` of a command. */
+function excludedByCommand(argv: readonly string[]): string[] {
+  return argv.flatMap((argument, index) => {
+    if (argument === "--exclude") return argv.slice(index + 1, index + 2);
+    return argument.startsWith("--exclude=") ? [argument.slice("--exclude=".length)] : [];
+  });
+}
+
+function setupFilesOf({ kind, clock, setupFiles }: ModuleVitestConfigOptions): string[] {
+  const skipsWaits = (clock ?? (kind === "jsdom" ? "fast-forward" : "real")) === "fast-forward";
+  return [
+    LOGGER_SETUP,
+    TIMER_GUARD_SETUP,
+    ...(fastMode() && skipsWaits ? [FAST_FORWARD_SETUP] : []),
+    ...(kind === "unit" ? [CONSOLE_GUARD_SETUP] : []),
+    ...(setupFiles ?? []),
+  ];
+}
+
+function isolatesInVmContexts({ kind, isolateIn }: ModuleVitestConfigOptions): boolean {
+  const where = isolateIn ?? (kind === "jsdom" ? "vm-context" : "process");
+  return fastMode() && where === "vm-context";
+}
+
 export function defineModuleVitestConfig(options: ModuleVitestConfigOptions): ViteUserConfig {
   const test = moduleVitestTestOptions(options) ?? {};
   return defineConfig({
     ...(options.root === undefined ? {} : { root: options.root }),
     // The UI ships through the React Compiler (apps/ui/vite.config.ts); jsdom tests match it.
-    plugins: options.kind === "jsdom" ? [react({ compiler: true })] : [],
+    plugins: [
+      setupFilesCacheKey(),
+      ...(options.kind === "jsdom" ? [react({ compiler: true })] : []),
+    ],
     test,
   });
 }

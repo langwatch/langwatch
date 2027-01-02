@@ -112,7 +112,7 @@ describe("UsageReportSection", () => {
   const writeText = vi.fn(async (_text: string) => undefined);
 
   beforeEach(() => {
-    Object.assign(navigator, { clipboard: { writeText } });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     writeText.mockClear();
   });
 

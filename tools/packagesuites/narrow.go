@@ -11,10 +11,32 @@ import (
 // on its checkout, install, datastores and upgrade before its first suite.
 const ShardSeconds = 420.0
 
-// Selection is what the affected job tells package-suites: which projects, over which shards.
+// Selection is what the affected job tells package-suites and test-unit: which projects, over
+// which shards.
 type Selection struct {
 	Projects []string
 	Shards   []int
+}
+
+// unitApps are the applications test-unit runs a job for, by their package.
+var unitApps = []struct{ name, pkg string }{
+	{"platform-api", "@langwatch/platform-api"},
+	{"worker", "@langwatch/worker"},
+	{"ui", "@langwatch/ui"},
+}
+
+// apps are the applications the change reaches, or the api alone: the job always runs one.
+func (s Selection) apps() []string {
+	var apps []string
+	for _, app := range unitApps {
+		if slices.Contains(s.Projects, app.pkg) {
+			apps = append(apps, app.name)
+		}
+	}
+	if apps == nil {
+		return []string{unitApps[0].name}
+	}
+	return apps
 }
 
 // Outputs are the selection's GITHUB_OUTPUT lines.
@@ -27,7 +49,11 @@ func (s Selection) Outputs() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("projects=%s\nshards=%s\n", projects, shards), nil
+	apps, err := json.Marshal(s.apps())
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("projects=%s\nshards=%s\napps=%s\n", projects, shards, apps), nil
 }
 
 // Change is a pull request's changed files, the graph they are placed in and the shard limit.

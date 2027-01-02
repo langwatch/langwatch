@@ -9,6 +9,7 @@ import { revealTargetColumn } from "../reveal-target-column.ts";
 afterEach(() => {
   document.body.innerHTML = "";
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function plantColumn(targetId: string) {

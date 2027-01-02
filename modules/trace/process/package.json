@@ -27,7 +27,7 @@
   },
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
-    "test": "vitest run --fsModuleCache --exclude '**/*.integration.test.ts'",
+    "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
@@ -109,6 +109,7 @@
     "@langwatch/stored-object-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/user-process": "workspace:*",
+    "@langwatch/vitest-config": "workspace:*",
     "@types/papaparse": "catalog:",
     "nanoid": "catalog:",
     "typescript": "catalog:",

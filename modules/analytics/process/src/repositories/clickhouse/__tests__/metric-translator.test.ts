@@ -297,7 +297,7 @@ describe("metric-translator", () => {
         });
         // Should use parameterized query for evaluator ID (SQL injection prevention)
         expect(result.selectExpression).toMatch(
-          /es\.EvaluatorId = \{m_evaluatorId_[a-f0-9]+:String\}/,
+          /es\.EvaluatorId = \{m_evaluatorId_[a-z0-9]+:String\}/,
         );
         // Params should contain the evaluator ID value
         const paramKey = Object.keys(result.params).find((k) => k.startsWith("m_evaluatorId_"));
@@ -345,7 +345,7 @@ describe("metric-translator", () => {
         });
         expect(result.selectExpression).toContain("countIf");
         // Should use parameterized query for event type (SQL injection prevention)
-        expect(result.selectExpression).toMatch(/\{m_eventType_[a-f0-9]+:String\}/);
+        expect(result.selectExpression).toMatch(/\{m_eventType_[a-z0-9]+:String\}/);
         // Params should contain the event type value
         const paramKey = Object.keys(result.params).find((k) => k.startsWith("m_eventType_"));
         expect(paramKey).toBeDefined();
@@ -362,7 +362,7 @@ describe("metric-translator", () => {
             index: 0,
           });
           expect(result.selectExpression).toContain("countIf");
-          expect(result.selectExpression).toMatch(/\{m_sentimentEventType_[a-f0-9]+:String\}/);
+          expect(result.selectExpression).toMatch(/\{m_sentimentEventType_[a-z0-9]+:String\}/);
           const eventTypeParam = Object.keys(result.params).find((k) =>
             k.startsWith("m_sentimentEventType_"),
           );
@@ -389,7 +389,7 @@ describe("metric-translator", () => {
         });
 
         it("filters to thumbs_up_down events using parameterized query", () => {
-          expect(result.selectExpression).toMatch(/\{m_sentimentEventType_[a-f0-9]+:String\}/);
+          expect(result.selectExpression).toMatch(/\{m_sentimentEventType_[a-z0-9]+:String\}/);
           const eventTypeParam = Object.keys(result.params).find((k) =>
             k.startsWith("m_sentimentEventType_"),
           );

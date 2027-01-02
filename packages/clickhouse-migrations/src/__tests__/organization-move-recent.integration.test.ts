@@ -234,7 +234,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
   /** @scenario "A run right after the switch waits as long as the first one would have" */
   it("brings over a row that comes after the second run began", async () => {
     await harness.dieAfter({ direction: "out", step: "switched" });
-    const driver = await harness.driver({ direction: "out", timing: { watchLateMs: 20_000 } });
+    const driver = await harness.driver({ direction: "out", timing: { watchLateMs: 10_000 } });
     const isWatching = harness.saidThat(/^Watching the old server/);
     const run = driver.run();
     await isWatching;

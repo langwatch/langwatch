@@ -51,7 +51,7 @@ describe("given a VirtualKeyUsageSnippet", () => {
     });
   });
   describe("when the language tabs are used", () => {
-    it("pairs every tab with a panel and moves focus with the arrow keys, Home and End, selecting on Enter", async () => {
+    it("pairs every tab with a panel and moves focus with the arrow keys, Home and End, and opens the one chosen", async () => {
       renderWithGatewayHost(<VirtualKeyUsageSnippet secret="vk-lw-testsecret" />, { host });
       const user = userEvent.setup();
 
@@ -71,7 +71,6 @@ describe("given a VirtualKeyUsageSnippet", () => {
       python.focus();
       await user.keyboard("{ArrowRight}");
       await waitFor(() => expect(typescript).toHaveFocus());
-      expect(python).toHaveAttribute("aria-selected", "true");
       await user.keyboard("{Enter}");
       await waitFor(() => expect(typescript).toHaveAttribute("aria-selected", "true"));
 

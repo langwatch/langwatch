@@ -79,6 +79,8 @@ export const limitsAt = (cap: number): LangWatchQLResourceLimits => ({
   maxBytesInJoin: scaledToCap({ bytes: SHIPPED.maxBytesInJoin, cap }),
 });
 
+type Row = Record<string, unknown>;
+
 /** One run's cost, and the rows it read, from the query log the server wrote for it. */
 export type Run = {
   type: string;
@@ -208,6 +210,12 @@ export function createMeasurer<Label extends string>({
   const measurerToken = randomUUID().replaceAll("-", "");
   let runCount = 0;
   const measurements = new Map<string, Promise<Run[]>>();
+  /** Each query's latest answer, by the key of its measurement. */
+  const answers = new Map<string, readonly Row[]>();
+
+  type MeasuredQuery = { form: Form; label: Label; tenant: MeasuredTenant };
+  const keyOf = ({ form, label, tenant }: MeasuredQuery) =>
+    JSON.stringify({ form, label, tenant: tenant.name });
 
   /**
    * One run through the floored read and the shipped executor, as the service sends it. Each run
@@ -217,21 +225,24 @@ export function createMeasurer<Label extends string>({
     form,
     tenant,
     sql,
+    key,
   }: {
     form: Form;
     tenant: MeasuredTenant;
     sql: string;
+    key: string;
   }): Promise<Run> {
     runCount += 1;
     const projectIds = [`${tenant.tenantId}-${measurerToken}-run-${runCount}`];
     let refusal: string | undefined;
     try {
-      await flooredRead.execute({
+      const answer = await flooredRead.execute({
         executor: executor(),
         request: { sql, parameters, tenantCapability: tenant.keyHash, projectIds },
         database: harness().names.database,
         views: form === "main" ? mainViews : views,
       });
+      answers.set(key, answer.rows);
     } catch (error) {
       // The query log carries the server's code; the executor's handled code is printed beside it.
       refusal = String((error as { code?: unknown } | null)?.code ?? error);
@@ -243,25 +254,32 @@ export function createMeasurer<Label extends string>({
     return refusal === undefined ? run : { ...run, refusal };
   }
 
-  /** Each form, query and tenant runs `runs` times a file run, shared by every comparison. */
+  /**
+   * Each form, query and tenant runs `runs` times a file run, shared by every comparison, or once
+   * if `isSettled` finds the first peak clear of its bound: more runs then change no verdict.
+   */
   function measured({
     form,
     label,
     tenant,
     runs: count,
+    isSettled = () => false,
   }: {
     form: Form;
     label: Label;
     tenant: MeasuredTenant;
     runs: number;
+    isSettled?: (run: Run) => boolean;
   }): Promise<Run[]> {
-    const key = JSON.stringify({ form, label, tenant: tenant.name });
+    const key = keyOf({ form, label, tenant });
     const known = measurements.get(key);
     if (known) return known;
     const pending = (async () => {
       const runs: Run[] = [];
       for (let n = 0; n < count; n++) {
-        runs.push(await runOnce({ form, tenant, sql: sqlOf({ form, label }) }));
+        const run = await runOnce({ form, tenant, sql: sqlOf({ form, label }), key });
+        runs.push(run);
+        if (n === 0 && run.exceptionCode === 0 && isSettled(run)) break;
       }
       return runs;
     })();
@@ -269,5 +287,14 @@ export function createMeasurer<Label extends string>({
     return pending;
   }
 
-  return { measured, measurements };
+  /** The rows a measured query returned, so no test runs it again to read them. */
+  async function measuredRows(query: MeasuredQuery): Promise<readonly Row[]> {
+    const key = keyOf(query);
+    await measurements.get(key);
+    const rows = answers.get(key);
+    if (!rows) throw new Error(`no measured answer for ${key}`);
+    return rows;
+  }
+
+  return { measured, measuredRows, measurements };
 }

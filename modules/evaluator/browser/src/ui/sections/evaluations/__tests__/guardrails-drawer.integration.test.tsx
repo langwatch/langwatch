@@ -104,8 +104,9 @@ describe("GuardrailsDrawer", () => {
       await waitFor(() => {
         expect(screen.getByText("Python (async)")).toBeInTheDocument();
       });
-      expect(screen.getByText(/async_evaluate/)).toBeInTheDocument();
-      expect(screen.getByText(/async def llm_step/)).toBeInTheDocument();
+      // The highlighter splits a line over several elements once it has loaded.
+      expect(document.body).toHaveTextContent(/async_evaluate/);
+      expect(document.body).toHaveTextContent(/async def llm_step/);
     });
 
     /** @scenario "Copy code to clipboard" */

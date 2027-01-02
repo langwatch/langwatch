@@ -38,9 +38,9 @@ export function assertSerialWorkerSlot(env: NodeJS.ProcessEnv): void {
 const LAUNCHER_DEFAULT_WORKERS = "2";
 
 /**
- * Runs a suite's files `workers` at a time in CI and stands the serial guards above down.
- * Only for a suite whose files share no state and that has its shard alone. Off CI, or
- * when someone exported a count other than the launcher's default, the count stands.
+ * Runs a suite's files `workers` at a time in CI and stands the serial guards above down. Only
+ * for a suite whose files share no state, and that has its shard alone or mostly waits. Off CI,
+ * or when someone exported a count other than the launcher's default, the count stands.
  */
 export function raiseWorkerCountInCI({
   env,

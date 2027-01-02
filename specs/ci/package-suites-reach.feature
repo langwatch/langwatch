@@ -31,6 +31,25 @@ Feature: A pull request runs the package suites its change can reach, on the sha
       When the reach is computed
       Then that package is reached and its dependants are not
 
+    # The live suites of the api and the worker upgrade the test database by starting apps/tasks.
+    @unit
+    Scenario: A change to the upgrade program reaches every suite that starts it
+      Given the packages whose tests start the program in apps/tasks
+      When a file of that program changes
+      Then each of them is reached, the api and the worker among them
+
+    @unit
+    Scenario: A change to an API reference page reaches the api's suites
+      Given the api's integration suite reads the API reference pages and docs/docs.json
+      When one of them changes
+      Then the api is reached
+
+    @unit
+    Scenario: A change to another application's start script reaches the api's suites
+      Given the api's suites hold that the worker and the browser application never migrate
+      When the manifest of either changes
+      Then the api is reached
+
     @unit
     Scenario: Exported test support reaches the dependants that import it
       Given a package whose manifest exports a file under __tests__
@@ -43,6 +62,28 @@ Feature: A pull request runs the package suites its change can reach, on the sha
       Given a package whose manifest exports src/testing.ts, which re-exports a file under __tests__
       When a support file under its __tests__ changes
       Then its dependants are reached
+
+    # The path is looked for in quotes, as an import, a file read or a glob, so a file counts as
+    # imported whenever that is in doubt.
+    @unit
+    Scenario: Test support no dependant can import reaches its own package only
+      Given a package that exports some of its test support
+      When a support file that neither its exports nor its source lead to changes
+      Then that package is reached and its dependants are not
+
+    @unit
+    Scenario: Test support the source of a package names reaches its dependants
+      Given a package whose source names a file or a folder of its test support
+      When a file there changes
+      Then its dependants are reached
+      And a file only its Vitest configuration names reaches the package only
+
+    # The api scans the source of every module and package, and both of its scans skip tests.
+    @unit
+    Scenario: A package that scans source but skips test files is not reached by one
+      Given a package whose tests scan the source of others and leave their test files out
+      When a test file changes
+      Then that package is not reached, unless its row names the file itself
 
     @unit
     Scenario: An input of a target that writes code reaches the dependants
@@ -62,6 +103,12 @@ Feature: A pull request runs the package suites its change can reach, on the sha
       Given a change that reaches a package missing from Nx's list
       When the packages are selected
       Then that package is not added
+
+    @unit
+    Scenario: The application suites run for what the change reaches
+      Given a selection that holds some of the applications
+      When the application jobs are listed
+      Then only those applications are listed, or the api alone when there are none
 
   Rule: A pull request uses as many shards as its suites need
 

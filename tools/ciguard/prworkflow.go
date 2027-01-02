@@ -241,7 +241,11 @@ func callProblems(repoRoot string, pr *prFile, call PRCall) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	problems := calledProblems(rel, called)
+	nested, err := nestedProblems(repoRoot, rel, called)
+	if err != nil {
+		return nil, err
+	}
+	problems := append(calledProblems(rel, called), nested...)
 	job, ok := pr.Jobs[call.Key]
 	switch {
 	case !ok || job.Uses != "./"+rel:
@@ -274,6 +278,46 @@ func calledProblems(rel string, called *prFile) []string {
 	}
 
 	return problems
+}
+
+// nestedProblems: a workflow a called check calls itself keeps the same promises,
+// and every path it consults is in the caller's filters, which decide whether it runs.
+func nestedProblems(repoRoot, rel string, called *prFile) ([]string, error) {
+	var problems []string
+	for _, name := range slices.Sorted(maps.Keys(called.Jobs)) {
+		nestedRel, local := strings.CutPrefix(called.Jobs[name].Uses, "./")
+		if !local {
+			continue
+		}
+		nested, err := loadPRFile(repoRoot, nestedRel)
+		if err != nil {
+			return nil, err
+		}
+		missing, err := unfilteredPaths(called, nested)
+		if err != nil {
+			return nil, fmt.Errorf("%s calling %s: %w", rel, nestedRel, err)
+		}
+		problems = append(problems, calledProblems(nestedRel, nested)...)
+		if len(missing) > 0 {
+			problems = append(problems, fmt.Sprintf("%s: calls %s, whose paths its own filters miss: %s", rel, nestedRel, strings.Join(missing, ", ")))
+		}
+	}
+
+	return problems, nil
+}
+
+// unfilteredPaths are the paths the nested workflow consults and the caller does not.
+func unfilteredPaths(called, nested *prFile) ([]string, error) {
+	have, err := pathsOf(called, "caller")
+	if err != nil {
+		return nil, err
+	}
+	want, err := pathsOf(nested, "called")
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(want, func(path string) bool { return slices.Contains(have, path) }), nil
 }
 
 // complete is what ci-complete posts and allows.

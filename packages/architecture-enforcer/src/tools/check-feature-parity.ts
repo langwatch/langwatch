@@ -297,6 +297,7 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   // The package suite runner: discovery, the shard split and the pool
   // (specs/ci/package-suite-integration-lane.feature, specs/ci/nightly-suite.feature).
   "tools/packagesuites",
+  "tools/releasediff",
   // The gateway-matrix seed: which providers it seeds from which credentials,
   // and that Bedrock stays keyless (specs/ci/gateway-matrix-seed.feature).
   "tools/matrixseed",

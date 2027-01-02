@@ -137,7 +137,8 @@
         "@langwatch/project-process",
         "@langwatch/span-normalisation",
         "@langwatch/test-harness",
-        "@langwatch/trace-process"
+        "@langwatch/trace-process",
+        "@langwatch/vitest-config"
       ]
     }
   }

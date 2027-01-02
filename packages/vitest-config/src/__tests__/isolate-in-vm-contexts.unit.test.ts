@@ -4,7 +4,11 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isolateInVmContexts, VM_MEMORY_LIMIT } from "../isolate-in-vm-contexts.ts";
+import {
+  isolateInVmContexts,
+  VM_GLOBALS_SETUP,
+  VM_MEMORY_LIMIT,
+} from "../isolate-in-vm-contexts.ts";
 import { defineModuleVitestConfig } from "../vitest-config.ts";
 
 const MOCKING = 'import { vi } from "vitest";\nvi.mock("../store.ts");\n';
@@ -37,7 +41,26 @@ describe("isolateInVmContexts", () => {
 
       const test = isolateInVmContexts({ test: { isolate: true }, root });
 
-      expect(test).toEqual({ isolate: true, pool: "vmForks", vmMemoryLimit: VM_MEMORY_LIMIT });
+      expect(test).toEqual({
+        isolate: true,
+        pool: "vmForks",
+        vmMemoryLimit: VM_MEMORY_LIMIT,
+        onUnhandledError: expect.any(Function),
+        setupFiles: [VM_GLOBALS_SETUP],
+      });
+    });
+
+    /** @scenario "A file that ends while it still loads something does not fail the run" */
+    it("passes over an import refused after its file ended, and nothing else", () => {
+      write({ "src/a.test.ts": PLAIN });
+      const { onUnhandledError } = isolateInVmContexts({ test: { isolate: true }, root });
+      const verdictOn = (message: string) =>
+        onUnhandledError?.({ name: "Error", message, stacks: [], type: "Unhandled Rejection" });
+
+      expect(verdictOn('Cannot import "file:///shiki.mjs": its vm context was torn down.')).toBe(
+        false,
+      );
+      expect(verdictOn('Cannot import "file:///shiki.mjs": no such file.')).toBeUndefined();
     });
 
     /** @scenario "A file that cannot run in a vm context keeps a process of its own" */
@@ -60,6 +83,7 @@ describe("isolateInVmContexts", () => {
           test: {
             name: "isolated",
             pool: "vmForks",
+            setupFiles: [VM_GLOBALS_SETUP],
             sequence: { groupOrder: 1 },
             include: ["**/*.{test,spec}.?(c|m)[jt]s?(x)"],
             exclude: ["**/node_modules/**", "src/location.test.tsx", "vite/node.test.ts"],
@@ -105,6 +129,7 @@ describe("isolateInVmContexts", () => {
             name: "isolated",
             isolate: true,
             pool: "vmForks",
+            setupFiles: [VM_GLOBALS_SETUP],
             sequence: { groupOrder: 1 },
             include: ["src/a.test.ts"],
           },
@@ -157,7 +182,7 @@ describe("isolateInVmContexts", () => {
   });
 
   describe("given a suite that keeps isolation off", () => {
-    /** @scenario "A suite that does not ask for vm contexts keeps a process per isolated file" */
+    /** @scenario "A suite without a window, or one that asks for processes, keeps a process per isolated file" */
     it("returns the options untouched", () => {
       const test = { isolate: false };
 
@@ -166,24 +191,26 @@ describe("isolateInVmContexts", () => {
   });
 
   describe("given a suite built with defineModuleVitestConfig", () => {
-    /** @scenario "A suite that does not ask for vm contexts keeps a process per isolated file" */
-    it("leaves the isolated files on forks unless the suite asks for vm contexts", () => {
-      write({ "src/a.test.ts": PLAIN });
+    /** @scenario "A suite without a window, or one that asks for processes, keeps a process per isolated file" */
+    it.each([{ kind: "node" as const }, { kind: "jsdom" as const, isolateIn: "process" as const }])(
+      "leaves the isolated files of $kind on forks",
+      (options) => {
+        write({ "src/a.test.ts": PLAIN });
 
-      const { test } = defineModuleVitestConfig({ kind: "jsdom", isolate: "all", root });
+        const { test } = defineModuleVitestConfig({ ...options, isolate: "all", root });
 
-      expect(test?.pool).toBe("forks");
-      expect(test?.isolate).toBe(true);
-    });
+        expect(test?.pool).toBe("forks");
+        expect(test?.isolate).toBe(true);
+      },
+    );
 
     /** @scenario "Isolated files share a worker and get a fresh window each" */
-    it("puts a split suite's isolated files on vmForks when asked", () => {
+    it("puts a split suite's isolated files on vmForks without being asked", () => {
       write({ "src/a.test.ts": MOCKING, "src/b.test.ts": PLAIN });
 
       const { test } = defineModuleVitestConfig({
         kind: "jsdom",
         isolate: true,
-        isolateIn: "vm-context",
         root,
       });
 

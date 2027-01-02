@@ -181,17 +181,26 @@ type Push struct {
 
 // On models the workflow `on:` triggers the guards read.
 type On struct {
+	// Events names every trigger, in whichever form `on:` is written.
+	Events      []string    `yaml:"-"`
 	PullRequest PullRequest `yaml:"pull_request"`
 	Push        Push        `yaml:"push"`
 }
 
-// UnmarshalYAML decodes the mapping form of `on:` and tolerates GitHub's
-// shorthand forms — `on: [push]` (a sequence) and `on: push` (a scalar) — by
-// yielding no trigger data instead of an error. LoadAll parses every workflow
-// in the repo, so a single file written in shorthand must not fail the guards
-// that only read some other workflow.
+// UnmarshalYAML decodes the mapping form of `on:`. GitHub's shorthand forms,
+// `on: [push]` (a sequence) and `on: push` (a scalar), yield their event names
+// alone and no error: one file in shorthand must not fail the guards that read
+// another workflow.
 func (o *On) UnmarshalYAML(node *yaml.Node) error {
-	if node.Kind != yaml.MappingNode {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		o.Events = []string{node.Value}
+
+		return nil
+	case yaml.SequenceNode:
+		return node.Decode(&o.Events)
+	case yaml.MappingNode:
+	default:
 		return nil
 	}
 	type plainOn On
@@ -200,6 +209,9 @@ func (o *On) UnmarshalYAML(node *yaml.Node) error {
 		return err
 	}
 	*o = On(plain)
+	for i := 0; i < len(node.Content); i += 2 {
+		o.Events = append(o.Events, node.Content[i].Value)
+	}
 
 	return nil
 }

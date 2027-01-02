@@ -177,7 +177,8 @@ describe("given a caller that only needs the role retired", () => {
 
       expect(sent.map((command) => command.verb)).toEqual(["deleteRole"]);
       expect(db.role.updateMany).toHaveBeenCalledTimes(1);
-      expect(db.role.findFirst).not.toHaveBeenCalled();
+      // Once for the time the delete must follow, never to poll.
+      expect(db.role.findFirst).toHaveBeenCalledTimes(1);
       expect(epoch.bump).toHaveBeenCalledWith({ organizationId: ORG_ID });
     });
   });
@@ -192,6 +193,7 @@ describe("given a custom role definition", () => {
         name: "Ops",
         description: null,
         permissions: ["project:view"],
+        occurredAt: new Date(0),
       });
 
       await expect(
@@ -219,6 +221,7 @@ describe("given a custom role definition", () => {
         name: "Braided",
         description: null,
         permissions: ["project:view", "spans:braided"],
+        occurredAt: new Date(0),
       });
 
       for (const kind of ["custom", "system_api_key"] as const) {
@@ -248,6 +251,7 @@ describe("given a custom role definition", () => {
         name: "Ops renamed",
         description: null,
         permissions: ["project:view", "ops:view"],
+        occurredAt: new Date(0),
       });
 
       await writer.defineRole({
@@ -271,6 +275,7 @@ describe("given a custom role definition", () => {
         name: "apikey:key_1",
         description: null,
         permissions: ["ops:view"],
+        occurredAt: new Date(0),
       });
 
       await writer.defineRole({

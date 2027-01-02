@@ -329,9 +329,9 @@ export class PrismaAuthzLedgerReadRepository extends AuthzLedgerReadRepository {
   }): Promise<LedgerRoleDefinition | null> {
     const row = (await liveRoles(this.prisma).findFirst({
       where: { id: roleId, organizationId },
-      select: { name: true, description: true, permissions: true },
-    })) as LedgerRoleDefinition | null | undefined;
-    return row ?? null;
+      select: { name: true, description: true, permissions: true, occurredAt: true },
+    })) as (Omit<LedgerRoleDefinition, "occurredAt"> & { occurredAt: Date }) | null | undefined;
+    return row ? { ...row, occurredAt: fromDate(row.occurredAt) } : null;
   }
 
   async hasLiveRole({

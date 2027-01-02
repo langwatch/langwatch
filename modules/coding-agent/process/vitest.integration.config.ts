@@ -1,17 +1,20 @@
-import { defineConfig } from "vitest/config";
+import { defineModuleVitestConfig } from "@langwatch/vitest-config";
 
 // Integration lane: *.integration.test.ts; needs Redis for mapping-throttle
 // Lua staging; glob pattern prevents path rot vs literal paths.
-export default defineConfig({
-  test: {
-    fsModuleCache: true,
-    include: ["src/**/*.integration.test.ts"],
-    fileParallelism: false,
-    pool: "forks",
-    testTimeout: 60_000,
-    hookTimeout: 60_000,
-    teardownTimeout: 30_000,
-  },
+export default {
+  ...defineModuleVitestConfig({
+    kind: "node",
+    // The files that mock modules run isolated; the others share a worker's modules.
+    isolate: true,
+    test: {
+      include: ["src/**/*.integration.test.ts"],
+      fileParallelism: false,
+      testTimeout: 60_000,
+      hookTimeout: 60_000,
+      teardownTimeout: 30_000,
+    },
+  }),
   resolve: {
     alias: {
       "@langwatch/coding-agent-contract/testing": new URL(
@@ -26,4 +29,4 @@ export default defineConfig({
         .pathname,
     },
   },
-});
+};

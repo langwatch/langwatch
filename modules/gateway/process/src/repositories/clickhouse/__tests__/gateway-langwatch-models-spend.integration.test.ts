@@ -20,7 +20,7 @@ import {
 } from "../../__tests__/support/langwatch-models-spend.seed.ts";
 import { ClickHouseGatewayLangWatchModelsSpendRepository } from "../clickhouse.gateway-langwatch-models-spend.repository.ts";
 import { ClickHouseGatewaySpendEventsRepository } from "../clickhouse.gateway-spend-events.repository.ts";
-import { startMigratedGatewayClickHouse } from "./support/migrated-clickhouse.harness.ts";
+import { startOwnGatewaySpendTable } from "./support/migrated-clickhouse.harness.ts";
 
 const enabled = Boolean(
   process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
@@ -37,12 +37,13 @@ const ids = {
 const window = { fromMs: FIRST_DAY_MS, toMs: FIRST_DAY_MS + 4 * DAY_MS };
 
 let client: ClickHouseClient;
+let dropTable: (() => Promise<void>) | undefined;
 let spendEvents: ClickHouseGatewaySpendEventsRepository;
 let repository: ClickHouseGatewayLangWatchModelsSpendRepository;
 
 describe.skipIf(!enabled)("the Models Usage read (real ClickHouse)", () => {
   beforeAll(async () => {
-    ({ client } = await startMigratedGatewayClickHouse());
+    ({ client, drop: dropTable } = await startOwnGatewaySpendTable());
     spendEvents = new ClickHouseGatewaySpendEventsRepository(async () => client);
     repository = ClickHouseGatewayLangWatchModelsSpendRepository.create(async () => client);
     // Both versions of a request stay in the table, so FINAL is what keeps them to one.
@@ -56,7 +57,7 @@ describe.skipIf(!enabled)("the Models Usage read (real ClickHouse)", () => {
   });
 
   afterAll(async () => {
-    await client.command({ query: "SYSTEM START MERGES gateway_spend" });
+    await dropTable?.();
   });
 
   /** @scenario A call is a request, not a row */

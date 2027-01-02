@@ -101,6 +101,12 @@ Feature: The package-suites weights are refreshed by a command
       Then the command fails without writing the file
 
     @unit
+    Scenario: One named run can be measured, a pull request's too
+      Given a pull request's run in which every shard passed
+      When the command is given that run
+      Then it is the only run measured
+
+    @unit
     Scenario: Asking for no runs is an error rather than an empty file
       Given the command is asked to take the median over zero runs
       When runs are collected

@@ -174,17 +174,25 @@ export type Row = Record<string, unknown> & { monitorId: string; projectId: stri
 export const itemsOf = (output: unknown) => (output as { items: Row[] }).items;
 
 const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL;
-export const connection = databaseUrl
-  ? PrismaConnectionService.create({
-      guard: PrismaTenancyGuardService.create(),
-      logger: createLogger("staff-access-online-evaluations-test"),
-    }).connect(PrismaConfigService.create().resolve({ databaseUrl, log: ["error"] }))
-  : null;
+export const hasPostgres = Boolean(databaseUrl);
+
+const connect = (url: string) =>
+  PrismaConnectionService.create({
+    guard: PrismaTenancyGuardService.create(),
+    logger: createLogger("staff-access-online-evaluations-test"),
+  }).connect(PrismaConfigService.create().resolve({ databaseUrl: url, log: ["error"] }));
+
+let opened: ReturnType<typeof connect> | undefined;
+
+/** Opened on first use and again after a close: files that share this module each close it. */
+function postgres(): ReturnType<typeof connect> {
+  if (!databaseUrl) throw new Error("LANGWATCH_TEST_DATABASE_URL is required here");
+  return (opened ??= connect(databaseUrl));
+}
 
 /** Every row these tests write belongs to the test operator. */
 export async function removeTestRows(): Promise<void> {
-  const prisma = connection?.client;
-  if (!prisma) return;
+  const prisma = postgres().client;
   const requests = await prisma.staffAccessRequest.findMany({
     where: { ownerUserId: OLIVIA },
     select: { id: true },
@@ -199,8 +207,7 @@ export async function removeTestRows(): Promise<void> {
 
 /** The Postgres repositories; only reached inside a suite skipped without a connection. */
 export function postgresRepositories(): StaffAccessRepositories {
-  if (!connection) throw new Error("LANGWATCH_TEST_DATABASE_URL is required here");
-  return PostgresStaffAccessRepositories.create({ prisma: connection.client });
+  return PostgresStaffAccessRepositories.create({ prisma: postgres().client });
 }
 
 /** Removes the test rows, then closes the client and its pool even when the clean-up fails. */
@@ -208,6 +215,8 @@ export async function closePostgres(): Promise<void> {
   try {
     await removeTestRows();
   } finally {
-    if (connection) await PrismaShutdownService.create().shutdown(connection);
+    const connection = postgres();
+    opened = undefined;
+    await PrismaShutdownService.create().shutdown(connection);
   }
 }

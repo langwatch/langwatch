@@ -119,7 +119,7 @@ const renderActions = (ui: React.ReactElement, host: FakePromptHost = new FakePr
 /** Opens the row menu and clicks "Duplicate prompt". */
 const clickDuplicate = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole("button"));
-  await user.click(screen.getByText("Duplicate prompt"));
+  await user.click(await screen.findByText("Duplicate prompt"));
 };
 
 describe("PublishedPromptActions", () => {
@@ -191,7 +191,7 @@ describe("PublishedPromptActions", () => {
 
         await user.click(screen.getByRole("button"));
 
-        const deleteItem = screen.getByText("Delete prompt").closest('[role="menuitem"]');
+        const deleteItem = (await screen.findByText("Delete prompt")).closest('[role="menuitem"]');
         expect(deleteItem).toHaveAttribute("data-disabled");
       });
 
@@ -204,7 +204,7 @@ describe("PublishedPromptActions", () => {
 
         await user.click(screen.getByRole("button"));
 
-        const deleteItem = screen.getByText("Delete prompt").closest('[role="menuitem"]');
+        const deleteItem = (await screen.findByText("Delete prompt")).closest('[role="menuitem"]');
         expect(deleteItem).not.toHaveAttribute("data-disabled");
       });
     });

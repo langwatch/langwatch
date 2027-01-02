@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * metric_points read as the service sends it under the shipped 1 GB cap: a week behind one and
- * eight weeks of points, a read with no time bound, and a week retried and replayed before a merge.
+ * metric_points read as the service sends it under two fifths of the 1 GB cap: a week behind one
+ * and eight weeks of points, a read with no time bound, and a week retried and replayed unmerged.
  * @see modules/analytics/specs/lwql-metric-points-memory.feature
  */
 import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
@@ -18,15 +18,17 @@ import {
   type LangWatchQLClickHouseHarness,
   startLangWatchQLClickHouse,
 } from "./lwql-clickhouse-harness.ts";
-import { mib, readQueryLogRun, type Run } from "./stock-widgets-measurement.ts";
+import { limitsAt, mib, readQueryLogRun, type Run } from "./stock-widgets-measurement.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const capabilities = LangWatchQLCapabilityService.create();
 const flooredRead = LangWatchQLFlooredReadService.create();
 
 const VIEWS = LWQL_VIEW_CATALOG.filter((view) => view.name === "metric_points");
-/** FINAL peaks near 40 MiB here with merges stopped; the budget leaves room for noise. */
-const MEMORY_BUDGET_BYTES = 128 * 2 ** 20;
+/** Production's cap, and its budgets with it, in the proportion `SERIES` is to fifty series. */
+const MEMORY_CAP_BYTES = (DEFAULT_LWQL_RESOURCE_LIMITS.maxMemoryUsageBytes * 2) / 5;
+/** FINAL peaks near 8 MiB here with merges stopped; the budget leaves room for noise. */
+const MEMORY_BUDGET_BYTES = 48 * 2 ** 20;
 /** Eight times the history may not double the peak. */
 const HISTORY_GROWTH = 2;
 const MINUTE_MS = 60_000;
@@ -35,7 +37,7 @@ const WEEK_MS = 7 * 24 * HOUR_MS;
 const WINDOW_END = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
 const WINDOW_START = WINDOW_END - WEEK_MS;
 /** Series a tenant exports, a point a minute each (the OpenTelemetry SDK's default interval). */
-const SERIES = 50;
+const SERIES = 20;
 const POINTS_PER_WEEK = SERIES * 7 * 24 * 60;
 /** Every fifth series is a gauge (kind 3 below). */
 const GAUGE_SERIES = SERIES / 5;
@@ -52,7 +54,7 @@ const tenantOf = ({ name, weeks }: { name: string; weeks: number }): Tenant => {
 
 /** One week of points written once, the clean answer a retried week must equal. */
 const WRITTEN_ONCE = tenantOf({ name: "1w", weeks: 1 });
-/** Eight weeks, about four million points: past what a whole-history IN holds under 1 GB. */
+/** Eight weeks, about 1.6 million points: past what a whole-history IN holds under the cap. */
 const LONGEST = tenantOf({ name: "8w", weeks: 8 });
 /** The same last week of points, behind none and seven older weeks. */
 const GROWTH = [WRITTEN_ONCE, LONGEST];
@@ -164,7 +166,7 @@ const PARAMETERS = {
 
 type Measured = Run & { rows: Record<string, unknown>[] };
 
-describe("given tenants exporting fifty metric series a point a minute", () => {
+describe("given tenants exporting twenty metric series a point a minute", () => {
   let harness: LangWatchQLClickHouseHarness;
   let executor: ClickHouseLangWatchQLExecutorRepository;
   const runs = new Map<string, Promise<Measured>>();
@@ -214,7 +216,11 @@ describe("given tenants exporting fifty metric series a point a minute", () => {
         dedup: SHIPPED_LWQL_DEDUP,
       }),
     );
-    await harness.applyAccessModel({ views: VIEWS, sourceDatabase: facts });
+    await harness.applyAccessModel({
+      views: VIEWS,
+      sourceDatabase: facts,
+      limits: limitsAt(MEMORY_CAP_BYTES),
+    });
     await harness.admin.insert({
       table: `${facts}.${names.keyMapTable}`,
       format: "JSONEachRow",
@@ -278,7 +284,7 @@ describe("given tenants exporting fifty metric series a point a minute", () => {
         expect(run.exceptionCode, context).toBe(0);
         expect(run.refusal, context).toBeUndefined();
         expect(run.peakBytes, context).toBeLessThan(MEMORY_BUDGET_BYTES);
-        expect(run.peakBytes).toBeLessThan(DEFAULT_LWQL_RESOURCE_LIMITS.maxMemoryUsageBytes);
+        expect(run.peakBytes).toBeLessThan(MEMORY_CAP_BYTES);
         expect(run.rows).toHaveLength(USAGE_ROWS);
       },
       300_000,
@@ -310,7 +316,7 @@ describe("given tenants exporting fifty metric series a point a minute", () => {
 
       expect(run.exceptionCode, context).toBe(0);
       expect(run.refusal, context).toBeUndefined();
-      expect(run.peakBytes).toBeLessThan(DEFAULT_LWQL_RESOURCE_LIMITS.maxMemoryUsageBytes);
+      expect(run.peakBytes).toBeLessThan(MEMORY_CAP_BYTES);
       expect(run.rows).toHaveLength(GAUGE_SERIES);
     }, 300_000);
   });

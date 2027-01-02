@@ -120,6 +120,19 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     When a pushed commit changes none of them
     Then that workflow starts no run
 
+  # Go tests read files all over the tree: docscheck every source file, ciguard every
+  # manifest. No list can say which commit leaves them alone, so main runs them all.
+  @unit
+  Scenario: A push to main runs every Go test and guard
+    When a commit is pushed to the main branch
+    Then go-ci.yaml starts and runs the Go tests, the lint and the guards, whichever files changed
+
+  @unit
+  Scenario: A file the Go tests or guards read starts them on a pull request
+    When a pull request changes a Dockerfile, a chart, a package manifest, a vitest config or a fixture that a Go test reads
+    Then go-ci.yaml starts and runs the job that reads it
+    And the job that runs the guards does not reuse a cached result, because Go's test cache ignores files outside the module
+
   @unit
   Scenario: A path pull requests are checked on and main is not is reported
     When a workflow's "on.push.paths" leaves out one of its "on.pull_request.paths"
@@ -175,6 +188,22 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     When the weekly code-scanners cron fires
     Then semgrep reads every ClickHouse migration
     And a hard-coded database name fails it
+
+  # A scheduled run and a push to main share main's ref, so one concurrency
+  # group holds them both unless the event is in its name.
+  @unit
+  Scenario: The weekly scans finish whatever is pushed meanwhile
+    Given the weekly run of code-scanners.yml or dependency-scanners.yml is in progress
+    When a commit is pushed to main
+    Then the push starts in a concurrency group of its own
+    And the weekly run goes on to scan the migrations or audit the Python dependencies
+
+  @unit
+  Scenario: A push that would cancel a scheduled run's own job is reported
+    Given a workflow with a schedule and a push trigger that cancels the run in progress
+    When its concurrency group leaves out the event name, or only tests it in a condition
+    Then the scheduled-runs guard names the jobs that run differently on the two events
+    And a workflow that runs the same jobs on both passes
 
   @unit
   Scenario: The scan script's own tests run when the script changes
@@ -267,6 +296,12 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     Given the filters of every pull_request and pull_request_target caller of the change detector
     When every tracked path, look-alikes of the patterns and paths beneath literal patterns are matched
     Then the git pathspecs select exactly the paths dorny's picomatch selects with dot files included
+
+  @unit
+  Scenario: A change to any change-detector filter runs the pathspec parity test
+    Given the parity test compares every workflow that pull requests start and that calls the change detector
+    When a pull request changes one of those workflows
+    Then langwatch-app-ci.yml runs the parity test, even when nothing else in it is reached
 
   @unit
   Scenario: A pull request filter may use neither braces nor negation

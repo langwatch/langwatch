@@ -32,11 +32,12 @@ export type LedgerGrantIdentity = Readonly<{
   scopeId: string;
 }>;
 
-/** A live role head's definition, as the read-your-writes hold compares it. */
+/** A live role head's definition, as the read-your-writes hold compares it, and its time. */
 export type LedgerRoleDefinition = Readonly<{
   name: string;
   description: string | null;
   permissions: unknown;
+  occurredAt: Instant;
 }>;
 
 /** Whom a grant is for, on what and with which role, whether it is live or revoked. */

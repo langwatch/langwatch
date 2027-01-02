@@ -199,6 +199,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs == 'true' && needs.changes.outputs.passed != 'true'
     uses: ./.github/workflows/docs-ci.yml
+    # What docs-site.yml's change gate and its deploy, which runs on main only, declare.
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
 
   # CodeQL scans pull requests into main only.
   codeql:

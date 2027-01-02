@@ -12,7 +12,7 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { startTestClickHouseEndpoints } from "../clickhouse-test-endpoints.ts";
-import { cloneClickHouseTemplate } from "../clickhouse-test-templates.ts";
+import { cloneClickHouseDatabase, cloneClickHouseTemplate } from "../clickhouse-test-templates.ts";
 import { ClickHouseSchemaLock } from "../schema-lock.ts";
 
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -21,6 +21,7 @@ const FIRST = `test_template_${RUN}_first`;
 const SECOND = `test_template_${RUN}_second`;
 const VERSIONS = `test_template_${RUN}_v_`;
 const THIRD = `test_template_${RUN}_third`;
+const SOME = `test_template_${RUN}_some`;
 
 let admin: ClickHouseClient;
 const lockPath = join(mkdtempSync(join(tmpdir(), "template-lock-")), "schema.lock");
@@ -33,6 +34,8 @@ async function buildSchema({ database }: { database: string }): Promise<void> {
     `CREATE VIEW ${database}.recent AS SELECT id FROM ${database}.events WHERE id > 10`,
     `CREATE TABLE ${database}.versions (version UInt64) ENGINE = MergeTree ORDER BY version`,
     `INSERT INTO ${database}.versions VALUES (1), (2)`,
+    // Named like the column that the materialised view reads.
+    `CREATE TABLE ${database}.value (id UInt64) ENGINE = MergeTree ORDER BY id`,
   ]) {
     await admin.command({ query });
   }
@@ -63,7 +66,15 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const database of [TEMPLATE, FIRST, SECOND, THIRD, `${VERSIONS}old`, `${VERSIONS}new`]) {
+  for (const database of [
+    TEMPLATE,
+    FIRST,
+    SECOND,
+    THIRD,
+    SOME,
+    `${VERSIONS}old`,
+    `${VERSIONS}new`,
+  ]) {
     await admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
   }
   await admin.close();
@@ -89,7 +100,14 @@ describe("cloneClickHouseTemplate", () => {
 
       expect(build).toHaveBeenCalledTimes(1);
       const expected = await objectNames(TEMPLATE);
-      expect(expected).toEqual(["events", "events_to_totals", "recent", "totals", "versions"]);
+      expect(expected).toEqual([
+        "events",
+        "events_to_totals",
+        "recent",
+        "totals",
+        "value",
+        "versions",
+      ]);
       expect(await objectNames(FIRST)).toEqual(expected);
       expect(await objectNames(SECOND)).toEqual(expected);
       expect(
@@ -113,6 +131,22 @@ describe("cloneClickHouseTemplate", () => {
       expect(
         await rows<{ id: string }>(`SELECT toString(id) AS id FROM ${FIRST}.recent ORDER BY id`),
       ).toEqual([{ id: "11" }, { id: "12" }]);
+    });
+  });
+
+  describe("given a suite that names the tables it uses", () => {
+    /** @scenario "A suite copies only the tables it names" */
+    it("copies those and the views between them, and refuses a name that is no table", async () => {
+      const copy = (tables: string[]) =>
+        cloneClickHouseDatabase({ client: admin, from: TEMPLATE, to: SOME, tables });
+
+      await copy(["events", "versions"]);
+      expect(await objectNames(SOME)).toEqual(["events", "recent", "versions"]);
+      await copy(["events", "totals"]);
+      expect(await objectNames(SOME)).toEqual(["events", "events_to_totals", "recent", "totals"]);
+
+      await expect(copy(["evnets"])).rejects.toThrow(/has no table evnets/);
+      await expect(copy(["events", "recent"])).rejects.toThrow(/has no table recent/);
     });
   });
 
@@ -141,7 +175,7 @@ describe("cloneClickHouseTemplate", () => {
         `SELECT name FROM system.databases WHERE startsWith(name, 'test_template_${RUN}') ORDER BY name`,
       );
       expect(left.map(({ name }) => name)).toEqual(
-        [FIRST, SECOND, THIRD, TEMPLATE, `${VERSIONS}new`].toSorted(),
+        [FIRST, SECOND, THIRD, SOME, TEMPLATE, `${VERSIONS}new`].toSorted(),
       );
     });
   });

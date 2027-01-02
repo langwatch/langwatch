@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   deleteMigratedTenantRows,
-  startMigratedClickHouse,
+  startOwnClickHouse,
 } from "../../../__tests__/migrated-clickhouse.harness.ts";
 import type { ExperimentRunStartedEvent } from "../../../eventing/experiment-run-events.process.ts";
 import {
@@ -98,7 +98,7 @@ async function duplicateRunRow(runId: string): Promise<void> {
 }
 
 beforeAll(async () => {
-  ({ client } = await startMigratedClickHouse());
+  client = await startOwnClickHouse({ suite: "experiment-run-paged-list" });
   // A background merge folds the duplicate row away before the list reads it.
   await client.command({ query: "SYSTEM STOP MERGES experiment_runs" });
   states = ClickHouseExperimentRunStateRepository.create({

@@ -120,6 +120,7 @@ describe.skipIf(!DB_URL)("raceOnOneRow (real DB)", () => {
         prisma,
         table: "User",
         parked: 3,
+        parkWaitMs: 500,
         first: (tx) => storeKeyIfMissing(tx, "first"),
         second: () => (parkedWrite = keyIfMissingOutsideTheRace("only")),
       });
@@ -127,8 +128,7 @@ describe.skipIf(!DB_URL)("raceOnOneRow (real DB)", () => {
       await expect(race).rejects.toThrow("3 UPDATEs of User to park on the row lock");
       // The one parked write still lands after the race gives up; let it settle here, not later.
       await parkedWrite?.catch(() => 0);
-      // The harness polls for 10 s before it gives up; the race must end inside the test.
-    }, 30_000);
+    });
   });
 
   describe("when the first write throws", () => {

@@ -7,6 +7,7 @@ import {
   startTestClickHouseEndpoints,
 } from "@langwatch/clickhouse-client/testing";
 import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
 
 /** The one endpoint name every migrated-schema experiment suite asks for. */
 const MIGRATED_ENDPOINT_SUITE = "experiment-migrated";
@@ -58,17 +59,34 @@ export async function startMigratedClickHouse(): Promise<MigratedClickHouse> {
   });
 
   endpoint = {
-    client: createClient({
-      url: provisioned.url,
-      clickhouse_settings: {
-        ...DEFAULT_CLICKHOUSE_SETTINGS,
-        date_time_input_format: "best_effort",
-      },
-    }),
+    client: openClient(provisioned.url),
     url: provisioned.url,
     database: provisioned.database,
   };
   return endpoint;
+}
+
+/**
+ * A client on a migrated database of the suite's own, for one that stops merges: files of this lane
+ * run at the same time, and stopping them on a shared table cancels mutations others wait for.
+ */
+export async function startOwnClickHouse({ suite }: { suite: string }): Promise<ClickHouseClient> {
+  const { url } = await startMigratedTestClickHouse({
+    suite,
+    name: "schema",
+    environment: process.env,
+  });
+  return openClient(url);
+}
+
+function openClient(url: string): ClickHouseClient {
+  return createClient({
+    url,
+    clickhouse_settings: {
+      ...DEFAULT_CLICKHOUSE_SETTINGS,
+      date_time_input_format: "best_effort",
+    },
+  });
 }
 
 /**

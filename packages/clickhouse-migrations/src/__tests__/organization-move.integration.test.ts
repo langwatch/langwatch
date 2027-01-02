@@ -30,13 +30,18 @@ async function writeOwnTables({ own }: { own: Client }) {
   await own.command({ query: "ALTER TABLE lwql_project_keys DELETE WHERE Owner = 'project_a'" });
 }
 
-describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", () => {
+async function openWithTraces(options?: Parameters<typeof MoveHarness.open>[0]) {
+  const harness = await MoveHarness.open(options);
+  for (const trace of ["t1", "t2", "t3"]) await harness.add({ into: harness.shared, trace });
+  await harness.add({ into: harness.shared, trace: "g1", tenant: "project_globex" });
+  return harness;
+}
+
+describe.skipIf(!HAS_CLICKHOUSE)("given an organization and every table of the schema", () => {
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
-    for (const trace of ["t1", "t2", "t3"]) await harness.add({ into: harness.shared, trace });
-    await harness.add({ into: harness.shared, trace: "g1", tenant: "project_globex" });
+    harness = await openWithTraces({ tables: "all" });
   }, 180_000);
 
   afterEach(() => harness.close(), 60_000);
@@ -74,6 +79,19 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", (
       "Repeated 1 deletes and updates on the target",
     ]);
   }, 180_000);
+});
+
+describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", () => {
+  let harness: MoveHarness;
+
+  beforeEach(async () => {
+    harness = await openWithTraces();
+  }, 180_000);
+
+  afterEach(() => harness.close(), 60_000);
+
+  const move = async (options: Parameters<MoveHarness["driver"]>[0]) =>
+    (await harness.driver(options)).run();
 
   /** @scenario "A table on one server only holds no writes up" */
   it("waits for no table that the shared server lacks, and repeats no delete there", async () => {

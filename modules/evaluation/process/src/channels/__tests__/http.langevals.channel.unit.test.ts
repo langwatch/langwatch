@@ -3,7 +3,7 @@
  * at/below the threshold, inline; up to the per-kind cap, parked with a
  * presigned URL in the header; above the cap, refused before any network.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpLangevalsChannel } from "../http/http.langevals.channel.ts";
 import {
@@ -71,6 +71,7 @@ beforeEach(() => {
     }),
   );
 });
+afterEach(() => void vi.unstubAllGlobals());
 
 describe("given a deployment that parks payloads over a threshold", () => {
   const adapterWith = (staging: RecordingStaging) => ({

@@ -182,7 +182,8 @@
         "@langwatch/evaluator-process",
         "@langwatch/ksuid",
         "@langwatch/monitor-process",
-        "@langwatch/process-stores"
+        "@langwatch/process-stores",
+        "@langwatch/vitest-config"
       ]
     }
   }

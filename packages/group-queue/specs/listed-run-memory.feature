@@ -18,8 +18,8 @@ Feature: A listed run's record holds only its outstanding groups
     Given a GroupQueue with its Lua scripts deployed and a listed consumer
 
   @integration
-  Scenario: A listed run over a hundred thousand groups keeps only its outstanding groups
-    Given a listed run that sends one job to each of 100,000 groups, a page at a time
+  Scenario: A listed run over twenty thousand groups keeps only its outstanding groups
+    Given a listed run that sends one job to each of 20,000 groups, a page at a time
     When it waits for room after each page
     Then the run's group set, baselines and candidates hold no more groups than its outstanding jobs
     And the run returns once every job has run

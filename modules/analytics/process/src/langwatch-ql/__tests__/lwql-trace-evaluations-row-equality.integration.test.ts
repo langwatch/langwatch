@@ -887,6 +887,15 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
     await postgres?.stop();
   });
 
+  /** Each moved query's answer over the seeded data, read once for every test that needs it. */
+  const seededAnswers = new Map<string, ReturnType<typeof run>>();
+  function seededAnswer({ label, list }: { label: string; list: string[] }) {
+    const key = JSON.stringify({ label, list });
+    const answer = seededAnswers.get(key) ?? run({ sql: sent(label), list });
+    seededAnswers.set(key, answer);
+    return answer;
+  }
+
   const EACH_MOVED_QUERY = LISTS.flatMap(({ list }) => MOVED.map((label) => ({ label, list })));
   // These only read the seeded data, so they run side by side; the tests that move traces are
   // sequential and run after this block.
@@ -896,7 +905,7 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
       "returns main's rows and the pre-move rows for $label under $list",
       async ({ label, list }) => {
         const before = BEFORE.find((query) => query.label === label)?.sql ?? "";
-        const now = await run({ sql: sent(label), list });
+        const now = await seededAnswer({ label, list });
         const main = await run({
           sql: readingFinalTwins({ sql: MAIN.get(label) ?? "", database: finalTwins }),
           list,
@@ -912,7 +921,7 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
 
     /** @scenario "Each moved stock query returns the rows main's form returned" */
     it.each(EACH_MOVED_QUERY)("seeds rows for $label under $list", async ({ label, list }) => {
-      const { count, error } = await run({ sql: sent(label), list });
+      const { count, error } = await seededAnswer({ label, list });
       expect(error).toBeUndefined();
       expect(count, `${label} under ${list.join(", ")}`).toBeGreaterThan(0);
     });

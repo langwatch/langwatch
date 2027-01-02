@@ -299,7 +299,12 @@ export class MemoryAuthzLedgerReadRepository extends AuthzLedgerReadRepository {
   }): Promise<LedgerRoleDefinition | null> {
     const row = this.liveRole({ roleId, organizationId });
     return row
-      ? { name: row.name, description: row.description, permissions: [...row.permissions] }
+      ? {
+          name: row.name,
+          description: row.description,
+          permissions: [...row.permissions],
+          occurredAt: row.occurredAt,
+        }
       : null;
   }
 

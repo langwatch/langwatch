@@ -29,6 +29,7 @@ jobs:
     outputs:
       relevant: ${{ steps.detect.outputs.relevant }}
       docs-app-links: ${{ steps.detect.outputs.docs-app-links }}
+      site-checks: ${{ steps.detect.outputs.site-checks }}
       # Draft PRs keep the cheap signal and release the runner slots;
       # everything heavy returns on ready_for_review and in the merge queue.
       # A PR labelled `ci:full` runs it all, draft or not.
@@ -82,10 +83,52 @@ jobs:
               - 'mcp/**'
               - 'services/**'
               - 'plugins/**'
+            # docs-site.yml's own `relevant` paths: ciguard's pr-workflow check
+            # fails when one is missing here.
+            site-checks:
+              - 'docs/**'
+              - 'apps/docs/**'
+              - 'packages/design-system/**'
+              - 'packages/design-system-internal/**'
+              - 'packages/handled-error/**'
+              - 'packages/observability/**'
+              - 'packages/time/**'
+              - 'packages/vitest-config/**'
+              - 'sdks/typescript/**'
+              - '.github/actions/docs-media-encoders/**'
+              - '.github/actions/playwright-chromium/**'
+              - '.github/actions/apt-ubuntu-sources/**'
+              - 'dev/tests/e2e-stack/**'
+              - 'packages/oxlint-rules/**'
+              - 'packages/architecture-enforcer/oxlint.architecture.jsonc'
+              - 'packages/architecture-enforcer/oxlint-plugin.mjs'
+              - '.oxlintrc*.jsonc'
+              - 'CHANGELOG.md'
+              - '.gitattributes'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.github/workflows/docs-site.yml'
+              - 'cmd/docsdeploy/**'
+              - 'tools/docsdeploy/**'
+              - '.github/actions/setup-pnpm-node/**'
+              - '.github/actions/nx-cache/**'
+              - '.github/actions/detect-changes/**'
+
+  # The docs site's build, its link check and, for a change to its code, its
+  # browser checks. A push to main starts docs-site.yml by itself, so the site is
+  # built once there too. The grants are what its change gate and deploy declare.
+  site:
+    needs: changes
+    if: needs.changes.outputs.site-checks == 'true' && github.event_name != 'push'
+    uses: ./.github/workflows/docs-site.yml
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
 
   # What the pages promise each other: every page is in the navigation, no
-  # redirect points at another one, and every documented command exists. Broken
-  # links and OpenAPI errors fail the docs site build (docs-site.yml).
+  # redirect points at another one, every documented command exists, and every
+  # $ref of the OpenAPI documents resolves. Broken links fail the `site` job.
   check_structure:
     needs: changes
     if: needs.changes.outputs.relevant == 'true' || needs.changes.outputs.docs-app-links == 'true'
@@ -195,11 +238,11 @@ jobs:
 
   docs-complete:
     timeout-minutes: 5
-    needs: [changes, check_structure, check_prose, check_generated_files]
+    needs: [changes, site, check_structure, check_prose, check_generated_files]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: re-actors/alls-green@05ac9388f0aebcb5727afa17fcccfecd6f8ec5fe # v1.2.2
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: check_structure, check_prose, check_generated_files
+          allowed-skips: site, check_structure, check_prose, check_generated_files

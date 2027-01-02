@@ -32,10 +32,10 @@ export const LOOPS_PARAMETERS = {
 };
 
 /**
- * Few traces keep each span read's source set small (30k keys); 20 retries a trace give main 1.4M
- * repeat rows to gather whole, which the catalogue streams, over 4.6M spans a table.
+ * Few traces keep each span read's source set small (15k keys); 20 retries a trace give main 0.7M
+ * repeat rows to gather whole, which the catalogue streams, over 2.3M spans a table.
  */
-const TRACES = 100_000;
+const TRACES = 50_000;
 /** Tenths of the traces from another source, which every span read's source set holds. */
 const OTHER_SOURCE_TENTHS = 3;
 /** Model calls retried under their own parent: each is one repeat row, read by no gather. */

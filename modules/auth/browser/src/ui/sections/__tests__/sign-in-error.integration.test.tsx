@@ -155,6 +155,7 @@ describe("given the user is on the 'account already exists' sign-in error page",
   /** @scenario "The error page does not auto-redirect back to the identity provider" */
   /** @scenario A blocked returning user is not trapped bouncing between the app and the IdP */
   it("stays on the page, leaving the sign-out as a link they choose to follow", async () => {
+    const pageBefore = window.location.pathname;
     render(
       <MemoryRouter initialEntries={["/auth/error?error=OAuthAccountNotLinked"]}>
         <DesignSystemProvider forcedTheme="light">
@@ -172,7 +173,7 @@ describe("given the user is on the 'account already exists' sign-in error page",
 
     expect(screen.getByText("Account already exists")).toBeTruthy();
     expect(screen.getByTestId("current-path").textContent).toBe("/auth/error");
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe(pageBefore);
   });
 });
 

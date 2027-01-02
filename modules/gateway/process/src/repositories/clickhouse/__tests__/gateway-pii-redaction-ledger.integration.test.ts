@@ -27,7 +27,7 @@ import {
 import { ClickHouseGatewayPiiRedactionLedgerRepository } from "../clickhouse.gateway-pii-redaction-ledger.repository.ts";
 import { ClickHouseGatewaySpendEventsRepository } from "../clickhouse.gateway-spend-events.repository.ts";
 import { gatewayClickHouseOver } from "./support/clickhouse-endpoint.support.ts";
-import { startMigratedGatewayClickHouse } from "./support/migrated-clickhouse.harness.ts";
+import { startOwnGatewaySpendTable } from "./support/migrated-clickhouse.harness.ts";
 
 const enabled = Boolean(
   process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
@@ -41,6 +41,7 @@ const ORGANIZATION = `org-pii-${run}`;
 const OCCURRED_AT = Date.UTC(2026, 10, 11, 10, 0, 0);
 
 let client: ClickHouseClient;
+let dropTable: (() => Promise<void>) | undefined;
 let store: GatewaySpendStore;
 let protocol: GatewayInternalProtocolService;
 let ledger: ClickHouseGatewaySpendEventsRepository;
@@ -106,7 +107,7 @@ describe.skipIf(!enabled)(
   "the spend record of a PII redaction model call (real ClickHouse)",
   () => {
     beforeAll(async () => {
-      ({ client } = await startMigratedGatewayClickHouse());
+      ({ client, drop: dropTable } = await startOwnGatewaySpendTable());
       ledger = new ClickHouseGatewaySpendEventsRepository(gatewayClickHouseOver(client));
       store = GatewaySpendStore.create(ledger);
       protocol = GatewayInternalProtocolService.create(
@@ -124,11 +125,7 @@ describe.skipIf(!enabled)(
     }, 120_000);
 
     afterAll(async () => {
-      if (!client) return;
-      await client.command({
-        query: "ALTER TABLE gateway_spend DELETE WHERE TenantId = {tenantId:String}",
-        query_params: { tenantId: PROJECT },
-      });
+      await dropTable?.();
     }, 120_000);
 
     /** @scenario "The ledger row carries the price as its cost and names the PII redaction model" */

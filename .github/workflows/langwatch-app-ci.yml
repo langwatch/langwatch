@@ -66,10 +66,14 @@ jobs:
       feature-parity: ${{ steps.detect.outputs.feature-parity }}
       sdk-clients: ${{ steps.detect.outputs.sdk-clients }}
       ci-scripts: ${{ steps.detect.outputs.ci-scripts }}
-      # Drafts and release-please PRs (rewritten on every merge) get lint, typecheck and
-      # feature-parity only; `ci:full` lifts that. merge_group is never a draft and main
-      # runs the full suite, so nothing lands without it.
-      heavy: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'langwatch-agent')) || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+      # Drafts get lint, typecheck and feature-parity only, and release-please PRs less (see
+      # `release`); `ci:full` lifts both. merge_group is never a draft and main runs the
+      # full suite, so nothing lands without it.
+      heavy: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && steps.release.outputs.only != 'true') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+      # A release pull request runs just the `checks` job here: no other job reads versions,
+      # changelogs or release manifests. The `release` step below answers `true` only when
+      # nothing else changed; `ci:full` lifts it, and main runs every job.
+      release: ${{ github.event_name == 'pull_request' && steps.release.outputs.only == 'true' && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
       # Coverage instrumentation costs ~45% of the run (measured: a unit subset
       # goes 3.7s -> 6.6s with --coverage). Nothing gates on it — there is no
       # codecov.yml, no codecov status check, and both uploads are
@@ -212,6 +216,8 @@ jobs:
               - 'tools/waitcontainers/**'
               - 'cmd/packagesuites/**'
               - 'tools/packagesuites/**'
+              - 'cmd/releasediff/**'
+              - 'tools/releasediff/**'
               # What `pnpm check:readmes` runs.
               - 'cmd/readmegen/**'
               - 'tools/readmegen/**'
@@ -254,8 +260,9 @@ jobs:
               - 'sdks/python/openapi-templates/**'
               - 'sdks/python/scripts/**'
               - 'sdks/python/src/langwatch/generated/**'
-            # The change detector and check-lwql-views.sh, and the filters their
-            # tests read. Each path is in `relevant` too, so this starts nothing alone.
+            # The change detector and check-lwql-views.sh, and every workflow whose
+            # filters their tests read. A path missing from `relevant` starts the
+            # `checks` job alone, for those tests.
             ci-scripts:
               - '.github/scripts/**'
               - '.github/actions/detect-changes/**'
@@ -267,9 +274,34 @@ jobs:
               - '.github/workflows/mcp-javascript-ci.yml'
               - '.github/workflows/sdk-go-ci.yml'
               - '.github/workflows/sdk-javascript-ci.yml'
+              - '.github/workflows/sdk-python-ci.yml'
               - '.github/workflows/docs-ci.yml'
+              - '.github/workflows/docs-site.yml'
               - '.github/workflows/codeql.yml'
               - '.github/workflows/clickhouse-serverless.yml'
+
+      # Only the release bot's pull requests are asked. The detect step fetched both commits.
+      # A step that fails leaves no answer, and then every job runs.
+      # Spec: specs/ci/release-pr-checks.feature
+      - name: Set up Go for the release check
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'langwatch-agent'
+        continue-on-error: true
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - name: Check that a release pull request changes only what a release changes
+        id: release
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'langwatch-agent'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git sparse-checkout add cmd pkg tools services infra/clickhouse-serverless sdks/go
+          go run ./cmd/releasediff -from "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" -to "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
   # Which applications a change actually reaches, from the Nx project graph
   # (ADR-150) rather than from path globs.
@@ -301,7 +333,7 @@ jobs:
   # To run this in shadow (compute, log, change nothing), set APPLY to 'false'.
   affected:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.release != 'true'
     runs-on: ubuntu-latest
     # Read the checkout; write only to prune this pull request's older cache copies.
     permissions:
@@ -490,7 +522,7 @@ jobs:
       - name: Fall back to every application if the decision did not produce one
         id: guard
         run: |
-          APPS='${{ steps.pick.outputs.apps }}'
+          APPS='${{ steps.reach.outputs.apps || steps.pick.outputs.apps }}'
           if [ -z "$APPS" ]; then
             echo "The affected step did not complete — running all three applications." >> "$GITHUB_STEP_SUMMARY"
             echo 'apps=["platform-api","worker","ui"]' >> "$GITHUB_OUTPUT"
@@ -506,7 +538,7 @@ jobs:
   # format-ci.yml, which has no path filter.
   checks:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true' || needs.changes.outputs.feature-parity == 'true'
+    if: needs.changes.outputs.relevant == 'true' || needs.changes.outputs.feature-parity == 'true' || needs.changes.outputs.ci-scripts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Read the checkout; write only to prune this pull request's older Nx cache copies.
@@ -720,8 +752,9 @@ jobs:
       # the cross-file rules can fail in a file the PR did not touch); a push runs all.
       # The Prisma client, the generated SDK types and the built SDK dist are
       # imports the type-aware rules resolve; without them they read as `any`.
+      # A release pull request skips this and every later step that needs the generated files.
       - uses: ./.github/actions/prepare-generated-files
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && needs.changes.outputs.release != 'true' && steps.setup.outcome == 'success' }}
         id: prepare
 
       # After the generated files, so the REST cross-check can mount the api.
@@ -849,7 +882,7 @@ jobs:
   # failed one, and the job still fails. Posts the required `typecheck` status itself.
   typecheck:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -944,7 +977,7 @@ jobs:
   # projects replay; the rest go to one oxlint run, split per project (ADR-150).
   lint-types:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -1032,7 +1065,7 @@ jobs:
   # locally and commit the result.
   clients:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true' || needs.changes.outputs.sdk-clients == 'true'
+    if: (needs.changes.outputs.relevant == 'true' || needs.changes.outputs.sdk-clients == 'true') && needs.changes.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Read the checkout; write only to prune this pull request's older Nx cache copies.
@@ -1132,7 +1165,7 @@ jobs:
 
   test-unit:
     needs: [changes, affected]
-    if: needs.changes.outputs.relevant == 'true'
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.release != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1538,6 +1571,9 @@ jobs:
           # Each suite gets two vitest workers (patches/vitest@5.0.5.patch), so one
           # at a time left half the cores idle. A heavy suite still runs alone.
           PACKAGE_SUITES_CONCURRENCY: "2"
+          # One Nx call per suite: without its daemon, off by default in CI, each one loads the
+          # plugins and the project graph again, about 11s of CPU before the suite starts.
+          NX_DAEMON: "true"
           # Shard 1 runs the repo-scanning and manifest steps after its suites: about
           # 30s on run 51513550299, so it gets that much less.
           PACKAGE_SUITES_FIRST_SHARD_SECONDS: "30"
@@ -1550,6 +1586,8 @@ jobs:
           TEST_READS_OUT: ${{ runner.temp }}/test-reads
         run: |
           export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require $GITHUB_WORKSPACE/dev/nx/test-reads-hook.cjs"
+          # The restored results bring another runner's daemon state.
+          rm -rf "${NX_WORKSPACE_DATA_DIRECTORY:?}/d"
           go run ./cmd/packagesuites
 
       # The suites that walk the whole tree, uncached and on every change (ADR-150).

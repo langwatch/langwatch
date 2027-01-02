@@ -103,8 +103,8 @@ async function storedSpans({ projectId, traceId }: { projectId: string; traceId:
 }
 
 afterAll(async () => {
-  await database?.close();
   giveClockBack();
+  await database?.close();
 });
 
 describe.skipIf(!liveStoresConfigured)("given traces shared through the API", () => {

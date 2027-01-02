@@ -100,13 +100,54 @@ func diffsPushes(workflow *ciscan.Workflow) bool {
 // @scenario "A push to main starts a path-filtered workflow only for its own paths"
 func TestPathFilteredWorkflowsStayOutOfUnrelatedPushes(t *testing.T) {
 	for _, name := range []string{
-		"agent-plugin-ci.yml", "clickhouse-serverless-chart.yml", "dependency-scanners.yml", "go-ci.yaml",
+		"agent-plugin-ci.yml", "clickhouse-serverless-chart.yml", "dependency-scanners.yml",
 		"go-services.yaml", "langwatch-chart.yml", "seedgen-memory.yml", "ssrf-conformance.yaml",
 	} {
 		push := repoWorkflow(t, name).On.Push.Paths
 		assert.True(t, starts(push, ".github/workflows/"+name), "%s does not start when it changes itself", name)
 		assert.False(t, starts(push, "modules/trace/browser/src/ui/sections/trace-list.tsx"), name)
 	}
+}
+
+// @scenario "A push to main runs every Go test and guard"
+func TestEveryPushRunsTheGoTestsAndGuards(t *testing.T) {
+	assert.Empty(t, repoWorkflow(t, "go-ci.yaml").On.Push.Paths)
+	assert.Contains(t, rawWorkflow(t, "go-ci.yaml"), "on:\n  push:\n    branches: [main]\n")
+	assert.Contains(t, rawWorkflow(t, "go-ci.yaml"), "if: github.event_name != 'pull_request'\n        id: force\n        run: echo \"go=true\"")
+}
+
+// @scenario "A file the Go tests or guards read starts them on a pull request"
+func TestWhatTheGoTestsReadStartsThem(t *testing.T) {
+	raw := rawWorkflow(t, "go-ci.yaml")
+	paths := repoWorkflow(t, "go-ci.yaml").On.PullRequest.Paths
+	for file, key := range map[string]string{
+		"infra/docker/Dockerfile.langyagent":                             "ciguards",
+		"infra/docker/Dockerfile.langevals":                              "ciguards",
+		"apps/docs/package.json":                                         "ciguards",
+		"modules/trace/process/package.json":                             "ciguards",
+		"modules/trace/process/vitest.config.ts":                         "ciguards",
+		"pnpm-workspace.yaml":                                            "ciguards",
+		".github/package-suites.excluded":                                "ciguards",
+		"charts/langwatch/values.yaml":                                   "go",
+		"charts/langyagent/templates/deployment.yaml":                    "go",
+		"infra/docker/Dockerfile":                                        "go",
+		"dev/scripts/fixtures/dev-log-lines.jsonl":                       "go",
+		"dev/scripts/migration-compat-smoke/run-old-image.sh":            "go",
+		"dev/tests/modes/saas.env":                                       "go",
+		".github/scripts/sign-image.sh":                                  "go",
+		"charts/gateway/values.yaml":                                     "go",
+		"docs/ai-gateway/parameter-mapping.mdx":                          "go",
+		"modules/gateway/process/src/rules/gateway-debit.rules.ts":       "go",
+		"modules/model-provider/contract/src/catalog/model-catalog.json": "go",
+		"packages/prisma-client/prisma/schema.prisma":                    "go",
+		"go.work": "go",
+		"modules/evaluator/contract/src/retired-evaluators.ragas.ts": "upgradelab",
+	} {
+		assert.True(t, starts(paths, file), file)
+		assert.True(t, starts(filterPaths(t, raw, key), file), "%s: %s", key, file)
+	}
+	run := repoWorkflow(t, "go-ci.yaml").Jobs["ci-guards"].Steps
+	assert.Contains(t, run[len(run)-2].Run, "go test -count=1 ./tools/ciguard/... ./tools/docsdeploy/... ./tools/packagesuites/...")
 }
 
 // @scenario "A pull request with no Go changes does not run the Go advisory scanner"
@@ -157,8 +198,18 @@ func TestTheWeeklyScanReadsTheMigrations(t *testing.T) {
 	assert.Equal(t, onlyScheduledOrByHand, workflow.Jobs["migrations-sql"].If)
 	scan := jobStep(t, workflow, "migrations-sql", "Scan the migrations")
 	assert.Contains(t, scan.Run, "--error")
-	assert.Contains(t, scan.Run, "clickhouse")
 	assert.Nil(t, scan.ContinueOnError)
+
+	root, err := ciscan.RepoRoot(".")
+	require.NoError(t, err)
+	words := strings.Fields(scan.Run)
+	config := slices.Index(words, "--config")
+	require.GreaterOrEqual(t, config, 0)
+	assert.FileExists(t, filepath.Join(root, words[config+1]))
+	folder := words[len(words)-1]
+	migrations, err := filepath.Glob(filepath.Join(root, folder, "*.sql"))
+	require.NoError(t, err)
+	assert.NotEmpty(t, migrations, "semgrep reads %s, which holds no .sql file", folder)
 }
 
 // @scenario "The scan script's own tests run when the script changes"
@@ -218,6 +269,9 @@ func filterPaths(t *testing.T, raw, key string) []string {
 	require.True(t, found, "no %s filter", key)
 	var paths []string
 	for line := range strings.SplitSeq(block, "\n") {
+		if strings.HasPrefix(line, "              #") {
+			continue
+		}
 		item, isItem := strings.CutPrefix(line, "              - ")
 		if !isItem {
 			break

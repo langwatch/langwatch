@@ -177,6 +177,95 @@ func TestPRWorkflowReportsACheckThatStartsItself(t *testing.T) {
 	require.Contains(t, problems, PRWorkflowFile+": job nlp is not started on its changes key")
 }
 
+// callDocsSite makes the docs check call docs-site.yml, whose filter holds the given path.
+func callDocsSite(t *testing.T, on, path string) string {
+	t.Helper()
+	root := prTree(t, func(name, content string) string {
+		if strings.HasSuffix(name, "docs-ci.yml") {
+			return content + "  site:\n    needs: changes\n    uses: ./.github/workflows/docs-site.yml\n"
+		}
+
+		return content
+	})
+	site := strings.NewReplacer("  workflow_call:\n", on, "ingest/docs-site/**", path).Replace(fmt.Sprintf(calledWorkflow, "docs-site"))
+	site = strings.Replace(site, "'docs-site/**'", "'docs/**'", 1)
+	require.NoError(t, os.WriteFile(filepath.Join(root, ciscan.WorkflowDir, "docs-site.yml"), []byte(site), 0o600))
+
+	return root
+}
+
+// @scenario "A workflow a product check calls keeps the same promises"
+func TestPRWorkflowReadsTheWorkflowsACheckCalls(t *testing.T) {
+	problems, err := PRWorkflow(callDocsSite(t, "  workflow_call:\n", "docs/**"))
+	require.NoError(t, err)
+	require.Empty(t, problems)
+
+	problems, err = PRWorkflow(callDocsSite(t, "  workflow_call:\n  pull_request:\n", "apps/docs/**"))
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		".github/workflows/docs-site.yml: still starts on pull_request; pr.yml starts it",
+		".github/workflows/docs-ci.yml: calls .github/workflows/docs-site.yml, whose paths its own filters miss: apps/docs/**",
+	}, problems)
+}
+
+// @scenario "A broken docs link blocks the merge"
+func TestDocsCompleteWaitsForTheSitesChecks(t *testing.T) {
+	docs := repoWorkflow(t, "docs-ci.yml")
+	site := docs.Jobs["site"]
+	require.Equal(t, "needs.changes.outputs.site-checks == 'true' && github.event_name != 'push'", site.If)
+	var needs []string
+	complete := docs.Jobs["docs-complete"]
+	require.NoError(t, complete.Needs.Decode(&needs))
+	require.Contains(t, needs, "site")
+
+	links := repoWorkflow(t, "docs-site.yml").Jobs["links"]
+	require.Empty(t, links.If, "a built site always has its links checked")
+	check := links.Steps[slices.IndexFunc(links.Steps, func(s ciscan.Step) bool { return s.Name == "Check internal links" })]
+	require.Contains(t, check.Run, "test:links")
+	require.Nil(t, check.ContinueOnError)
+}
+
+// GitHub refuses to start a run whose called jobs ask for more than their caller grants.
+// @scenario "A broken docs link blocks the merge"
+func TestTheDocsCallsGrantWhatTheSitesJobsDeclare(t *testing.T) {
+	rank := map[string]int{"read": 1, "write": 2}
+	callers := map[string]ciscan.Permissions{
+		"pr.yml":      repoWorkflow(t, "pr.yml").Jobs["docs"].Permissions,
+		"docs-ci.yml": repoWorkflow(t, "docs-ci.yml").Jobs["site"].Permissions,
+	}
+	for name, job := range repoWorkflow(t, "docs-site.yml").Jobs {
+		for scope, grant := range job.Permissions.Scopes {
+			for caller, granted := range callers {
+				require.GreaterOrEqual(t, rank[granted.Scopes[scope]], rank[grant], "%s: %s of %s", caller, scope, name)
+			}
+		}
+	}
+}
+
+// @scenario "A change to any change-detector filter runs the pathspec parity test"
+func TestTheParityTestRunsForEveryWorkflowItCompares(t *testing.T) {
+	root, err := ciscan.RepoRoot(".")
+	require.NoError(t, err)
+	paths := filterPaths(t, rawWorkflow(t, "langwatch-app-ci.yml"), "ci-scripts")
+	workflows, err := ciscan.LoadAll(root)
+	require.NoError(t, err)
+	compared := 0
+	for _, workflow := range workflows {
+		file, err := loadPRFile(root, workflow.Path)
+		require.NoError(t, err)
+		startsForPullRequests := slices.ContainsFunc(workflow.On.Events, func(event string) bool {
+			return slices.Contains([]string{"pull_request", "pull_request_target", "workflow_call"}, event)
+		})
+		if !startsForPullRequests || len(filterBodies(file)) == 0 {
+			continue
+		}
+		compared++
+		require.Contains(t, paths, workflow.Path)
+	}
+	require.Positive(t, compared)
+	require.Contains(t, repoWorkflow(t, "langwatch-app-ci.yml").Jobs["checks"].If, "needs.changes.outputs.ci-scripts == 'true'")
+}
+
 // @scenario "Called checks never cancel each other"
 func TestPRWorkflowReportsAGroupNamedAfterTheCaller(t *testing.T) {
 	problems, err := PRWorkflow(prTree(t, func(name, content string) string {

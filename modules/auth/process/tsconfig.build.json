@@ -132,7 +132,8 @@
         "@langwatch/project-process",
         "@langwatch/role-contract",
         "@langwatch/test-harness",
-        "@langwatch/user-process"
+        "@langwatch/user-process",
+        "@langwatch/vitest-config"
       ]
     }
   }

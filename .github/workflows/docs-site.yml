@@ -1,7 +1,6 @@
-# Path-filtered on pull requests, with internal path gating on top. No check
-# from this workflow is required, so a pull request outside the paths below
-# starts no run and still merges. The push to main and the merge queue are not
-# filtered by on.paths; `changes` gates the jobs there.
+# A pull request and the merge queue reach this through docs-ci.yml, whose
+# docs-complete waits for it: a broken link blocks the merge. A push to main
+# starts it alone, since only a run of this workflow may deploy.
 #
 # Shape: `changes` gates; `verify` (typecheck, lint, unit tests) and `build` run
 # in parallel; the link and browser checks, and the audit, download the build.
@@ -13,43 +12,7 @@ name: docs-site
 on:
   push:
     branches: [main]
-  pull_request:
-    # ready_for_review is not a default activity type; without it taking a PR
-    # out of draft fires no event at all.
-    types: [opened, synchronize, reopened, ready_for_review]
-    # The same paths as the `relevant` filter below: a pull request that
-    # touches none of them starts no run and takes no runner. No required check
-    # comes from this workflow, so a pull request with no run still merges.
-    # The push to main and the merge queue stay unfiltered.
-    paths:
-      - "docs/**"
-      - "apps/docs/**"
-      - "packages/design-system/**"
-      - "packages/design-system-internal/**"
-      - "packages/handled-error/**"
-      - "packages/observability/**"
-      - "packages/time/**"
-      - "packages/vitest-config/**"
-      - "sdks/typescript/**"
-      - ".github/actions/docs-media-encoders/**"
-      - ".github/actions/playwright-chromium/**"
-      - ".github/actions/apt-ubuntu-sources/**"
-      - "dev/tests/e2e-stack/**"
-      - "packages/oxlint-rules/**"
-      - "packages/architecture-enforcer/oxlint.architecture.jsonc"
-      - "packages/architecture-enforcer/oxlint-plugin.mjs"
-      - ".oxlintrc*.jsonc"
-      - "CHANGELOG.md"
-      - ".gitattributes"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - ".github/workflows/docs-site.yml"
-      - "cmd/docsdeploy/**"
-      - "tools/docsdeploy/**"
-      - ".github/actions/setup-pnpm-node/**"
-      - ".github/actions/nx-cache/**"
-      - ".github/actions/detect-changes/**"
-  merge_group:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -300,9 +263,9 @@ jobs:
       # The production mount, so the URL ledger is checked at /docs.
       - name: Check internal links
         run: pnpm --filter @langwatch/docs-site test:links --base-path /docs
-      # Outside a pull request the audit job runs these with Lighthouse.
+      # On main the audit job runs these with Lighthouse.
       - name: Check search and agent readiness
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         run: >-
           pnpm --filter @langwatch/docs-site test:audit
           --out-dir dist --base-path /docs --static-only
@@ -384,7 +347,7 @@ jobs:
   # runs both devices over every page once a week.
   audit:
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

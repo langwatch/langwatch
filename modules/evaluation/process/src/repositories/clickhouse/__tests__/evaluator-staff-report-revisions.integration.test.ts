@@ -9,10 +9,7 @@ import { ClickHouseQueryClient, type QueryDriver, TenantGuard } from "@langwatch
 import { generate } from "@langwatch/ksuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  deleteSeededTenantRows,
-  startMigratedClickHouse,
-} from "../../../__tests__/support/monitor-performance.fixtures.ts";
+import { startOwnTables } from "../../../__tests__/support/monitor-performance.fixtures.ts";
 import { EvaluatorOutcomeService } from "../../../features/monitors/services/evaluator-outcome.service.ts";
 import { ClickHouseEvaluationSession } from "../clickhouse.evaluation-session.store.ts";
 import { ClickHouseMonitorPerformanceRepository } from "../monitor-performance.repository.ts";
@@ -38,6 +35,7 @@ const moved = `eval-moved-${suffix}`;
 const reordered = `eval-reordered-${suffix}`;
 
 let clickHouse: ClickHouseClient;
+let dropTables: (() => Promise<void>) | undefined;
 let service: EvaluatorOutcomeService;
 
 function routedQueryClient(client: ClickHouseClient): ClickHouseQueryClient {
@@ -145,7 +143,9 @@ const revisions: Revision[] = [
 
 describe.skipIf(!clickHouseUrl)("the staff evaluator reports over unmerged revisions", () => {
   beforeAll(async () => {
-    clickHouse = await startMigratedClickHouse();
+    ({ client: clickHouse, drop: dropTables } = await startOwnTables({
+      tables: ["evaluation_runs"],
+    }));
     await clickHouse.command({ query: "SYSTEM STOP MERGES evaluation_runs" });
     for (const revision of revisions) {
       await clickHouse.insert({
@@ -164,9 +164,7 @@ describe.skipIf(!clickHouseUrl)("the staff evaluator reports over unmerged revis
   }, 180_000);
 
   afterAll(async () => {
-    await clickHouse.command({ query: "SYSTEM START MERGES evaluation_runs" });
-    await deleteSeededTenantRows({ client: clickHouse, tenantId: firstProjectId });
-    await deleteSeededTenantRows({ client: clickHouse, tenantId: secondProjectId });
+    await dropTables?.();
   });
 
   /** @scenario "The staff reports read each run at its newest revision while its revisions sit in separate parts" */

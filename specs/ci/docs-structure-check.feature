@@ -3,11 +3,11 @@ Feature: Docs structure check
   I want CI to fail when a page becomes unreachable, a redirect dead-ends, or the docs name a release we no longer ship
   So that the published site cannot quietly drift away from the repository
 
-  # The docs site build (docs-site.yml) fails on a link that reaches no page, a
-  # redirect chain and an invalid OpenAPI document (apps/docs/specs/links.feature).
-  # A page in no navigation group still builds and is still served at its URL: a
-  # live page that no one maintains. This check reports it from the sources alone,
-  # with no build.
+  # The docs site's link check (docs-site.yml) fails on a link that reaches no page
+  # and on a redirect chain (apps/docs/specs/links.feature), and its build fails on
+  # an OpenAPI document that does not parse. Two faults still build: a page in no
+  # navigation group is served at its URL, and a $ref that names nothing shows an
+  # empty schema. This check reports both from the sources alone, with no build.
   Background:
     Given docscheck reads docs.json, the pages on disk, and the chart's appVersion
     And the site serves every page file whether or not the navigation references it
@@ -120,3 +120,21 @@ Feature: Docs structure check
     Given a rollback example names the release to roll back to as a placeholder
     When docscheck runs
     Then it raises no finding, because no concrete version is claimed
+
+  @unit
+  Scenario: An OpenAPI reference that names nothing is reported
+    Given an OpenAPI document under docs/api-reference holds a $ref to a schema it does not define, or to another file
+    When docscheck runs
+    Then it reports each such reference once, with the document that holds it
+
+  @unit
+  Scenario: An OpenAPI reference that resolves is left alone
+    Given a $ref names a schema, a path written with ~1 for its slashes, or the schema it stands in
+    When docscheck runs
+    Then it raises no finding
+    And a $ref under an x- extension is not read, because the site drops those
+
+  @unit
+  Scenario: Every reference of the published OpenAPI documents resolves
+    When docscheck runs on this repository
+    Then no OpenAPI reference is reported

@@ -8,7 +8,6 @@ import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/lang
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
-import { floorLangWatchQLDedup } from "../../rules/lwql-dedup-floor.rules.ts";
 import {
   type LangWatchQLClickHouseHarness,
   startLangWatchQLClickHouse,
@@ -40,9 +39,11 @@ import {
  */
 const MEMORY_CAP_BYTES = DEFAULT_LWQL_RESOURCE_LIMITS.maxMemoryUsageBytes;
 const LIMITS = limitsAt(MEMORY_CAP_BYTES);
-/** Runs per form: peaks repeat within a few percent, and main's only sets the bar near the cap. */
+/** Most runs per form: main's only sets the bar near the cap; a catalogue peak can settle first. */
 const RUNS = { catalogue: 3, main: 1 } as const satisfies Record<Form, number>;
 const HEADROOM = 0.85;
+/** Peaks repeat within a few percent, so one a tenth inside the headroom bar stays inside it. */
+const SETTLED_PEAK_BYTES = 0.9 * HEADROOM * MEMORY_CAP_BYTES;
 /** Every run of both forms, each allowed the profile's 60 s, with room to spare. */
 const CASE_TIMEOUT_MS = 600_000;
 
@@ -73,7 +74,13 @@ describe("given 2.5M conversations a period", () => {
     views: SPEND_CHECKS_VIEWS,
   });
   const measured = (form: Form) =>
-    measurer.measured({ form, label: SPEND, tenant: SPEND_TENANT, runs: RUNS[form] });
+    measurer.measured({
+      form,
+      label: SPEND,
+      tenant: SPEND_TENANT,
+      runs: RUNS[form],
+      isSettled: (run) => run.peakBytes <= SETTLED_PEAK_BYTES,
+    });
 
   beforeAll(async () => {
     harness = await startLangWatchQLClickHouse({
@@ -123,7 +130,6 @@ describe("given 2.5M conversations a period", () => {
       "answers every run of the catalogue's form with that run's peak below the cap",
       async () => {
         const runs = await measured("catalogue");
-        expect(runs).toHaveLength(RUNS.catalogue);
         expectAnswered({ runs, context: SPEND });
         for (const run of runs) {
           expect(run.peakBytes, `${SPEND}: ${described(runs)}`).toBeLessThan(MEMORY_CAP_BYTES);
@@ -158,19 +164,14 @@ describe("given 2.5M conversations a period", () => {
     it(
       "counts each period's 2.5M conversations exactly, a conversation in both in each",
       async () => {
-        const result = await executor.execute({
-          // Floored, as the service sends it.
-          sql: floorLangWatchQLDedup({
-            sql: sqlOf({ form: "catalogue", label: SPEND }),
-            database: harness.names.database,
-            views: SPEND_CHECKS_VIEWS,
-          }),
-          parameters: SPEND_PARAMETERS,
-          tenantCapability: SPEND_TENANT.keyHash,
-          projectIds: [SPEND_TENANT.tenantId],
+        await measured("catalogue");
+        const rows = await measurer.measuredRows({
+          form: "catalogue",
+          label: SPEND,
+          tenant: SPEND_TENANT,
         });
-        expect(result.rows).toHaveLength(1);
-        const row = result.rows[0] ?? {};
+        expect(rows).toHaveLength(1);
+        const row = rows[0] ?? {};
         expect(Number(row.conversations)).toBe(SPEND_EXPECTED.conversations);
         expect(Number(row.conversations_prev)).toBe(SPEND_EXPECTED.conversations_prev);
         expect(Number(row.cost)).toBe(SPEND_EXPECTED.cost);

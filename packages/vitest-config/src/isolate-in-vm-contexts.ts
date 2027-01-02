@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, matchesGlob, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { configDefaults, type ViteUserConfig } from "vitest/config";
 
@@ -14,14 +15,29 @@ const NODE_ENVIRONMENT = /@(?:vitest|jest)-environment\s+node\b/;
 
 /**
  * A worker restarts once its heap passes this after a file; vitest's default is
- * a share of the machine's memory. Read from the root config only, not a project.
+ * a share of the machine's memory.
  */
 export const VM_MEMORY_LIMIT = "1GB";
+
+/**
+ * A component can start loading a chunk, such as a colour theme, as its file ends. A process just
+ * ends under it; a vm context is gone while its worker goes on, and refuses. No test waits for it.
+ */
+const LATE_IMPORT = /^Cannot import ".+": (?:its vm|the test) context was torn down\.$/;
+
+// Both are read from the root config only.
+const VM_SUITE: TestOptions = {
+  vmMemoryLimit: VM_MEMORY_LIMIT,
+  onUnhandledError: ({ message }) => (LATE_IMPORT.test(message) ? false : undefined),
+};
+
+export const VM_GLOBALS_SETUP = fileURLToPath(new URL("./vm-context-globals.ts", import.meta.url));
 
 // A worker serves the next file only if it is from the same project, so each
 // project runs as its own group; shuffled files would otherwise restart them.
 const VM_PROJECT: TestOptions = {
   pool: "vmForks",
+  setupFiles: [VM_GLOBALS_SETUP],
   sequence: { groupOrder: 1 },
 };
 const OWN_PROCESS: TestOptions = {
@@ -52,7 +68,7 @@ export function isolateInVmContexts({
   if (test.projects !== undefined) {
     return {
       ...test,
-      vmMemoryLimit: VM_MEMORY_LIMIT,
+      ...VM_SUITE,
       projects: test.projects.flatMap((project) =>
         isIsolatedProject(project) ? splitIsolatedProject(project, ownProcess) : [project],
       ),
@@ -63,11 +79,18 @@ export function isolateInVmContexts({
   const { include = configDefaults.include, ...inherited } = test;
   const exclude = test.exclude ?? configDefaults.exclude;
   const own = suiteFiles(base, include, exclude).filter(ownProcess);
-  if (own.length === 0) return { ...test, pool: "vmForks", vmMemoryLimit: VM_MEMORY_LIMIT };
+  if (own.length === 0) {
+    return {
+      ...test,
+      pool: "vmForks",
+      ...VM_SUITE,
+      setupFiles: [VM_GLOBALS_SETUP, ...[test.setupFiles ?? []].flat()],
+    };
+  }
   const ownGlobs = own.map(literalGlob);
   return {
     ...inherited,
-    vmMemoryLimit: VM_MEMORY_LIMIT,
+    ...VM_SUITE,
     projects: [
       {
         extends: true,

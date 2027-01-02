@@ -1,6 +1,6 @@
 /**
  * Two tenants in every ClickHouse source the catalog reads: the same 500 rows in the hour before
- * a fixed anchor, then 1,000 rows a day for 30 or 300 days, built from the columns manifest.
+ * a fixed anchor, then 500 rows a day for 30 or 300 days, built from the columns manifest.
  * @see specs/lwql/dedup-floor.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
@@ -29,7 +29,7 @@ const catalogShapes = LangWatchQLCatalogShapesService.create();
 /** Rows in the hour before the anchor, the same for both tenants. */
 export const RECENT_ROWS = 500;
 /** History rows a day, before that hour. */
-export const ROWS_PER_DAY = 1_000;
+export const ROWS_PER_DAY = 500;
 /** The age the longer history's oldest row must reach, or the seed proves nothing. */
 export const MIN_LONG_HISTORY_DAYS = 290;
 /** Keys half the rows share: each has a version in every week of the history. */
@@ -58,7 +58,7 @@ export interface SeededSource {
 }
 
 const ANCHOR = "{anchor:DateTime64(3, 'UTC')}";
-/** Row t: the first RECENT_ROWS spread over the hour before the anchor, the rest 1,000 a day. */
+/** Row t: the first RECENT_ROWS spread over the hour before the anchor, the rest 500 a day. */
 const SEED_TIME =
   `if(seed_t < ${RECENT_ROWS}, ` +
   `${ANCHOR} - toIntervalMillisecond(${HOUR_MS / RECENT_ROWS} * (seed_t + 1)), ` +
