@@ -1,10 +1,14 @@
 /**
  * @see modules/data-retention/specs/event-log-retention-via-eventing.feature
  */
+import { createTestLogger } from "@langwatch/test-harness";
 import { describe, expect, it } from "vitest";
 
 import { MemoryRetroactiveRetentionRepository } from "../../repositories/memory/memory.retroactive-retention.repository.ts";
-import type { KeepForeverRewrite } from "../../repositories/retroactive-retention.repository.ts";
+import type {
+  ClickHouseTarget,
+  KeepForeverRewrite,
+} from "../../repositories/retroactive-retention.repository.ts";
 import {
   EventLogKeepForeverService,
   type KeepForeverProgress,
@@ -29,12 +33,15 @@ function harness({ privateOrganizations = [] }: { privateOrganizations?: string[
   return { retroactive, saved, run };
 }
 
+const CANCELLED = "Code: 236. DB::Exception: Cancelled mutating parts. (ABORTED)";
+
 /** A target whose rewrite ClickHouse reports as failed. */
 const failing: KeepForeverRewrite = {
   mutationId: "mutation_9.txt",
   isDone: false,
   partsToDo: 4,
   latestFailReason: "disk full",
+  cancelledPartReason: "",
 };
 
 describe("EventLogKeepForeverService", () => {
@@ -113,6 +120,42 @@ describe("EventLogKeepForeverService", () => {
           onTargetDone: async () => {},
         }),
       ).rejects.toThrow(/shared target .*disk full/);
+    });
+  });
+
+  describe("when ClickHouse lists a part of the rewrite it cancelled", () => {
+    /** @scenario "A re-stamp held up by a cancelled part is waited for and logged once" */
+    it("warns once per target with the text and goes on waiting until it is done", async () => {
+      const cancelled = { ...failing, latestFailReason: "", cancelledPartReason: CANCELLED };
+      const retroactive = MemoryRetroactiveRetentionRepository.create();
+      retroactive.privateOrganizations = ["org-private"];
+      const reads = new Map<string, number>();
+      const { logger, lines } = createTestLogger();
+      const service = EventLogKeepForeverService.create({
+        retroactive: Object.assign(retroactive, {
+          findKeepForeverRewrites: async ({ organizationId = "shared" }: ClickHouseTarget) => {
+            const read = (reads.get(organizationId) ?? 0) + 1;
+            reads.set(organizationId, read);
+            return [read < 5 ? cancelled : { ...cancelled, isDone: true }];
+          },
+        }),
+        pollIntervalMs: 0,
+        logger,
+      });
+
+      const report = await service.keepIndefiniteEventsForever({
+        dryRun: false,
+        signal: new AbortController().signal,
+        done: [],
+        onTargetDone: async () => {},
+      });
+
+      expect(report.done).toEqual(["shared", "org-private"]);
+      const warning = { level: 40, mutationId: "mutation_9.txt", partsToDo: 4, reason: CANCELLED };
+      expect([...lines]).toEqual([
+        expect.objectContaining({ ...warning, target: "shared" }),
+        expect.objectContaining({ ...warning, target: "org-private" }),
+      ]);
     });
   });
 });

@@ -47,3 +47,11 @@ Feature: Existing billable events get the 13-month retention
     Given ClickHouse lists the materialisation with a failure reason
     When the step runs
     Then the step fails naming the mutation and the reason, so an operator can fix and retry it
+
+  # ClickHouse runs a cancelled part again by itself, unless merges stay stopped on the table.
+  @unit @usage
+  Scenario: A materialisation held up by a cancelled part is waited for and logged once
+    Given ClickHouse lists a cancelled part as the reason the materialisation has not finished
+    When the step waits on it over several polls
+    Then it logs one warning with ClickHouse's text, the table, the mutation and the parts left
+    And it goes on waiting until the materialisation is done

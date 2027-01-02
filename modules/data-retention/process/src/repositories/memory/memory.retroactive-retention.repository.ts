@@ -243,6 +243,7 @@ export class MemoryRetroactiveRetentionRepository implements RetroactiveRetentio
       isDone: true,
       partsToDo: 0,
       latestFailReason: "",
+      cancelledPartReason: "",
     };
     this.#keepForever.set(key, [rewrite, ...(this.#keepForever.get(key) ?? [])]);
   }

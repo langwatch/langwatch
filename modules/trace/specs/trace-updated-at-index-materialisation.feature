@@ -48,3 +48,11 @@ Feature: The trace summaries updated-at index is built in the background after a
     Given the index's mutation has parts left to build
     When the step is aborted while waiting
     Then it returns the progress it last saw without failing
+
+  # ClickHouse runs a cancelled part again by itself, unless merges stay stopped on the table.
+  @unit
+  Scenario: A build held up by a cancelled part is waited for and logged once
+    Given ClickHouse lists a cancelled part as the reason the index's mutation has not finished
+    When the step waits on it over several polls
+    Then it logs one warning with ClickHouse's text, the index, the mutation and the parts left
+    And it goes on waiting until the mutation is done

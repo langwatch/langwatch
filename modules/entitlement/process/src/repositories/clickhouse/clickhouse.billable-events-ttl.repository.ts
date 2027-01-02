@@ -1,4 +1,8 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import {
+  CANCELLED_PART_SQL,
+  type ClickHouseQueryClient,
+  FAIL_REASON_SQL,
+} from "@langwatch/clickhouse-client";
 import { z } from "zod";
 
 import {
@@ -14,6 +18,7 @@ const mutationRowsSchema = z.array(
       isDone: z.number(),
       partsToDo: z.number(),
       latestFailReason: z.string(),
+      cancelledPartReason: z.string(),
     })
     .transform((row) => ttlMutationSchema.parse({ ...row, isDone: row.isDone === 1 })),
 );
@@ -41,7 +46,8 @@ export class ClickHouseBillableEventsTtlRepository extends BillableEventsTtlRepo
           mutation_id AS mutationId,
           is_done AS isDone,
           toUInt32(parts_to_do) AS partsToDo,
-          latest_fail_reason AS latestFailReason
+          ${FAIL_REASON_SQL} AS latestFailReason,
+          ${CANCELLED_PART_SQL} AS cancelledPartReason
         FROM system.mutations
         WHERE database = currentDatabase()
           AND table = 'billable_events'

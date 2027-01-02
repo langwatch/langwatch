@@ -1,5 +1,7 @@
 import {
+  CANCELLED_PART_SQL,
   type ClickHouseQueryClient,
+  FAIL_REASON_SQL,
   ID_INDEX_RETENTION_RAISE,
   idIndexRetentionDays,
   idIndexRetentionRaises,
@@ -61,6 +63,7 @@ const keepForeverRowsSchema = z.array(
       isDone: z.number(),
       partsToDo: z.number(),
       latestFailReason: z.string(),
+      cancelledPartReason: z.string(),
       table: z.string(),
       command: z.string(),
     })
@@ -446,7 +449,8 @@ export class ClickHouseRetroactiveRetentionRepository implements RetroactiveRete
           mutation_id AS mutationId,
           is_done AS isDone,
           toUInt32(parts_to_do) AS partsToDo,
-          latest_fail_reason AS latestFailReason,
+          ${FAIL_REASON_SQL} AS latestFailReason,
+          ${CANCELLED_PART_SQL} AS cancelledPartReason,
           table AS table,
           command AS command
         FROM system.mutations

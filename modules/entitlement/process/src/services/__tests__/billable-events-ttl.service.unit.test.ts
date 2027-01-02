@@ -2,10 +2,13 @@
  * The background step applying goose 00134's TTL to existing billable_events parts.
  * @see ../../../../specs/billable-events-retention-step.feature
  */
+import { createTestLogger } from "@langwatch/test-harness";
 import { describe, expect, it } from "vitest";
 
 import { MemoryBillableEventsTtlRepository } from "../../repositories/memory/memory.billable-events-ttl.repository.ts";
 import { BillableEventsTtlService, type TtlProgress } from "../billable-events-ttl.service.ts";
+
+const CANCELLED = "Code: 236. DB::Exception: Cancelled mutating parts. (ABORTED)";
 
 function serviceOver(mutations: MemoryBillableEventsTtlRepository) {
   return BillableEventsTtlService.create({ mutations, pollIntervalMs: 0 });
@@ -48,6 +51,7 @@ describe("BillableEventsTtlService.materialise", () => {
               isDone: true,
               partsToDo: 0,
               latestFailReason: "",
+              cancelledPartReason: "",
             });
           }
         },
@@ -136,6 +140,7 @@ describe("BillableEventsTtlService.materialise", () => {
         isDone: false,
         partsToDo: 2,
         latestFailReason: "",
+        cancelledPartReason: "",
       });
       const saved: TtlProgress[] = [];
 
@@ -159,6 +164,49 @@ describe("BillableEventsTtlService.materialise", () => {
     });
   });
 
+  describe("given ClickHouse lists a part of the materialisation it cancelled", () => {
+    /** @scenario "A materialisation held up by a cancelled part is waited for and logged once" */
+    it("warns once with the text and goes on waiting until it is done", async () => {
+      const mutations = MemoryBillableEventsTtlRepository.create();
+      const cancelled = {
+        mutationId: "mutation_7.txt",
+        isDone: false,
+        partsToDo: 3,
+        latestFailReason: "",
+        cancelledPartReason: CANCELLED,
+      };
+      mutations.record(cancelled);
+      const { logger, lines } = createTestLogger();
+      let polls = 0;
+
+      const progress = await BillableEventsTtlService.create({
+        mutations,
+        pollIntervalMs: 0,
+        logger,
+      }).materialise({
+        dryRun: false,
+        resumed: null,
+        signal: new AbortController().signal,
+        onPoll: async () => {
+          polls += 1;
+          if (polls === 3) mutations.record({ ...cancelled, isDone: true, partsToDo: 0 });
+        },
+      });
+
+      expect(polls).toBe(3);
+      expect(progress.partsToDo).toBe(0);
+      expect([...lines]).toEqual([
+        expect.objectContaining({
+          level: 40,
+          table: "billable_events",
+          mutationId: "mutation_7.txt",
+          partsToDo: 3,
+          reason: CANCELLED,
+        }),
+      ]);
+    });
+  });
+
   describe("given ClickHouse lists the materialisation as failed", () => {
     /** @scenario "A failed materialisation fails the step with its reason" */
     it("fails the step naming the mutation and the reason", async () => {
@@ -168,6 +216,7 @@ describe("BillableEventsTtlService.materialise", () => {
         isDone: false,
         partsToDo: 3,
         latestFailReason: "Memory limit exceeded",
+        cancelledPartReason: "",
       });
 
       await expect(run({ mutations })).rejects.toMatchObject({

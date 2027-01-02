@@ -124,6 +124,27 @@ Feature: A long delete is sent once and waited for across retries
       When it is asked for
       Then the call fails with the server's reason and does not say it still runs
 
+    # The server cancels a part when merges are stopped or its partition is dropped, runs it again
+    # by itself, and lists the cancellation as the mutation's fail reason until the part is done.
+    @integration
+    Scenario: A part the server cancelled is not a reason a mutation cannot finish
+      Given each server lists its own reason for a mutation that has not finished
+      When one of them is a cancelled part
+      Then the other server's reason is the one read, whichever text sorts first
+      And no reason is read when every server lists a cancelled part or nothing
+
+    @integration
+    Scenario: A cancelled part's own text can be read beside the fail reason
+      Given a server lists a reason for a mutation that has not finished
+      When the text of a cancelled part is read
+      Then it is the server's own text for a cancelled part, and nothing for any other reason
+
+    @unit
+    Scenario: A delete's fail reason leaves out cancelled parts on every replica
+      Given a server of two replicas that lists a delete
+      When the delete is asked for
+      Then its reason is read over the replicas without their cancelled parts
+
     @unit
     Scenario: A delete that runs for more than a day is a failure
       Given the server still lists a delete that was sent more than a day ago

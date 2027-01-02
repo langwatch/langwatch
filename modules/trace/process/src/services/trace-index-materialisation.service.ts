@@ -1,5 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
 
+import { createLogger, type Logger } from "@langwatch/observability";
 import { z } from "zod";
 
 import type {
@@ -42,19 +43,25 @@ type Materialisation = Readonly<{
  * the table does not already hold what it builds.
  */
 export class TraceIndexMaterialisationService {
+  /** Each cancelled part already warned of, by build, mutation and text. */
+  readonly #warned = new Set<string>();
+
   private constructor(
     private readonly mutations: TraceIndexMaterialisationRepository,
     private readonly pollIntervalMs: number,
+    private readonly logger: Pick<Logger, "warn">,
   ) {}
 
   static create({
     mutations,
     pollIntervalMs = POLL_INTERVAL_MS,
+    logger = createLogger("langwatch:trace:index-materialisation"),
   }: {
     mutations: TraceIndexMaterialisationRepository;
     pollIntervalMs?: number;
+    logger?: Pick<Logger, "warn">;
   }): TraceIndexMaterialisationService {
-    return new TraceIndexMaterialisationService(mutations, pollIntervalMs);
+    return new TraceIndexMaterialisationService(mutations, pollIntervalMs, logger);
   }
 
   async waitForUpdatedAtIndex(
@@ -112,6 +119,7 @@ export class TraceIndexMaterialisationService {
         throw failedMaterialisation({ mutation: latest, builds: materialisation.builds });
       }
       if (dryRun) return progress;
+      this.warnOfCancelledPart({ mutation: latest, builds: materialisation.builds });
       await onPoll(progress);
       await wait(this.pollIntervalMs, undefined, { signal }).catch(() => undefined);
     }
@@ -144,6 +152,25 @@ export class TraceIndexMaterialisationService {
     if (Number.isFinite(state.graceLeft)) state.graceLeft -= 1;
     await wait(this.pollIntervalMs, undefined, { signal }).catch(() => undefined);
     return "again";
+  }
+
+  /** Says once per mutation and text what keeps the wait from ending. */
+  private warnOfCancelledPart({
+    mutation,
+    builds,
+  }: {
+    mutation: MaterialisationMutation;
+    builds: string;
+  }): void {
+    const { mutationId, partsToDo, cancelledPartReason } = mutation;
+    const warning = `${builds} ${mutationId} ${cancelledPartReason}`;
+    if (!cancelledPartReason || this.#warned.has(warning)) return;
+    this.#warned.add(warning);
+    this.logger.warn(
+      { builds, mutationId, partsToDo, reason: cancelledPartReason },
+      "ClickHouse cancelled a part of this mutation " +
+        "and waits to run it again: check that merges are not stopped on the table",
+    );
   }
 }
 

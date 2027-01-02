@@ -1,6 +1,7 @@
 /**
  * @see modules/evaluation/specs/evaluation-stored-size.feature
  */
+import { createTestLogger } from "@langwatch/test-harness";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { MemoryEvaluationStoredSizeRepository } from "../../repositories/memory/memory.evaluation-stored-size.repository.ts";
@@ -13,7 +14,8 @@ function harness({ privateOrganizations = [] }: { privateOrganizations?: string[
   const sizes = MemoryEvaluationStoredSizeRepository.create();
   sizes.privateOrganizations = privateOrganizations;
   const saved: StoredSizeProgress[] = [];
-  const service = EvaluationStoredSizeService.create({ sizes, pollIntervalMs: 0 });
+  const { logger, lines } = createTestLogger();
+  const service = EvaluationStoredSizeService.create({ sizes, pollIntervalMs: 0, logger });
   const run = ({
     dryRun = false,
     onSave,
@@ -27,14 +29,17 @@ function harness({ privateOrganizations = [] }: { privateOrganizations?: string[
       },
     });
   const controller = new AbortController();
-  return { sizes, saved, run, controller };
+  return { sizes, saved, run, controller, lines };
 }
+
+const CANCELLED = "Code: 236. DB::Exception: Cancelled mutating parts. (ABORTED)";
 
 const running = {
   mutationId: "mutation_7.txt",
   isDone: false,
   partsToDo: 4,
   latestFailReason: "",
+  cancelledPartReason: "",
 };
 
 describe("EvaluationStoredSizeService", () => {
@@ -175,6 +180,38 @@ describe("EvaluationStoredSizeService", () => {
     });
   });
 
+  describe("given ClickHouse lists a part of the materialisation it cancelled", () => {
+    /** @scenario "A materialisation held up by a cancelled part is waited for and logged once" */
+    it("warns once per target with the text and goes on waiting until it is done", async () => {
+      const { sizes, run, lines } = harness({ privateOrganizations: ["org-private"] });
+      for (const target of [{}, { organizationId: "org-private" }]) {
+        sizes.setPartsWithoutStoredSizes({ ...target, partitionId: "202640", parts: 4 });
+        sizes.recordMaterialisation({
+          ...target,
+          partitionId: "202640",
+          materialisation: { ...running, cancelledPartReason: CANCELLED },
+          finishesAfterReads: 4,
+        });
+      }
+
+      const report = await run();
+
+      expect(report.done).toEqual(["shared", "org-private"]);
+      const warning = {
+        level: 40,
+        table: "evaluation_runs",
+        partitionId: "202640",
+        mutationId: "mutation_7.txt",
+        partsToDo: 4,
+        reason: CANCELLED,
+      };
+      expect([...lines]).toEqual([
+        expect.objectContaining({ ...warning, target: "shared" }),
+        expect.objectContaining({ ...warning, target: "org-private" }),
+      ]);
+    });
+  });
+
   describe("given the materialisation ends with parts still unstored", () => {
     /** @scenario "A materialisation that ends with parts still unstored fails the step" */
     it("fails naming the target, the partition and the parts left, and saves nothing", async () => {
@@ -204,6 +241,7 @@ describe("EvaluationStoredSizeService", () => {
           isDone: false,
           partsToDo: 4,
           latestFailReason: "Memory limit exceeded",
+          cancelledPartReason: "",
         },
       });
 

@@ -21,6 +21,7 @@ class MemoryMaterialisation {
       isDone: false,
       partsToDo: 1,
       latestFailReason: "",
+      cancelledPartReason: "",
     });
   }
 }

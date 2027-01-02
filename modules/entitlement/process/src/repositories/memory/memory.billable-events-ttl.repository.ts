@@ -53,6 +53,7 @@ export class MemoryBillableEventsTtlRepository extends BillableEventsTtlReposito
       isDone: false,
       partsToDo: 1,
       latestFailReason: "",
+      cancelledPartReason: "",
     });
   }
 }

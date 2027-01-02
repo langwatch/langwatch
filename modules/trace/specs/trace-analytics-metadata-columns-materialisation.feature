@@ -63,3 +63,11 @@ Feature: The trace analytics metadata columns are stored in existing rows after 
     When the step resumes
     Then the step fails naming the trace_analytics metadata columns
     And it says an operator starts the fill by hand if none is running and retries the step
+
+  # ClickHouse runs a cancelled part again by itself, unless merges stay stopped on the table.
+  @unit
+  Scenario: A metadata-column mutation held up by a cancelled part is waited for and logged once
+    Given ClickHouse lists a cancelled part as the reason the columns' mutation has not finished
+    When the step waits on it over several polls
+    Then it logs one warning with ClickHouse's text, the columns, the mutation and the parts left
+    And it goes on waiting until the mutation is done
