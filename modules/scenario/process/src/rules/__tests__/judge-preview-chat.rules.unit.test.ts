@@ -3,7 +3,10 @@
  * the tool call the judge reads. The requests are the ones the scenario SDK's judge sends.
  * @see modules/scenario/specs/judge-preview.feature
  */
-import { JudgePreviewRequestInvalidError } from "@langwatch/scenario-contract";
+import {
+  JudgePreviewRequestInvalidError,
+  judgePreviewValueCutMarkOf,
+} from "@langwatch/scenario-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -313,6 +316,7 @@ describe("judgePreviewChatCompletionOf", () => {
         call,
         id: "chatcmpl_1",
         createdAtSeconds: 1_760_000_000,
+        saysWhatWasCut: true,
       });
 
     expect(completionOf({ originalTokens: 100_000, fittedTokens: 13_500 }).input_fitted).toEqual({
@@ -320,6 +324,63 @@ describe("judgePreviewChatCompletionOf", () => {
       fitted_tokens: 13_500,
     });
     expect(completionOf()).not.toHaveProperty("input_fitted");
+
+    const reasoningOf = (completion: ReturnType<typeof completionOf>) =>
+      (functionCallOf(completion).arguments as { reasoning: string }).reasoning;
+    expect(reasoningOf(completionOf({ originalTokens: 100_000, fittedTokens: 13_500 }))).toMatch(
+      /13,500 of 100,000 tokens.*middle was left out/,
+    );
+    expect(reasoningOf(completionOf())).not.toMatch(/left out/);
+  });
+
+  /** @scenario "A verdict read from the list of spans alone says so" */
+  it.each([
+    { saysWhatWasCut: true, reasoning: /only the list of its spans was judged/ },
+    { saysWhatWasCut: false, reasoning: /^(?!.*list of its spans)/s },
+  ])(
+    "says that only the spans were listed: $saysWhatWasCut",
+    ({ saysWhatWasCut, reasoning: expected }) => {
+      const user = "Only the span structure is shown above, not the span contents. Before judging";
+      const completion = judgePreviewChatCompletionOf({
+        answer: {
+          outcome: "judged",
+          phase: "verdict",
+          criteria: [{ key: "the_agent_apologises", result: "met" }],
+          inputTokens: 100,
+          priceUsd: 0.001,
+        },
+        call: { ...call, llmCall: { ...call.llmCall, user } },
+        id: "chatcmpl_1",
+        createdAtSeconds: 1_760_000_000,
+        saysWhatWasCut,
+      });
+
+      expect((functionCallOf(completion).arguments as { reasoning: string }).reasoning).toMatch(
+        expected,
+      );
+    },
+  );
+
+  /** @scenario "A verdict read from shortened trace values says so" */
+  it("says so when a trace value was shown without its middle", () => {
+    const user = `result: start${judgePreviewValueCutMarkOf(5_000)}end`;
+    const completion = judgePreviewChatCompletionOf({
+      answer: {
+        outcome: "judged",
+        phase: "verdict",
+        criteria: [{ key: "the_agent_apologises", result: "met" }],
+        inputTokens: 100,
+        priceUsd: 0.001,
+      },
+      call: { ...call, llmCall: { ...call.llmCall, user } },
+      id: "chatcmpl_1",
+      createdAtSeconds: 1_760_000_000,
+    });
+
+    expect((functionCallOf(completion).arguments as { reasoning: string }).reasoning).toMatch(
+      /longest values.*judged without their middle/,
+    );
+    expect(completion).not.toHaveProperty("input_fitted");
   });
 
   /** @scenario "A verdict is answered as the judge's finish_test tool call" */

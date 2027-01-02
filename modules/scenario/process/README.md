@@ -544,8 +544,8 @@ Permission `scenarios:create`. Hidden from the OpenAPI document. Declared at `sr
 Answers at `/api/judge-preview/v1/chat/completions`.
 
 ```typescript
-type Body = z.infer<typeof judgePreviewChatRequestSchema>; // ../contract/src/judge-preview-chat.ts:44
-type Response = z.infer<typeof judgePreviewChatCompletionSchema>; // ../contract/src/judge-preview-chat.ts:85
+type Body = z.infer<typeof judgePreviewChatRequestSchema>; // ../contract/src/judge-preview-chat.ts:65
+type Response = z.infer<typeof judgePreviewChatCompletionSchema>; // ../contract/src/judge-preview-chat.ts:106
 ```
 
 ### `scenarioAgentTestRest`

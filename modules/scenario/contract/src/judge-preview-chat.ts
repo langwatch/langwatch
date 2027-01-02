@@ -13,6 +13,27 @@ export const JUDGE_PREVIEW_LITELLM_MODEL = "openai/langwatch-judge-preview";
 /** Where the endpoint lives under the app's base URL; the engine appends `/chat/completions`. */
 export const JUDGE_PREVIEW_API_BASE_PATH = "/api/judge-preview/v1";
 
+const VALUE_CUT_NOTE =
+  "characters left out of the middle of this value to fit the length limit; do not conclude that something is absent from them ...]";
+
+/** What stands in a trace value for the middle the judge is not shown. */
+export function judgePreviewValueCutMarkOf(omittedCharacters: number): string {
+  return `[... ${omittedCharacters} ${VALUE_CUT_NOTE}`;
+}
+
+/** Whether a judged text holds a value that was shown without its middle. */
+export function isJudgePreviewValueCut(text: string): boolean {
+  return text.includes(VALUE_CUT_NOTE);
+}
+
+/** The scenario SDK's own words under a trace too long to show, of which it lists spans only. */
+const STRUCTURE_ONLY_NOTE = "Only the span structure is shown above, not the span contents.";
+
+/** Whether a judged text shows a trace as the list of its spans, without their contents. */
+export function isJudgePreviewStructureOnly(text: string): boolean {
+  return text.includes(STRUCTURE_ONLY_NOTE);
+}
+
 const judgePreviewChatToolSchema = z.object({
   type: z.literal("function"),
   function: z.object({

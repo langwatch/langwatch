@@ -11,6 +11,8 @@ import { CHANGE_EVENT_NAME } from "./scenario-run-hooks.service.ts";
 type Collector = ScenarioRunner.JudgeSpanCollector;
 type CollectedSpan = ReturnType<Collector["getSpansForThread"]>[number];
 
+type SpanFit = (input: { spans: CollectedSpan[] }) => CollectedSpan[];
+
 function withoutChangeEvents(span: CollectedSpan): CollectedSpan {
   const events = span.events.filter(({ name }) => name !== CHANGE_EVENT_NAME);
   if (events.length === span.events.length) return span;
@@ -23,18 +25,24 @@ function withoutChangeEvents(span: CollectedSpan): CollectedSpan {
  * judge takes a `JudgeSpanCollector`, whose private fields make it nominal, hence the subclass.
  */
 export class ChangeBlindSpanCollector extends ScenarioRunner.JudgeSpanCollector {
+  /** `fit` is how the judge's model takes a long trace; absent, it reads the spans as they are. */
   static create({
     inner = ScenarioRunner.judgeSpanCollector,
-  }: { inner?: Collector } = {}): ChangeBlindSpanCollector {
-    return new ChangeBlindSpanCollector(inner);
+    fit,
+  }: { inner?: Collector; fit?: SpanFit | undefined } = {}): ChangeBlindSpanCollector {
+    return new ChangeBlindSpanCollector(inner, fit);
   }
 
-  private constructor(private readonly inner: Collector) {
+  private constructor(
+    private readonly inner: Collector,
+    private readonly fit: SpanFit | undefined,
+  ) {
     super();
   }
 
   override getSpansForThread(threadId: string): CollectedSpan[] {
-    return this.inner.getSpansForThread(threadId).map(withoutChangeEvents);
+    const spans = this.inner.getSpansForThread(threadId).map(withoutChangeEvents);
+    return this.fit ? this.fit({ spans }) : spans;
   }
 
   override onStart(...args: Parameters<Collector["onStart"]>): void {

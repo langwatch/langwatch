@@ -345,6 +345,15 @@ export const FEATURE_FLAGS = [
       "Offers LangWatch Judge (preview), LangWatch's hosted model for the scenario judge, to an organization. Off by default; turn it on for one organization with a targeting rule { organizationId }. On, the Judge column of Default models and the scenario and suite judge pickers list LangWatch Judge (preview) as pickable, and a run whose judge is langwatch/judge-preview is judged by the LangWatch Judge router: every criterion is routed as its own question, and each billed turn decision and the final verdict is billed as its own Instant Evals spend row under the model langwatch-judge-preview (the verdict row counts the criteria, a turn decision row counts 1). Off, no judge picker lists it, saving it as the Judge default is refused, and a run that holds it (from a scenario, a suite, a run or Default models) is refused before it starts with a message naming the model and the fix. No column but Judge may hold it under either setting. Off by default on a self-hosted install. Turned on there, the pickers list it, but every run that holds it is refused before it starts: the model runs on LangWatch Cloud only. The route table and prices are deploy-time configuration (INSTANT_EVAL_JUDGE_ROUTES and INSTANT_EVAL_JUDGE_PRICING); until the table names a scenarioDecision backend, every run that holds it is refused before it starts, so turn the flag on only after that.",
   },
   {
+    key: "release_langwatch_judge_full_trace",
+    scope: "PRODUCT",
+    defaultValue: false,
+    selfHostedDefaultValue: false,
+    whenUnreadable: "off",
+    description:
+      "Shows LangWatch Judge (preview) the contents of a long scenario trace instead of the list of its spans. Off by default everywhere; turn it on for everyone with the switch, or for one organization or project with a targeting rule. It is read once when a run is prepared, so a run already going keeps the trace it sends. The note in the verdict follows the switch at that moment. On, a trace whose digest is past the scenario SDK's limit is sent with its contents, its longest values shortened to fit 200,000 bytes, and the verdict says when something was shortened. Off, or when it cannot be read, the judge gets the span list as before. It changes nothing for any other judge model, nor where release_langwatch_judge_preview is off.",
+  },
+  {
     key: "release_lwql_workbench",
     scope: "PRODUCT",
     defaultValue: false,

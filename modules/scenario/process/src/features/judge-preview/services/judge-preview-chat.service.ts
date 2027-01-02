@@ -13,6 +13,7 @@ import {
   JudgePreviewBudgetExhaustedError,
   JudgePreviewNotAvailableError,
   JudgePreviewUnavailableError,
+  isJudgePreviewStructureOnly,
   type JudgePreviewChatCompletion,
   type JudgePreviewChatInput,
 } from "@langwatch/scenario-contract";
@@ -81,18 +82,35 @@ export class JudgePreviewChatService {
       ...call,
       ...(signal ? { signal } : {}),
     });
+    const judged = judgedOrThrow(answer);
     return judgePreviewChatCompletionOf({
-      answer: judgedOrThrow(answer),
+      answer: judged,
       call,
       id,
       createdAtSeconds,
+      saysWhatWasCut: await this.saysWhatWasCut({ projectId, judged, user: call.llmCall.user }),
     });
+  }
+
+  /** The flag is read only for a verdict on a cut call or a listed trace, the ones it changes. */
+  private async saysWhatWasCut({
+    projectId,
+    judged,
+    user,
+  }: {
+    projectId: string;
+    judged: JudgedScenario;
+    user: string;
+  }): Promise<boolean> {
+    if (judged.phase !== "verdict") return false;
+    if (!judged.textFitting && !isJudgePreviewStructureOnly(user)) return false;
+    return this.deps.availability.isFullTraceOn({ projectId });
   }
 }
 
-function judgedOrThrow(
-  answer: InstantEvalScenarioJudgeAnswer,
-): Extract<InstantEvalScenarioJudgeAnswer, { outcome: "judged" }> {
+type JudgedScenario = Extract<InstantEvalScenarioJudgeAnswer, { outcome: "judged" }>;
+
+function judgedOrThrow(answer: InstantEvalScenarioJudgeAnswer): JudgedScenario {
   if (answer.outcome === "judged") return answer;
   if (answer.outcome === "unavailable" || answer.code === "instant_eval_hosted_unreadable") {
     throw new JudgePreviewUnavailableError();

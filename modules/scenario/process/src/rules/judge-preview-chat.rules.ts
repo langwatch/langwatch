@@ -16,6 +16,8 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { LANGWATCH_JUDGE_MODEL_ID } from "@langwatch/model-provider-contract";
 import {
+  isJudgePreviewStructureOnly,
+  isJudgePreviewValueCut,
   JudgePreviewRequestInvalidError,
   type JudgePreviewChatCompletion,
   type JudgePreviewChatRequest,
@@ -161,18 +163,21 @@ export function judgePreviewChatCompletionOf({
   call,
   id,
   createdAtSeconds,
+  saysWhatWasCut = false,
 }: {
   answer: JudgedAnswer;
   call: JudgePreviewLeafCall;
   id: string;
   createdAtSeconds: number;
+  /** Whether the verdict's reasoning says that the trace was listed only, or the call cut. */
+  saysWhatWasCut?: boolean;
 }): JudgePreviewChatCompletion {
   const toolCall =
     answer.phase === "decision"
       ? { name: INSTANT_EVAL_SCENARIO_DECISION_TOOLS[answer.decision], arguments: {} }
       : {
           name: INSTANT_EVAL_SCENARIO_VERDICT_TOOL,
-          arguments: verdictArgumentsOf({ answer, call }),
+          arguments: verdictArgumentsOf({ answer, call, saysWhatWasCut }),
         };
   const { textFitting } = answer.phase === "verdict" ? answer : { textFitting: undefined };
   return completionOf({
@@ -262,9 +267,11 @@ function completionOf({
 function verdictArgumentsOf({
   answer,
   call,
+  saysWhatWasCut,
 }: {
   answer: Extract<JudgedAnswer, { phase: "verdict" }>;
   call: JudgePreviewLeafCall;
+  saysWhatWasCut: boolean;
 }) {
   const textByKey = new Map(call.criteria.map(({ key, text }) => [key, text]));
   return {
@@ -278,8 +285,44 @@ function verdictArgumentsOf({
         },
       ]),
     ),
-    reasoning: answer.reasoning ?? summaryOf({ answer, call }),
+    reasoning: [
+      answer.reasoning ?? summaryOf({ answer, call }),
+      ...shortenedNotesOf({ answer, call, saysWhatWasCut }),
+    ].join("\n\n"),
   };
+}
+
+const VALUE_CUT_NOTE =
+  "The trace of this run is long: its longest values, such as large tool results, were judged without their middle.";
+
+const STRUCTURE_ONLY_NOTE =
+  "The trace of this run was too long to show: only the list of its spans was judged, not what they hold.";
+
+/** Said in the run itself: a judge that read only part of a run must not look like it read all. */
+function shortenedNotesOf({
+  answer: { textFitting },
+  call,
+  saysWhatWasCut,
+}: {
+  answer: Extract<JudgedAnswer, { phase: "verdict" }>;
+  call: JudgePreviewLeafCall;
+  saysWhatWasCut: boolean;
+}): readonly string[] {
+  const { user } = call.llmCall;
+  const isValueCut = isJudgePreviewValueCut(user);
+  const traceNotes = [
+    ...(isValueCut ? [VALUE_CUT_NOTE] : []),
+    ...(saysWhatWasCut && isJudgePreviewStructureOnly(user) ? [STRUCTURE_ONLY_NOTE] : []),
+  ];
+  // A run with shortened values started with the full trace, whatever the flag says by now.
+  if (!textFitting || !(saysWhatWasCut || isValueCut)) return traceNotes;
+  const [read, whole] = [textFitting.fittedTokens, textFitting.originalTokens].map((tokens) =>
+    tokens.toLocaleString("en-US"),
+  );
+  return [
+    ...traceNotes,
+    `This run was too long to read in full: about ${read} of ${whole} tokens were judged, and the middle was left out.`,
+  ];
 }
 
 /** No criterion-level reasoning comes back from the routed legs, so each says only its result. */

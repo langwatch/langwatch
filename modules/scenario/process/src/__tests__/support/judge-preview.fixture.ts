@@ -8,6 +8,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import {
+  JUDGE_FULL_TRACE_FLAG_KEY,
   JUDGE_PREVIEW_FLAG_KEY,
   JudgePreviewAvailabilityService,
 } from "../../features/judge-preview/services/judge-preview-availability.service.ts";
@@ -20,6 +21,7 @@ import {
 export function judgePreviewAvailabilityFixture({
   isSaas = false,
   isFlagOn = false,
+  fullTrace = "off",
   isConfigured = true,
   organizationId = "organization-1",
   flagChecks = [],
@@ -28,6 +30,8 @@ export function judgePreviewAvailabilityFixture({
 }: {
   isSaas?: boolean;
   isFlagOn?: boolean;
+  /** What the full trace flag reads as; a failing one throws. */
+  fullTrace?: "on" | "off" | "failing";
   /** Whether the judge's route table names a turn decision backend. */
   isConfigured?: boolean;
   /** Null is a project with no organization. */
@@ -50,6 +54,10 @@ export function judgePreviewAvailabilityFixture({
     featureFlags: createApiFixture<FeatureFlagApi>({
       isEnabled: async (...check) => {
         flagChecks.push(check);
+        if (check[0] === JUDGE_FULL_TRACE_FLAG_KEY) {
+          if (fullTrace === "failing") throw new Error("the flag store is down");
+          return fullTrace === "on";
+        }
         return check[0] === JUDGE_PREVIEW_FLAG_KEY && isFlagOn;
       },
       resolveEnabledState: async (...check) => {

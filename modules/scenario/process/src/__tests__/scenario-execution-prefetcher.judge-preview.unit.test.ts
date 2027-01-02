@@ -14,6 +14,7 @@ import {
 
 const PROJECT_ID = "project_judge_preview";
 const JUDGE_PREVIEW = "langwatch/judge-preview";
+const FULL_TRACE_FLAG = "release_langwatch_judge_full_trace";
 
 const httpAgent: Agent = {
   id: "agent_http",
@@ -33,11 +34,15 @@ function prefetch({
   simulatorModel = "openai/gpt-5-mini",
   isSaas = true,
   isFlagOn = true,
+  fullTrace = "off",
+  flagChecks = [],
 }: {
   judgeModel?: string;
   simulatorModel?: string;
   isSaas?: boolean;
   isFlagOn?: boolean;
+  fullTrace?: "on" | "off" | "failing";
+  flagChecks?: unknown[][];
 } = {}) {
   const prepared: string[] = [];
   const fixture = {
@@ -66,7 +71,12 @@ function prefetch({
     projectSecretsFetcher: { getSecrets: async () => ({}) },
     traceWaitBudgetResolver: { resolveTraceWaitTimeoutMs: async () => 1_000 },
     apiKeys: { mintRunKey: async () => "run-key-1" },
-    judgePreviewAvailability: judgePreviewAvailabilityFixture({ isSaas, isFlagOn }),
+    judgePreviewAvailability: judgePreviewAvailabilityFixture({
+      isSaas,
+      isFlagOn,
+      fullTrace,
+      flagChecks,
+    }),
   } satisfies ScenarioPrefetchFixture;
   const result = createTestScenarioExecutionPrefetcherService(fixture, {
     langwatchEndpoint: "https://app.langwatch.test",
@@ -99,6 +109,42 @@ describe("given a run whose judge model is LangWatch Judge (preview)", () => {
         judgeModel: JUDGE_PREVIEW,
       });
       expect(prepared).not.toContain(JUDGE_PREVIEW);
+    });
+  });
+
+  describe("when the full trace flag is read for the run", () => {
+    /** @scenario "The full trace flag is read once per run and travels with it" */
+    it("asks it once, for the project and its organization, and marks the run when it is on", async () => {
+      const flagChecks: unknown[][] = [];
+      const prefetched = await prefetch({ fullTrace: "on", flagChecks }).result;
+
+      expect(prefetched).toMatchObject({ success: true, data: { judgeFullTrace: true } });
+      expect(flagChecks.filter(([key]) => key === FULL_TRACE_FLAG)).toEqual([
+        [
+          FULL_TRACE_FLAG,
+          { kind: "project", projectId: PROJECT_ID, organizationId: "organization-1" },
+        ],
+      ]);
+    });
+
+    /** @scenario "A full trace flag that is off or cannot be read leaves the run as it was" */
+    it.each(["off", "failing"] as const)("leaves the run unmarked when it is %s", async (state) => {
+      const prefetched = await prefetch({ fullTrace: state }).result;
+
+      expect(prefetched).toMatchObject({ success: true });
+      if (!prefetched.success) return;
+      expect(prefetched.data).not.toHaveProperty("judgeFullTrace");
+    });
+
+    /** @scenario "The full trace flag is read once per run and travels with it" */
+    it("does not ask it for a run on another judge model", async () => {
+      const flagChecks: unknown[][] = [];
+      const run = prefetch({ judgeModel: "openai/gpt-5-mini", fullTrace: "on", flagChecks });
+      const prefetched = await run.result;
+
+      expect(flagChecks).toEqual([]);
+      if (!prefetched.success) throw new Error(prefetched.error);
+      expect(prefetched.data).not.toHaveProperty("judgeFullTrace");
     });
   });
 
