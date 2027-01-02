@@ -81,9 +81,9 @@ func TestMainSplitsThePackageSuitesLikeAPullRequest(t *testing.T) {
 	})
 
 	breakEach(t, good, map[string][2]string{
-		"a main push that cuts short the run before it": {
-			"cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}",
+		"a main push that waits for the run before it": {
 			"cancel-in-progress: true",
+			"cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}",
 		},
 		"one shard on main": {
 			suiteShards,
@@ -144,9 +144,13 @@ func TestARedOrTimedOutMainSuitesRunPostsToSlack(t *testing.T) {
 			" || needs.package-suites.result == 'cancelled')",
 			")",
 		},
+		"a Slack job that posts for a run a newer push canceled": {
+			"if: ${{ !cancelled() && github.event_name == 'push'",
+			"if: ${{ always() && github.event_name == 'push'",
+		},
 		"a Slack job that runs only on success": {
-			"if: always() && github.event_name == 'push'",
-			"if: github.event_name == 'push'",
+			"if: ${{ !cancelled() && github.event_name == 'push'",
+			"if: ${{ github.event_name == 'push'",
 		},
 	})
 }

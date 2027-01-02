@@ -52,10 +52,9 @@ env:
 concurrency:
   # A manual run (coverage, duration weights) has its own group, so a push cannot cancel it.
   group: langwatch-app-ci-${{ github.event_name }}-${{ github.ref }}
-  # A newer commit supersedes an older run, except a push to main: a main run
-  # finishes, so every red commit is reported, and the newest commit waits behind
-  # it. Guarded by tools/ciguard/mainsuites.go.
-  cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+  # A newer commit cancels the older run, on main too: its own run tests the older
+  # commit's changes with its own. Guarded by tools/ciguard/mainsuites.go.
+  cancel-in-progress: true
 
 jobs:
   changes:
@@ -1598,7 +1597,7 @@ jobs:
   package-suites-notify:
     timeout-minutes: 5
     needs: [changes, package-suites]
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.package-suites.result == 'failure' || needs.package-suites.result == 'cancelled')
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.package-suites.result == 'failure' || needs.package-suites.result == 'cancelled') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
