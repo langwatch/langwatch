@@ -7,6 +7,7 @@ import type { ArchitectureViolation, FeatureCatalogueEntry } from "../../types.t
 import { getAnchor } from "../../workspace/anchors.ts";
 import { listFiles } from "../../workspace/layout.ts";
 import {
+  defineTreeFacts,
   mentionMatcher,
   sourceFile,
   sourceText,
@@ -569,21 +570,54 @@ type ConstantScope = {
   constants: Map<string, string | undefined>;
 };
 
-function importedNames(statement: ts.ImportDeclaration): { local: string; imported: string }[] {
-  const bindings = statement.importClause?.namedBindings;
-  if (!bindings || !ts.isNamedImports(bindings)) return [];
+/** A name a file takes from another: imported, or re-exported under `local`. */
+type ImportedName = { local: string; imported: string };
 
-  return bindings.elements.map((element) => ({
+/** One import or re-export by specifier; `all` is `export * from`. */
+type Link = { specifier: string; names: readonly ImportedName[] | "all" };
+
+function namesOf(elements: readonly (ts.ImportSpecifier | ts.ExportSpecifier)[]): ImportedName[] {
+  return elements.map((element) => ({
     local: element.name.text,
     imported: (element.propertyName ?? element.name).text,
   }));
 }
 
-/** A file's syntax tree, its own constants and where its specifiers resolve to. */
-type ConstantLinks = {
-  source: ts.SourceFile;
-  literals: ReadonlyMap<string, string>;
-  aliases: ReadonlyMap<string, string>;
+function linkOf(statement: ts.Statement): Link | undefined {
+  if (ts.isImportDeclaration(statement) && ts.isStringLiteralLike(statement.moduleSpecifier)) {
+    const bindings = statement.importClause?.namedBindings;
+    const elements = bindings && ts.isNamedImports(bindings) ? bindings.elements : [];
+
+    return { specifier: statement.moduleSpecifier.text, names: namesOf(elements) };
+  }
+
+  if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier) return void 0;
+  if (!ts.isStringLiteralLike(statement.moduleSpecifier)) return void 0;
+
+  const clause = statement.exportClause;
+  if (!clause) return { specifier: statement.moduleSpecifier.text, names: "all" };
+
+  const elements = ts.isNamedExports(clause) ? clause.elements : [];
+
+  return { specifier: statement.moduleSpecifier.text, names: namesOf(elements) };
+}
+
+/**
+ * A file's own table-name constants and its links, kept instead of its tree:
+ * the import chain reaches whole generated clients, and a cached tree outlives
+ * the synchronous pass that read it.
+ */
+const topLevelOf = defineTreeFacts({
+  accept: () => false,
+  derive: ({ source }) => ({
+    literals: literalConstants(source),
+    aliases: propertyAliases(source),
+    links: source.statements.flatMap((statement) => linkOf(statement) ?? []),
+  }),
+});
+
+/** A file's top-level facts and where its specifiers resolve to. */
+type ConstantLinks = ReturnType<typeof topLevelOf> & {
   targets: ReadonlyMap<string, string | undefined>;
 };
 
@@ -591,24 +625,15 @@ function linksOf({ file, scope }: { file: string; scope: ConstantScope }): Const
   const known = scope.links.get(file);
   if (known) return known;
 
-  const source = sourceFile({ file });
+  const facts = topLevelOf(file);
   const targets = new Map<string, string | undefined>();
 
-  for (const statement of source.statements) {
-    const specifier =
-      ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)
-        ? statement.moduleSpecifier
-        : void 0;
-    if (specifier && ts.isStringLiteralLike(specifier) && !targets.has(specifier.text))
-      targets.set(specifier.text, scope.resolver.resolve({ specifier: specifier.text, file }));
+  for (const { specifier } of facts.links) {
+    if (!targets.has(specifier))
+      targets.set(specifier, scope.resolver.resolve({ specifier, file }));
   }
 
-  const links = {
-    source,
-    literals: literalConstants(source),
-    aliases: propertyAliases(source),
-    targets,
-  };
+  const links = { ...facts, targets };
   scope.links.set(file, links);
 
   return links;
@@ -617,34 +642,16 @@ function linksOf({ file, scope }: { file: string; scope: ConstantScope }): Const
 /** One lookup of a name: `visiting` guards cycles, `seen` answers a pair asked twice. */
 type Lookup = { visiting: Set<string>; seen: Map<string, string | undefined>; cyclic: boolean };
 
-/** Where a statement could bind `name` from: the specifier and the name it has there. */
-function sourcesOf(statement: ts.Statement, key: string): { specifier: string; name: string }[] {
+/** Where a link could bind `name` from: the specifier and the name it has there. */
+function sourcesOf({ specifier, names }: Link, key: string): { specifier: string; name: string }[] {
   const suffix = key.endsWith(DESCRIPTOR_NAME) ? DESCRIPTOR_NAME : "";
   const name = key.slice(0, key.length - suffix.length);
 
-  return bindingsOf(statement, name).map((from) => ({ ...from, name: from.name + suffix }));
-}
+  if (names === "all") return [{ specifier, name: name + suffix }];
 
-function bindingsOf(statement: ts.Statement, name: string): { specifier: string; name: string }[] {
-  if (ts.isImportDeclaration(statement) && ts.isStringLiteralLike(statement.moduleSpecifier)) {
-    const specifier = statement.moduleSpecifier.text;
-
-    return importedNames(statement)
-      .filter((binding) => binding.local === name)
-      .map((binding) => ({ specifier, name: binding.imported }));
-  }
-
-  if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier) return [];
-  if (!ts.isStringLiteralLike(statement.moduleSpecifier)) return [];
-
-  const specifier = statement.moduleSpecifier.text;
-  const clause = statement.exportClause;
-  if (!clause) return [{ specifier, name }];
-  if (!ts.isNamedExports(clause)) return [];
-
-  return clause.elements
-    .filter((element) => element.name.text === name)
-    .map((element) => ({ specifier, name: (element.propertyName ?? element.name).text }));
+  return names
+    .filter((binding) => binding.local === name)
+    .map((binding) => ({ specifier, name: binding.imported + suffix }));
 }
 
 /** `name` in `file`: its own literal, a `descriptor.$table.name` alias, then its imports. */
@@ -659,14 +666,14 @@ function resolveIn({
   scope: ConstantScope;
   lookup: Lookup;
 }): string | undefined {
-  const { source, literals, aliases, targets } = linksOf({ file, scope });
+  const { literals, aliases, links, targets } = linksOf({ file, scope });
   const alias = aliases.get(name);
   let value =
     literals.get(name) ??
     (alias && alias !== name ? lookUp({ file, name: alias, scope, lookup }) : void 0);
 
-  for (const statement of value === void 0 ? source.statements : []) {
-    for (const from of sourcesOf(statement, name)) {
+  for (const link of value === void 0 ? links : []) {
+    for (const from of sourcesOf(link, name)) {
       const target = targets.get(from.specifier);
       value ??= target ? lookUp({ file: target, name: from.name, scope, lookup }) : void 0;
     }
