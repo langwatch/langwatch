@@ -1,5 +1,34 @@
 # Changelog
 
+## [3.6.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.5.0...typescript-sdk@v3.6.0) (2027-01-02)
+
+
+### Features
+
+* **cli:** templates, conditions and versions of online evaluations from the CLI and MCP ([#11309](https://github.com/langwatch/langwatch/issues/11309)) ([b57ecc4](https://github.com/langwatch/langwatch/commit/b57ecc40efafa4c47f48cf5c3d673844b01d411c))
+* **data-privacy:** find names in the process instead of Presidio, and run Strict without langevals ([#11376](https://github.com/langwatch/langwatch/issues/11376)) ([e584f94](https://github.com/langwatch/langwatch/commit/e584f949440cac65e50cc92050c81cfcd6bab9f5))
+* **evaluation:** price routed Instant checks in the online evaluation estimate ([#10638](https://github.com/langwatch/langwatch/issues/10638)) ([956c56c](https://github.com/langwatch/langwatch/commit/956c56c73167d6edb83648ca21b3516bd5d11f1e))
+* **evaluation:** put the strict guardrail rules behind a flag of their own ([#11633](https://github.com/langwatch/langwatch/issues/11633)) ([52246d0](https://github.com/langwatch/langwatch/commit/52246d068526e6476fd9311f2fb1d5d74ecc117c))
+* **evaluation:** read online evaluation results over the api, cli and mcp ([#11310](https://github.com/langwatch/langwatch/issues/11310)) ([70dd3ea](https://github.com/langwatch/langwatch/commit/70dd3eaf18bef3ccda42d4171b6147994b792ff4))
+* **gateway:** set the address of a virtual key's own OpenAI credential ([#11398](https://github.com/langwatch/langwatch/issues/11398)) ([d1925ec](https://github.com/langwatch/langwatch/commit/d1925ec853478e5b1ee540e9cfbd911cc09a81ae))
+* **instant:** let a guardrail ask the model of the same check run directly ([#11240](https://github.com/langwatch/langwatch/issues/11240)) ([45919cf](https://github.com/langwatch/langwatch/commit/45919cf8df6f8437d3e662f051f826d6c11648ee))
+* **online-evaluations:** give everyone the new evaluations and stop calling langevals ([#11437](https://github.com/langwatch/langwatch/issues/11437)) ([8bb3262](https://github.com/langwatch/langwatch/commit/8bb3262288f3f5a0226d1e43816460a14f3eb79b))
+
+
+### Bug Fixes
+
+* **cli:** pull the newer prompt text before locking its version ([#11577](https://github.com/langwatch/langwatch/issues/11577)) ([320002f](https://github.com/langwatch/langwatch/commit/320002fc1c15334ef2223245e5cc58987c8d2244))
+* **docs:** check documented CLI commands and MCP tools against the published packages ([#11459](https://github.com/langwatch/langwatch/issues/11459)) ([d8b4143](https://github.com/langwatch/langwatch/commit/d8b414371dad2949613053a4d70dce898518f90e))
+* **evaluation:** a guardrail call never passes unjudged ([#11225](https://github.com/langwatch/langwatch/issues/11225)) ([d02d0fe](https://github.com/langwatch/langwatch/commit/d02d0fed392f2178e8b3426cd106ef1544b69246))
+* **instant:** bill every paid provider call at cost plus the markup ([#11243](https://github.com/langwatch/langwatch/issues/11243)) ([1c13453](https://github.com/langwatch/langwatch/commit/1c13453c3a175dd8d490e3f41880c0eb071e54ba))
+* **langy:** grade holdout rows as overfitting checks and read the current refusal envelope ([#10842](https://github.com/langwatch/langwatch/issues/10842)) ([5b83840](https://github.com/langwatch/langwatch/commit/5b8384040bc5e0a68d4a161bd4fcb2b2e238004d))
+* **langy:** keep set-aside rows unread and test failures with different causes ([#11298](https://github.com/langwatch/langwatch/issues/11298)) ([b1481e0](https://github.com/langwatch/langwatch/commit/b1481e03d534ba7be776a12bf997685a28b123b4))
+* **redaction:** find personal data in texts over 250,000 characters ([#11239](https://github.com/langwatch/langwatch/issues/11239)) ([b881b06](https://github.com/langwatch/langwatch/commit/b881b0679b90cbf79a78a01ad7ef49f8a7d24be8))
+* **security:** fix 25 advisories (crewjam/saml, httpx2, re2js) ([#11562](https://github.com/langwatch/langwatch/issues/11562)) ([da0d741](https://github.com/langwatch/langwatch/commit/da0d741d093717ea57e0ca96f1295d25074fbe6f))
+* **security:** fix CVE-2026-141997, CVE-2026-97044, CVE-2026-145489 and 12 more (undici, Go toolchain, tar-fs, tsx, systeminformation, nodemailer) ([#11304](https://github.com/langwatch/langwatch/issues/11304)) ([2275d89](https://github.com/langwatch/langwatch/commit/2275d8954b5ff46d63e3be508e0478c15d40ba6d))
+* **security:** fix CVE-2026-56857, CVE-2026-78663, GHSA-C8WQ-GRC8-QGRW and 65 more (Go toolchain, x/net, grpc, pyarrow, open, OpenTelemetry, minimatch) ([#11306](https://github.com/langwatch/langwatch/issues/11306)) ([7474f43](https://github.com/langwatch/langwatch/commit/7474f43e96272660ebb77cda4ee98fb2e8fc234b))
+* **staff-access:** name the store a staff function could not read ([#11301](https://github.com/langwatch/langwatch/issues/11301)) ([1058c43](https://github.com/langwatch/langwatch/commit/1058c438f64e8bff7d7d1e11daa6dd02f42a5d9f))
+
 ## [3.5.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.4.0...typescript-sdk@v3.5.0) (2026-12-25)
 
 `threadId` needs a LangWatch server that supports it. Other servers ignore it, and then a guardrail that sends only a `threadId` passes without checking anything. Always send the newest message in `data` too.
