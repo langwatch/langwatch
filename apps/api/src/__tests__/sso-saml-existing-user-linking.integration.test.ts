@@ -10,6 +10,7 @@ import { inflateRawSync } from "node:zlib";
 import { AuthApi } from "@langwatch/auth-contract";
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import { createSigningIdentity, signSamlResponse } from "@langwatch/test-harness/saml-signer";
+import { TenantStepStateRepository } from "@langwatch/upgrade/step/tenant-state";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -32,6 +33,8 @@ const IDP_SSO_URL = `https://idp-${SUITE}.saml-linking-test.example/sso`;
 
 /** Identity's identifier backfill, as the runner and the arrival both key its per-tenant state. */
 const D01_MIGRATION = "identity-d01-identifier-backfill";
+/** The same backfill as the worker's migration pass runs it, keyed by user. */
+const IDENTIFIER_BACKFILL_STEP = "identity:identifier-backfill";
 /** How long the worker is held back from finishing an identity fold; an arrival waits up to 2 s. */
 const WORKER_BEHIND_MS = 1_000;
 /** Unchanged cursor reads, half a second apart, that show a person's projection has settled. */
@@ -155,10 +158,35 @@ describe.skipIf(!liveStoresConfigured)("signed SAML sessions of existing and new
 
   type Connection = Awaited<ReturnType<typeof connect>>;
 
-  /** A local account with a verified address and a password, as sign-up leaves it. */
-  async function localUser({ email }: { email: string }) {
+  /** Rolls the person back as an operator does, so the worker's migration passes skip them. */
+  const leaveOutOfMigrationPasses = ({ userId }: { userId: string }) => {
+    const ledgerTenancy = skipTenantCheck({
+      // The upgrade ledger sits beside Prisma's schema; the row is keyed by the user itself.
+      SKIP_TENANT_CHECK: true,
+    }).sql;
+    return TenantStepStateRepository.create({
+      postgres: {
+        query: async <Row extends object>(text: string, values: unknown[] = []) => ({
+          rows: await prisma.$queryRawUnsafe<Row[]>(`${ledgerTenancy} ${text}`, ...values),
+        }),
+      },
+    }).upsertRecord({
+      migrationName: IDENTIFIER_BACKFILL_STEP,
+      tenantId: userId,
+      status: "rolled_back",
+      report: null,
+    });
+  };
+
+  /**
+   * A local account with a verified address and a password, as sign-up leaves it. One kept out of
+   * the worker's migration passes is so before it exists, so no pass is under way for it.
+   */
+  async function localUser({ email, migrated = true }: { email: string; migrated?: boolean }) {
+    const id = nanoid();
+    if (!migrated) await leaveOutOfMigrationPasses({ userId: id });
     const user = await prisma.user.create({
-      data: { email, emailVerified: true, name: "Preserved local name" },
+      data: { id, email, emailVerified: true, name: "Preserved local name" },
     });
     userIds.push(user.id);
     const account = await prisma.account.create({
@@ -399,8 +427,10 @@ describe.skipIf(!liveStoresConfigured)("signed SAML sessions of existing and new
     const connection = await connect({ label: "uncertain" });
     const detachedEmail = `detached@${connection.domain}`;
     const conflictedEmail = `conflicted@${connection.domain}`;
-    const detachedUser = await localUser({ email: detachedEmail });
-    const conflictedUser = await localUser({ email: conflictedEmail });
+    // A migration pass folds the person again and copies the evidence changed below onto their
+    // Account. Landing inside a callback, that answers account_not_linked and no session.
+    const detachedUser = await localUser({ email: detachedEmail, migrated: false });
+    const conflictedUser = await localUser({ email: conflictedEmail, migrated: false });
     await signIn({ connection, email: detachedEmail });
     await signIn({ connection, email: conflictedEmail });
     const detached = await samlIdentifierOf({ userId: detachedUser.id, connection });
