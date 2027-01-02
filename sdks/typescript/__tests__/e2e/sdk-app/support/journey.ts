@@ -48,6 +48,11 @@ export function hasModelProviderKey(): boolean {
   return Boolean(process.env.OPENAI_API_KEY);
 }
 
+/** The gateway's own sentence when a run ended because a spending limit was reached (402). */
+export function spendingLimitRefusal(runError: string | null | undefined): string | undefined {
+  return /The [\w ]*spending limit[^.]* has been reached\./.exec(runError ?? "")?.[0];
+}
+
 /** A name no other run of this suite will have used. */
 export function unique(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;

@@ -16,6 +16,7 @@ import {
   client,
   hasModelProviderKey,
   pollUntil,
+  spendingLimitRefusal,
   unique,
 } from "./support/journey";
 
@@ -33,7 +34,7 @@ describe("given an agent defined in the application's own code", () => {
     // @scenario "An agent defined in code is reachable and answers a simulation run"
     it.skipIf(!hasModelProviderKey())(
       `reaches a terminal run status and the handler was called (${NO_PROVIDER_REASON} skips this)`,
-      async () => {
+      async (context) => {
         process.env.LANGWATCH_AGENT_TRANSPORT = "http";
         const name = unique("sdk-app-agent");
         let calls = 0;
@@ -84,7 +85,15 @@ describe("given an agent defined in the application's own code", () => {
 
         expect(finished.scenarioId).toBe(scenario.id);
         expect(TERMINAL).toContain(finished.status);
-        expect(calls).toBeGreaterThan(0);
+        const refusal = spendingLimitRefusal(finished.results?.error);
+        if (calls === 0 && refusal) {
+          console.warn(`Skipped, the model was refused: ${refusal}`);
+          context.skip(refusal);
+        }
+        expect(
+          calls,
+          `the run ended ${finished.status}: ${finished.results?.error}`,
+        ).toBeGreaterThan(0);
       },
       RUN_BUDGET_MS + 120_000,
     );
