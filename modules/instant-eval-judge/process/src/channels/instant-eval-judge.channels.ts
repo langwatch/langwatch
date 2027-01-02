@@ -19,6 +19,13 @@ export interface InstantEvalGatewayKeyCheck {
   verify(): Promise<void>;
 }
 
+/** The routed legs on the search bar's own gateway key. */
+export interface InstantEvalSmartSearchLegs {
+  readonly hostedDecisions: InstantEvalHostedDecisionsChannel;
+  readonly llmJudge: InstantEvalLlmJudgeChannel;
+  readonly gatewayKeyCheck?: InstantEvalGatewayKeyCheck;
+}
+
 /** Every channel the judge holds; no classifier unless LangWatch Cloud holds the key. */
 export interface InstantEvalJudgeChannels {
   readonly classifier: InstantEvalClassifierChannel | undefined;
@@ -34,6 +41,8 @@ export interface InstantEvalJudgeChannels {
   readonly flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   /** Present when the routed legs go through the gateway; the module runs it at start. */
   readonly gatewayKeyCheck?: InstantEvalGatewayKeyCheck;
+  /** Present when the search bar has its own gateway key; absent, it takes the legs above. */
+  readonly smartSearch?: InstantEvalSmartSearchLegs;
   /**
    * Where a route problem or a routing setting set aside at start is logged; a suite swaps it to
    * read what was said.

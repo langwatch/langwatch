@@ -154,6 +154,18 @@ Feature: Connect on a self-hosted install
     Then the next eval function is judged through the hosted service
 
   @unit
+  Scenario: A hosted judgement the install gives up on ends its call to LangWatch
+    Given the hosted classify route does not answer
+    When the caller of the judgement gives up
+    Then the request to LangWatch is abandoned at once, and is not reported as an unreachable host
+
+  @unit
+  Scenario: A hosted judgement still ends at the request's own timeout
+    Given the hosted classify route does not answer
+    When the caller sets no limit, or a longer one
+    Then the request ends at its own timeout with code "connect_unreachable"
+
+  @unit
   Scenario: Hosted calls go through the configured outbound proxy
     Given the deployment sets an HTTPS proxy
     When an eval function is judged through the hosted service

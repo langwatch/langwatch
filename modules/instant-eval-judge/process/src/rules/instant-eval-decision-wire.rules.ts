@@ -304,17 +304,6 @@ export function isProviderKeyInvalidBody(body: unknown): boolean {
   );
 }
 
-/** What an operator reads when the gateway refuses LangWatch's own key, by who has to fix what. */
-export function operatorKeyRefusalLogOf({
-  isBudgetExceeded,
-}: {
-  isBudgetExceeded: boolean;
-}): string {
-  return isBudgetExceeded
-    ? "Instant Evals gateway key reached LangWatch's own budget; every hosted model call fails until it is raised"
-    : "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed";
-}
-
 /** Only the gateway's own error code is read off its refusal, never the message or the rest. */
 export function isGatewayBudgetRefusal(body: unknown): boolean {
   if (typeof body !== "object" || body === null || !("error" in body)) return false;

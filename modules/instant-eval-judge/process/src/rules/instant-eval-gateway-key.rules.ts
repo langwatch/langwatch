@@ -16,6 +16,14 @@ export const INSTANT_EVAL_GATEWAY_KEY_RECHECK_MS = 60_000;
  */
 export const INSTANT_EVAL_GATEWAY_KEY_READ_DEADLINE_MS = 5_000;
 
+/** Whose calls a gateway key sends: every judge call's, or the search bar's alone. */
+export type InstantEvalGatewayKeyUse = "checks" | "smart_search";
+
+const KEY_NAMES: Readonly<Record<InstantEvalGatewayKeyUse, string>> = {
+  checks: "Instant Evals gateway key",
+  smart_search: "Smart search gateway key",
+};
+
 export type InstantEvalGatewayKeyState = "structural" | "not_structural" | "unreadable";
 
 /** What the gateway holds for the key, as `GatewayApi.findVirtualKeyBySecret` answers it. */
@@ -43,14 +51,16 @@ const SKIP_NOTE = "its legs skip";
 /** What the gateway answered for the key, or the error its lookup threw. */
 export function instantEvalGatewayKeyVerdictOf(
   reading: { record: InstantEvalGatewayKeyRecord } | { error: unknown },
+  keyUse: InstantEvalGatewayKeyUse = "checks",
 ): InstantEvalGatewayKeyVerdict {
+  const keyName = KEY_NAMES[keyUse];
   if ("error" in reading) {
     const { error } = reading;
     return {
       state: "unreadable",
       event: {
         level: "error",
-        message: `Instant Evals gateway key could not be read (an outage, not a bad key); ${SKIP_NOTE} until it can be`,
+        message: `${keyName} could not be read (an outage, not a bad key); ${SKIP_NOTE} until it can be`,
         fields: {
           problem: "key_unreadable",
           errorClass: error instanceof Error ? error.constructor.name : typeof error,
@@ -61,17 +71,46 @@ export function instantEvalGatewayKeyVerdictOf(
   }
   const { record } = reading;
   if (!record) {
-    return notStructural(`Instant Evals gateway key was not found by the gateway; ${SKIP_NOTE}`);
+    return notStructural(`${keyName} was not found by the gateway; ${SKIP_NOTE}`);
   }
   if (record.revokedAt) {
-    return notStructural(`Instant Evals gateway key is revoked; ${SKIP_NOTE}`);
+    return notStructural(`${keyName} is revoked; ${SKIP_NOTE}`);
   }
   if (parseVirtualKeyConfig(record.config).traceContent !== "structural") {
     return notStructural(
-      `Instant Evals gateway key is not traceContent structural, so the gateway would trace customers' text; ${SKIP_NOTE}`,
+      `${keyName} is not traceContent structural, so the gateway would trace customers' text; ${SKIP_NOTE}`,
     );
   }
   return { state: "structural" };
+}
+
+/**
+ * What an operator reads when the gateway refuses one of LangWatch's own keys. A spent search
+ * budget is the limit doing its work, so it is a warning and never reads as the checks' outage.
+ */
+export function instantEvalGatewayKeyRefusalOf({
+  isBudgetExceeded,
+  keyUse,
+}: {
+  isBudgetExceeded: boolean;
+  keyUse: InstantEvalGatewayKeyUse;
+}): { level: "warn" | "error"; message: string } {
+  const keyName = KEY_NAMES[keyUse];
+  if (!isBudgetExceeded) {
+    return {
+      level: "error",
+      message: `${keyName} was refused by the gateway; every gateway leg skips until it is fixed`,
+    };
+  }
+  return keyUse === "smart_search"
+    ? {
+        level: "warn",
+        message: `${keyName} reached its own limit; searches are routed without it until it resets`,
+      }
+    : {
+        level: "error",
+        message: `${keyName} reached LangWatch's own budget; every hosted model call fails until it is raised`,
+      };
 }
 
 function notStructural(message: string): InstantEvalGatewayKeyVerdict {

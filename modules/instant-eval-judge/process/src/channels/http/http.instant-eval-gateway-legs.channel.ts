@@ -5,6 +5,7 @@
  */
 import {
   InstantEvalGatewayMisconfiguredError,
+  type InstantEvalGatewayKeyVariable,
   type InstantEvalGatewayProblem,
   type InstantEvalJudgeServerConfig,
 } from "@langwatch/instant-eval-judge-contract";
@@ -15,6 +16,7 @@ import { nowEpochMs } from "@langwatch/time";
 import {
   type InstantEvalGatewayKeyRecord,
   type InstantEvalGatewayKeyState,
+  type InstantEvalGatewayKeyUse,
   type InstantEvalGatewayKeyVerdict,
   INSTANT_EVAL_GATEWAY_KEY_READ_DEADLINE_MS,
   instantEvalGatewayKeyVerdictOf,
@@ -22,27 +24,49 @@ import {
 } from "../../rules/instant-eval-gateway-key.rules.ts";
 import type { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
 import type { InstantEvalGatewayKeyCheck } from "../instant-eval-judge.channels.ts";
-import { gatewayApiKey } from "../instant-eval-llm-judge.channel.ts";
+import { gatewayApiKey, searchGatewayApiKey } from "../instant-eval-llm-judge.channel.ts";
 import { HttpInstantEvalHostedDecisionsChannel } from "./http.instant-eval-hosted-decisions.channel.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "./http.instant-eval-llm-judge.channel.ts";
 
+/** Each gateway key's secret, the variable that holds it, and what a log calls its legs. */
+const KEYS = {
+  checks: {
+    secret: gatewayApiKey,
+    variable: "INSTANT_EVAL_GATEWAY_API_KEY",
+    legs: "its legs",
+  },
+  smart_search: {
+    secret: searchGatewayApiKey,
+    variable: "INSTANT_EVAL_SEARCH_GATEWAY_API_KEY",
+    legs: "the search bar's legs",
+  },
+} as const satisfies Record<
+  InstantEvalGatewayKeyUse,
+  { secret: typeof gatewayApiKey; variable: InstantEvalGatewayKeyVariable; legs: string }
+>;
+
 /** The routed legs on the gateway, or `direct` when no gateway setting is set. */
 export class HttpInstantEvalGatewayLegs {
-  /** Builds the legs; the key is read only once the process has started. */
+  /**
+   * Builds the legs of one key; the key is read only once the process has started. For
+   * `smart_search`, `direct` means the key is unset and searches take the legs of every check.
+   */
   static async create({
     config,
     secrets,
     cloudKey,
     gateway,
     logger,
+    keyUse = "checks",
   }: {
     config: Pick<InstantEvalJudgeServerConfig, "gatewayBaseUrl">;
     secrets: ScopedSecrets;
     cloudKey: (apiKey: string | undefined) => ReturnType<typeof cloudClassifierKeyOf>;
     gateway: KeyReader;
     logger: GatewayLogger;
+    keyUse?: InstantEvalGatewayKeyUse;
   }): Promise<GatewayLegs> {
-    return gatewayLegsOf({ config, secrets, cloudKey, gateway, logger });
+    return gatewayLegsOf({ config, secrets, cloudKey, gateway, logger, keyUse });
   }
 }
 
@@ -92,18 +116,20 @@ async function withinDeadline<T>(lookup: Promise<T>, deadlineMs: number): Promis
 async function gatewayKeyVerdictOf({
   gateway,
   apiKey,
+  keyUse,
 }: {
   gateway: KeyReader;
   apiKey: string;
+  keyUse: InstantEvalGatewayKeyUse;
 }): Promise<InstantEvalGatewayKeyVerdict> {
   try {
     const record = await withinDeadline(
       gateway.findVirtualKeyBySecret(apiKey),
       INSTANT_EVAL_GATEWAY_KEY_READ_DEADLINE_MS,
     );
-    return instantEvalGatewayKeyVerdictOf({ record });
+    return instantEvalGatewayKeyVerdictOf({ record }, keyUse);
   } catch (error) {
-    return instantEvalGatewayKeyVerdictOf({ error });
+    return instantEvalGatewayKeyVerdictOf({ error }, keyUse);
   }
 }
 
@@ -115,15 +141,17 @@ function gatewayKeyCheckOf({
   gateway,
   apiKey,
   logger,
+  keyUse,
 }: {
   gateway: KeyReader;
   apiKey: string;
   logger: GatewayLogger;
+  keyUse: InstantEvalGatewayKeyUse;
 }): () => Promise<InstantEvalGatewayKeyState> {
   let checked: { at: number; state: InstantEvalGatewayKeyState } | undefined;
   let inFlight: Promise<InstantEvalGatewayKeyState> | undefined;
   const read = async () => {
-    const verdict = await gatewayKeyVerdictOf({ gateway, apiKey });
+    const verdict = await gatewayKeyVerdictOf({ gateway, apiKey, keyUse });
     const { state } = verdict;
     if (verdict.event) logger.error(verdict.event.fields, verdict.event.message);
     checked = { at: nowEpochMs(), state };
@@ -175,14 +203,16 @@ const SHUT_LEG_KEY = "instant-eval-gateway-legs-shut";
 function shutGatewayLegsOf({
   problem,
   logger,
+  keyUse,
 }: {
   problem: InstantEvalGatewayProblem;
   logger: GatewayLogger;
+  keyUse: InstantEvalGatewayKeyUse;
 }): GatewayLegs {
-  const error = new InstantEvalGatewayMisconfiguredError(problem);
+  const error = new InstantEvalGatewayMisconfiguredError(problem, KEYS[keyUse].variable);
   logger.error(
     { problem, errorClass: error.name },
-    `${error.message}; its legs skip until it is fixed`,
+    `${error.message}; ${KEYS[keyUse].legs} skip until it is fixed`,
   );
   const gatewayGuard = async () => false;
   return {
@@ -224,23 +254,28 @@ function gatewayLegsOf({
   cloudKey,
   gateway,
   logger,
+  keyUse,
 }: {
   config: Pick<InstantEvalJudgeServerConfig, "gatewayBaseUrl">;
   secrets: ScopedSecrets;
   cloudKey: (apiKey: string | undefined) => ReturnType<typeof cloudClassifierKeyOf>;
   gateway: KeyReader;
   logger: GatewayLogger;
+  keyUse: InstantEvalGatewayKeyUse;
 }): Promise<GatewayLegs> {
-  return secrets.into(gatewayApiKey, async (secret) => {
+  const shut = (problem: InstantEvalGatewayProblem) =>
+    shutGatewayLegsOf({ problem, logger, keyUse });
+  return secrets.into(KEYS[keyUse].secret, async (secret) => {
     const baseUrl = config.gatewayBaseUrl;
-    if (!baseUrl && !secret) return { outcome: "direct" };
-    if (!baseUrl || !secret) return shutGatewayLegsOf({ problem: "half_set", logger });
-    if (!isHttpsUrl(baseUrl)) return shutGatewayLegsOf({ problem: "base_url_not_https", logger });
+    // The origin alone says nothing of the search key, which is optional on top of it.
+    if (!secret && (!baseUrl || keyUse === "smart_search")) return { outcome: "direct" };
+    if (!baseUrl || !secret) return shut("half_set");
+    if (!isHttpsUrl(baseUrl)) return shut("base_url_not_https");
     const cloud = cloudKey(secret);
-    if (!cloud.available) return shutGatewayLegsOf({ problem: "not_a_judging_host", logger });
+    if (!cloud.available) return shut("not_a_judging_host");
     const { apiKey } = cloud;
     const { keyCheck, gatewayGuard } = gatewayKeyGateOf(
-      gatewayKeyCheckOf({ gateway, apiKey, logger }),
+      gatewayKeyCheckOf({ gateway, apiKey, logger, keyUse }),
     );
     return {
       outcome: "gateway",
@@ -249,6 +284,7 @@ function gatewayLegsOf({
         apiKey,
         gatewayBaseUrl: baseUrl,
         gatewayGuard,
+        gatewayKeyUse: keyUse,
         logger,
       }),
       llmJudge: HttpInstantEvalLlmJudgeChannel.create({
@@ -259,6 +295,7 @@ function gatewayLegsOf({
         },
         gatewayBaseUrl: baseUrl,
         gatewayGuard,
+        gatewayKeyUse: keyUse,
         logger,
       }),
     };

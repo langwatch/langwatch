@@ -18,7 +18,10 @@ import { instantEvalOpenAiOriginOf } from "../../rules/instant-eval-eu-endpoint.
 import { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
 import { classifierApiKey } from "../instant-eval-classifier.channel.ts";
 import { hostedDecisionsApiKey } from "../instant-eval-hosted-decisions.channel.ts";
-import type { InstantEvalJudgeChannels } from "../instant-eval-judge.channels.ts";
+import type {
+  InstantEvalJudgeChannels,
+  InstantEvalSmartSearchLegs,
+} from "../instant-eval-judge.channels.ts";
 import {
   llmJudgeAnthropicApiKey,
   llmJudgeGeminiApiKey,
@@ -67,22 +70,16 @@ export class HttpInstantEvalJudgeChannels {
       });
     });
     const decisionModels = HttpInstantEvalDecisionModelChannel.create();
-    const viaGateway = await HttpInstantEvalGatewayLegs.create({
-      config,
-      secrets,
-      cloudKey,
-      gateway: bound.spend,
-      logger: defaultLogger,
+    const { spend, flags } = bound;
+    const gateway = { config, secrets, cloudKey, gateway: spend, logger: defaultLogger };
+    const viaGateway = await HttpInstantEvalGatewayLegs.create(gateway);
+    const ofSearch = await HttpInstantEvalGatewayLegs.create({
+      ...gateway,
+      keyUse: "smart_search",
     });
-    if (viaGateway.outcome === "gateway") {
-      return gatewayChannelsOf({
-        legs: viaGateway,
-        classifier,
-        decisionModels,
-        spend: bound.spend,
-        flags: bound.flags,
-      });
-    }
+    const smartSearch = ofSearch.outcome === "gateway" ? { smartSearch: legsOf(ofSearch) } : {};
+    const shared = { classifier, decisionModels, spend, flags, ...smartSearch };
+    if (viaGateway.outcome === "gateway") return { ...shared, ...legsOf(viaGateway) };
     const openAiOrigin = directOpenAiOriginOf({ config, logger: defaultLogger });
     const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
     const hostedDecisions = decisionsKey.available
@@ -99,8 +96,7 @@ export class HttpInstantEvalJudgeChannels {
       },
       openAiOrigin,
     });
-    const { spend, flags } = bound;
-    return { classifier, decisionModels, hostedDecisions, llmJudge, spend, flags };
+    return { ...shared, hostedDecisions, llmJudge };
   }
 }
 
@@ -124,20 +120,11 @@ function directOpenAiOriginOf({
   return origin;
 }
 
-/** The channels when an operator asked for the gateway, its legs open or held shut. */
-function gatewayChannelsOf({
-  legs: { hostedDecisions, llmJudge, keyCheck },
-  classifier,
-  decisionModels,
-  spend,
-  flags,
-}: {
-  legs: Extract<GatewayLegs, { outcome: "gateway" }>;
-  classifier: InstantEvalJudgeChannels["classifier"];
-  decisionModels: InstantEvalJudgeChannels["decisionModels"];
-  spend: InstantEvalJudgeChannels["spend"];
-  flags: InstantEvalJudgeChannels["flags"];
-}): InstantEvalJudgeChannels {
-  const channels = { classifier, decisionModels, hostedDecisions, llmJudge, spend, flags };
-  return keyCheck ? { ...channels, gatewayKeyCheck: keyCheck } : channels;
+/** One gateway key's legs, open or held shut, with its check where there is a key to read. */
+function legsOf({
+  hostedDecisions,
+  llmJudge,
+  keyCheck,
+}: Extract<GatewayLegs, { outcome: "gateway" }>): InstantEvalSmartSearchLegs {
+  return { hostedDecisions, llmJudge, ...(keyCheck ? { gatewayKeyCheck: keyCheck } : {}) };
 }

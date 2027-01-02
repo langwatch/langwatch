@@ -203,6 +203,11 @@ export interface InstantEvalClassification {
   readonly onLateSpend?: (spend: InstantEvalLateSpend) => void;
   /** Told when the hosted classifier answered and its usage was lost, also when the call throws. */
   readonly onUsageUnread?: () => void;
+  /**
+   * True for a sentence typed in the search bar, which no customer pays for: where the search bar
+   * has a gateway key of its own, it is routed on it, never to the hosted classifier (ADR-190).
+   */
+  readonly isSmartSearch?: boolean;
 }
 
 /** What a send given up on, at its time limit or on the caller's stop, turned out to cost us. */

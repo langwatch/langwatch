@@ -112,3 +112,70 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
   Scenario: A gateway redirect is never followed
     Given the gateway answers a leg with a redirect
     Then the leg is skipped and the virtual key is sent to no other host
+
+  # The search bar's sentences are free to customers, so LangWatch pays for them. Their own key,
+  # INSTANT_EVAL_SEARCH_GATEWAY_API_KEY, carries its own budget in the gateway. With it set they
+  # leave the hosted classifier too, whatever the table sends there for other calls.
+
+  @unit
+  Scenario: Search bar sentences go on their own gateway key
+    Given the gateway origin, the gateway key and a structural search key are set
+    And the route table names no hosted classifier
+    When a search bar sentence and a check are judged
+    Then the sentence is sent with the search key and the check with the gateway key
+
+  @unit
+  Scenario: A spent search limit stops only the searches
+    Given the gateway origin, the gateway key and a structural search key are set
+    And the route table names the hosted classifier and its key is set
+    When the gateway answers the search key with 402 "budget_exceeded"
+    Then a search bar sentence is skipped as "classifier_hosted_limit_reached"
+    And it is never retried on the gateway key nor on the hosted classifier
+    And a check is still answered on the gateway key
+    And the operator reads a warning that searches reached their own limit, not the checks' spent budget
+
+  @unit
+  Scenario: With no search key a search bar sentence goes on the gateway key
+    Given the gateway origin and the gateway key are set, and no search key
+    When a search bar sentence is judged
+    Then it is sent with the gateway key
+
+  @unit
+  Scenario: A search key the judge cannot use shuts only the searches
+    Given the gateway origin and the gateway key are set
+    And the route table names the hosted classifier and its key is set
+    When the search key is unknown, revoked, unreadable or not minted structural
+    Then a search bar sentence is skipped without being sent on either key or to the hosted classifier
+    And a check is still answered on the gateway key
+
+  @unit
+  Scenario: A search key moves search bar sentences off the hosted classifier
+    Given the route table names the hosted classifier for other calls and its key is set
+    When a search bar sentence and a check with no route are judged with a search key set
+    Then the sentence is sent with the search key and the hosted classifier is not called for it
+    And the hosted classifier answers the check
+
+  @unit
+  Scenario: A hosted classifier step is left out of a search bar sentence's route
+    Given the route table sends category questions to the hosted classifier first and to another model next
+    When a search bar sentence is judged with a search key set
+    Then only the other model is asked, with the search key
+
+  @unit
+  Scenario: A search bar sentence whose models are down is skipped
+    Given the route table names the hosted classifier and its key is set
+    When the gateway fails every call made with the search key
+    Then a search bar sentence is skipped and neither the hosted classifier nor the gateway key is used
+
+  @unit
+  Scenario: With no search key a search bar sentence stays on the hosted classifier
+    Given the route table names the hosted classifier and its key is set, and no search key
+    When a search bar sentence is judged
+    Then the hosted classifier answers it and the gateway is not called
+
+  @unit
+  Scenario: A route table that leaves searches no other model skips them and says so at start
+    Given a search key is set
+    When the route table, or its absence, leaves category questions to the hosted classifier alone
+    Then the judge starts and logs "smart_search_unanswered" at error
+    And a search bar sentence is skipped and the hosted classifier is not called for it

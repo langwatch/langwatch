@@ -364,13 +364,20 @@ export class ConnectInstallService {
     organizationId,
     text,
     questions,
+    signal,
   }: {
     organizationId: string;
     text: string;
     questions: readonly unknown[];
+    signal?: AbortSignal;
   }): Promise<ConnectClassifyAnswer> {
     const credential = await this.requireCredential(organizationId);
-    return this.gateway().classify({ credential, text, questions });
+    return this.gateway().classify({
+      credential,
+      text,
+      questions,
+      ...(signal ? { signal } : {}),
+    });
   }
 
   /** Moves the customer's own hosted usage cap, up to the contract maximum. */

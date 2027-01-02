@@ -19,6 +19,7 @@ import {
   TEST_PRIVATE_KEY,
   TEST_PUBLIC_KEY,
 } from "../../__tests__/fixtures/license-keys.fixture.ts";
+import { HttpConnectGatewayChannel } from "../../channels/http/http.connect-gateway.channel.ts";
 import { MemoryConnectGatewayChannel } from "../../channels/memory/memory.connect-gateway.channel.ts";
 import type { ConnectOrganizationRecord } from "../../repositories/connect-organization.repository.ts";
 import { MemoryConnectOrganizationRepository } from "../../repositories/memory/memory.connect-organization.repository.ts";
@@ -239,6 +240,30 @@ describe("one hosted service's state", () => {
       ),
     ).toBe("switched_off");
     expect(available.gateway.classifications).toEqual([]);
+  });
+});
+
+describe("a hosted judgement LangWatch does not answer", () => {
+  /** @scenario "A hosted judgement the install gives up on ends its call to LangWatch" */
+  it("ends the request with the caller's own reason once the caller gives up", async () => {
+    const hosted = HttpConnectGatewayChannel.create({
+      endpoint: "https://gateway.example.test",
+      fetch: (_url, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason));
+        }),
+    });
+    const { service, gateway } = install({ license: licenseNaming(["instant_evals"]) });
+    vi.spyOn(gateway, "classify").mockImplementation((input) => hosted.classify(input));
+
+    await expect(
+      service.classify({
+        organizationId: ORGANIZATION,
+        text: "hello",
+        questions: [],
+        signal: AbortSignal.timeout(20),
+      }),
+    ).rejects.toMatchObject({ name: "TimeoutError" });
   });
 });
 

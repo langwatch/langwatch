@@ -5,7 +5,7 @@
  * The real request and the real answer handling run; only the socket is scripted.
  */
 import type { ConnectCredential } from "@langwatch/enterprise-licensing-contract";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpConnectGatewayChannel } from "../http/http.connect-gateway.channel.ts";
 import { gatewayRefusal, ScriptedConnectHost } from "./support/scripted-connect-fetch.ts";
@@ -225,5 +225,38 @@ describe("given a hosted gateway that cannot be reached", () => {
       code: "connect_unreachable",
       meta: { host: "gateway.example.test", port: 443 },
     });
+  });
+});
+
+describe("given a hosted gateway that does not answer", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** @scenario "A hosted judgement still ends at the request's own timeout" */
+  it.each([
+    ["sets no limit", {}],
+    ["sets a longer limit", { signal: new AbortController().signal }],
+  ])("ends at the request's own timeout when the caller %s", async (_case, limit) => {
+    const own = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(own.signal);
+    const silent = HttpConnectGatewayChannel.create({
+      endpoint: ENDPOINT,
+      fetch: (_url, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason));
+        }),
+    });
+
+    const answer = silent.classify({
+      credential: CREDENTIAL,
+      text: "the customer wrote in",
+      questions: [QUESTION],
+      ...limit,
+    });
+    own.abort();
+
+    await expect(answer).rejects.toMatchObject({ code: "connect_unreachable" });
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(120_000);
   });
 });
