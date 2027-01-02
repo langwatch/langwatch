@@ -1,7 +1,8 @@
 /** @vitest-environment node */
 
 /**
- * The database of aliases that closes the shared server for one organization.
+ * The database of aliases that closes the shared server for one organization. Runs as a script of
+ * its own: every other file's moves flush the insert buffer of the whole server.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import { isMoveFenceRefusal } from "@langwatch/clickhouse-client";
