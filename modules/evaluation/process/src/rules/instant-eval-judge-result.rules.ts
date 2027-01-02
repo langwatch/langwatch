@@ -311,10 +311,13 @@ export function instantEvalRefusalResultOf({
 
 /** A judge on LangWatch Judge (preview) where the organization no longer has it. */
 export function langWatchJudgeOffResultOf(): SingleEvaluationResult {
+  return langWatchJudgeStopOf("is not turned on for this organization");
+}
+
+function langWatchJudgeStopOf(why: string): EvaluationResultError {
   return errorResultOf({
     code: LANGWATCH_JUDGE_OFF_CODE,
-    message:
-      "LangWatch Judge (preview) is not turned on for this organization. Pick another model for this judge or contact LangWatch.",
+    message: `LangWatch Judge (preview) ${why}. Pick another model for this judge or contact LangWatch.`,
   });
 }
 
@@ -324,7 +327,7 @@ function errorResultOf({
 }: {
   code: string;
   message?: string;
-}): SingleEvaluationResult {
+}): EvaluationResultError {
   const reason = `Instant Evals could not judge this trace: ${code}`;
   return {
     status: "error",
@@ -367,6 +370,14 @@ export function withStoppedJudgeNamed({
   isRoutable: boolean;
   isLangWatchJudge: boolean;
 }): SingleEvaluationResult {
+  if (
+    isLangWatchJudge &&
+    result.status === "error" &&
+    result.error_type === "classifier_not_configured"
+  ) {
+    const { error_type, details } = langWatchJudgeStopOf("is not set up to answer this yet");
+    return { ...result, error_type, details: details?.replace(STOPPED_JUDGE, "LangWatch Judge") };
+  }
   const isNamed = isRoutable || isLangWatchJudge;
   if (!isNamed || result.status === "processed" || !result.details) return result;
   const name = langWatchModelNameOf({ isRoutable, isLangWatchJudge }).replace(" (preview)", "");

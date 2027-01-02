@@ -188,6 +188,7 @@ export function routedHoldHarness({
     });
   }
   const service = InstantEvalJudgeService.create({
+    isScenarioJudgeConfigured: () => true,
     flags,
     decisionModels: ScriptedInstantEvalDecisionModelChannel.create({ answer: () => answered() }),
     repositories,

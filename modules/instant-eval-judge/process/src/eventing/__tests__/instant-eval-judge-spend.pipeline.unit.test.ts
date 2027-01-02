@@ -69,6 +69,7 @@ describe("given the judge's spend pipeline", () => {
       };
       const limiter = MemoryInstantEvalRateLimiter.create();
       const judge = InstantEvalJudgeService.create({
+        isScenarioJudgeConfigured: () => true,
         flags: MemoryInstantEvalHostedSwitchesChannel.create(),
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories,

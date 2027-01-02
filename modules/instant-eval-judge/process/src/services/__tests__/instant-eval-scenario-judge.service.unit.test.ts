@@ -241,6 +241,7 @@ function harness({
   const recorded: InstantEvalJudgeSpendPricedEventData[] = [];
   let minted = 0;
   const judge = InstantEvalJudgeService.create({
+    isScenarioJudgeConfigured: () => true,
     flags: MemoryInstantEvalHostedSwitchesChannel.create(),
     decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
     repositories,

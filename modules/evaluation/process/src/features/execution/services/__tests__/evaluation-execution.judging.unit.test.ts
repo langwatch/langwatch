@@ -677,6 +677,40 @@ describe("EvaluationExecutionService with the judge router", () => {
       );
     });
 
+    /** @scenario "An LLM judge on LangWatch Judge (preview) never runs on another model" */
+    it.each([
+      {
+        name: "a route table not set up for it",
+        answer: {
+          outcome: "refused",
+          code: "classifier_not_configured",
+          message: "LangWatch Judge (preview) is not set up on this installation yet.",
+        } as const,
+      },
+      {
+        name: "no slot for the kind it asks",
+        answer: {
+          outcome: "judged",
+          judgement: instantEvalSkipped("classifier_not_configured"),
+          priceUsd: 0,
+        } as const,
+      },
+    ])("is an error that says to pick another model, given $name", async ({ answer }) => {
+      const { service } = buildService({ isLangWatchJudgeOn: true, judge: async () => answer });
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_score",
+        settings: { prompt: "how polite?", min: 1, max: 5, model: LANGWATCH_JUDGE_MODEL_ID },
+        data: { type: "default", data: { input: "hello", output: "hi" } },
+      });
+
+      expect(result).toMatchObject({ status: "error", error_type: "langwatch_judge_off" });
+      expect(result.details).toMatch(
+        /^LangWatch Judge could not judge this trace: langwatch_judge_off\. .*is not set up to answer this yet\. Pick another model/,
+      );
+    });
+
     /** @scenario "A judge that could not answer is named by its model" */
     it("says LangWatch Judge could not judge, not Instant Evals", async () => {
       const { service } = buildService({ isLangWatchJudgeOn: false });

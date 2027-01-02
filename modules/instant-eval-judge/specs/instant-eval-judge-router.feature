@@ -439,6 +439,12 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And the same holds for a malformed score or category question, so no text is sent twice
 
   @unit
+  Scenario: A question LangWatch Judge has no slot for is never answered by the classifier
+    Given a route table with no routes for score or category questions
+    When LangWatch Judge (preview) is asked one, alone or beside yes-or-no questions
+    Then no model is called, and the call is skipped as not configured and logged at error
+
+  @unit
   Scenario: A score or category question takes its kind's slot, else the kind's default
     Given a route table with score and category routes
     When a score or category question is routed
@@ -1097,8 +1103,10 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   Scenario: An LLM judge on LangWatch Judge (preview) never runs on another model
     Given an LLM judge evaluation saved on LangWatch Judge (preview)
     When it runs in an organization that does not have it, or that is kept on the hosted classifier
+    Or on an installation whose route table is not set up for it, as a scenario asks it
     Then no model is called
     And its result is an error, which says LangWatch Judge (preview) is not turned on where that is why
+    And where the table has no answer for it or for the question's kind, the error says it is not set up
 
   @unit
   Scenario: LangWatch Instant's own id and its earlier one each keep their route

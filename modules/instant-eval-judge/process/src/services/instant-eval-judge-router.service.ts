@@ -87,12 +87,14 @@ export class InstantEvalJudgeRouterService {
   /**
    * Routed when the router can take every question (yes or no always, a score or category when
    * the table routes its kind); otherwise the whole call takes today's classifier call, priced as
-   * a routed one so a run whose calls all carry a route never bills some tokens at zero.
+   * a routed one so a run never bills some tokens at zero, or a skip on LangWatch Judge.
    */
   private async routed(input: RoutedClassification): Promise<InstantEvalJudgement> {
     const { questions } = input;
     const groups = instantEvalJudgeKindGroupsOf({ questions, table: this.deps.table });
-    if (groups.length === 0) return this.unrouted(input);
+    if (groups.length === 0) {
+      return input.route.job === "scenario_judge" ? this.unanswered(input) : this.unrouted(input);
+    }
     const parts = this.routedRuns({ input, groups });
     if (parts.length === 1) return (await parts[0]!).judgement;
     return this.merged({ questions, parts, signal: input.signal });
@@ -208,6 +210,15 @@ export class InstantEvalJudgeRouterService {
     const spent = { inputTokens, outputTokens, costNanoUsd, mayStillBeCharged };
     if (!isInstantEvalSpendBillable(spent) && !mayStillBeCharged) return cause;
     return new InstantEvalJudgeStoppedError({ ...spent, cause });
+  }
+
+  /** LangWatch Judge is never answered by the classifier, so a question no slot takes is a skip. */
+  private unanswered({ projectId, questions }: RoutedClassification): InstantEvalJudgement {
+    this.logger.error(
+      { projectId, kinds: kindsOf(questions) },
+      "Instant Evals route: no slot answers this LangWatch Judge call; it is skipped",
+    );
+    return instantEvalSkipped("classifier_not_configured");
   }
 
   /** Today's classifier call, priced as routed; under a ceiling it holds its worst case first. */

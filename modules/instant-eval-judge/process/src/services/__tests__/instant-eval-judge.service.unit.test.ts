@@ -108,7 +108,10 @@ function harness({
   llmUsdPerMillion,
   llmAnswer,
   isSpendRowLate = false,
+  isScenarioJudgeConfigured = true,
 }: {
+  /** Whether the route table can answer LangWatch Judge. */
+  isScenarioJudgeConfigured?: boolean;
   /** Leaves each priced fact unprojected until `landRows`, as a lagging spend pipeline does. */
   isSpendRowLate?: boolean;
   isCloud?: boolean;
@@ -212,6 +215,7 @@ function harness({
     limiter,
   });
   const service = InstantEvalJudgeService.create({
+    isScenarioJudgeConfigured: () => isScenarioJudgeConfigured,
     flags: MemoryInstantEvalHostedSwitchesChannel.create(),
     decisionModels,
     ...(spend ? { spend } : {}),
@@ -780,6 +784,28 @@ describe("given a judge call on LangWatch cloud", () => {
   });
 });
 
+describe("given a route table that is not set up for LangWatch Judge", () => {
+  const langWatchJudgeCall = { ...call, route: { job: "scenario_judge" } } as const;
+
+  /** @scenario "An LLM judge on LangWatch Judge (preview) never runs on another model" */
+  it("refuses a judge call on it and calls no classifier", async () => {
+    const { service, classifier, seed } = harness({ isScenarioJudgeConfigured: false });
+    await seed();
+
+    const answer = await service.judge(langWatchJudgeCall);
+
+    expect(answer).toMatchObject({ outcome: "refused", code: "classifier_not_configured" });
+    expect(classifier.classify).not.toHaveBeenCalled();
+  });
+
+  it("still answers a call on any other route", async () => {
+    const { service, seed } = harness({ isScenarioJudgeConfigured: false });
+    await seed();
+
+    expect(await service.judge(call)).toMatchObject({ outcome: "judged" });
+  });
+});
+
 describe("given a judge call off LangWatch cloud", () => {
   describe("when a classifier key is set", () => {
     /** @scenario "Off LangWatch cloud a judge call is not configured" */
@@ -929,6 +955,7 @@ describe("given a judge call the classifier answers", () => {
       const attempts: InstantEvalJudgeSpendPricedEventData[] = [];
       const kept: InstantEvalJudgeSpendPricedEventData[] = [];
       const service = InstantEvalJudgeService.create({
+        isScenarioJudgeConfigured: () => true,
         flags: MemoryInstantEvalHostedSwitchesChannel.create(),
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories,
@@ -1149,6 +1176,7 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
       const { logger, lines } = createTestLogger();
       const attempts: InstantEvalJudgeSpendPricedEventData[] = [];
       const service = InstantEvalJudgeService.create({
+        isScenarioJudgeConfigured: () => true,
         flags: MemoryInstantEvalHostedSwitchesChannel.create(),
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories: MemoryInstantEvalJudgeRepositories.create(),

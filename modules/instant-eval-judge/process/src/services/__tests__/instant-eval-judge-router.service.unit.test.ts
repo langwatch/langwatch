@@ -723,6 +723,20 @@ describe("InstantEvalJudgeRouterService", () => {
     expect(judgement.routing).toBeUndefined();
   });
 
+  /** @scenario "A question LangWatch Judge has no slot for is never answered by the classifier" */
+  it.each([
+    { kind: "score", asked: [rating("s", "how polite")] },
+    { kind: "category", asked: [choiceOf("c", "which", ["billing", "other"])] },
+    { kind: "score beside a yes or no", asked: [Q, rating("s", "how polite")] },
+  ])("calls no model for a $kind LangWatch Judge has no slot for", async ({ asked }) => {
+    const { classify, hostedDecisions, llmJudge, jevCalls } = harness();
+    const judgement = await classify({ job: "scenario_judge", tokens: 500 }, asked);
+    expect(judgement).toMatchObject({ verdicts: [], skippedReason: "classifier_not_configured" });
+    expect(jevCalls()).toBe(0);
+    expect(hostedDecisions.requests).toHaveLength(0);
+    expect(llmJudge.requests).toHaveLength(0);
+  });
+
   describe("given decision-model backends priced with an output rate", () => {
     const OUTPUT_PRICED: InstantEvalJudgeRoutePricing = {
       version: "test-output",

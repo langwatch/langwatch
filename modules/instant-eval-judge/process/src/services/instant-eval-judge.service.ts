@@ -30,7 +30,10 @@ import {
   instantEvalOffRoute,
   type InstantEvalSentCall,
 } from "../rules/instant-eval-judge-off-route.rules.ts";
-import type { InstantEvalJudgeAdmission } from "../rules/instant-eval-judge-refusal.rules.ts";
+import {
+  instantEvalJudgeRefusalOf,
+  type InstantEvalJudgeAdmission,
+} from "../rules/instant-eval-judge-refusal.rules.ts";
 import {
   instantEvalJudgeSpendPricedOf,
   instantEvalJudgeSpendRequestId,
@@ -51,6 +54,9 @@ import { InstantEvalJudgeUnmeteredService } from "./instant-eval-judge-unmetered
 
 const defaultLogger: Logger = createLogger("langwatch:instant-eval-judge:judge");
 
+const LANGWATCH_JUDGE_NOT_CONFIGURED_MESSAGE =
+  "LangWatch Judge (preview) is not set up on this installation yet, so it cannot judge.";
+
 /** The two levels the judge call logs at, injected so a test can read them. */
 type InstantEvalJudgeLogger = Pick<Logger, "warn" | "error">;
 
@@ -66,6 +72,8 @@ type InstantEvalJudgeServiceDeps = Omit<InstantEvalJudgeClassifyDeps, "logger"> 
     flags: InstantEvalJudgeChannels["flags"];
     /** LangWatch cloud, the only install a judge call is answered on. */
     isCloud: boolean;
+    /** Whether the route table can answer LangWatch Judge, asked as a scenario asks it. */
+    isScenarioJudgeConfigured: () => boolean;
     /** Appends the priced fact; the judge's spend row and gateway's ledger row follow from it. */
     recordSpendPriced: (fact: InstantEvalJudgeSpendPricedEventData) => Promise<void>;
     /** Keeps a priced fact the queue did not take, for the worker to append later. */
@@ -150,14 +158,19 @@ export class InstantEvalJudgeService {
     }
     // Set before admission and the hold, so both read the route the call is really sent on.
     const route = asked.route ?? this.deps.defaultRoute;
+    const isLangWatchJudge = route?.job === "scenario_judge";
     const admission = await this.admit({
       projectId,
       isRouted: route !== undefined,
       // LangWatch Judge is never answered by the classifier, whoever asks it.
-      needsLlm: needsLlm || route?.job === "scenario_judge",
+      needsLlm: needsLlm || isLangWatchJudge,
       checksFreeBudget: billedAs === undefined,
     });
     if (admission.outcome === "refused") return admission;
+    if (isLangWatchJudge && !this.deps.isScenarioJudgeConfigured()) {
+      const message = LANGWATCH_JUDGE_NOT_CONFIGURED_MESSAGE;
+      return instantEvalJudgeRefusalOf({ code: "classifier_not_configured", message });
+    }
 
     const named = { requestKey, spendModel, virtualKeyId, onlineEvaluation };
     const judged = { admission, billedAs, named };
