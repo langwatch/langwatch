@@ -30,10 +30,7 @@ export interface LangyContextChip {
   ref?: string;
 }
 
-/**
- * The label start of a dashboard chip that stands for one widget on the board rather than the
- * whole board, so the composer says what Langy reads of it.
- */
+/** The label start of a widget chip, so the reader tells it from the board's own chip. */
 export const LANGY_WIDGET_CHIP_LABEL_PREFIX = "widget: ";
 
 /**
