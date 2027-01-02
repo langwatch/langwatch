@@ -74,7 +74,7 @@ export const REASONING = {
   additionalProperties: false,
 };
 
-/** llm_judge escalates an unsure decision to llm-a; the scenario decision backend is llm-b. */
+/** llm_judge escalates to llm-a, scenario_judge to llm-c; the scenario decision asks llm-b. */
 export function completionRouteTable({
   withLlm = true,
   llmKind = "openai_responses",
@@ -90,10 +90,12 @@ export function completionRouteTable({
   /** The first LLM falls back to a second one. */
   llmFallsBack?: boolean;
 } = {}): InstantEvalJudgeRouteTable {
-  const entry =
+  const entryTo = (llm: string) =>
     withLlm && !llmOnlyAsFallback
-      ? { instant: { primary: "decision-a", escalateTo: "llm-a", threshold: 0.98 } }
+      ? { instant: { primary: "decision-a", escalateTo: llm, threshold: 0.98 } }
       : { instant: { primary: "decision-a" } };
+  const entry = entryTo("llm-a");
+  const scenario = entryTo("llm-c");
   const jev = { instant: { primary: "decision-b" } };
   return instantEvalJudgeRouteTableSchema.parse({
     version: 1,
@@ -120,11 +122,12 @@ export function completionRouteTable({
         ...(llmFallsBack ? { fallbacks: ["llm-b"] } : {}),
       },
       "llm-b": { kind: "anthropic_messages", model: "llm-model-b", timeoutMs: 5000 },
+      "llm-c": { kind: llmKind, model: "llm-model-c", timeoutMs: 5000 },
     },
     routes: {
       search: { short: jev, long: jev, arithmetic: jev },
       llm_judge: { short: entry, long: entry, arithmetic: entry },
-      scenario_judge: { short: jev, long: jev, arithmetic: jev },
+      scenario_judge: { short: scenario, long: scenario, arithmetic: scenario },
     },
     scenarioDecision: { backend: "llm-b" },
   });

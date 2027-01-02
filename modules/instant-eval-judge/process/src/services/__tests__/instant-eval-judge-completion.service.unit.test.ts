@@ -88,6 +88,27 @@ describe("a completion in the caller's JSON schema", () => {
     expect(llmJudge.calls.map((call) => call.model)).toEqual(["llm-model-a"]);
   });
 
+  /** @scenario "Judge writes the caller's schema on the scenario route" */
+  it("sends Judge's forced call to the scenario route's LLM", async () => {
+    const { service, llmJudge } = harness();
+
+    await service.complete(
+      completion({ job: "judge", schema: { name: "verdict", schema: REASONING } }),
+    );
+
+    expect(llmJudge.calls.map((call) => call.model)).toEqual(["llm-model-c"]);
+  });
+
+  /** @scenario "A single question on Judge is answered on the llm_judge route" */
+  it("answers a fitting schema on Judge with the llm_judge route's LLM", async () => {
+    const { service, llmJudge } = harness({ probability: 0.6 });
+
+    const answer = await service.complete(completion({ job: "judge" }));
+
+    expect(answer).toMatchObject({ outcome: "completed", route: "llm" });
+    expect(llmJudge.requests.map((request) => request.model)).toEqual(["llm-model-a"]);
+  });
+
   /** @scenario "With no LLM on the route a schema that does not fit is refused, and nothing is charged" */
   it("refuses as llm_unavailable when the llm_judge route reaches no LLM", async () => {
     const { service, llmJudge, recorded } = harness({

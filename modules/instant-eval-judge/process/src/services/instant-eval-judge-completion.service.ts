@@ -162,6 +162,7 @@ export class InstantEvalJudgeCompletionService {
     const { projectId, billedAs } = call;
     const writers = instantEvalJudgeCompletionWritersOf({
       table: this.deps.table,
+      job: call.job === "judge" ? "scenario_judge" : "llm_judge",
       text: call.transcript,
     });
     if (writers.length === 0) {

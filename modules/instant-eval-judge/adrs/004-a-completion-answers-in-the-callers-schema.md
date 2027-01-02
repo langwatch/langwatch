@@ -24,8 +24,8 @@ to go. The gateway module may import only this contract, so the whole answer is 
 2. **A schema that fits is answered by one `judge` call.** The fitted question goes to `judge` as
    System One and Decisions send theirs (Instant routing for Instant, the `llm_judge` route for Evals and
    Judge), and `fill` writes the verdict. The route reads `llm` when the router escalated to an LLM backend.
-3. **A schema that does not fit goes to one LLM call with the caller's schema as its forced tool.** The backends are the LLM backends of the model's own `llm_judge` route plan
-   for this text (escalation first, then primary and pair, then their enabled fallbacks), never the
+3. **A schema that does not fit goes to one LLM call with the caller's schema as its forced tool.** The backends are the LLM backends of the model's own route plan
+   for this text, `scenario_judge` for Judge and `llm_judge` for Evals (escalation first, then primary and pair, then their enabled fallbacks), never the
    scenario turn-decision backend: that would tie a public API to scenario settings and escape the
    query hold (ADR-002). A table with none answers `llm_unavailable`, and so does a call where
    every LLM failed before anything was billed: an outage is not the caller's mistake.
@@ -69,8 +69,9 @@ to go. The gateway module may import only this contract, so the whole answer is 
 
 ## Trade-offs
 
-- **Judge on the gateway uses the `llm_judge` route.** Until the table names a route of its own for
-  Judge, Evals and Judge reach the same backends and differ in their spend model and listed price.
+- **Judge on the gateway uses two routes.** A schema an LLM writes, such as several criteria with a
+  verdict, has the shape of a scenario judgement and takes the `scenario_judge` route. A schema that
+  fits asks one question, as an evaluator does, and takes the `llm_judge` route with its prompt.
 - **The listed tiers reach the gateway beside a flat base price.** A gateway older than this change
   ignores the tiers and lists the first tier as a flat price for the length of a deploy. The higher
   step is charged only from 2027-01-01, so no one is charged above what the list showed.
