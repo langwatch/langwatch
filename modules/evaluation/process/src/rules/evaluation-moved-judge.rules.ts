@@ -105,6 +105,8 @@ type JudgeReads = Readonly<{
   data: Readonly<Record<string, unknown>>;
   traceMedia?: JudgeTraceMedia | undefined;
   isNullText?: boolean | undefined;
+  /** Whether it is an online run, which reads a trace. */
+  isOnTrace?: boolean | undefined;
 }>;
 
 /** The names a prompt reads that this run has no value for. */
@@ -138,15 +140,20 @@ export function movedJudgeReadingOf({
   | { kind: "skipped"; result: SingleEvaluationResult } {
   const { blank, hasNoContent } = unreadJudgeNamesOf(reads);
   const field = requiredFields.find((name) => blank.includes(name));
-  if (field === "conversation") return skipped(NO_CONVERSATION);
+  // An online run records the cause of its skip beside the result.
+  const reason = reads.isOnTrace ? { reason: "evaluator_missing_field" } : {};
+  if (field === "conversation") return skipped(NO_CONVERSATION, reason);
   if (field) return { kind: "missing", field };
   if (retiredType === LANGUAGE_DETECTION && blank.includes("input")) {
     const isUnedited = reads.prompt === RIGHT_LANGUAGE_PROMPT;
     return skipped(isUnedited ? NO_LANGUAGE_TO_COMPARE_WITH : NO_INPUT_TO_COMPARE_WITH);
   }
-  return hasNoContent ? skipped("No content to evaluate") : { kind: "judged" };
+  return hasNoContent ? skipped("No content to evaluate", reason) : { kind: "judged" };
 }
 
-function skipped(details: string): { kind: "skipped"; result: SingleEvaluationResult } {
-  return { kind: "skipped", result: { status: "skipped", details } };
+function skipped(
+  details: string,
+  reason: { reason?: string } = {},
+): { kind: "skipped"; result: SingleEvaluationResult } {
+  return { kind: "skipped", result: { status: "skipped", details, ...reason } };
 }

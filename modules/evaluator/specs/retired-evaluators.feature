@@ -282,6 +282,13 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And with the new editor on a trace that has none is skipped, and the skip names the field
 
   @unit
+  Scenario: A moved online check skipped with nothing to read says a field is missing
+    Given an online evaluation of "langevals/similarity" or "langevals/query_resolution" the upgrade moved
+    And the new editor is on
+    When it is evaluated on a trace without an output or without a conversation
+    Then the result is skipped with the reason "evaluator_missing_field"
+
+  @unit
   Scenario: A conversation alone is enough for a check that reads one
     Given a self-hosted install whose project has a normal model and no decision model
     When a conversation is evaluated as "langevals/query_resolution" or by the judge the upgrade wrote for it, with the editor flag on or off

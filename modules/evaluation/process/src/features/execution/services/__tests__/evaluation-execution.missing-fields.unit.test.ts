@@ -338,6 +338,18 @@ describe("an online evaluation of a moved check, run for a trace", () => {
     expect(inApp).toEqual([]);
   });
 
+  /** @scenario "A moved online check skipped with nothing to read says a field is missing" */
+  it.each([
+    ["similarity without an output", "langevals/similarity", { output: EMPTY }],
+    ["query resolution without a conversation", "langevals/query_resolution", {}],
+  ] as const)("records the missing field as the reason of a moved %s", async (...row) => {
+    const [, retiredType, trace] = row;
+    const options = { isEditorOn: true, retiredTypes: [retiredType] };
+    const { reported } = await settle(options, { retiredType, trace });
+
+    expect(reported).toMatchObject({ status: "skipped", reason: "evaluator_missing_field" });
+  });
+
   /** @scenario "A moved check online whose required field nothing maps is a setup error" */
   it.each([
     ["expected_output", ANSWER_MATCH, { output: { source: "output" } }],
