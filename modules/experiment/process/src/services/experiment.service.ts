@@ -78,6 +78,7 @@ import {
   type ExperimentRepository,
 } from "../repositories/experiment.repository.ts";
 import { isPostgresUniqueConflict } from "../rules/postgres-unique-conflict.rules.ts";
+import { ExperimentListingReadsService } from "./experiment-listing.service.ts";
 import { ExperimentSlugService } from "./experiment-slug.service.ts";
 
 type ExperimentServiceOptions = {
@@ -106,7 +107,7 @@ type ExperimentServiceOptions = {
  * surface `ExperimentModule` forwards from, plus peer compositions calling it
  * directly. Folded out of contract per ADR-133 (the flagged "contract-service" shape).
  */
-export class ExperimentService {
+export class ExperimentService extends ExperimentListingReadsService {
   static create(options: ExperimentServiceOptions): ExperimentService {
     return new ExperimentService(options);
   }
@@ -119,6 +120,7 @@ export class ExperimentService {
   readonly workbench: ExperimentWorkbenchService;
 
   private constructor(private readonly options: ExperimentServiceOptions) {
+    super(options.repository, options.runRepository);
     this.execution = options.execution ?? UnavailableExperimentExecution.create();
     this.updates = options.updates ?? NoopExperimentWorkbenchUpdates.create();
     this.runTraceCosts = ExperimentRunTraceCostService.create({ traces: options.traces });

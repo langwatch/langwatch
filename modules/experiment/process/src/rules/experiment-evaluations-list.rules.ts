@@ -1,4 +1,12 @@
-import type { Experiment, ExperimentEvaluationsListRow } from "@langwatch/experiment-contract";
+import {
+  EXPERIMENT_LIST_TASK_LABELS,
+  EXPERIMENT_LIST_TYPE_LABELS,
+  type Experiment,
+  type ExperimentEvaluationsListRow,
+  type ExperimentListKind,
+  type ExperimentListRunStatus,
+  type ExperimentRunListingSummary,
+} from "@langwatch/experiment-contract";
 import { studioWorkflowSchema } from "@langwatch/workflow-contract";
 
 /** The dataset a workflow's entry node draws from, when it names one. */
@@ -8,6 +16,53 @@ export const extractDatasetId = (dsl: unknown): string | undefined => {
   const entry = parsed.data.nodes.find((node) => node.type === "entry");
 
   return (entry?.data as { dataset?: { id?: string } } | undefined)?.dataset?.id;
+};
+
+/** How the list names an experiment's kind: its task when it has a known one, else its type. */
+export const experimentListKindOf = (
+  experiment: Pick<Experiment, "type" | "workbenchState">,
+): ExperimentListKind => {
+  const state = experiment.workbenchState;
+  const task =
+    state && typeof state === "object" && !Array.isArray(state)
+      ? (state as { task?: unknown }).task
+      : undefined;
+  if (task !== undefined && Object.hasOwn(EXPERIMENT_LIST_TASK_LABELS, task as PropertyKey)) {
+    return EXPERIMENT_LIST_TASK_LABELS[task as string]!;
+  }
+  return EXPERIMENT_LIST_TYPE_LABELS[experiment.type];
+};
+
+/** Whether an experiment's name, slug or kind label contains the search text, ignoring case. */
+export const matchesExperimentListSearch = (
+  experiment: Pick<Experiment, "name" | "slug" | "type" | "workbenchState">,
+  search: string,
+): boolean => {
+  const needle = search.trim().toLowerCase();
+  if (needle === "") return true;
+  return [experiment.name ?? "", experiment.slug, experimentListKindOf(experiment)].some((text) =>
+    text.toLowerCase().includes(needle),
+  );
+};
+
+/** An unfinished run untouched for this long is read as stopped, as the browser does. */
+export const RUN_STATUS_RUNNING_WINDOW_MS = 5 * 60 * 1000;
+
+/** What the latest run's timestamps say, from the run summary the server reads. */
+export const experimentListRunStatusOf = ({
+  summary,
+  nowMs,
+}: {
+  summary: ExperimentRunListingSummary | undefined;
+  nowMs: number;
+}): ExperimentListRunStatus | "none" => {
+  const timestamps = summary?.latestRun?.timestamps;
+  if (timestamps?.finishedAt) return "completed";
+  if (timestamps?.stoppedAt) return "stopped";
+  if (!summary || summary.runsCount === 0) return "none";
+  const touchedAt = timestamps?.updatedAt;
+  if (!touchedAt) return "completed";
+  return nowMs - touchedAt < RUN_STATUS_RUNNING_WINDOW_MS ? "running" : "stopped";
 };
 
 /** The most recently created run in a list, or undefined for an empty list. */

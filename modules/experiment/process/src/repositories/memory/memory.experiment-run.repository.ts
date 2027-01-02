@@ -3,6 +3,7 @@ import type {
   ExperimentRun,
   ExperimentRunAggregate,
   ExperimentRunPageInput,
+  ExperimentRunListingSummary,
   ExperimentRunWithItems,
   ExperimentRunWorkflowVersion,
 } from "@langwatch/experiment-contract";
@@ -173,6 +174,10 @@ export class MemoryExperimentRunRepository extends ExperimentRunRepository {
   }
 
   findAggregates(): Promise<Record<string, ExperimentRunAggregate>> {
+    return Promise.resolve({});
+  }
+
+  findSummaries(): Promise<Record<string, ExperimentRunListingSummary>> {
     return Promise.resolve({});
   }
 
